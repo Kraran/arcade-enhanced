@@ -38,7 +38,8 @@ bool Settings::load(const std::string& path) {
         return it == kv.end() ? nullptr : &it->second;
     };
     if (auto v = get("fullscreen")) fullscreen = to_bool(*v);
-    if (auto v = get("mono")) mono = to_bool(*v);
+    if (auto v = get("mono")) palette = to_bool(*v) ? 1 : 0; // before 1.1
+    if (auto v = get("palette")) palette = std::clamp(std::atoi(v->c_str()), 0, 5);
     if (auto v = get("exact_sync")) exact_sync = to_bool(*v);
     if (auto v = get("frame_delay_ms")) frame_delay_ms = std::clamp(std::atoi(v->c_str()), 0, 12);
     if (auto v = get("show_stats")) show_stats = to_bool(*v);
@@ -84,7 +85,7 @@ bool Settings::save(const std::string& path) const {
     if (!f) return false;
     f << "# Arcade Enhanced settings\n";
     f << "fullscreen=" << fullscreen << "\n";
-    f << "mono=" << mono << "\n";
+    f << "palette=" << palette << "\n";
     f << "exact_sync=" << exact_sync << "\n";
     f << "frame_delay_ms=" << frame_delay_ms << "\n";
     f << "show_stats=" << show_stats << "\n";

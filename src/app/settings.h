@@ -13,7 +13,7 @@ constexpr int kActionCount = int(Action::Count);
 
 struct Settings {
     bool fullscreen = false;
-    bool mono = false;           // false: colour bands
+    int palette = 0;             // 0 overlay bands, 1 white, 2 green, 3 amber, 4 rainbow, 5 neon
     bool exact_sync = false;     // false: lock to the display
     int frame_delay_ms = 0;      // 0..12
     bool show_stats = false;
