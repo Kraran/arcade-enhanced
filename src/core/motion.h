@@ -14,6 +14,8 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace ae {
@@ -30,6 +32,11 @@ public:
     static constexpr int kMaxW = 24, kMaxH = 8;
 
     void reset();
+
+    // In-between poses: an invader changing pose (legs in, legs out) is
+    // shown morphing from one to the other while it glides, each lit pixel
+    // travelling to a pixel of the new pose. On by default.
+    void set_morph(bool on) { morph_ = on; }
 
     // Call after every emulated frame, with the picture from render_mono().
     void update(const Machine& m, const uint8_t* image);
@@ -74,11 +81,24 @@ private:
         // Glide from (fx, fy) at time t0 to (tx, ty) at t0 + dur.
         double fx = 0, fy = 0, tx = 0, ty = 0, t0 = 0, dur = 1;
         uint64_t last_move = 0;
+        // Pose change: from `from_bits` to `bits` between m0 and m0 + mdur.
+        bool morphing = false;
+        std::array<uint8_t, kMaxW * kMaxH> from_bits{};
+        double m0 = 0, mdur = 1;
 
         Pos at(double t) const;
     };
 
+    // A pixel's trip from one pose to the other, in sprite pixels.
+    struct Trip {
+        int8_t fx, fy, tx, ty;
+    };
+    const std::vector<Trip>& trips(const Track& t);
+
     std::array<Track, kSlots> tracks_{};
+    bool morph_ = true;
+    std::array<uint8_t, kMaxW * kMaxH> mid_{};
+    std::map<std::string, std::vector<Trip>> trips_; // by pair of poses
     std::vector<uint8_t> background_, smoothed_, sprite_, sprite_smoothed_;
 
     // Glides last the time between the object's last two steps, within

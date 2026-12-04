@@ -409,7 +409,8 @@ void test_motion_rom(const std::string& path) {
     ae::MotionSmoother ms;
     constexpr int kW = ae::MotionSmoother::kW, kH = ae::MotionSmoother::kH;
     std::array<uint8_t, size_t(kW) * kH> img{};
-    std::vector<uint8_t> out, mid;
+    std::vector<uint8_t> out, mid, plain;
+    int morph_frames = 0;
     int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
     double worst_step = 0.0, worst_lag = 0.0;
     std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
@@ -445,6 +446,11 @@ void test_motion_rom(const std::string& path) {
             for (int y = 0; y < kH * 4; ++y)
                 for (int x = 0; x < kW * 4; ++x)
                     mismatches += out[size_t(y) * kW * 4 + size_t(x)] != img[size_t(y / 4) * kW + size_t(x / 4)];
+            ms.compose(img.data(), t, 0, mid); // in-between poses, against the plain poses
+            ms.set_morph(false);
+            ms.compose(img.data(), t, 0, plain);
+            ms.set_morph(true);
+            morph_frames += mid != plain;
             ms.compose(img.data(), t, 2, mid); // Scale3x, mid glide: must not crash, right size
             check(mid.size() == size_t(kW) * kH * 9, "smoothed canvas size");
         }
@@ -457,6 +463,8 @@ void test_motion_rom(const std::string& path) {
     check(shots_seen > frames / 4, "the invader shots are found");
     check(saucer_seen > 0, "the saucer is found");
     check(mismatches == 0, "glides end exactly where the game draws");
+    std::printf("  in-between invader poses in %d of %d checked frames\n", morph_frames, frames / 7);
+    check(morph_frames > frames / 7 / 4, "invaders show in-between poses");
     // The game moves them 2 pixels at once; the saucer catching up on a
     // late step may glide a little faster than a pixel per frame.
     check(worst_step < 1.5, "invaders and saucer glide instead of jumping");

@@ -787,6 +787,7 @@ struct App {
         if (!ensure_game_texture(k, smoothed_picture)) return;
         const uint8_t* src = mono.data();
         if (moving) {
+            motion.set_morph(settings.invader_poses);
             motion.compose(mono.data(), display_time(), settings.smoothing, canvas);
             src = canvas.data();
         } else if (k > 1) {
@@ -1084,6 +1085,17 @@ struct App {
                  if (rom_loaded) upload_frame();
              },
              nullptr, nullptr},
+            {fixed(T("Poses des envahisseurs", "Invader poses")),
+             [this] {
+                 return std::string(settings.invader_poses ? T("Intermédiaires", "In-betweens")
+                                                           : T("D'origine", "Original"));
+             },
+             nullptr,
+             [this](int) {
+                 settings.invader_poses = !settings.invader_poses;
+                 if (rom_loaded) upload_frame();
+             },
+             [this] { return settings.smooth_motion; }, nullptr},
             {fixed(T("Rémanence", "Persistence")),
              [this] {
                  int v = settings.persistence;
