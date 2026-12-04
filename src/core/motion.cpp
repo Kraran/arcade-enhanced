@@ -110,6 +110,111 @@ MotionSmoother::Pos MotionSmoother::Track::at(double t) const {
 
 void MotionSmoother::reset() { tracks_ = {}; }
 
+namespace {
+
+// Minimum cost assignment of every row to a distinct column (rows <= cols),
+// Hungarian algorithm. Returns the column of each row.
+std::vector<int> assign(const std::vector<std::vector<double>>& cost) {
+    const int n = int(cost.size()), m = n ? int(cost[0].size()) : 0;
+    const double inf = 1e18;
+    std::vector<double> u(size_t(n) + 1), v(size_t(m) + 1);
+    std::vector<int> p(size_t(m) + 1), way(size_t(m) + 1);
+    for (int i = 1; i <= n; ++i) {
+        p[0] = i;
+        int j0 = 0;
+        std::vector<double> minv(size_t(m) + 1, inf);
+        std::vector<char> used(size_t(m) + 1, 0);
+        do {
+            used[size_t(j0)] = 1;
+            const int i0 = p[size_t(j0)];
+            double delta = inf;
+            int j1 = 0;
+            for (int j = 1; j <= m; ++j) {
+                if (used[size_t(j)]) continue;
+                const double cur = cost[size_t(i0 - 1)][size_t(j - 1)] - u[size_t(i0)] - v[size_t(j)];
+                if (cur < minv[size_t(j)]) {
+                    minv[size_t(j)] = cur;
+                    way[size_t(j)] = j0;
+                }
+                if (minv[size_t(j)] < delta) {
+                    delta = minv[size_t(j)];
+                    j1 = j;
+                }
+            }
+            for (int j = 0; j <= m; ++j) {
+                if (used[size_t(j)]) {
+                    u[size_t(p[size_t(j)])] += delta;
+                    v[size_t(j)] -= delta;
+                } else {
+                    minv[size_t(j)] -= delta;
+                }
+            }
+            j0 = j1;
+        } while (p[size_t(j0)] != 0);
+        do {
+            const int j1 = way[size_t(j0)];
+            p[size_t(j0)] = p[size_t(j1)];
+            j0 = j1;
+        } while (j0);
+    }
+    std::vector<int> col(size_t(n), -1);
+    for (int j = 1; j <= m; ++j)
+        if (p[size_t(j)]) col[size_t(p[size_t(j)] - 1)] = j - 1;
+    return col;
+}
+
+} // namespace
+
+// Every lit pixel of the old pose travels to a lit pixel of the new one, the
+// shortest trips overall. When one pose has more pixels, its extra pixels
+// split from (or merge into) the nearest pixel of the other.
+const std::vector<MotionSmoother::Trip>& MotionSmoother::trips(const Track& t) {
+    const size_t n = size_t(t.w) * size_t(t.h);
+    std::string key(reinterpret_cast<const char*>(t.from_bits.data()), n);
+    key.append(reinterpret_cast<const char*>(t.bits.data()), n);
+    key.push_back(char(t.w));
+    auto it = trips_.find(key);
+    if (it != trips_.end()) return it->second;
+
+    struct P {
+        int x, y;
+    };
+    std::vector<P> a, b;
+    for (int r = 0; r < t.h; ++r)
+        for (int c = 0; c < t.w; ++c) {
+            if (t.from_bits[size_t(r * t.w + c)]) a.push_back({c, r});
+            if (t.bits[size_t(r * t.w + c)]) b.push_back({c, r});
+        }
+    std::vector<Trip> out;
+    if (!a.empty() && !b.empty()) {
+        const bool flip = a.size() > b.size(); // rows must be the smaller set
+        const std::vector<P>& rows = flip ? b : a;
+        const std::vector<P>& cols = flip ? a : b;
+        auto d2 = [](P p, P q) { return double((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y)); };
+        std::vector<std::vector<double>> cost(rows.size(), std::vector<double>(cols.size()));
+        for (size_t i = 0; i < rows.size(); ++i)
+            for (size_t j = 0; j < cols.size(); ++j) cost[i][j] = d2(rows[i], cols[j]);
+        const std::vector<int> col = assign(cost);
+        std::vector<char> taken(cols.size(), 0);
+        auto add = [&](P r, P c) {
+            const P from = flip ? c : r, to = flip ? r : c;
+            out.push_back({int8_t(from.x), int8_t(from.y), int8_t(to.x), int8_t(to.y)});
+        };
+        for (size_t i = 0; i < rows.size(); ++i) {
+            taken[size_t(col[i])] = 1;
+            add(rows[i], cols[size_t(col[i])]);
+        }
+        for (size_t j = 0; j < cols.size(); ++j) {
+            if (taken[j]) continue;
+            size_t best = 0;
+            for (size_t i = 1; i < rows.size(); ++i)
+                if (d2(rows[i], cols[j]) < d2(rows[best], cols[j])) best = i;
+            add(rows[best], cols[j]);
+        }
+    }
+    return trips_.emplace(std::move(key), std::move(out)).first->second;
+}
+
 int MotionSmoother::found() const {
     int n = 0;
     for (const Track& t : tracks_) n += t.seen ? 1 : 0;
@@ -154,6 +259,20 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         // that they never lag far above where the game has them.
         if (f.y != t.y) t.dur = std::min(t.dur, 8.0);
         t.last_move = frame;
+    }
+    // Pose change of an invader: morph over the same time as the glide.
+    if (continuing && jump <= 9 && slot < kInvaders && f.w == t.w && f.h == t.h && f.bits != t.bits) {
+        t.morphing = true;
+        t.from_bits = t.bits;
+        t.m0 = double(frame) - 1.0;
+        int interval = t.last_move && jump == 0 ? int(frame - t.last_move) : int(t.dur);
+        t.mdur = double(std::clamp(interval, min_interval, max_interval));
+        if (jump > 0) {
+            t.m0 = t.t0;
+            t.mdur = t.dur;
+        }
+    } else if (!continuing || jump > 9) {
+        t.morphing = false;
     }
     t.seen = true;
     t.frame = frame;
@@ -275,12 +394,26 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
     // The sprites, at their gliding position, rounded to the fine grid.
     for (const Track& tr : tracks_) {
         if (!tr.seen) continue;
+        // In-between pose of an invader: each pixel part of the way along its
+        // trip, kept on the game's pixel grid so that the pose stays clean
+        // pixel art; the whole sprite still glides on the fine grid.
+        const uint8_t* bits = tr.bits.data();
+        if (morph_ && tr.morphing && tr.mdur > 0.0 && t < tr.m0 + tr.mdur) {
+            const double a = std::clamp((t - tr.m0) / tr.mdur, 0.0, 1.0);
+            mid_.fill(0);
+            for (const Trip& tp : trips(tr)) {
+                const int x = int(std::lround(tp.fx + (tp.tx - tp.fx) * a));
+                const int y = int(std::lround(tp.fy + (tp.ty - tp.fy) * a));
+                mid_[size_t(y * tr.w + x)] = 1;
+            }
+            bits = mid_.data();
+        }
         // One blank pixel around the sprite, so that smoothing rounds its edges
         // as it would in the full picture.
         const int pw = tr.w + 2, ph = tr.h + 2;
         sprite_.assign(size_t(pw) * size_t(ph), 0);
         for (int r = 0; r < tr.h; ++r)
-            for (int c = 0; c < tr.w; ++c) sprite_[size_t((r + 1) * pw + c + 1)] = tr.bits[size_t(r * tr.w + c)];
+            for (int c = 0; c < tr.w; ++c) sprite_[size_t((r + 1) * pw + c + 1)] = bits[size_t(r * tr.w + c)];
         const uint8_t* sp = sprite_.data();
         if (ks > 1) {
             smooth(sp, pw, ph, smooth_level, sprite_smoothed_);
