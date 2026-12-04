@@ -54,7 +54,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | --- | --- |
 | Accueil | Jouer / Continuer, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
 | Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, sons du menu |
-| Options > Affichage | Plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Options > Affichage | Plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume, son actif ou coupé |
 | Options > Contrôles | Une touche et un bouton de manette par action, réassignables, valeurs par défaut |
@@ -113,6 +113,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 - **Lissage des pixels** (Options > Affichage) : les algorithmes Scale2x, Scale3x et Scale4x (Scale2x appliqué deux fois) arrondissent les diagonales des sprites et du texte sans flou. Il se combine avec l'effet CRT.
 - **Rémanence** (Options > Affichage, de 0 à 10) : comme sur un écran à phosphore, un pixel qui s'éteint s'estompe sur quelques images. Les tirs et les déplacements laissent de courtes traînées.
 - **Couleurs** (Options > Affichage, ou F2) : bandes colorées façon calque, noir et blanc, phosphore vert, phosphore ambre, arc-en-ciel vertical ou néon (dégradé cyan vers magenta).
+- **Fond animé** (Options > Affichage) : un champ d'étoiles qui défile doucement, avec ou sans nébuleuse, derrière l'aire de jeu. C'est un décor original : le jeu est ajouté par-dessus, ses pixels noirs laissent voir le fond.
 - Chaque ligne de la mémoire vidéo est lue au moment où le faisceau y passe, comme sur la borne : pas de sprite à moitié redessiné.
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Sans VRR, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.

@@ -14,6 +14,7 @@ struct CrtParams {
     int glow = 4;     // halo
     int curve = 3;    // curved screen
     int vignette = 4; // darker edges
+    bool additive = false; // add the picture over what is already drawn (a background)
 };
 
 class Crt {
