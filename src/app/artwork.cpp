@@ -77,8 +77,11 @@ void Artwork::release() {
         if (t) SDL_DestroyTexture(t);
     textures_.clear();
     failed_.clear();
-    if (sides_) SDL_DestroyTexture(sides_);
-    sides_ = nullptr;
+    for (SDL_Texture** t : {&sides_, &blur1_, &blur2_})
+        if (*t) {
+            SDL_DestroyTexture(*t);
+            *t = nullptr;
+        }
     sides_key_.clear();
 }
 
@@ -234,7 +237,7 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
                    const std::function<void(const SDL_FRect&)>& screen) {
     SDL_FRect drawn{};
     if (!draw_view(r, region, o, &screen, &drawn)) return false;
-    if (o.fill_sides) fill_sides(r, region, o, drawn);
+    if (o.fill_sides > 0) fill_sides(r, region, o, drawn);
     return true;
 }
 
@@ -244,59 +247,106 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
 // artwork; nothing is saved. A gradient darkens them towards the window edge.
 void Artwork::fill_sides(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const SDL_FRect& drawn) {
     const float left = drawn.x - region.x, right = region.x + region.w - (drawn.x + drawn.w);
-    if ((left < 2 && right < 2) || drawn.w < 8 || drawn.h < 8) return;
-    // The texture holds the art exactly as on screen (same coordinates).
+    if ((left < 2 && right < 2) || drawn.w < 32 || drawn.h < 32) return;
+    // The texture holds the art exactly as on screen (same coordinates). It is
+    // only rebuilt when the size, view or collections change.
     const int tw = int(std::ceil(region.x + region.w)), th = int(std::ceil(region.y + region.h));
-    std::string key = o.view + "|" + std::to_string(region.x) + "," + std::to_string(region.y) + "," + std::to_string(tw) + "x" +
-                      std::to_string(th) + "|" + std::to_string(o.zoom) +
-                      "|" + std::to_string(o.margin) + "|" + std::to_string(o.port & 0xFF);
+    std::string key = o.view + "|" + std::to_string(int(std::lround(region.x))) + "," +
+                      std::to_string(int(std::lround(region.y))) + "," + std::to_string(tw) + "x" + std::to_string(th) +
+                      "|" + std::to_string(o.zoom) + "|" + std::to_string(o.margin) + "|" +
+                      std::to_string(o.screen_size) + "|" + std::to_string(o.port & 0xFF);
     for (const auto& h : o.hidden) key += "|" + h;
     if (!sides_ || key != sides_key_) {
-        if (sides_) SDL_DestroyTexture(sides_);
-        sides_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, tw, th);
+        for (SDL_Texture** t : {&sides_, &blur1_, &blur2_})
+            if (*t) {
+                SDL_DestroyTexture(*t);
+                *t = nullptr;
+            }
         sides_key_ = key;
+        sides_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, tw, th);
         if (!sides_) return;
         SDL_Texture* old = SDL_GetRenderTarget(r);
         SDL_SetRenderTarget(r, sides_);
         SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
         SDL_RenderClear(r);
         draw_view(r, region, o, nullptr, nullptr);
-        SDL_SetRenderTarget(r, old);
         SDL_SetTextureBlendMode(sides_, SDL_BLENDMODE_NONE);
         SDL_SetTextureScaleMode(sides_, SDL_SCALEMODE_LINEAR);
+        // Soft copies of the outer edges for the blurred mode: each edge
+        // strip is reduced in two steps to a few texels, then stretched.
+        const float strip = std::floor(drawn.w * 0.12f);
+        const int mid_w = 16, mid_h = std::max(8, int(drawn.h / 4));
+        const int end_w = 4, end_h = std::max(4, int(drawn.h / 24));
+        SDL_Texture* mid = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, mid_w, mid_h);
+        if (mid) {
+            SDL_SetTextureScaleMode(mid, SDL_SCALEMODE_LINEAR);
+            SDL_SetTextureBlendMode(mid, SDL_BLENDMODE_NONE);
+            for (int side = 0; side < 2; ++side) {
+                SDL_Texture*& out = side == 0 ? blur1_ : blur2_;
+                out = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, end_w, end_h);
+                if (!out) continue;
+                SDL_SetTextureScaleMode(out, SDL_SCALEMODE_LINEAR);
+                SDL_SetTextureBlendMode(out, SDL_BLENDMODE_NONE);
+                const float sx = side == 0 ? drawn.x + 1 : drawn.x + drawn.w - strip - 1;
+                const SDL_FRect src{sx, drawn.y + 1, strip, drawn.h - 2};
+                SDL_SetRenderTarget(r, mid);
+                SDL_RenderTexture(r, sides_, &src, nullptr);
+                SDL_SetRenderTarget(r, out);
+                SDL_RenderTexture(r, mid, nullptr, nullptr);
+            }
+            SDL_DestroyTexture(mid);
+        }
+        SDL_SetRenderTarget(r, old);
     }
-    // The strip copied is the outer tenth of the art (the bezel edge).
-    const float strip = std::max(4.0f, std::floor(drawn.w * 0.1f));
-    const float sy = drawn.y;
     SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
     SDL_SetRenderClipRect(r, &clip);
-    auto run = [&](bool to_left, float gap) {
-        const float edge = to_left ? drawn.x : drawn.x + drawn.w;
-        // One texel in from each side, so filtering never picks up the black around the art.
-        const float sx = (to_left ? drawn.x : drawn.x + drawn.w - strip) + 1;
-        const SDL_FRect src{sx, sy + 1, strip - 2, drawn.h - 2};
-        for (int i = 0; float(i) * strip < gap; ++i) {
-            const float done = float(i) * strip;
-            const float x = to_left ? edge - done - strip : edge + done;
-            const SDL_FRect dst{x, drawn.y, strip, drawn.h};
-            // Even steps are mirror images, odd steps the strip as it is.
-            const SDL_FlipMode flip = (i % 2 == 0) ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
-            SDL_RenderTextureRotated(r, sides_, &src, &dst, 0.0, nullptr, flip);
-        }
-        // A smooth shade towards the window edge.
-        const float x0 = to_left ? region.x : edge, x1 = to_left ? edge : region.x + region.w;
-        const float a_in = 0.0f, a_out = 0.55f;
-        const float al = to_left ? a_out : a_in, ar = to_left ? a_in : a_out;
-        const float y0 = drawn.y, y1 = drawn.y + drawn.h;
+    auto shade = [&](float x0, float x1, bool dark_left, float amount) {
+        const float al = dark_left ? amount : 0.0f, ar = dark_left ? 0.0f : amount;
+        const float y0 = region.y, y1 = region.y + region.h;
         SDL_Vertex vx[4] = {{{x0, y0}, {0, 0, 0, al}, {0, 0}},
                             {{x1, y0}, {0, 0, 0, ar}, {0, 0}},
                             {{x1, y1}, {0, 0, 0, ar}, {0, 0}},
                             {{x0, y1}, {0, 0, 0, al}, {0, 0}}};
         const int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         SDL_RenderGeometry(r, nullptr, vx, 4, idx, 6);
     };
-    if (left >= 2) run(true, left);
-    if (right >= 2) run(false, right);
+    if (o.fill_sides == 1 && blur1_ && blur2_) {
+        // Blurred: the colours of the bezel edge, softened and stretched to
+        // the window edge, mirrored so they meet the art without a step.
+        if (left >= 2) {
+            SDL_SetTextureColorModFloat(blur1_, 0.8f, 0.8f, 0.8f);
+            const SDL_FRect dst{region.x, drawn.y, left, drawn.h};
+            SDL_RenderTextureRotated(r, blur1_, nullptr, &dst, 0.0, nullptr, SDL_FLIP_HORIZONTAL);
+            shade(region.x, drawn.x, true, 0.6f);
+        }
+        if (right >= 2) {
+            SDL_SetTextureColorModFloat(blur2_, 0.8f, 0.8f, 0.8f);
+            const SDL_FRect dst{drawn.x + drawn.w, drawn.y, right, drawn.h};
+            SDL_RenderTextureRotated(r, blur2_, nullptr, &dst, 0.0, nullptr, SDL_FLIP_HORIZONTAL);
+            shade(drawn.x + drawn.w, region.x + region.w, false, 0.6f);
+        }
+    } else if (o.fill_sides == 2) {
+        // Mirrored: the outer tenth of the art (the bezel edge), back and forth.
+        const float strip = std::max(4.0f, std::floor(drawn.w * 0.1f));
+        auto run = [&](bool to_left, float gap) {
+            const float edge = to_left ? drawn.x : drawn.x + drawn.w;
+            // One texel in from each side, so filtering never picks up the black around the art.
+            const float sx = (to_left ? drawn.x : drawn.x + drawn.w - strip) + 1;
+            const SDL_FRect src{sx, drawn.y + 1, strip - 2, drawn.h - 2};
+            for (int i = 0; float(i) * strip < gap; ++i) {
+                const float done = float(i) * strip;
+                const float x = to_left ? edge - done - strip : edge + done;
+                const SDL_FRect dst{x, drawn.y, strip, drawn.h};
+                // Even steps are mirror images, odd steps the strip as it is.
+                const SDL_FlipMode flip = (i % 2 == 0) ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+                SDL_RenderTextureRotated(r, sides_, &src, &dst, 0.0, nullptr, flip);
+            }
+            shade(to_left ? region.x : edge, to_left ? edge : region.x + region.w, to_left, 0.55f);
+        };
+        if (left >= 2) run(true, left);
+        if (right >= 2) run(false, right);
+    }
     SDL_SetRenderClipRect(r, nullptr);
 }
 
