@@ -411,7 +411,10 @@ struct App {
     // an "invaders" folder) in the artwork folder next to the program, or in
     // an artwork folder up to three levels above it.
     std::string find_artwork() const {
+        // SDL_GetBasePath() ends with a separator: drop it, or the first
+        // parent_path() would only remove that separator.
         fs::path dir = base_dir;
+        if (!dir.has_filename()) dir = dir.parent_path();
         std::error_code ec;
         for (int up = 0; up < 4 && !dir.empty(); ++up) {
             fs::path a = up == 0 ? artwork_dir : dir / "artwork";
@@ -472,6 +475,10 @@ struct App {
         if (rom_loaded) upload_frame();
         return true;
     }
+
+    // The animated backdrop goes behind the game only without artwork: an
+    // artwork has its own, and the screen stays black like in MAME.
+    bool backdrop_on() const { return settings.background > 0 && !artwork_active(); }
 
     bool artwork_active() const {
         return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
@@ -726,12 +733,17 @@ struct App {
         }
         const int tw = W * k, th = H * k;
         pixels.resize(size_t(tw) * size_t(th));
-        for (int y = 0; y < th; ++y)
-            for (int x = 0; x < tw; ++x) {
-                size_t i = size_t(y) * size_t(tw) + size_t(x);
-                uint32_t on = colour_map[size_t(y / k) * W + size_t(x / k)];
-                pixels[i] = src[i] ? on : 0x000000;
+        for (int y = 0; y < th; ++y) {
+            const uint32_t* colours = colour_map.data() + size_t(y / k) * W;
+            const uint8_t* in = src + size_t(y) * size_t(tw);
+            uint32_t* out = pixels.data() + size_t(y) * size_t(tw);
+            if (k == 1) {
+                for (int x = 0; x < tw; ++x) out[x] = in[x] ? colours[x] : 0;
+            } else {
+                for (int x = 0, cx = 0; cx < W; ++cx)
+                    for (int j = 0; j < k; ++j, ++x) out[x] = in[x] ? colours[cx] : 0;
             }
+        }
         ae::apply_persistence(pixels.data(), pixels.size(), settings.persistence, trail);
         SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
     }
@@ -1492,7 +1504,6 @@ struct App {
             layout.game = s;
             shown = s;
             ui.fill(s, ae::Color{0, 0, 0, 255});
-            if (settings.background > 0) draw_background(s);
             draw_game_texture();
         });
         bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
@@ -1514,11 +1525,11 @@ struct App {
             p.glow = settings.crt_glow;
             p.curve = settings.crt_curve;
             p.vignette = settings.crt_vignette;
-            p.additive = settings.background > 0;
+            p.additive = backdrop_on();
             crt.draw(renderer, texture, W, H, g, p);
             return;
         }
-        const SDL_BlendMode over = settings.background > 0 ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
+        const SDL_BlendMode over = backdrop_on() ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
         SDL_SetTextureBlendMode(texture, over);
         const int tw = W * texture_factor, th = H * texture_factor;
         float scale = g.w / float(tw);
