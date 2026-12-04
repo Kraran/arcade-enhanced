@@ -32,6 +32,7 @@ struct Settings {
     bool artwork = true;         // MAME artwork around the game, when one is found
     std::string artwork_view;    // view of the .lay file (empty: the first one)
     bool artwork_zoom = true;    // true: fit the screen area, false: the whole view
+    int artwork_margin = 3;      // with the screen framing: 0..10, 2 % of the screen per step and side
     std::string artwork_hidden;  // collections not drawn, separated by '|'
     bool crt = false;            // CRT look on or off
     int crt_scanlines = 5;       // each CRT effect: 0 (off) to 10

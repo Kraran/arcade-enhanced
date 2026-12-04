@@ -91,6 +91,10 @@ uint32_t band_color(int x, int y) {
 }
 
 constexpr int kPaletteCount = 6;
+// Not in the menu: white with a green ground line, used under an artwork's
+// colour overlay (the overlays leave most of that line white).
+constexpr int kPaletteUnderOverlay = 100;
+constexpr int kGroundLine = 239; // row of the line under the player's base
 
 uint32_t rgb(float r, float g, float b) {
     auto c = [](float v) { return uint32_t(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -110,6 +114,7 @@ uint32_t palette_color(int palette, int x, int y) {
     const float t = float(y) / float(H - 1);
     switch (palette) {
     case 1: return 0xFFFFFF;
+    case kPaletteUnderOverlay: return y == kGroundLine ? 0x30FF50 : 0xFFFFFF;
     case 2: return 0x40FF70; // green phosphor
     case 3: return 0xFFB43C; // amber phosphor
     case 4: return hue_color(0.83f - 0.83f * t); // rainbow, magenta at the top to red at the bottom
@@ -496,7 +501,7 @@ struct App {
         for (const auto& it : artwork.view(settings.artwork_view)->items)
             if (it.blend == ae::layout::Blend::Multiply &&
                 std::find(hidden.begin(), hidden.end(), it.collection) == hidden.end())
-                return 1;
+                return kPaletteUnderOverlay;
         return 0;
     }
 
@@ -1123,6 +1128,10 @@ struct App {
              [this] { return std::string(settings.artwork_zoom ? T("Écran", "Screen") : T("Vue entière", "Whole view")); },
              nullptr, [this](int) { settings.artwork_zoom = !settings.artwork_zoom; },
              [this] { return artwork_active(); }, nullptr},
+            {fixed(T("Marge autour de l'écran", "Margin around the screen")),
+             [this] { return std::to_string(settings.artwork_margin * 2) + " %"; }, nullptr,
+             [this](int dir) { settings.artwork_margin = std::clamp(settings.artwork_margin + dir, 0, 10); },
+             [this] { return artwork_active() && settings.artwork_zoom; }, nullptr},
         };
         if (const ae::layout::View* view = artwork.view(settings.artwork_view)) {
             for (const std::string& c : view->collections)
@@ -1502,6 +1511,7 @@ struct App {
         o.view = settings.artwork_view;
         o.hidden = split_list(settings.artwork_hidden);
         o.zoom = settings.artwork_zoom;
+        o.margin = float(settings.artwork_margin) * 0.02f;
         o.port = dip_port();
         SDL_FRect shown = saved;
         artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {

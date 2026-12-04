@@ -133,6 +133,10 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
     };
     // View units to pixels: the whole visible view, or the screen area.
     layout::Rect src = o.zoom ? v->screen : layout::extent(*v, o.hidden);
+    if (o.zoom && o.margin > 0.0f) {
+        const float m = std::max(src.w, src.h) * o.margin;
+        src = {src.x - m, src.y - m, src.w + 2 * m, src.h + 2 * m};
+    }
     if (src.w <= 0 || src.h <= 0) return false;
     const float k = std::min(region.w / src.w, region.h / src.h);
     const float ox = region.x + (region.w - src.w * k) / 2 - src.x * k;
