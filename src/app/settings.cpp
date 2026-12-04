@@ -63,6 +63,7 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("artwork_view")) artwork_view = *v;
     if (auto v = get("artwork_zoom")) artwork_zoom = to_bool(*v);
     if (auto v = get("artwork_hidden")) artwork_hidden = *v;
+    if (auto v = get("artwork_margin")) artwork_margin = std::clamp(std::atoi(v->c_str()), 0, 10);
     if (auto v = get("crt")) crt = std::atoi(v->c_str()) > 0 || *v == "true";
     auto level = [&](const char* k, int& out) {
         if (auto v = get(k)) out = std::clamp(std::atoi(v->c_str()), 0, 10);
@@ -111,6 +112,7 @@ bool Settings::save(const std::string& path) const {
     f << "artwork_view=" << artwork_view << "\n";
     f << "artwork_zoom=" << artwork_zoom << "\n";
     f << "artwork_hidden=" << artwork_hidden << "\n";
+    f << "artwork_margin=" << artwork_margin << "\n";
     f << "crt=" << crt << "\n";
     f << "crt_scanlines=" << crt_scanlines << "\n";
     f << "crt_mask=" << crt_mask << "\n";

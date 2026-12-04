@@ -27,6 +27,7 @@ public:
         std::string view;
         std::vector<std::string> hidden; // collections not drawn
         bool zoom = true;                // fit the screen area, art around it
+        float margin = 0.0f;             // with zoom: space kept around the screen, per side (0.06 = 6 %)
         uint32_t port = 0;               // drives element states (inputtag)
     };
     // Draws the view into `region`. `screen` draws the game into a rectangle.
