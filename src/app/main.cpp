@@ -61,8 +61,8 @@ CmdLine parse_cmdline(int argc, char** argv) {
             return a.compare(0, n, key) == 0 ? a.c_str() + n : nullptr;
         };
         if (const char* v = value("--sync=")) o.exact_sync = std::string(v) == "exact";
-        else if (const char* v = value("--frame-delay=")) o.frame_delay_ms = std::clamp(std::atoi(v), 0, 12);
-        else if (const char* v = value("--volume=")) o.volume = std::clamp(std::atoi(v), 0, 100);
+        else if (const char* d = value("--frame-delay=")) o.frame_delay_ms = std::clamp(std::atoi(d), 0, 12);
+        else if (const char* vol = value("--volume=")) o.volume = std::clamp(std::atoi(vol), 0, 100);
         else if (a == "--mono") o.mono = true;
         else if (a == "--fullscreen") o.fullscreen = true;
         else if (a == "--no-vsync") o.vsync = false;
@@ -1288,18 +1288,18 @@ struct App {
 
     void draw_confirm(float x, float y, float w) {
         const ae::Theme& th = ui.th();
-        float pad = ui.px(24);
-        float qh = ui.paragraph(ae::Font::Body, -10000, -10000, w - 2 * pad, confirm->question, th.text);
+        float inset = ui.px(24);
+        float qh = ui.paragraph(ae::Font::Body, -10000, -10000, w - 2 * inset, confirm->question, th.text);
         float bh = ui.px(56);
-        float h = pad + qh + ui.px(20) + bh + pad;
+        float h = inset + qh + ui.px(20) + bh + inset;
         SDL_FRect box{x, y, w, h};
         ui.fill(box, ae::Color{th.panel.r, th.panel.g, th.panel.b, 250});
         ui.outline(box, th.accent, std::max(1.0f, ui.px(2)));
-        ui.paragraph(ae::Font::Body, x + pad, y + pad, w - 2 * pad, confirm->question, th.text);
-        float bw = (w - 2 * pad - ui.px(16)) / 2, by = y + pad + qh + ui.px(20);
+        ui.paragraph(ae::Font::Body, x + inset, y + inset, w - 2 * inset, confirm->question, th.text);
+        float bw = (w - 2 * inset - ui.px(16)) / 2, by = y + inset + qh + ui.px(20);
         const double t = seconds();
         for (int i = 0; i < 2; ++i) {
-            SDL_FRect r{x + pad + float(i) * (bw + ui.px(16)), by, bw, bh};
+            SDL_FRect r{x + inset + float(i) * (bw + ui.px(16)), by, bw, bh};
             ae::Ui::ButtonState st;
             st.focused = confirm->choice == i;
             st.hovered = hover_item == (i == 0 ? kHitConfirmYes : kHitConfirmNo);
@@ -1311,12 +1311,12 @@ struct App {
     void draw_toast(float x, float y_bottom, float w) {
         if (SDL_GetTicksNS() >= osd_until) return;
         const ae::Theme& th = ui.th();
-        float pad = ui.px(14);
-        float th_ = ui.paragraph(ae::Font::Small, -10000, -10000, w - 2 * pad, osd, th.text);
-        SDL_FRect r{x, y_bottom - th_ - 2 * pad, w, th_ + 2 * pad};
-        ui.fill(r, ae::Color{0, 0, 0, 200});
+        float inset = ui.px(14);
+        float th_ = ui.paragraph(ae::Font::Small, -10000, -10000, w - 2 * inset, osd, th.text);
+        SDL_FRect r{x, y_bottom - th_ - 2 * inset, w, th_ + 2 * inset};
+        ui.fill(r, ae::Color{th.panel.r, th.panel.g, th.panel.b, 250});
         ui.outline(r, th.accent, std::max(1.0f, ui.px(1.5f)));
-        ui.paragraph(ae::Font::Small, x + pad, r.y + pad, w - 2 * pad, osd, th.text);
+        ui.paragraph(ae::Font::Small, x + inset, r.y + inset, w - 2 * inset, osd, th.text);
     }
 
     void draw_panel() {
@@ -1328,16 +1328,16 @@ struct App {
         }
         if (overlay) ui.fill({0, 0, layout.w, layout.h}, ae::Color{0, 0, 0, 120});
         ui.panel_box(P);
-        const float pad = ui.px(34);
-        const float x = P.x + pad, w = P.w - 2 * pad;
-        float y = P.y + pad;
+        const float inset = ui.px(34);
+        const float x = P.x + inset, w = P.w - 2 * inset;
+        float y = P.y + inset;
         const double t = seconds();
         ui.logo(x, y, w, t);
         y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(24);
         y += draw_info(x, y, w) + ui.px(26);
 
         const float hint_h = ui.px(58);
-        const float hint_y = P.y + P.h - pad - hint_h + ui.px(14);
+        const float hint_y = P.y + P.h - inset - hint_h + ui.px(14);
         const float bottom = hint_y - ui.px(14);
         if (in_menu) draw_menu_page(x, y, w, bottom);
         else draw_controls_help(x, y, w, bottom);
