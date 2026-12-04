@@ -1,0 +1,89 @@
+// Smooth motion: the 1978 game moves its sprites in coarse steps (an invader
+// moves 2 pixels once every 55 frames or so, the shots and the saucer every
+// third frame). This module finds the moving sprites in each frame, takes them
+// out of the picture and draws them back at a position that glides between
+// their steps, on a finer grid than the game's pixels.
+//
+// Sprites are found by matching the picture against the bitmaps the game is
+// drawing (read from the user's ROM at run time), near the positions the game
+// keeps in its RAM. Anything that does not match exactly is left untouched,
+// so the game itself always stays exact: only the picture changes.
+#pragma once
+
+#include "machine.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class MotionSmoother {
+public:
+    static constexpr int kW = Machine::kScreenWidth;
+    static constexpr int kH = Machine::kScreenHeight;
+
+    // Tracked objects: 55 invaders, 3 invader shots, the saucer, the player
+    // and the player's shot.
+    static constexpr int kInvaders = 55;
+    static constexpr int kSlots = kInvaders + 6;
+    static constexpr int kMaxW = 24, kMaxH = 8;
+
+    void reset();
+
+    // Call after every emulated frame, with the picture from render_mono().
+    void update(const Machine& m, const uint8_t* image);
+
+    // Picture shown at display time `t`, counted in emulated frames:
+    // frame_count() shows the latest frame, frame_count() - 1 + a shows a
+    // point between the last two (a in 0..1). `out` gets a picture
+    // canvas_factor(level) times larger than the game, one byte per pixel,
+    // with the pixel smoothing `smooth_level` applied (see scale.h).
+    void compose(const uint8_t* image, double t, int smooth_level, std::vector<uint8_t>& out);
+
+    // Size of the composed picture: at least 3 to 4 sub-steps per game pixel.
+    static int canvas_factor(int smooth_level);
+
+    // Number of sprites found in the last frame (for tests and statistics).
+    int found() const;
+
+    struct Pos {
+        double x, y;
+    };
+    // Where slot `i` is drawn at time t (top-left corner, game pixels), and
+    // where the game has it. For tests.
+    bool seen(int i) const { return tracks_[size_t(i)].seen; }
+    Pos shown_at(int i, double t) const { return tracks_[size_t(i)].at(t); }
+    Pos true_pos(int i) const {
+        return {double(tracks_[size_t(i)].x), double(tracks_[size_t(i)].y)};
+    }
+
+    // A sprite found in the picture: top-left corner (y down) and bitmap.
+    struct Found {
+        bool ok = false;
+        int x = 0, y = 0, w = 0, h = 0;
+        std::array<uint8_t, kMaxW * kMaxH> bits{};
+    };
+
+private:
+    struct Track {
+        bool seen = false;
+        uint64_t frame = 0; // last frame where it was found
+        int x = 0, y = 0, w = 0, h = 0;
+        std::array<uint8_t, kMaxW * kMaxH> bits{};
+        // Glide from (fx, fy) at time t0 to (tx, ty) at t0 + dur.
+        double fx = 0, fy = 0, tx = 0, ty = 0, t0 = 0, dur = 1;
+        uint64_t last_move = 0;
+
+        Pos at(double t) const;
+    };
+
+    std::array<Track, kSlots> tracks_{};
+    std::vector<uint8_t> background_, smoothed_, sprite_, sprite_smoothed_;
+
+    // Glides last the time between the object's last two steps, within
+    // [min_interval, max_interval]; first_interval for its first step.
+    void track(int slot, const Found& f, uint64_t frame, int first_interval, int min_interval, int max_interval);
+};
+
+} // namespace ae

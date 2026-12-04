@@ -17,6 +17,7 @@ struct Settings {
     bool exact_sync = false;     // false: lock to the display
     int frame_delay_ms = 0;      // 0..12
     bool show_stats = false;
+    std::string renderer = "auto"; // SDL render driver: auto, opengl, direct3d11, direct3d12, vulkan
     int volume = 70;             // 0..100
     bool muted = false;
     int lives = 3;               // 3..6
@@ -27,6 +28,7 @@ struct Settings {
     bool ui_sounds = true;       // menu beeps
     bool integer_scale = false;  // false: largest size, sharp scaling
     int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x
+    bool smooth_motion = true;   // invaders, shots and saucer glide between their steps
     int persistence = 0;         // phosphor afterglow: 0 (off) to 10
     bool artwork = true;         // MAME artwork around the game, when one is found
     std::string artwork_view;    // view of the .lay file (empty: the first one)

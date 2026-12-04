@@ -10,6 +10,7 @@
 
 #include "core/layout.h"
 #include "core/machine.h"
+#include "core/motion.h"
 #include "core/rom.h"
 #include "core/persistence.h"
 #include "core/scale.h"
@@ -293,6 +294,33 @@ void test_layout() {
     check(!ae::layout::parse("<html/>", bad, err), "a non-layout file is refused");
 }
 
+void test_motion_synthetic() {
+    std::printf("smooth motion, no sprite\n");
+    check(ae::MotionSmoother::canvas_factor(0) == 4 && ae::MotionSmoother::canvas_factor(1) == 4 &&
+              ae::MotionSmoother::canvas_factor(2) == 3 && ae::MotionSmoother::canvas_factor(3) == 4,
+          "canvas factor gives 3 to 4 steps per pixel");
+    // A machine running HLT: no game in RAM, so nothing is tracked and the
+    // picture is only enlarged.
+    ae::Machine m;
+    m.load_rom(std::vector<uint8_t>(0x2000, 0x76));
+    m.run_frame();
+    std::vector<uint8_t> img(size_t(ae::MotionSmoother::kW) * ae::MotionSmoother::kH, 0);
+    for (size_t i = 0; i < img.size(); i += 7) img[i] = 1;
+    ae::MotionSmoother ms;
+    ms.update(m, img.data());
+    check(ms.found() == 0, "nothing found without the game");
+    std::vector<uint8_t> out;
+    ms.compose(img.data(), 1.0, 0, out);
+    bool same = out.size() == img.size() * 16;
+    for (int y = 0; same && y < ae::MotionSmoother::kH * 4; ++y)
+        for (int x = 0; x < ae::MotionSmoother::kW * 4; ++x)
+            if (out[size_t(y) * ae::MotionSmoother::kW * 4 + size_t(x)] != img[size_t(y / 4) * ae::MotionSmoother::kW + size_t(x / 4)]) {
+                same = false;
+                break;
+            }
+    check(same, "an empty scene is only enlarged");
+}
+
 // ------------------------------------------------------------ with the ROM
 
 void scripted(uint64_t frame, ae::Inputs& in) {
@@ -371,6 +399,70 @@ void test_rom(const std::string& path) {
     check(g.peek(0x21FF) == h.peek(0x21FF) + 2, "the lives switch adds ships");
 }
 
+// The scripted game, watched by the motion smoother.
+void test_motion_rom(const std::string& path) {
+    std::printf("smooth motion (%s)\n", path.c_str());
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    ae::Machine m;
+    m.load_rom(r.program);
+    ae::MotionSmoother ms;
+    constexpr int kW = ae::MotionSmoother::kW, kH = ae::MotionSmoother::kH;
+    std::array<uint8_t, size_t(kW) * kH> img{};
+    std::vector<uint8_t> out, mid;
+    int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
+    double worst_step = 0.0, worst_lag = 0.0;
+    std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
+    std::vector<bool> had(ae::MotionSmoother::kSlots, false);
+    for (uint64_t f = 1; f <= 9000; ++f) {
+        scripted(f, m.inputs);
+        m.run_frame();
+        m.render_mono(img);
+        ms.update(m, img.data());
+        if (f < 400) continue;
+        ++frames;
+        const double t = double(m.frame_count());
+        for (int i = 0; i < ae::MotionSmoother::kSlots; ++i) {
+            const bool s = ms.seen(i);
+            if (s && i < ae::MotionSmoother::kInvaders) ++invaders_seen;
+            if (s && i >= ae::MotionSmoother::kInvaders && i < ae::MotionSmoother::kInvaders + 3) ++shots_seen;
+            if (s && i == ae::MotionSmoother::kInvaders + 3) ++saucer_seen;
+            if (!s) {
+                had[size_t(i)] = false;
+                continue;
+            }
+            const auto p = ms.shown_at(i, t), q = ms.true_pos(i);
+            worst_lag = std::max(worst_lag, std::hypot(p.x - q.x, p.y - q.y));
+            // Invaders and saucer, sideways (the step down is 8 pixels in 8 frames).
+            if (had[size_t(i)] && i < ae::MotionSmoother::kInvaders + 4)
+                worst_step = std::max(worst_step, std::fabs(p.x - last[size_t(i)].x));
+            last[size_t(i)] = p;
+            had[size_t(i)] = true;
+        }
+        // Once every glide has ended, the picture is the game's, enlarged.
+        if (f % 7 == 0) {
+            ms.compose(img.data(), 1e12, 0, out);
+            for (int y = 0; y < kH * 4; ++y)
+                for (int x = 0; x < kW * 4; ++x)
+                    mismatches += out[size_t(y) * kW * 4 + size_t(x)] != img[size_t(y / 4) * kW + size_t(x / 4)];
+            ms.compose(img.data(), t, 2, mid); // Scale3x, mid glide: must not crash, right size
+            check(mid.size() == size_t(kW) * kH * 9, "smoothed canvas size");
+        }
+    }
+    std::printf("  per frame: %.1f invaders, %.2f invader shots, %.2f saucer; worst sideways step %.2f px, "
+                "worst lag %.2f px\n",
+                double(invaders_seen) / frames, double(shots_seen) / frames, double(saucer_seen) / frames,
+                worst_step, worst_lag);
+    check(invaders_seen > frames * 20, "the invaders are found");
+    check(shots_seen > frames / 4, "the invader shots are found");
+    check(saucer_seen > 0, "the saucer is found");
+    check(mismatches == 0, "glides end exactly where the game draws");
+    // The game moves them 2 pixels at once; the saucer catching up on a
+    // late step may glide a little faster than a pixel per frame.
+    check(worst_step < 1.5, "invaders and saucer glide instead of jumping");
+    check(worst_lag <= 8.01, "the picture never lags more than one step behind the game");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -382,7 +474,11 @@ int main(int argc, char** argv) {
     test_smoothing();
     test_persistence();
     test_layout();
-    if (argc > 1) test_rom(argv[1]);
+    test_motion_synthetic();
+    if (argc > 1) {
+        test_rom(argv[1]);
+        test_motion_rom(argv[1]);
+    }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

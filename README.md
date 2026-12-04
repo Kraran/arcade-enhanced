@@ -106,22 +106,26 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 | `--mono` | Noir et blanc au lieu des bandes de couleur |
 | `--fullscreen` | Démarre en plein écran |
 | `--no-vsync` | Désactive le vsync (minuterie) |
+| `--motion=on` ou `off` | Active ou coupe les mouvements fluides |
+| `--perf-log` | Écrit chaque seconde le temps passé par image dans chaque étape (émulation, image, rendu, attente du vsync) |
 | `--shot=FICHIER` | Enregistre une capture PNG de la fenêtre puis quitte (tests), après 45 s ou `--shot-after=SECONDES` |
 
 ## Affichage et timing
 
 - Mise à l'échelle nette : le jeu est agrandi au multiple entier supérieur sans lissage, puis réduit à la taille du cadre. Les pixels restent nets et réguliers à toutes les tailles. L'option « Pixels entiers » garde un multiple entier exact.
 - **Lissage des pixels** (Options > Affichage) : les algorithmes Scale2x, Scale3x et Scale4x (Scale2x appliqué deux fois) arrondissent les diagonales des sprites et du texte sans flou. Il se combine avec l'effet CRT.
+- **Mouvements fluides** (Options > Affichage, actif par défaut) : sur la borne, les envahisseurs avancent de 2 pixels d'un coup, un par image, si bien que chacun ne bouge qu'une fois toutes les 55 images environ ; les tirs ennemis tombent de 4 pixels toutes les 3 images et la soucoupe avance de 2 pixels toutes les 3 images. Avec cette option, ces sprites glissent en continu entre deux pas, sur une grille 4 fois plus fine que les pixels du jeu. Le programme les retrouve dans l'image en comparant avec les dessins du jeu (lus dans ta ROM au lancement), près des positions que le jeu garde en mémoire, les retire de l'image et les redessine à leur position glissée. Le jeu lui-même n'est pas modifié : collisions, score et rythme restent ceux de la borne. Un sprite affiché a au plus un pas de retard sur sa vraie position (2 pixels sur le côté, la descente de 8 pixels se fait en 8 images), et l'image redevient exactement celle du jeu à la fin de chaque glissement. Ce qui n'est pas reconnu avec certitude (sprite en partie caché, explosion) reste tel quel. Sur un écran qui n'est pas un multiple de 59,54 Hz (75, 144, 165 Hz), chaque rafraîchissement est dessiné et l'image est placée entre les deux dernières images émulées, canon et tir du joueur compris : le mouvement reste régulier sans VRR.
 - **Rémanence** (Options > Affichage, de 0 à 10) : comme sur un écran à phosphore, un pixel qui s'éteint s'estompe sur quelques images. Les tirs et les déplacements laissent de courtes traînées.
 - **Couleurs** (Options > Affichage, ou F2) : bandes colorées façon calque, noir et blanc, phosphore vert, phosphore ambre, arc-en-ciel vertical ou néon (dégradé cyan vers magenta).
 - **Artwork façon MAME** (Options > Affichage > Artwork) : si tu as un artwork MAME pour ce jeu (le fichier `invaders.zip` avec son `.lay` et ses images), mets-le dans le dossier `artwork` à côté du programme, ou glisse-le sur la fenêtre. Il est aussi trouvé dans un dossier `artwork` jusqu'à trois niveaux au-dessus. La page Artwork choisit la vue du fichier `.lay`, le cadrage (sur l'écran avec le décor autour et un peu de cadre en haut et en bas, réglable, ou la vue entière), la taille du jeu dans l'ouverture du cadre (88 % par défaut, le jeu reste centré dans la partie visible de l'écran) et affiche ou masque chaque collection (calque, fond, cadre, panneau de commande). Comme dans MAME, les éléments sont dessinés dans l'ordre du fichier, avec les modes de mélange normal, additif et multiplicatif. Avec un artwork, le fond animé du menu disparaît : c'est le cadre qui sert de fond. Sur un écran plus large que l'artwork (ultra wide), l'option « Prolonger sur les côtés » complète les côtés : en mode Flou (par défaut), les couleurs du bord du cadre, adoucies et étirées jusqu'au bord de l'écran ; en mode Miroir, le bord du cadre reflété plusieurs fois. Dans les deux cas, c'est assombri vers l'extérieur. C'est calculé à l'affichage depuis ton artwork, rien n'est enregistré. Les cartes qui dépendent des DIP switches (vie bonus, nombre de vies) suivent les réglages de la borne. Quand l'artwork a son propre calque de couleur, les bandes de couleur du programme sont remplacées par du blanc pour ne pas colorer deux fois, sauf la ligne du sol, qui reste entièrement verte. Non pris en charge : `param`, `repeat`, disques, textes, LED et rotations de 90°.
 - Chaque ligne de la mémoire vidéo est lue au moment où le faisceau y passe, comme sur la borne : pas de sprite à moitié redessiné.
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
-- **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Sans VRR, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
+- **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Avec les mouvements fluides, chaque rafraîchissement est dessiné et placé entre deux images du jeu. Sans eux, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
 - **Mode exact (F4 ou `--sync=exact`)** : minuterie à 59,54 Hz et une présentation par image. Parfait avec G-Sync / FreeSync, une image doublée toutes les 2,2 s sur un écran fixe à 60 Hz.
 - **Effet CRT** (F8 pour l'activer, réglages dans Options > Affichage > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
 - Les entrées sont lues juste avant chaque image émulée. Le frame delay (F5) rapproche ce moment du vsync suivant ; s'il provoque des saccades, reviens à 0.
 - Le choix de la synchro est rappelé dans la console au lancement, et F1 l'affiche en jeu.
+- **Infos à l'écran** (F1) : en plus de la synchro, le temps moyen par image passé à émuler, à préparer l'image, à dessiner et à attendre le vsync, le nombre d'images affichées par seconde, celles qui ont raté un rafraîchissement et le plus grand écart entre deux images. Quand le jeu tourne à moins de 59 images/s, c'est là qu'on voit quelle étape coûte trop.
 
 ## Son
 
@@ -141,7 +145,7 @@ produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans d
 
 ## Tests
 
-`ae_regress` vérifie la machine sans aucune donnée protégée (registre à décalage, interruptions, mémoire vidéo, sauvegardes d'état, synthèse sonore). Avec ta ROM, il joue aussi une partie automatique et contrôle le déterminisme, le score, les crédits, la relecture d'une sauvegarde d'état, la restauration du record et le réglage des vies :
+`ae_regress` vérifie la machine sans aucune donnée protégée (registre à décalage, interruptions, mémoire vidéo, sauvegardes d'état, synthèse sonore). Avec ta ROM, il joue aussi une partie automatique et contrôle le déterminisme, le score, les crédits, la relecture d'une sauvegarde d'état, la restauration du record et le réglage des vies. Il vérifie aussi les mouvements fluides sur 9 000 images : les sprites sont retrouvés, ils glissent sans sauter, n'ont jamais plus d'un pas de retard et l'image redevient celle du jeu au bout de chaque glissement :
 
 ```
 ae_regress                     # sans ROM, ~1 s
@@ -170,7 +174,7 @@ Pour des captures du menu avec les glyphes de manette sans manette branchée : v
 ## Arborescence
 
 ```
-src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1, lecture des fichiers .lay
+src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1, lecture des fichiers .lay, mouvements fluides
 src/app/    application SDL3 (fenêtre, panneau et menus, thèmes et glyphes, réglages, clavier, souris, manette avec vibration, rendu, audio, synchro)
 assets/     polices du menu (SIL OFL 1.1, licences dans assets/fonts)
 tools/      exécution sans fenêtre, intégration des polices à la compilation
