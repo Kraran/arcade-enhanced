@@ -479,6 +479,10 @@ struct App {
     // The animated backdrop goes behind the game only without artwork: an
     // artwork has its own, and the screen stays black like in MAME.
     bool backdrop_on() const { return settings.background > 0 && !artwork_active(); }
+    // True while the game is drawn into an artwork screen: like MAME, the
+    // screen is added to what the layout drew before it.
+    bool artwork_screen = false;
+    bool game_added() const { return backdrop_on() || artwork_screen; }
 
     bool artwork_active() const {
         return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
@@ -1503,8 +1507,9 @@ struct App {
         artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {
             layout.game = s;
             shown = s;
-            ui.fill(s, ae::Color{0, 0, 0, 255});
+            artwork_screen = true;
             draw_game_texture();
+            artwork_screen = false;
         });
         bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
         if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
@@ -1525,11 +1530,11 @@ struct App {
             p.glow = settings.crt_glow;
             p.curve = settings.crt_curve;
             p.vignette = settings.crt_vignette;
-            p.additive = backdrop_on();
+            p.additive = game_added();
             crt.draw(renderer, texture, W, H, g, p);
             return;
         }
-        const SDL_BlendMode over = backdrop_on() ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
+        const SDL_BlendMode over = game_added() ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
         SDL_SetTextureBlendMode(texture, over);
         const int tw = W * texture_factor, th = H * texture_factor;
         float scale = g.w / float(tw);
