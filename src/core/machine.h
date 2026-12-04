@@ -64,7 +64,8 @@ public:
     uint8_t peek(uint16_t addr) const { return mem_[addr & 0x3FFF]; }
     const uint8_t* vram() const { return &mem_[0x2400]; }
 
-    // Converts VRAM to an upright 224x256 image, one byte per pixel (0 or 1).
+    // Converts the last displayed frame (VRAM as the beam saw it, row by row)
+    // to an upright 224x256 image, one byte per pixel (0 or 1).
     void render_mono(std::array<uint8_t, kScreenWidth * kScreenHeight>& out) const;
 
     uint64_t frame_count() const { return frames_; }
@@ -78,6 +79,7 @@ private:
     uint8_t sound3_ = 0, sound5_ = 0;
     uint64_t frames_ = 0;
     int64_t cycle_debt_ = 0;
+    std::array<uint8_t, 0x1C00> display_{}; // VRAM rows latched as the beam scanned them
     uint8_t pending_irq_ = 0; // RST opcode held on the bus until accepted
 
     uint8_t read(uint16_t addr) const;

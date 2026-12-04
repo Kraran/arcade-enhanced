@@ -27,6 +27,7 @@ void Machine::reset() {
     frames_ = 0;
     cycle_debt_ = 0;
     pending_irq_ = 0;
+    display_.fill(0);
 }
 
 uint8_t Machine::read(uint16_t addr) const {
@@ -86,13 +87,21 @@ void Machine::run_until(int64_t target, int64_t& frame_cycle) {
 }
 
 void Machine::run_frame() {
-    // Cycles spent past the end of the previous frame are counted here.
-    int64_t frame_cycle = cycle_debt_;
-    run_until(int64_t(kMidScreenLine) * kCyclesPerLine, frame_cycle);
-    pending_irq_ = 0xCF; // RST 1: beam at mid screen
-    run_until(int64_t(kVblankLine) * kCyclesPerLine, frame_cycle);
-    pending_irq_ = 0xD7; // RST 2: start of vertical blank
-    run_until(int64_t(kCyclesPerFrame), frame_cycle);
+    // The video hardware reads VRAM while the beam scans: raster line L shows
+    // the 32 bytes of row L as they are at that moment. The game relies on
+    // this (it redraws the top half after RST 1 and the bottom half after
+    // RST 2), so we latch each row when the beam reaches it instead of taking
+    // a snapshot at the end of the frame, which would catch half-drawn sprites.
+    int64_t frame_cycle = cycle_debt_; // cycles spent past the end of the previous frame
+    for (int line = 0; line < kTotalLines; ++line) {
+        if (line == kMidScreenLine) pending_irq_ = 0xCF; // RST 1: beam at mid screen
+        if (line == kVblankLine) pending_irq_ = 0xD7;    // RST 2: start of vertical blank
+        if (line < kScreenWidth) {
+            const uint8_t* row = &mem_[0x2400 + line * 32];
+            std::copy(row, row + 32, display_.begin() + line * 32);
+        }
+        run_until(int64_t(line + 1) * kCyclesPerLine, frame_cycle);
+    }
     cycle_debt_ = frame_cycle - kCyclesPerFrame;
     ++frames_;
 }
@@ -100,7 +109,7 @@ void Machine::run_frame() {
 void Machine::render_mono(std::array<uint8_t, kScreenWidth * kScreenHeight>& out) const {
     // VRAM holds 224 columns of 256 pixels (32 bytes), bit 0 at the bottom of
     // the upright screen. The monitor is rotated 90 degrees counter-clockwise.
-    const uint8_t* v = vram();
+    const uint8_t* v = display_.data();
     for (int x = 0; x < kScreenWidth; ++x) {
         const uint8_t* col = v + x * 32;
         for (int byte = 0; byte < 32; ++byte) {
