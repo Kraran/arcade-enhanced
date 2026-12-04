@@ -77,6 +77,9 @@ void Artwork::release() {
         if (t) SDL_DestroyTexture(t);
     textures_.clear();
     failed_.clear();
+    if (sides_) SDL_DestroyTexture(sides_);
+    sides_ = nullptr;
+    sides_key_.clear();
 }
 
 layout::Rect Artwork::opening(const layout::View& v, const Options& o) {
@@ -229,6 +232,76 @@ SDL_Texture* Artwork::texture(SDL_Renderer* r, const layout::Component& c) {
 
 bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
                    const std::function<void(const SDL_FRect&)>& screen) {
+    SDL_FRect drawn{};
+    if (!draw_view(r, region, o, &screen, &drawn)) return false;
+    if (o.fill_sides) fill_sides(r, region, o, drawn);
+    return true;
+}
+
+// Empty space left and right of the art is filled with its outer edges,
+// mirrored back and forth, so a wide
+// window shows a continuous cabinet. Done on the fly from the user's own
+// artwork; nothing is saved. A gradient darkens them towards the window edge.
+void Artwork::fill_sides(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const SDL_FRect& drawn) {
+    const float left = drawn.x - region.x, right = region.x + region.w - (drawn.x + drawn.w);
+    if ((left < 2 && right < 2) || drawn.w < 8 || drawn.h < 8) return;
+    // The texture holds the art exactly as on screen (same coordinates).
+    const int tw = int(std::ceil(region.x + region.w)), th = int(std::ceil(region.y + region.h));
+    std::string key = o.view + "|" + std::to_string(region.x) + "," + std::to_string(region.y) + "," + std::to_string(tw) + "x" +
+                      std::to_string(th) + "|" + std::to_string(o.zoom) +
+                      "|" + std::to_string(o.margin) + "|" + std::to_string(o.port & 0xFF);
+    for (const auto& h : o.hidden) key += "|" + h;
+    if (!sides_ || key != sides_key_) {
+        if (sides_) SDL_DestroyTexture(sides_);
+        sides_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, tw, th);
+        sides_key_ = key;
+        if (!sides_) return;
+        SDL_Texture* old = SDL_GetRenderTarget(r);
+        SDL_SetRenderTarget(r, sides_);
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+        SDL_RenderClear(r);
+        draw_view(r, region, o, nullptr, nullptr);
+        SDL_SetRenderTarget(r, old);
+        SDL_SetTextureBlendMode(sides_, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(sides_, SDL_SCALEMODE_LINEAR);
+    }
+    // The strip copied is the outer tenth of the art (the bezel edge).
+    const float strip = std::max(4.0f, std::floor(drawn.w * 0.1f));
+    const float sy = drawn.y;
+    SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
+    SDL_SetRenderClipRect(r, &clip);
+    auto run = [&](bool to_left, float gap) {
+        const float edge = to_left ? drawn.x : drawn.x + drawn.w;
+        // One texel in from each side, so filtering never picks up the black around the art.
+        const float sx = (to_left ? drawn.x : drawn.x + drawn.w - strip) + 1;
+        const SDL_FRect src{sx, sy + 1, strip - 2, drawn.h - 2};
+        for (int i = 0; float(i) * strip < gap; ++i) {
+            const float done = float(i) * strip;
+            const float x = to_left ? edge - done - strip : edge + done;
+            const SDL_FRect dst{x, drawn.y, strip, drawn.h};
+            // Even steps are mirror images, odd steps the strip as it is.
+            const SDL_FlipMode flip = (i % 2 == 0) ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+            SDL_RenderTextureRotated(r, sides_, &src, &dst, 0.0, nullptr, flip);
+        }
+        // A smooth shade towards the window edge.
+        const float x0 = to_left ? region.x : edge, x1 = to_left ? edge : region.x + region.w;
+        const float a_in = 0.0f, a_out = 0.55f;
+        const float al = to_left ? a_out : a_in, ar = to_left ? a_in : a_out;
+        const float y0 = drawn.y, y1 = drawn.y + drawn.h;
+        SDL_Vertex vx[4] = {{{x0, y0}, {0, 0, 0, al}, {0, 0}},
+                            {{x1, y0}, {0, 0, 0, ar}, {0, 0}},
+                            {{x1, y1}, {0, 0, 0, ar}, {0, 0}},
+                            {{x0, y1}, {0, 0, 0, al}, {0, 0}}};
+        const int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r, nullptr, vx, 4, idx, 6);
+    };
+    if (left >= 2) run(true, left);
+    if (right >= 2) run(false, right);
+    SDL_SetRenderClipRect(r, nullptr);
+}
+
+bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
+                        const std::function<void(const SDL_FRect&)>* screen, SDL_FRect* drawn) {
     const layout::View* v = lay_.view(o.view);
     if (!v) return false;
     auto hidden = [&](const layout::Item& it) {
@@ -241,7 +314,11 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
     const layout::Rect game{open.x + open.w * (1 - sz) / 2, open.y + open.h * (1 - sz) / 2, open.w * sz,
                             open.h * sz};
     // View units to pixels: the whole visible view, or the screen opening.
-    const layout::Rect src = o.zoom ? open : layout::extent(*v, o.hidden);
+    layout::Rect src = o.zoom ? open : layout::extent(*v, o.hidden);
+    if (o.zoom && o.margin > 0.0f) {
+        const float m = src.h * o.margin;
+        src = {src.x, src.y - m, src.w, src.h + 2 * m};
+    }
     if (src.w <= 0 || src.h <= 0) return false;
     const float k = std::min(region.w / src.w, region.h / src.h);
     const float ox = region.x + (region.w - src.w * k) / 2 - src.x * k;
@@ -251,12 +328,19 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
     };
     // Elements laid exactly over the screen (colour overlays) follow the game.
     auto place = [&](const layout::Rect& b) { return same_rect(b, v->screen) ? game : b; };
+    if (drawn) {
+        // Where the art actually is on screen, within the region.
+        const SDL_FRect all = map(layout::extent(*v, o.hidden));
+        const float x0 = std::max(all.x, region.x), x1 = std::min(all.x + all.w, region.x + region.w);
+        const float y0 = std::max(all.y, region.y), y1 = std::min(all.y + all.h, region.y + region.h);
+        *drawn = {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+    }
     SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
     SDL_SetRenderClipRect(r, &clip);
     for (const auto& it : v->items) {
         if (hidden(it)) continue;
         if (it.screen) {
-            screen(map(game));
+            if (screen) (*screen)(map(game));
             SDL_SetRenderClipRect(r, &clip); // the game drawing may change it
             continue;
         }

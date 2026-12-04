@@ -32,6 +32,8 @@ struct Settings {
     std::string artwork_view;    // view of the .lay file (empty: the first one)
     bool artwork_zoom = true;    // true: fit the screen area, false: the whole view
     int artwork_screen_size = 88; // game size inside the artwork screen opening, 60..100 %
+    int artwork_margin = 6;       // screen framing: art shown above and below the opening, 0..20 % per side
+    bool artwork_fill_sides = true; // mirror the art's edges into empty space at the sides
     std::string artwork_hidden;  // collections not drawn, separated by '|'
     bool crt = false;            // CRT look on or off
     int crt_scanlines = 5;       // each CRT effect: 0 (off) to 10

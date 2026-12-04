@@ -1122,6 +1122,14 @@ struct App {
                  settings.artwork_screen_size = std::clamp(settings.artwork_screen_size + 2 * dir, 60, 100);
              },
              [this] { return artwork_active(); }, nullptr},
+            {fixed(T("Cadre en haut et en bas", "Frame above and below")),
+             [this] { return std::to_string(settings.artwork_margin) + " %"; }, nullptr,
+             [this](int dir) { settings.artwork_margin = std::clamp(settings.artwork_margin + dir, 0, 20); },
+             [this] { return artwork_active() && settings.artwork_zoom; }, nullptr},
+            {fixed(T("Prolonger sur les côtés", "Extend at the sides")),
+             [this] { return std::string(settings.artwork_fill_sides ? T("Oui", "Yes") : T("Non", "No")); }, nullptr,
+             [this](int) { settings.artwork_fill_sides = !settings.artwork_fill_sides; },
+             [this] { return artwork_active(); }, nullptr},
         };
         if (const ae::layout::View* view = artwork.view(settings.artwork_view)) {
             for (const std::string& c : view->collections)
@@ -1429,6 +1437,8 @@ struct App {
         o.hidden = split_list(settings.artwork_hidden);
         o.zoom = settings.artwork_zoom;
         o.screen_size = float(settings.artwork_screen_size) / 100.0f;
+        o.margin = float(settings.artwork_margin) / 100.0f;
+        o.fill_sides = settings.artwork_fill_sides;
         o.port = dip_port();
         SDL_FRect shown = saved;
         artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {
