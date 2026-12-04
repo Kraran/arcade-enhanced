@@ -27,7 +27,7 @@ public:
         std::string view;
         std::vector<std::string> hidden; // collections not drawn
         bool zoom = true;                // fit the screen area, art around it
-        float margin = 0.0f;             // with zoom: space kept around the screen, per side (0.06 = 6 %)
+        float screen_size = 1.0f;        // game size within the visible screen opening (0.88 = 88 %)
         uint32_t port = 0;               // drives element states (inputtag)
     };
     // Draws the view into `region`. `screen` draws the game into a rectangle.
@@ -39,11 +39,15 @@ public:
 
 private:
     SDL_Texture* texture(SDL_Renderer* r, const layout::Component& c);
+    SDL_Surface* surface(const layout::Component& c); // RGBA, alphafile applied; caller frees
+    // The part of the view's screen not hidden by the opaque art drawn over it.
+    layout::Rect opening(const layout::View& v, const Options& o);
 
     ArtworkFiles files_;
     layout::Layout lay_;
     std::map<std::string, SDL_Texture*> textures_; // key: file|alphafile
     std::map<std::string, bool> failed_;
+    std::map<std::string, layout::Rect> openings_; // key: view, state, hidden collections
 };
 
 } // namespace ae

@@ -26,6 +26,26 @@ SDL_BlendMode blend_of(layout::Blend b) {
     }
 }
 
+// Where a part of an element lands, in view units.
+layout::Rect part_rect(const layout::Item& it, const layout::Element& e, const layout::Component& part) {
+    const layout::Rect& ex = e.extent;
+    if (!part.has_bounds || ex.w <= 0 || ex.h <= 0) return it.bounds;
+    float fx = (part.bounds.x - ex.x) / ex.w, fy = (part.bounds.y - ex.y) / ex.h;
+    const float fw = part.bounds.w / ex.w, fh = part.bounds.h / ex.h;
+    if (it.flip) {
+        fx = 1 - fx - fw;
+        fy = 1 - fy - fh;
+    }
+    const layout::Rect& b = it.bounds;
+    return {b.x + fx * b.w, b.y + fy * b.h, fw * b.w, fh * b.h};
+}
+
+bool same_rect(const layout::Rect& a, const layout::Rect& b) {
+    const float eps = std::max(a.w, a.h) * 0.002f;
+    return std::fabs(a.x - b.x) <= eps && std::fabs(a.y - b.y) <= eps && std::fabs(a.w - b.w) <= eps &&
+           std::fabs(a.h - b.h) <= eps;
+}
+
 } // namespace
 
 bool Artwork::open(const std::string& path, std::string& error) {
@@ -59,22 +79,93 @@ void Artwork::release() {
     failed_.clear();
 }
 
+layout::Rect Artwork::opening(const layout::View& v, const Options& o) {
+    std::string key = v.name + "#" + std::to_string(o.port & 0xFF);
+    for (const auto& h : o.hidden) key += "|" + h;
+    if (auto it = openings_.find(key); it != openings_.end()) return it->second;
+    const layout::Rect scr = v.screen;
+    layout::Rect result = scr;
+    if (scr.w <= 0 || scr.h <= 0) return result;
+
+    // Coverage of a grid over the screen by the opaque images drawn after it.
+    const int n = 160;
+    std::vector<uint8_t> covered(size_t(n) * n, 0);
+    bool after = false;
+    for (const auto& it : v.items) {
+        if (it.screen) {
+            after = true;
+            continue;
+        }
+        if (!after || it.blend != layout::Blend::Alpha || it.color.a < 0.5f) continue;
+        if (!it.collection.empty() && std::find(o.hidden.begin(), o.hidden.end(), it.collection) != o.hidden.end())
+            continue;
+        const layout::Element* e = lay_.element(it.element);
+        if (!e) continue;
+        const int state = layout::item_state(it, *e, o.port);
+        for (const auto& part : e->parts) {
+            if (part.state >= 0 && part.state != state) continue;
+            if (part.kind == layout::Component::Box) continue;
+            const layout::Rect pr = part_rect(it, *e, part);
+            if (pr.x >= scr.right() || pr.right() <= scr.x || pr.y >= scr.bottom() || pr.bottom() <= scr.y) continue;
+            SDL_Surface* sf = surface(part);
+            if (!sf) continue;
+            for (int gy = 0; gy < n; ++gy)
+                for (int gx = 0; gx < n; ++gx) {
+                    const float px = scr.x + (float(gx) + 0.5f) * scr.w / float(n);
+                    const float py = scr.y + (float(gy) + 0.5f) * scr.h / float(n);
+                    float u = (px - pr.x) / pr.w, w = (py - pr.y) / pr.h;
+                    if (u < 0 || u >= 1 || w < 0 || w >= 1) continue;
+                    if (it.flip) {
+                        u = 1 - u;
+                        w = 1 - w;
+                    }
+                    const int ix = std::min(sf->w - 1, int(u * float(sf->w)));
+                    const int iy = std::min(sf->h - 1, int(w * float(sf->h)));
+                    const uint8_t a =
+                        static_cast<const uint8_t*>(sf->pixels)[size_t(iy) * size_t(sf->pitch) + size_t(ix) * 4 + 3];
+                    if (a >= 128) covered[size_t(gy) * n + size_t(gx)] = 1;
+                }
+            SDL_DestroySurface(sf);
+        }
+    }
+    // Trim the rows, then the columns, that are mostly hidden.
+    auto row_hidden = [&](int y, int x0, int x1) {
+        int c = 0;
+        for (int x = x0; x < x1; ++x) c += covered[size_t(y) * n + size_t(x)];
+        return c * 2 > x1 - x0;
+    };
+    auto col_hidden = [&](int x, int y0, int y1) {
+        int c = 0;
+        for (int y = y0; y < y1; ++y) c += covered[size_t(y) * n + size_t(x)];
+        return c * 2 > y1 - y0;
+    };
+    int top = 0, bottom = n, left = 0, right = n;
+    while (top < bottom && row_hidden(top, 0, n)) ++top;
+    while (bottom > top && row_hidden(bottom - 1, 0, n)) --bottom;
+    while (left < right && col_hidden(left, top, bottom)) ++left;
+    while (right > left && col_hidden(right - 1, top, bottom)) --right;
+    if (bottom - top >= n / 4 && right - left >= n / 4) {
+        const float cw = scr.w / float(n), ch = scr.h / float(n);
+        result = {scr.x + float(left) * cw, scr.y + float(top) * ch, float(right - left) * cw,
+                  float(bottom - top) * ch};
+    }
+    openings_[key] = result;
+    return result;
+}
+
 void Artwork::close() {
     release();
+    openings_.clear();
     lay_ = {};
     files_ = {};
 }
 
-SDL_Texture* Artwork::texture(SDL_Renderer* r, const layout::Component& c) {
-    const std::string key = c.file + "|" + c.alphafile;
-    if (auto it = textures_.find(key); it != textures_.end()) return it->second;
-    if (failed_.count(key)) return nullptr;
+SDL_Surface* Artwork::surface(const layout::Component& c) {
     std::vector<uint8_t> data;
     files_.read(c.file, data);
     SDL_Surface* s = decode_png(data);
     if (!s) {
         SDL_Log("artwork: cannot read %s", c.file.c_str());
-        failed_[key] = true;
         return nullptr;
     }
     if (!c.alphafile.empty()) {
@@ -98,6 +189,18 @@ SDL_Texture* Artwork::texture(SDL_Renderer* r, const layout::Component& c) {
             }
             SDL_DestroySurface(m);
         }
+    }
+    return s;
+}
+
+SDL_Texture* Artwork::texture(SDL_Renderer* r, const layout::Component& c) {
+    const std::string key = c.file + "|" + c.alphafile;
+    if (auto it = textures_.find(key); it != textures_.end()) return it->second;
+    if (failed_.count(key)) return nullptr;
+    SDL_Surface* s = surface(c);
+    if (!s) {
+        failed_[key] = true;
+        return nullptr;
     }
     // Large scans are reduced to what the GPU accepts (and to 4096 pixels).
     int max = int(SDL_GetNumberProperty(SDL_GetRendererProperties(r), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 4096));
@@ -131,12 +234,14 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
     auto hidden = [&](const layout::Item& it) {
         return !it.collection.empty() && std::find(o.hidden.begin(), o.hidden.end(), it.collection) != o.hidden.end();
     };
-    // View units to pixels: the whole visible view, or the screen area.
-    layout::Rect src = o.zoom ? v->screen : layout::extent(*v, o.hidden);
-    if (o.zoom && o.margin > 0.0f) {
-        const float m = std::max(src.w, src.h) * o.margin;
-        src = {src.x - m, src.y - m, src.w + 2 * m, src.h + 2 * m};
-    }
+    // The game goes into the visible part of the screen (what the bezel
+    // leaves open), centred and reduced to o.screen_size of it.
+    const layout::Rect open = opening(*v, o);
+    const float sz = std::clamp(o.screen_size, 0.3f, 1.0f);
+    const layout::Rect game{open.x + open.w * (1 - sz) / 2, open.y + open.h * (1 - sz) / 2, open.w * sz,
+                            open.h * sz};
+    // View units to pixels: the whole visible view, or the screen opening.
+    const layout::Rect src = o.zoom ? open : layout::extent(*v, o.hidden);
     if (src.w <= 0 || src.h <= 0) return false;
     const float k = std::min(region.w / src.w, region.h / src.h);
     const float ox = region.x + (region.w - src.w * k) / 2 - src.x * k;
@@ -144,32 +249,25 @@ bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
     auto map = [&](const layout::Rect& b) {
         return SDL_FRect{std::round(ox + b.x * k), std::round(oy + b.y * k), std::round(b.w * k), std::round(b.h * k)};
     };
+    // Elements laid exactly over the screen (colour overlays) follow the game.
+    auto place = [&](const layout::Rect& b) { return same_rect(b, v->screen) ? game : b; };
     SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
     SDL_SetRenderClipRect(r, &clip);
     for (const auto& it : v->items) {
         if (hidden(it)) continue;
-        const SDL_FRect dst = map(it.bounds);
         if (it.screen) {
-            screen(dst);
+            screen(map(game));
             SDL_SetRenderClipRect(r, &clip); // the game drawing may change it
             continue;
         }
         const layout::Element* e = lay_.element(it.element);
         if (!e) continue;
         const int state = layout::item_state(it, *e, o.port);
-        const layout::Rect& ex = e->extent;
+        layout::Item placed = it;
+        placed.bounds = place(it.bounds);
         for (const auto& part : e->parts) {
             if (part.state >= 0 && part.state != state) continue;
-            SDL_FRect pd = dst;
-            if (part.has_bounds && ex.w > 0 && ex.h > 0) {
-                float fx = (part.bounds.x - ex.x) / ex.w, fy = (part.bounds.y - ex.y) / ex.h;
-                float fw = part.bounds.w / ex.w, fh = part.bounds.h / ex.h;
-                if (it.flip) {
-                    fx = 1 - fx - fw;
-                    fy = 1 - fy - fh;
-                }
-                pd = {dst.x + fx * dst.w, dst.y + fy * dst.h, fw * dst.w, fh * dst.h};
-            }
+            const SDL_FRect pd = map(part_rect(placed, *e, part));
             const float cr = part.color.r * it.color.r, cg = part.color.g * it.color.g, cb = part.color.b * it.color.b,
                         ca = part.color.a * it.color.a;
             if (ca <= 0.0f && it.blend != layout::Blend::Multiply) continue;

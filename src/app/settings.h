@@ -28,11 +28,10 @@ struct Settings {
     bool integer_scale = false;  // false: largest size, sharp scaling
     int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x
     int persistence = 0;         // phosphor afterglow: 0 (off) to 10
-    int background = 0;          // behind the game: 0 black, 1 stars, 2 stars and nebula
     bool artwork = true;         // MAME artwork around the game, when one is found
     std::string artwork_view;    // view of the .lay file (empty: the first one)
     bool artwork_zoom = true;    // true: fit the screen area, false: the whole view
-    int artwork_margin = 3;      // with the screen framing: 0..10, 2 % of the screen per step and side
+    int artwork_screen_size = 88; // game size inside the artwork screen opening, 60..100 %
     std::string artwork_hidden;  // collections not drawn, separated by '|'
     bool crt = false;            // CRT look on or off
     int crt_scanlines = 5;       // each CRT effect: 0 (off) to 10
