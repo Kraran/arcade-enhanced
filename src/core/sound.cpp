@@ -23,6 +23,7 @@ void advance(double& phase, double freq, double sr) {
 // Lengths of the one-shot effects, in seconds.
 constexpr double kLength[] = {0.32, 1.30, 0.28, 0.90, 0.13, 0.13, 0.13, 0.13, 1.00};
 // Fleet march: four low notes, descending.
+constexpr float kOutLowPass = 0.33f; // one-pole coefficient at 48 kHz, ~3 kHz cutoff
 constexpr double kFleetHz[4] = {98.0, 87.3, 77.8, 73.4};
 
 } // namespace
@@ -34,6 +35,7 @@ void SoundSynth::reset() {
     for (auto& v : voices_) v = Voice{};
     ufo_phase_ = ufo_lfo_ = ufo_level_ = 0.0;
     hp_x_ = hp_y_ = 0.0f;
+    out_lp_ = 0.0f;
     amp_ = 0.0f;
 }
 
@@ -75,29 +77,29 @@ float SoundSynth::voice_sample(Voice& v) {
     double s = 0.0;
     switch (v.kind) {
     case Shot: {
-        double f = 250.0 + 1150.0 * std::exp(-t * 12.0);
+        double f = 110.0 + 450.0 * std::exp(-t * 12.0);
         advance(v.phase, f, sr_);
-        v.lp += 0.35f * (noise() - v.lp);
-        s = (0.30 * square(v.phase) + 0.45 * v.lp) * std::exp(-t * 9.0);
+        v.lp += 0.12f * (noise() - v.lp);
+        s = (0.25 * square(v.phase) + 0.70 * v.lp) * std::exp(-t * 9.0);
         break;
     }
     case PlayerDeath: {
-        float a = float(0.04 + 0.40 * std::exp(-t * 2.0));
+        float a = float(0.02 + 0.18 * std::exp(-t * 2.0));
         v.lp += a * (noise() - v.lp);
-        advance(v.phase, 55.0 * (1.0 + 0.1 * std::sin(kTwoPi * 7.0 * t)), sr_);
-        s = (1.4 * v.lp + 0.18 * square(v.phase)) * std::exp(-t * 2.2);
+        advance(v.phase, 45.0 * (1.0 + 0.1 * std::sin(kTwoPi * 7.0 * t)), sr_);
+        s = (2.0 * v.lp + 0.18 * square(v.phase)) * std::exp(-t * 2.2);
         break;
     }
     case InvaderDeath: {
-        double f = 120.0 + 1000.0 * std::exp(-t * 18.0);
+        double f = 60.0 + 420.0 * std::exp(-t * 18.0);
         advance(v.phase, f, sr_);
-        v.lp += 0.30f * (noise() - v.lp);
-        s = (0.35 * square(v.phase) + 0.40 * v.lp) * std::exp(-t * 12.0);
+        v.lp += 0.10f * (noise() - v.lp);
+        s = (0.35 * square(v.phase) + 0.60 * v.lp) * std::exp(-t * 12.0);
         break;
     }
     case ExtraLife: {
         double tb = std::fmod(t, 0.30);
-        advance(v.phase, 1050.0, sr_);
+        advance(v.phase, 520.0, sr_);
         s = tb < 0.18 ? 0.40 * std::sin(kTwoPi * v.phase) * std::exp(-tb * 10.0) : 0.0;
         break;
     }
@@ -109,7 +111,7 @@ float SoundSynth::voice_sample(Voice& v) {
         break;
     }
     case UfoHit: {
-        double f = (900.0 + 400.0 * std::sin(kTwoPi * 12.0 * t)) * (1.0 - 0.3 * t);
+        double f = (420.0 + 180.0 * std::sin(kTwoPi * 12.0 * t)) * (1.0 - 0.3 * t);
         advance(v.phase, f, sr_);
         s = 0.35 * tri(v.phase) * std::exp(-t * 2.5);
         break;
@@ -140,7 +142,7 @@ void SoundSynth::render_frame(const std::vector<SoundEvent>& events, int cycles_
         ufo_level_ += (ufo_target - ufo_level_) * (1.0 - std::exp(-1.0 / (0.01 * sr_)));
         if (ufo_level_ > 1e-4) {
             advance(ufo_lfo_, 6.0, sr_);
-            advance(ufo_phase_, 420.0 + 340.0 * (0.5 + 0.5 * tri(ufo_lfo_)), sr_);
+            advance(ufo_phase_, 190.0 + 150.0 * (0.5 + 0.5 * tri(ufo_lfo_)), sr_);
             mix += 0.28 * tri(ufo_phase_) * ufo_level_;
         }
 
@@ -148,7 +150,9 @@ void SoundSynth::render_frame(const std::vector<SoundEvent>& events, int cycles_
         float amp_target = (port3_ & 0x20) ? 1.0f : 0.0f;
         amp_ += (amp_target - amp_) * 0.002f;
 
-        float x = float(mix) * amp_;
+        // Output low-pass (about 3 kHz): softens the square waves' harmonics.
+        out_lp_ += kOutLowPass * (float(mix) - out_lp_);
+        float x = out_lp_ * amp_;
         // DC blocker, then soft clip.
         float y = x - hp_x_ + 0.995f * hp_y_;
         hp_x_ = x;

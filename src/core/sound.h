@@ -45,6 +45,7 @@ private:
     uint32_t noise_ = 0x12345678u;
     float hp_x_ = 0.0f, hp_y_ = 0.0f; // DC blocker
     float amp_ = 0.0f;                // smoothed amplifier enable
+    float out_lp_ = 0.0f;             // output low-pass state
 
     void apply_event(const SoundEvent& e);
     void trigger(int kind);
