@@ -8,6 +8,7 @@
 // played by a script and checked for determinism, score, credits, high score
 // restore and save state round trips.
 
+#include "core/layout.h"
 #include "core/machine.h"
 #include "core/rom.h"
 #include "core/persistence.h"
@@ -221,6 +222,77 @@ void test_persistence() {
     check(a[0] == 0, "level 0 leaves no trail");
 }
 
+void test_layout() {
+    std::printf("artwork layout\n");
+    // A small layout written for this test, shaped like MAME ones.
+    const char* lay = R"(<?xml version="1.0"?>
+<!-- test -->
+<mamelayout version="2">
+  <element name="frame"><image file="Frame.png" alphafile="mask.png"/></element>
+  <element name="stars"><image file="stars.png"/></element>
+  <element name="bonus" defstate="0">
+    <image file="b1000.png" state="1"/><image file="b1500.png" state="0"/>
+  </element>
+  <element name="tint">
+    <rect><bounds left="0" top="0" right="100" bottom="200"/><color red="1" green="1" blue="1"/></rect>
+    <rect><bounds left="0" top="20" right="100" bottom="40"/><color red="1" green="0.125" blue="0.125"/></rect>
+  </element>
+  <group name="sky">
+    <element ref="stars"><bounds x="0" y="0" width="200" height="100"/></element>
+    <element ref="stars"><bounds x="50" y="50" width="150" height="100"/></element>
+  </group>
+  <view name="Cabinet">
+    <screen index="0"><bounds x="100" y="100" width="300" height="400"/></screen>
+    <collection name="Overlay">
+      <element ref="tint" blend="multiply"><bounds x="100" y="100" width="300" height="400"/></element>
+    </collection>
+    <collection name="Backdrop">
+      <group ref="sky" blend="add"><bounds x="0" y="0" width="400" height="300"/><color alpha="0.3"/></group>
+    </collection>
+    <collection name="Panel" visible="no">
+      <element ref="frame"><bounds left="0" top="600" right="500" bottom="700"/></element>
+    </collection>
+    <element ref="bonus" inputtag="IN2" inputmask="0x08" inputraw="1"><bounds x="10" y="10" width="5" height="5"/>
+      <orientation rotate="180"/></element>
+    <element ref="missing"><bounds x="0" y="0" width="1" height="1"/></element>
+  </view>
+  <view name="No screen"><element ref="frame"/></view>
+</mamelayout>)";
+    ae::layout::Layout l;
+    std::string err;
+    bool ok = ae::layout::parse(lay, l, err);
+    check(ok, "the layout parses");
+    if (!ok) {
+        std::printf("  %s\n", err.c_str());
+        return;
+    }
+    check(l.views.size() == 1, "views without a screen are dropped");
+    const ae::layout::View& v = l.views[0];
+    check(v.name == "Cabinet" && v.has_screen && v.screen.w == 300, "screen bounds");
+    check(v.items.size() == 6, "items flattened, unknown element skipped");
+    check(v.items[1].blend == ae::layout::Blend::Multiply && v.items[1].collection == "Overlay", "multiply overlay");
+    const ae::layout::Item& s2 = v.items[3];
+    check(s2.blend == ae::layout::Blend::Add && std::fabs(s2.color.a - 0.3f) < 1e-4f, "group blend and alpha");
+    check(std::fabs(s2.bounds.x - 100) < 1e-3f && std::fabs(s2.bounds.y - 100) < 1e-3f &&
+              std::fabs(s2.bounds.w - 300) < 1e-3f,
+          "group items rescaled");
+    check(v.hidden_by_default.size() == 1 && v.hidden_by_default[0] == "Panel", "hidden collection");
+    check(std::fabs(v.items[4].bounds.h - 100) < 1e-3f, "left/top/right/bottom bounds");
+    const ae::layout::Item& bonus = v.items[5];
+    check(bonus.flip, "180 degree orientation");
+    const ae::layout::Element* be = l.element("bonus");
+    check(be && ae::layout::item_state(bonus, *be, 0x08) == 1 && ae::layout::item_state(bonus, *be, 0x03) == 0,
+          "element state from the input port");
+    const ae::layout::Element* tint = l.element("tint");
+    check(tint && tint->parts.size() == 2 && tint->extent.h == 200, "rect element extent");
+    check(l.element("frame")->parts[0].alphafile == "mask.png", "alphafile");
+    ae::layout::Rect all = ae::layout::extent(v, {}), shown = ae::layout::extent(v, v.hidden_by_default);
+    check(all.bottom() == 700 && shown.bottom() == 500, "extent follows the visible collections");
+    ae::layout::Layout bad;
+    check(!ae::layout::parse("<mamelayout><view>", bad, err), "a broken layout is refused");
+    check(!ae::layout::parse("<html/>", bad, err), "a non-layout file is refused");
+}
+
 // ------------------------------------------------------------ with the ROM
 
 void scripted(uint64_t frame, ae::Inputs& in) {
@@ -309,6 +381,7 @@ int main(int argc, char** argv) {
     test_sound();
     test_smoothing();
     test_persistence();
+    test_layout();
     if (argc > 1) test_rom(argv[1]);
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);

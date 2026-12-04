@@ -1,0 +1,12 @@
+Mets ici un artwork MAME pour ce jeu : le fichier « invaders.zip » qui
+contient un fichier .lay et ses images (ou un dossier « invaders »).
+Il s'affiche autour du jeu : fond, cadre de la borne, calque de couleur.
+Réglages dans Options > Affichage > Artwork.
+
+Put a MAME artwork for this game here: the "invaders.zip" file holding a
+.lay file and its images (or an "invaders" folder). It is drawn around the
+game: backdrop, cabinet bezel, colour overlay. Settings in
+Options > Display > Artwork.
+
+Aucun artwork n'est fourni : il doit provenir de ta propre copie.
+No artwork is included: it must come from your own copy.
