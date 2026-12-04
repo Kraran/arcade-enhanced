@@ -1,0 +1,14 @@
+# Builds
+build*/
+out/
+.vs/
+*.user
+
+# Never commit ROMs, samples or captures of the original game
+*.zip
+*.rom
+*.bin
+*.[a-h]1
+*.ppm
+*.wav
+captures/
