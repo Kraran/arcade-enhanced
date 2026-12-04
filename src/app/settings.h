@@ -17,6 +17,7 @@ struct Settings {
     bool exact_sync = false;     // false: lock to the display
     int frame_delay_ms = 0;      // 0..12
     bool show_stats = false;
+    std::string renderer = "auto"; // SDL render driver: auto, opengl, direct3d11, direct3d12, vulkan
     int volume = 70;             // 0..100
     bool muted = false;
     int lives = 3;               // 3..6

@@ -393,6 +393,7 @@ struct App {
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
     Perf perf;
+    std::string renderer_name;
     std::string osd;
     uint64_t osd_until = 0;
     uint64_t stat_t0 = 0;
@@ -1114,6 +1115,24 @@ struct App {
             {fixed("Frame delay"), [this] { return std::to_string(settings.frame_delay_ms) + " ms"; }, nullptr,
              [this](int dir) { settings.frame_delay_ms = std::clamp(settings.frame_delay_ms + 2 * dir, 0, 12); },
              [this] { return pacer.locked; }, nullptr},
+            {fixed(T("Moteur de rendu", "Renderer")),
+             [this] {
+                 const std::string& r = settings.renderer;
+                 std::string name = r == "opengl" ? "OpenGL" : r == "direct3d11" ? "Direct3D 11"
+                                    : r == "direct3d12" ? "Direct3D 12" : r == "vulkan" ? "Vulkan"
+                                    : T("Auto", "Auto");
+                 return name + " (" + renderer_name + ")";
+             },
+             nullptr,
+             [this](int dir) {
+                 static const char* const kDrivers[] = {"auto", "opengl", "direct3d11", "direct3d12", "vulkan"};
+                 int i = 0;
+                 for (int j = 0; j < 5; ++j)
+                     if (settings.renderer == kDrivers[j]) i = j;
+                 settings.renderer = kDrivers[(i + (dir < 0 ? 4 : 1)) % 5];
+                 notify(T("Pris en compte au prochain lancement", "Applies at the next launch"));
+             },
+             nullptr, nullptr},
             {fixed(T("Infos à l'écran", "On-screen info")), [this] { return on_off(settings.show_stats); }, nullptr,
              [this](int) { settings.show_stats = !settings.show_stats; }, nullptr, nullptr},
             back_item(),
@@ -1580,8 +1599,8 @@ struct App {
     void draw_stats() {
         const ae::Theme& th = ui.th();
         char lines[5][112];
-        SDL_snprintf(lines[0], sizeof lines[0], "%.2f Hz %s", double(pacer.refresh),
-                     pacer.locked ? T("calé écran", "locked") : T("minuterie", "timer"));
+        SDL_snprintf(lines[0], sizeof lines[0], "%.2f Hz %s, %s", double(pacer.refresh),
+                     pacer.locked ? T("calé écran", "locked") : T("minuterie", "timer"), renderer_name.c_str());
         SDL_snprintf(lines[1], sizeof lines[1], T("jeu %.2f/s, audio %d ms", "game %.2f/s, audio %d ms"),
                      measured_fps, audio.queued_samples() * 1000 / kAudioRate);
         SDL_snprintf(lines[2], sizeof lines[2], T("délai %d ms, volume %d", "delay %d ms, volume %d"),
@@ -2204,12 +2223,25 @@ int main(int argc, char** argv) {
             win_h = win_w * 9 / 16;
         }
     }
-    if (!SDL_CreateWindowAndRenderer("Arcade Enhanced", win_w, win_h,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY,
-                                     &app.window, &app.renderer)) {
-        std::fprintf(stderr, "window: %s\n", SDL_GetError());
-        return 1;
+    // Render driver. "auto" means OpenGL on Windows: on an Intel UHD 630 the
+    // Direct3D drivers skip about 15 refreshes a second at 60 Hz, OpenGL none.
+    // The SDL_RENDER_DRIVER environment variable still wins.
+    std::string driver = app.settings.renderer;
+#ifdef _WIN32
+    if (driver == "auto") driver = "opengl";
+#endif
+    if (driver != "auto" && !SDL_getenv("SDL_RENDER_DRIVER")) SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver.c_str());
+    const SDL_WindowFlags win_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (!SDL_CreateWindowAndRenderer("Arcade Enhanced", win_w, win_h, win_flags, &app.window, &app.renderer)) {
+        SDL_Log("renderer %s: %s, trying the default one", driver.c_str(), SDL_GetError());
+        SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
+        if (!SDL_CreateWindowAndRenderer("Arcade Enhanced", win_w, win_h, win_flags, &app.window, &app.renderer)) {
+            std::fprintf(stderr, "window: %s\n", SDL_GetError());
+            return 1;
+        }
     }
+    if (const char* name = SDL_GetRendererName(app.renderer)) app.renderer_name = name;
+    SDL_Log("renderer: %s", app.renderer_name.c_str());
     SDL_SetWindowMinimumSize(app.window, 640, 400);
     app.ensure_game_texture(ae::smooth_factor(app.settings.smoothing), ae::smooth_factor(app.settings.smoothing) > 1);
     app.load_artwork(app.find_artwork());
