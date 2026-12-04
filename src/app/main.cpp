@@ -84,6 +84,34 @@ uint32_t band_color(int x, int y) {
     return white;
 }
 
+constexpr int kPaletteCount = 6;
+
+uint32_t rgb(float r, float g, float b) {
+    auto c = [](float v) { return uint32_t(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    return (c(r) << 16) | (c(g) << 8) | c(b);
+}
+
+// Hue 0..1 to a bright colour.
+uint32_t hue_color(float h) {
+    h = h - std::floor(h);
+    float r = std::fabs(h * 6 - 3) - 1, g = 2 - std::fabs(h * 6 - 2), b = 2 - std::fabs(h * 6 - 4);
+    auto lift = [](float v) { return 0.35f + 0.65f * std::clamp(v, 0.0f, 1.0f); };
+    return rgb(lift(r), lift(g), lift(b));
+}
+
+// Colour of a lit pixel at (x, y) of the 224x256 picture.
+uint32_t palette_color(int palette, int x, int y) {
+    const float t = float(y) / float(H - 1);
+    switch (palette) {
+    case 1: return 0xFFFFFF;
+    case 2: return 0x40FF70; // green phosphor
+    case 3: return 0xFFB43C; // amber phosphor
+    case 4: return hue_color(0.83f - 0.83f * t); // rainbow, magenta at the top to red at the bottom
+    case 5: return rgb(0.25f + 0.75f * t, 0.95f - 0.6f * t, 1.0f); // neon, cyan to magenta
+    default: return band_color(x, y);
+    }
+}
+
 struct Pacer {
     bool locked = false;
     int refreshes_per_frame = 1;
@@ -314,6 +342,8 @@ struct App {
     std::vector<uint32_t> pixels = std::vector<uint32_t>(W * H, 0);
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
     std::vector<uint32_t> trail;    // last shown frame, for the phosphor persistence
+    std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
+    int colour_map_palette = -1;
     int texture_factor = 1;         // the game texture is (W x H) times this
     std::string osd;
     uint64_t osd_until = 0;
@@ -546,6 +576,20 @@ struct App {
         return true;
     }
 
+    std::string palette_name(int p) const {
+        static const char* const fr[kPaletteCount] = {"Bandes", "Noir et blanc", "Phosphore vert", "Phosphore ambre",
+                                                      "Arc-en-ciel", "Néon"};
+        static const char* const en[kPaletteCount] = {"Overlay bands", "Black and white", "Green phosphor",
+                                                      "Amber phosphor", "Rainbow", "Neon"};
+        if (p < 0 || p >= kPaletteCount) p = 0;
+        return (settings.english ? en : fr)[p];
+    }
+
+    void cycle_palette(int dir) {
+        settings.palette = (settings.palette + (dir < 0 ? kPaletteCount - 1 : 1)) % kPaletteCount;
+        if (rom_loaded) upload_frame();
+    }
+
     void upload_frame() {
         machine.render_mono(mono);
         const int k = ae::smooth_factor(settings.smoothing);
@@ -555,12 +599,18 @@ struct App {
             ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
             src = smoothed.data();
         }
+        if (colour_map_palette != settings.palette) {
+            colour_map.resize(size_t(W) * size_t(H));
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) colour_map[size_t(y) * W + size_t(x)] = palette_color(settings.palette, x, y);
+            colour_map_palette = settings.palette;
+        }
         const int tw = W * k, th = H * k;
         pixels.resize(size_t(tw) * size_t(th));
         for (int y = 0; y < th; ++y)
             for (int x = 0; x < tw; ++x) {
                 size_t i = size_t(y) * size_t(tw) + size_t(x);
-                uint32_t on = settings.mono ? 0xFFFFFF : band_color(x / k, y / k);
+                uint32_t on = colour_map[size_t(y / k) * W + size_t(x / k)];
                 pixels[i] = src[i] ? on : 0x000000;
             }
         ae::apply_persistence(pixels.data(), pixels.size(), settings.persistence, trail);
@@ -836,14 +886,8 @@ struct App {
             {fixed(T("Effet CRT", "CRT look")),
              [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },
              [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
-            {fixed(T("Couleurs", "Colours")),
-             [this] { return std::string(settings.mono ? T("Noir et blanc", "Black and white")
-                                                       : T("Bandes", "Overlay bands")); },
-             nullptr,
-             [this](int) {
-                 settings.mono = !settings.mono;
-                 if (rom_loaded) upload_frame();
-             },
+            {fixed(T("Couleurs", "Colours")), [this] { return palette_name(settings.palette); }, nullptr,
+             [this](int dir) { cycle_palette(dir); },
              nullptr, nullptr},
             {fixed(T("Synchro", "Sync")),
              [this] { return std::string(settings.exact_sync ? T("59,54 Hz exacts", "Exact 59.54 Hz")
@@ -1689,8 +1733,8 @@ struct App {
             break;
         case SDLK_F1: settings.show_stats = !settings.show_stats; break;
         case SDLK_F2:
-            settings.mono = !settings.mono;
-            upload_frame();
+            cycle_palette(1);
+            notify(std::string(T("Couleurs : ", "Colours: ")) + palette_name(settings.palette));
             break;
         case SDLK_F3: start_game(); break;
         case SDLK_F8:
@@ -1767,7 +1811,7 @@ int main(int argc, char** argv) {
     app.setup_paths();
     app.settings.load(path_str(app.settings_path()));
     if (app.cmd.exact_sync) app.settings.exact_sync = *app.cmd.exact_sync;
-    if (app.cmd.mono) app.settings.mono = *app.cmd.mono;
+    if (app.cmd.mono) app.settings.palette = *app.cmd.mono ? 1 : 0;
     if (app.cmd.fullscreen) app.settings.fullscreen = *app.cmd.fullscreen;
     if (app.cmd.frame_delay_ms) app.settings.frame_delay_ms = *app.cmd.frame_delay_ms;
     if (app.cmd.volume) app.settings.volume = *app.cmd.volume;
