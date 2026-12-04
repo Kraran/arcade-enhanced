@@ -13,6 +13,7 @@
 #include "../core/rom.h"
 #include "../core/sound.h"
 #include "settings.h"
+#include "crt.h"
 #include "ui.h"
 
 #include <SDL3/SDL.h>
@@ -232,7 +233,7 @@ struct MenuPage {
     std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Home, Options, Interface, Display, Sound, Controls, Cabinet, Rom, About, Count };
+enum class Page { Home, Options, Interface, Display, Crt, Sound, Controls, Cabinet, Rom, About, Count };
 
 struct Confirm {
     std::string question;
@@ -274,6 +275,7 @@ struct App {
     Audio audio;
     UiSound ui_sound;
     ae::Ui ui;
+    ae::Crt crt;
     Pacer pacer;
     bool vsync = false;
     bool running = true;
@@ -463,7 +465,8 @@ struct App {
         uint16_t a = second_player_turn() ? 0x20FC : 0x20F8;
         return bcd(machine.peek(uint16_t(a + 1))) * 100 + bcd(machine.peek(a));
     }
-    int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF); }
+    // The RAM holds the reserve ships; the ship in play counts as one more.
+    int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF) + 1; }
     int credits() const { return bcd(machine.peek(0x20EB)); }
 
     // ------------------------------------------------------------ pacing
@@ -783,6 +786,9 @@ struct App {
              [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
                                                                 : T("Maximale", "Fill")); },
              nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
+            {fixed(T("Effet CRT", "CRT look")),
+             [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },
+             [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
             {fixed(T("Couleurs", "Colours")),
              [this] { return std::string(settings.mono ? T("Noir et blanc", "Black and white")
                                                        : T("Bandes", "Overlay bands")); },
@@ -814,6 +820,43 @@ struct App {
                          pacer.locked ? T("jeu calé sur l'écran", "game locked to display")
                                       : T("minuterie 59,54 Hz", "59.54 Hz timer"));
             return std::string(buf);
+        };
+
+        auto& crt_page = pages[size_t(Page::Crt)];
+        crt_page.title = T("Effet CRT", "CRT look");
+        auto level_item = [this](const char* fr, const char* en, int ae::Settings::*field) {
+            return MenuItem{fixed(T(fr, en)),
+                            [this, field] {
+                                int v = settings.*field;
+                                return v == 0 ? std::string(T("Aucun", "Off")) : std::to_string(v) + " / 10";
+                            },
+                            nullptr,
+                            [this, field](int dir) { settings.*field = std::clamp(settings.*field + dir, 0, 10); },
+                            [this] { return settings.crt; }, nullptr};
+        };
+        crt_page.items = {
+            {fixed(T("Effet CRT", "CRT look")), [this] { return on_off(settings.crt); }, nullptr,
+             [this](int) { settings.crt = !settings.crt; }, nullptr, nullptr},
+            level_item("Lignes de balayage", "Scanlines", &ae::Settings::crt_scanlines),
+            level_item("Phosphore", "Phosphor mask", &ae::Settings::crt_mask),
+            level_item("Halo", "Glow", &ae::Settings::crt_glow),
+            level_item("Écran bombé", "Curvature", &ae::Settings::crt_curve),
+            level_item("Vignettage", "Vignette", &ae::Settings::crt_vignette),
+            {fixed(T("Valeurs par défaut", "Defaults")), nullptr,
+             [this] {
+                 ae::Settings d;
+                 settings.crt_scanlines = d.crt_scanlines;
+                 settings.crt_mask = d.crt_mask;
+                 settings.crt_glow = d.crt_glow;
+                 settings.crt_curve = d.crt_curve;
+                 settings.crt_vignette = d.crt_vignette;
+                 beep(UiSound::Select);
+             },
+             nullptr, [this] { return settings.crt; }, nullptr},
+            back_item(),
+        };
+        crt_page.note = [this] {
+            return std::string(T("Chaque effet de 0 à 10, visible en direct", "Each effect from 0 to 10, live preview"));
         };
 
         auto& s = pages[size_t(Page::Sound)];
@@ -1042,7 +1085,8 @@ struct App {
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
             draw_game_texture();
-            if (in_menu || paused) ui.fill(g, ae::Color{0, 0, 0, 110});
+            bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
+            if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
             if (paused && !in_menu)
                 ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
                                  ui.label("Pause"), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
@@ -1065,6 +1109,16 @@ struct App {
 
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
+        if (settings.crt) {
+            ae::CrtParams p;
+            p.scanlines = settings.crt_scanlines;
+            p.mask = settings.crt_mask;
+            p.glow = settings.crt_glow;
+            p.curve = settings.crt_curve;
+            p.vignette = settings.crt_vignette;
+            crt.draw(renderer, texture, W, H, g, p);
+            return;
+        }
         float scale = g.w / float(W);
         bool integer = std::fabs(scale - std::round(scale)) < 0.01f;
         if (integer) {
@@ -1588,6 +1642,10 @@ struct App {
             upload_frame();
             break;
         case SDLK_F3: start_game(); break;
+        case SDLK_F8:
+            settings.crt = !settings.crt;
+            notify(std::string(T("Effet CRT : ", "CRT look: ")) + (settings.crt ? T("actif", "on") : T("inactif", "off")));
+            break;
         case SDLK_F4:
             settings.exact_sync = !settings.exact_sync;
             configure_pacing();
@@ -1744,6 +1802,7 @@ int main(int argc, char** argv) {
     if (app.pad) SDL_CloseGamepad(app.pad);
     if (app.audio.stream) SDL_DestroyAudioStream(app.audio.stream);
     if (app.ui_sound.stream) SDL_DestroyAudioStream(app.ui_sound.stream);
+    app.crt.release();
     if (app.upscaled) SDL_DestroyTexture(app.upscaled);
     SDL_DestroyTexture(app.texture);
     SDL_DestroyRenderer(app.renderer);

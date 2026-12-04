@@ -3,7 +3,7 @@
 Version PC native d'un jeu d'arcade 8080 de 1978, à partir de la ROM « invaders » **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origine : seulement un émulateur écrit pour le projet.
 
-État : **0.4** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral).
+État : **1.0** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral, effet CRT, version portable).
 
 ## Compiler
 
@@ -54,7 +54,8 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | --- | --- |
 | Accueil | Jouer / Continuer, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
 | Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, sons du menu |
-| Options > Affichage | Plein écran, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Options > Affichage | Plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume, son actif ou coupé |
 | Options > Contrôles | Une touche et un bouton de manette par action, réassignables, valeurs par défaut |
 | Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer le record |
@@ -86,6 +87,7 @@ Raccourcis en jeu :
 | Volume + / - , couper | + / - , M |
 | Infos (Hz, synchro, latence audio) | F1 |
 | Couleurs | F2 |
+| Effet CRT actif / inactif | F8 |
 | Recommencer | F3 |
 | Synchro écran / exacte | F4 |
 | Frame delay 0 à 8 ms | F5 |
@@ -112,6 +114,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Sans VRR, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
 - **Mode exact (F4 ou `--sync=exact`)** : minuterie à 59,54 Hz et une présentation par image. Parfait avec G-Sync / FreeSync, une image doublée toutes les 2,2 s sur un écran fixe à 60 Hz.
+- **Effet CRT** (F8 pour l'activer, réglages dans Options > Affichage > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
 - Les entrées sont lues juste avant chaque image émulée. Le frame delay (F5) rapproche ce moment du vsync suivant ; s'il provoque des saccades, reviens à 0.
 - Le choix de la synchro est rappelé dans la console au lancement, et F1 l'affiche en jeu.
 
@@ -123,7 +126,24 @@ La sortie audio vise environ 45 ms de latence. Le nombre d'échantillons suit la
 
 `ae_headless ... --wav sortie.wav` enregistre le son d'une partie automatique pour l'écouter ou l'analyser.
 
+## Version portable (Windows)
+
+```
+cmake --build build --config Release --target package
+```
+
+produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans dépendance, pas besoin du redistribuable Visual C++), un dossier `roms` vide avec une note, ce fichier et les licences. On le décompresse où on veut, on met la ROM dans `roms`, et c'est prêt. Le programme garde `roms` et `save` à côté de lui, c'est pourquoi il n'est pas installé dans « Program Files ».
+
 ## Tests
+
+`ae_regress` vérifie la machine sans aucune donnée protégée (registre à décalage, interruptions, mémoire vidéo, sauvegardes d'état, synthèse sonore). Avec ta ROM, il joue aussi une partie automatique et contrôle le déterminisme, le score, les crédits, la relecture d'une sauvegarde d'état, la restauration du record et le réglage des vies :
+
+```
+ae_regress                     # sans ROM, ~1 s
+ae_regress roms/invaders.zip   # avec la partie
+ctest --test-dir build -C Release   # les mêmes, via CTest (option -DAE_ROM=chemin pour la partie)
+```
+
 
 `ae_cpu_tests` passe les programmes de test CP/M classiques du 8080 (TST8080, 8080PRE, CPUTEST, 8080EXM), avec un compte de cycles identique à la référence. Ces programmes ne sont pas fournis ici :
 
@@ -149,7 +169,7 @@ src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interrupt
 src/app/    application SDL3 (fenêtre, panneau et menus, thèmes et glyphes, réglages, clavier, souris, manette avec vibration, rendu, audio, synchro)
 assets/     polices du menu (SIL OFL 1.1, licences dans assets/fonts)
 tools/      exécution sans fenêtre, intégration des polices à la compilation
-tests/      tests du CPU
+tests/      tests du CPU et de non-régression
 ```
 
 ## Droits

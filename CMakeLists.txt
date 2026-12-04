@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(ArcadeEnhanced VERSION 0.4.0 LANGUAGES C CXX)
+project(ArcadeEnhanced VERSION 1.0.0 LANGUAGES C CXX)
+
+# Windows: link the C++ runtime statically, so the exe runs without the
+# Visual C++ redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +46,15 @@ if(AE_BUILD_TOOLS)
     add_executable(ae_cpu_tests tests/cpu_tests.cpp)
     target_link_libraries(ae_cpu_tests PRIVATE ae_core)
 
+    add_executable(ae_regress tests/regress.cpp)
+    target_link_libraries(ae_regress PRIVATE ae_core)
+
     enable_testing()
+    add_test(NAME regress COMMAND ae_regress)
+    set(AE_ROM "" CACHE FILEPATH "The user's invaders.zip, for the game regression tests (never committed)")
+    if(AE_ROM)
+        add_test(NAME regress_game COMMAND ae_regress ${AE_ROM})
+    endif()
     set(AE_CPU_TEST_DIR "" CACHE PATH "Directory holding TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM")
     if(AE_CPU_TEST_DIR)
         add_test(NAME cpu_quick COMMAND ae_cpu_tests ${AE_CPU_TEST_DIR} --quick)
@@ -91,7 +103,13 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts")
 
-    add_executable(arcade_enhanced WIN32 src/app/main.cpp src/app/settings.cpp src/app/ui.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/crt.cpp ${AE_EMBEDDED})
+    if(WIN32)
+        set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
+        configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
+        list(APPEND AE_APP_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc)
+    endif()
+    add_executable(arcade_enhanced WIN32 ${AE_APP_SOURCES})
     target_include_directories(arcade_enhanced PRIVATE src)
     target_compile_definitions(arcade_enhanced PRIVATE AE_VERSION="${PROJECT_VERSION}")
     target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3_ttf::SDL3_ttf SDL3::SDL3)
@@ -100,4 +118,29 @@ if(AE_BUILD_APP)
     else()
         target_compile_options(arcade_enhanced PRIVATE -Wall -Wextra)
     endif()
+endif()
+
+# ---------------------------------------------------------------- package
+# A portable ZIP: the program keeps its roms and save folders next to the
+# executable, so it is not installed under Program Files.
+#   cmake --build build --config Release --target package
+if(AE_BUILD_APP)
+    install(TARGETS arcade_enhanced RUNTIME DESTINATION .)
+    install(FILES README.md DESTINATION . RENAME LISEZMOI.md)
+    install(FILES assets/fonts/LICENCES-POLICES.txt DESTINATION licences)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/packaging/roms/LISEZMOI.txt DESTINATION roms)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/packaging/THIRD-PARTY.txt DESTINATION licences)
+
+    set(CPACK_PACKAGE_NAME "ArcadeEnhanced")
+    set(CPACK_PACKAGE_VENDOR "Kraran")
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    if(WIN32)
+        set(CPACK_SYSTEM_NAME "windows-x64")
+    else()
+        string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" CPACK_SYSTEM_NAME)
+    endif()
+    set(CPACK_GENERATOR "ZIP")
+    set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+    set(CPACK_PACKAGE_FILE_NAME "ArcadeEnhanced-${PROJECT_VERSION}-${CPACK_SYSTEM_NAME}")
+    include(CPack)
 endif()

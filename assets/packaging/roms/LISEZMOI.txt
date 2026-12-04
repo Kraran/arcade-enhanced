@@ -1,0 +1,7 @@
+Mets ici ta ROM « invaders.zip » (jeu de 1978, carte 8080).
+Si elle est présente, le jeu démarre directement.
+
+Put your "invaders.zip" ROM here. If it is present, the game starts at once.
+
+Aucune ROM n'est fournie : elle doit provenir de ta propre copie.
+No ROM is included: it must come from your own copy.

@@ -1,0 +1,37 @@
+// CRT look for the game picture, built with plain SDL renderer calls:
+// scanlines, an RGB phosphor mask, a soft glow and an optional curved
+// screen (a distorted mesh). No shader is needed.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+namespace ae {
+
+// Each effect has its own strength, 0 (off) to 10.
+struct CrtParams {
+    int scanlines = 5;
+    int mask = 4;     // phosphor stripes
+    int glow = 4;     // halo
+    int curve = 3;    // curved screen
+    int vignette = 4; // darker edges
+};
+
+class Crt {
+public:
+    // Draws `game` (the 224x256 frame, nearest filtering) into `dst`.
+    void draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const SDL_FRect& dst,
+              const CrtParams& p);
+    void release();
+
+private:
+    bool ensure(SDL_Renderer* r, int game_w, int game_h, int factor);
+
+    SDL_Texture* big_ = nullptr;   // game upscaled by an integer factor, scanlines and mask applied
+    SDL_Texture* half_ = nullptr;  // blurred copies for the glow
+    SDL_Texture* quarter_ = nullptr;
+    SDL_Texture* mask_ = nullptr;  // 3x1 RGB stripes
+    int mask_level_ = -1;
+    int factor_ = 0, w_ = 0, h_ = 0;
+};
+
+} // namespace ae

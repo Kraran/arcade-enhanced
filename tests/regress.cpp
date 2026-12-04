@@ -1,0 +1,256 @@
+// Regression tests for the machine, the sound synthesis and the save states.
+//
+// usage: ae_regress [rom.zip|dir]
+//
+// Without a ROM, only the tests built on small hand-written 8080 programs run
+// (shift register, interrupts, video latch, save states, sound): they need no
+// copyrighted data and run in CI. With the user's ROM, the game itself is
+// played by a script and checked for determinism, score, credits, high score
+// restore and save state round trips.
+
+#include "core/machine.h"
+#include "core/rom.h"
+#include "core/sha1.h"
+#include "core/sound.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+int checks = 0;
+
+void check(bool ok, const char* what) {
+    ++checks;
+    if (!ok) {
+        ++failures;
+        std::printf("  FAIL %s\n", what);
+    }
+}
+
+// Small assembler helper: an 8 KiB image filled with HLT, code at 0.
+struct Program {
+    std::vector<uint8_t> rom = std::vector<uint8_t>(0x2000, 0x76);
+    size_t pc = 0;
+    Program& b(std::initializer_list<int> bytes) {
+        for (int v : bytes) rom[pc++] = uint8_t(v);
+        return *this;
+    }
+    Program& at(size_t addr) {
+        pc = addr;
+        return *this;
+    }
+};
+
+std::string frame_hash(const ae::Machine& m) {
+    std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> px{};
+    m.render_mono(px);
+    return ae::sha1_hex(px.data(), px.size());
+}
+
+std::string ram_hash(const ae::Machine& m) {
+    std::vector<uint8_t> ram(0x2000);
+    for (size_t i = 0; i < ram.size(); ++i) ram[i] = m.peek(uint16_t(0x2000 + i));
+    return ae::sha1_hex(ram.data(), ram.size());
+}
+
+// ------------------------------------------------------------ without ROM
+
+void test_shift_register() {
+    std::printf("shift register\n");
+    Program p;
+    // MVI A,AB; OUT 4; MVI A,CD; OUT 4; MVI A,4; OUT 2; IN 3; STA 2000;
+    // MVI A,0; OUT 2; IN 3; STA 2001; HLT
+    p.b({0x3E, 0xAB, 0xD3, 0x04, 0x3E, 0xCD, 0xD3, 0x04, 0x3E, 0x04, 0xD3, 0x02, 0xDB, 0x03, 0x32, 0x00, 0x20,
+         0x3E, 0x00, 0xD3, 0x02, 0xDB, 0x03, 0x32, 0x01, 0x20, 0x76});
+    ae::Machine m;
+    m.load_rom(p.rom);
+    m.run_frame();
+    check(m.peek(0x2000) == 0xDA, "offset 4 gives 0xDA");
+    check(m.peek(0x2001) == 0xCD, "offset 0 gives the high byte");
+}
+
+void test_interrupts() {
+    std::printf("interrupts\n");
+    Program p;
+    // 0000: LXI SP,2400; EI; loop: JMP loop
+    p.b({0x31, 0x00, 0x24, 0xFB, 0xC3, 0x04, 0x00});
+    // RST 1 at 0008: count in 2010. RST 2 at 0010: count in 2011.
+    p.at(0x08).b({0xC3, 0x40, 0x00});
+    p.at(0x10).b({0xC3, 0x30, 0x00});
+    p.at(0x40).b({0xF5, 0x3A, 0x10, 0x20, 0x3C, 0x32, 0x10, 0x20, 0xF1, 0xFB, 0xC9});
+    p.at(0x30).b({0xF5, 0x3A, 0x11, 0x20, 0x3C, 0x32, 0x11, 0x20, 0xF1, 0xFB, 0xC9});
+    ae::Machine m;
+    m.load_rom(p.rom);
+    for (int i = 0; i < 10; ++i) m.run_frame();
+    check(m.peek(0x2010) == 10, "one mid-screen interrupt per frame");
+    check(m.peek(0x2011) == 10, "one vblank interrupt per frame");
+}
+
+void test_video_latch() {
+    std::printf("video\n");
+    Program p;
+    // Fill VRAM 2400-3FFF with 0xFF, then halt.
+    // LXI H,2400; loop: MVI M,FF; INX H; MOV A,H; CPI 40; JNZ loop; HLT
+    p.b({0x21, 0x00, 0x24, 0x36, 0xFF, 0x23, 0x7C, 0xFE, 0x40, 0xC2, 0x03, 0x00, 0x76});
+    ae::Machine m;
+    m.load_rom(p.rom);
+    for (int i = 0; i < 12; ++i) m.run_frame();
+    std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> px{};
+    m.render_mono(px);
+    size_t lit = 0;
+    for (uint8_t v : px) lit += v ? 1 : 0;
+    check(lit == px.size(), "a full VRAM lights every pixel");
+}
+
+void test_save_state_synthetic() {
+    std::printf("save state (synthetic)\n");
+    Program p;
+    p.b({0x31, 0x00, 0x24, 0xFB, 0xC3, 0x04, 0x00});
+    p.at(0x08).b({0xC3, 0x40, 0x00});
+    p.at(0x10).b({0xFB, 0xC9});
+    p.at(0x40).b({0xF5, 0x3A, 0x10, 0x20, 0x3C, 0x32, 0x10, 0x20, 0xF1, 0xFB, 0xC9});
+    ae::Machine a;
+    a.load_rom(p.rom);
+    for (int i = 0; i < 7; ++i) a.run_frame();
+    std::vector<uint8_t> st = a.save_state();
+    for (int i = 0; i < 5; ++i) a.run_frame();
+    ae::Machine b;
+    b.load_rom(p.rom);
+    check(b.load_state(st), "state loads");
+    for (int i = 0; i < 5; ++i) b.run_frame();
+    check(ram_hash(a) == ram_hash(b), "same RAM after the same frames");
+    std::vector<uint8_t> bad = st;
+    bad[0] ^= 0xFF;
+    check(!b.load_state(bad), "a damaged state is refused");
+}
+
+void test_sound() {
+    std::printf("sound\n");
+    // A program that turns the amplifier on and plays every effect once.
+    Program p;
+    // MVI A,3F; OUT 3; MVI A,1F; OUT 5; HLT
+    p.b({0x3E, 0x3F, 0xD3, 0x03, 0x3E, 0x1F, 0xD3, 0x05, 0x76});
+    ae::Machine m;
+    m.load_rom(p.rom);
+    ae::SoundSynth s(48000);
+    std::vector<float> buf(806);
+    double energy = 0.0, peak = 0.0;
+    bool finite = true;
+    for (int f = 0; f < 60; ++f) {
+        m.run_frame();
+        s.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), int(buf.size()));
+        for (float x : buf) {
+            finite = finite && std::isfinite(x);
+            energy += double(x) * x;
+            peak = std::max(peak, double(std::fabs(x)));
+        }
+    }
+    check(finite, "no NaN or infinity");
+    check(energy > 1.0, "the effects make sound");
+    check(peak <= 1.0, "no clipping beyond full scale");
+    ae::SoundSynth quiet(48000);
+    quiet.muted = true;
+    m.load_rom(p.rom);
+    m.run_frame();
+    quiet.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), int(buf.size()));
+    double e2 = 0;
+    for (float x : buf) e2 += double(x) * x;
+    check(e2 == 0.0, "muted means silent");
+}
+
+// ------------------------------------------------------------ with the ROM
+
+void scripted(uint64_t frame, ae::Inputs& in) {
+    in = {};
+    if (frame >= 200 && frame < 205) in.coin = true;
+    if (frame >= 300 && frame < 305) in.start1 = true;
+    if (frame > 400) {
+        uint64_t phase = (frame / 90) % 2;
+        in.p1_left = phase == 0;
+        in.p1_right = phase == 1;
+        in.p1_fire = (frame % 40) < 3;
+    }
+}
+
+int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+
+void run(ae::Machine& m, uint64_t from, uint64_t to) {
+    for (uint64_t f = from; f < to; ++f) {
+        scripted(f, m.inputs);
+        m.run_frame();
+    }
+}
+
+void test_rom(const std::string& path) {
+    std::printf("game (%s)\n", path.c_str());
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    check(r.ok, "the ROM loads");
+    if (!r.ok) return;
+    check(r.verified, "the ROM is the known version");
+
+    ae::Machine a, b;
+    a.load_rom(r.program);
+    b.load_rom(r.program);
+    run(a, 0, 3000);
+    run(b, 0, 3000);
+    check(frame_hash(a) == frame_hash(b) && ram_hash(a) == ram_hash(b), "two runs are identical");
+
+    ae::Machine c;
+    c.load_rom(r.program);
+    run(c, 0, 250);
+    check(bcd(c.peek(0x20EB)) == 1, "a coin gives one credit");
+    run(c, 250, 3000);
+    int score = bcd(c.peek(0x20F9)) * 100 + bcd(c.peek(0x20F8));
+    check(score > 0, "the scripted player scores points");
+    std::printf("  score after 3000 frames: %d\n", score);
+
+    // Save at 1500, run to 3000, reload and run again: same result.
+    ae::Machine d;
+    d.load_rom(r.program);
+    run(d, 0, 1500);
+    std::vector<uint8_t> st = d.save_state();
+    run(d, 1500, 3000);
+    ae::Machine e;
+    e.load_rom(r.program);
+    check(e.load_state(st), "state loads");
+    run(e, 1500, 3000);
+    check(frame_hash(d) == frame_hash(e) && ram_hash(d) == ram_hash(e), "a reloaded state replays exactly");
+
+    // High score kept across a reboot, as the application does it.
+    ae::Machine f;
+    f.load_rom(r.program);
+    run(f, 0, 2);
+    f.set_high_score(1230);
+    run(f, 2, 200);
+    check(f.high_score() == 1230, "a restored high score survives the boot");
+
+    // DIP switches: 5 lives.
+    ae::Machine g;
+    g.load_rom(r.program);
+    g.dips.lives = 5;
+    run(g, 0, 420);
+    ae::Machine h;
+    h.load_rom(r.program);
+    run(h, 0, 420);
+    std::printf("  ships with 3 lives: %d, with 5 lives: %d\n", h.peek(0x21FF), g.peek(0x21FF));
+    check(g.peek(0x21FF) == h.peek(0x21FF) + 2, "the lives switch adds ships");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    test_shift_register();
+    test_interrupts();
+    test_video_latch();
+    test_save_state_synthetic();
+    test_sound();
+    if (argc > 1) test_rom(argv[1]);
+    else std::printf("(no ROM given: game tests skipped)\n");
+    std::printf("%d checks, %d failed\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}
