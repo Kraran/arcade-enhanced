@@ -26,6 +26,7 @@ struct Settings {
     bool english = false;        // interface language
     bool ui_sounds = true;       // menu beeps
     bool integer_scale = false;  // false: largest size, sharp scaling
+    int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x
     bool crt = false;            // CRT look on or off
     int crt_scanlines = 5;       // each CRT effect: 0 (off) to 10
     int crt_mask = 4;

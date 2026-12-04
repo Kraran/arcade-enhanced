@@ -10,6 +10,7 @@
 
 #include "core/machine.h"
 #include "core/rom.h"
+#include "core/scale.h"
 #include "core/sha1.h"
 #include "core/sound.h"
 
@@ -163,6 +164,36 @@ void test_sound() {
     check(e2 == 0.0, "muted means silent");
 }
 
+void test_smoothing() {
+    std::printf("smoothing\n");
+    auto lit = [](const std::vector<uint8_t>& v) {
+        size_t n = 0;
+        for (uint8_t x : v) n += x ? 1 : 0;
+        return n;
+    };
+    // A lone pixel keeps its square shape up to Scale3x; Scale2x applied
+    // twice rounds the corners of its 2x2 block.
+    const uint8_t dot[9] = {0, 0, 0, 0, 1, 0, 0, 0, 0};
+    std::vector<uint8_t> out;
+    for (int level = 0; level <= 3; ++level) {
+        ae::smooth(dot, 3, 3, level, out);
+        const size_t k = size_t(ae::smooth_factor(level));
+        check(out.size() == 9 * k * k, "output size follows the factor");
+        check(lit(out) == (level == 3 ? 12 : k * k), "a lone pixel keeps its shape");
+    }
+    // A diagonal line: Scale2x fills the steps between its pixels.
+    const uint8_t diag[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    ae::smooth(diag, 3, 3, 1, out);
+    check(out[1 * 6 + 2] == 1, "scale2x joins the diagonal");
+    check(out[0 * 6 + 5] == 0, "scale2x leaves the far corner dark");
+    ae::smooth(diag, 3, 3, 2, out);
+    check(lit(out) > 27, "scale3x widens the diagonal");
+    // A filled area is unchanged.
+    const uint8_t full[9] = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+    ae::smooth(full, 3, 3, 3, out);
+    check(lit(out) == out.size(), "a full area stays full");
+}
+
 // ------------------------------------------------------------ with the ROM
 
 void scripted(uint64_t frame, ae::Inputs& in) {
@@ -249,6 +280,7 @@ int main(int argc, char** argv) {
     test_video_latch();
     test_save_state_synthetic();
     test_sound();
+    test_smoothing();
     if (argc > 1) test_rom(argv[1]);
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);
