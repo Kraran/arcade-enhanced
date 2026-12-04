@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ArcadeEnhanced VERSION 0.9.0 LANGUAGES C CXX)
+project(ArcadeEnhanced VERSION 1.0.0 LANGUAGES C CXX)
 
 # Windows: link the C++ runtime statically, so the exe runs without the
 # Visual C++ redistributable.

@@ -3,7 +3,7 @@
 Version PC native d'un jeu d'arcade 8080 de 1978, à partir de la ROM « invaders » **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origine : seulement un émulateur écrit pour le projet.
 
-État : **0.9** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral, effet CRT, version portable).
+État : **1.0** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral, effet CRT, version portable).
 
 ## Compiler
 
