@@ -27,6 +27,7 @@ struct Settings {
     bool ui_sounds = true;       // menu beeps
     bool integer_scale = false;  // false: largest size, sharp scaling
     int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x
+    bool smooth_motion = true;   // invaders, shots and saucer glide between their steps
     int persistence = 0;         // phosphor afterglow: 0 (off) to 10
     bool artwork = true;         // MAME artwork around the game, when one is found
     std::string artwork_view;    // view of the .lay file (empty: the first one)

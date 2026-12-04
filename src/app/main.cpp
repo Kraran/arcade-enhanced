@@ -2,6 +2,8 @@
 //
 // usage: arcade_enhanced [options] [path/to/invaders.zip]
 //   --sync=auto|exact, --frame-delay=MS, --volume=0..100, --mono, --fullscreen, --no-vsync,
+//   --motion=on|off: smooth motion of the invaders, shots and saucer
+//   --perf-log: write the time spent per frame in each step, once a second
 //   --shot=FILE [--shot-after=SECONDS]: save a PNG of the window after a delay, then quit
 // Command line options override the saved settings for this session only.
 //
@@ -11,6 +13,7 @@
 // from the menu; it is then copied into "roms" for the next launches.
 
 #include "../core/machine.h"
+#include "../core/motion.h"
 #include "../core/persistence.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
@@ -52,7 +55,8 @@ constexpr uint64_t kLongPressNs = 600'000'000ull;
 
 struct CmdLine {
     std::string rom;
-    std::optional<bool> exact_sync, mono, fullscreen;
+    std::optional<bool> exact_sync, mono, fullscreen, motion;
+    bool perf_log = false;
     std::optional<int> frame_delay_ms, volume;
     bool vsync = true;
     std::string shot;         // --shot=FILE: save a PNG of the window, then quit (tests)
@@ -73,6 +77,8 @@ CmdLine parse_cmdline(int argc, char** argv) {
         else if (a == "--mono") o.mono = true;
         else if (a == "--fullscreen") o.fullscreen = true;
         else if (a == "--no-vsync") o.vsync = false;
+        else if (const char* mo = value("--motion=")) o.motion = std::string(mo) != "off";
+        else if (a == "--perf-log") o.perf_log = true;
         else if (const char* f = value("--shot=")) o.shot = f;
         else if (const char* t = value("--shot-after=")) o.shot_after = std::atof(t);
         else if (a.rfind("--", 0) != 0) o.rom = a;
@@ -145,6 +151,29 @@ struct Pacer {
         }
     }
     uint64_t frame_ns() const { return uint64_t(1e9 / emu_rate); }
+};
+
+// Time spent in each step, summed over one second, to find what slows a PC.
+struct Perf {
+    uint64_t emulate = 0, image = 0, render = 0, present = 0; // nanoseconds
+    uint64_t draws = 0, worst = 0, last_present = 0;
+    int missed = 0; // refreshes skipped: the display waited more than one refresh
+    // Last second, per drawn frame, in milliseconds.
+    double emulate_ms = 0, image_ms = 0, render_ms = 0, present_ms = 0, worst_ms = 0;
+    int draws_per_s = 0, missed_per_s = 0;
+
+    void roll() {
+        const double n = double(std::max<uint64_t>(1, draws));
+        emulate_ms = double(emulate) / n / 1e6;
+        image_ms = double(image) / n / 1e6;
+        render_ms = double(render) / n / 1e6;
+        present_ms = double(present) / n / 1e6;
+        worst_ms = double(worst) / 1e6;
+        draws_per_s = int(draws);
+        missed_per_s = missed;
+        emulate = image = render = present = draws = worst = 0;
+        missed = 0;
+    }
 };
 
 // ---------------------------------------------------------------- audio
@@ -359,6 +388,11 @@ struct App {
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
     int colour_map_palette = -1;
     int texture_factor = 1;         // the game texture is (W x H) times this
+    bool texture_linear = false;    // smoothed picture: filtered when resized
+    ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
+    std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
+    double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
+    Perf perf;
     std::string osd;
     uint64_t osd_until = 0;
     uint64_t stat_t0 = 0;
@@ -555,6 +589,7 @@ struct App {
             return false;
         }
         machine.load_rom(r.program);
+        motion.reset();
         audio.synth.reset();
         rom_loaded = true;
         rom_verified = r.verified;
@@ -584,6 +619,7 @@ struct App {
 
     void start_game() {
         machine.reset();
+        motion.reset();
         audio.synth.reset();
         last_port3 = 0;
         game_started = true;
@@ -617,6 +653,7 @@ struct App {
         if (!rom_loaded) return false;
         auto data = read_file(p);
         if (!data || !machine.load_state(*data)) return false;
+        motion.reset();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
         game_started = true;
@@ -678,7 +715,11 @@ struct App {
         // The game clears its high score while booting: restore ours just after.
         bool restore_hs = machine.frame_count() == 2;
         if (restore_hs && saved_high_score > 0) machine.set_high_score(saved_high_score);
+        const uint64_t t_emu = SDL_GetTicksNS();
         machine.run_frame();
+        perf.emulate += SDL_GetTicksNS() - t_emu;
+        machine.render_mono(mono);
+        motion.update(machine, mono.data());
         audio.push(machine, pacer.emu_rate);
         for (const auto& e : machine.sound_events()) {
             if (e.port != 3) continue;
@@ -691,19 +732,34 @@ struct App {
             int hs = machine.high_score();
             if (hs > saved_high_score) store_high_score(hs);
         }
-        upload_frame();
+        // Between two frames (a display faster than the game), the picture is
+        // composed at every refresh instead.
+        if (!interpolating()) upload_frame();
         ++stat_frames;
     }
 
+    // The picture is placed between the last two emulated frames: timer
+    // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
+    bool interpolating() const { return settings.smooth_motion && !pacer.locked && vsync; }
+    double display_time() const {
+        const double f = double(machine.frame_count());
+        return interpolating() ? f - 1.0 + frame_alpha : f;
+    }
+
     // The streaming texture the frame is uploaded to, sized for the smoothing.
-    bool ensure_game_texture(int k) {
-        if (texture && k == texture_factor) return true;
-        if (texture) SDL_DestroyTexture(texture);
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * k, H * k);
+    bool ensure_game_texture(int k, bool linear) {
+        if (texture && k == texture_factor && linear == texture_linear) return true;
+        if (texture && k != texture_factor) {
+            SDL_DestroyTexture(texture);
+            texture = nullptr;
+        }
+        if (!texture)
+            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * k, H * k);
         texture_factor = k;
+        texture_linear = linear;
         if (!texture) return false;
         // Smoothed frames already have round edges: filter them when resizing.
-        SDL_SetTextureScaleMode(texture, k > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureScaleMode(texture, linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
         return true;
     }
 
@@ -722,11 +778,17 @@ struct App {
     }
 
     void upload_frame() {
+        const uint64_t t_img = SDL_GetTicksNS();
         machine.render_mono(mono);
-        const int k = ae::smooth_factor(settings.smoothing);
-        if (!ensure_game_texture(k)) return;
+        const bool smoothed_picture = ae::smooth_factor(settings.smoothing) > 1;
+        const bool moving = settings.smooth_motion && game_started;
+        const int k = moving ? ae::MotionSmoother::canvas_factor(settings.smoothing) : ae::smooth_factor(settings.smoothing);
+        if (!ensure_game_texture(k, smoothed_picture)) return;
         const uint8_t* src = mono.data();
-        if (k > 1) {
+        if (moving) {
+            motion.compose(mono.data(), display_time(), settings.smoothing, canvas);
+            src = canvas.data();
+        } else if (k > 1) {
             ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
             src = smoothed.data();
         }
@@ -752,6 +814,7 @@ struct App {
         }
         ae::apply_persistence(pixels.data(), pixels.size(), settings.persistence, trail);
         SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
+        perf.image += SDL_GetTicksNS() - t_img;
     }
 
     // ------------------------------------------------------------ menu
@@ -1010,6 +1073,13 @@ struct App {
              nullptr,
              [this](int dir) {
                  settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
+                 if (rom_loaded) upload_frame();
+             },
+             nullptr, nullptr},
+            {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
+             nullptr,
+             [this](int) {
+                 settings.smooth_motion = !settings.smooth_motion;
                  if (rom_loaded) upload_frame();
              },
              nullptr, nullptr},
@@ -1502,24 +1572,29 @@ struct App {
         SDL_SetRenderTarget(renderer, upscaled);
         SDL_RenderTexture(renderer, texture, nullptr, nullptr);
         SDL_SetRenderTarget(renderer, nullptr);
-        SDL_SetTextureScaleMode(texture, texture_factor > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureScaleMode(texture, texture_linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(upscaled, over);
         SDL_RenderTexture(renderer, upscaled, nullptr, &g);
     }
 
     void draw_stats() {
         const ae::Theme& th = ui.th();
-        char lines[3][96];
+        char lines[5][112];
         SDL_snprintf(lines[0], sizeof lines[0], "%.2f Hz %s", double(pacer.refresh),
                      pacer.locked ? T("calé écran", "locked") : T("minuterie", "timer"));
         SDL_snprintf(lines[1], sizeof lines[1], T("jeu %.2f/s, audio %d ms", "game %.2f/s, audio %d ms"),
                      measured_fps, audio.queued_samples() * 1000 / kAudioRate);
         SDL_snprintf(lines[2], sizeof lines[2], T("délai %d ms, volume %d", "delay %d ms, volume %d"),
                      settings.frame_delay_ms, settings.volume);
+        SDL_snprintf(lines[3], sizeof lines[3],
+                     T("émul %.1f, image %.1f, rendu %.1f, attente %.1f ms", "emu %.1f, picture %.1f, render %.1f, wait %.1f ms"),
+                     perf.emulate_ms, perf.image_ms, perf.render_ms, perf.present_ms);
+        SDL_snprintf(lines[4], sizeof lines[4], T("%d images/s, %d ratées, pire écart %.1f ms", "%d frames/s, %d missed, worst gap %.1f ms"),
+                     perf.draws_per_s, perf.missed_per_s, perf.worst_ms);
         float lh = ui.line_height(ae::Font::Small);
         float x = layout.game.x + ui.px(8), y = layout.game.y + ui.px(8);
-        ui.fill({x - ui.px(4), y - ui.px(2), ui.px(330), lh * 3 + ui.px(4)}, ae::Color{0, 0, 0, 170});
-        for (int i = 0; i < 3; ++i) ui.text(ae::Font::Small, x, y + lh * float(i), lines[i], th.text);
+        ui.fill({x - ui.px(4), y - ui.px(2), ui.px(470), lh * 5 + ui.px(4)}, ae::Color{0, 0, 0, 170});
+        for (int i = 0; i < 5; ++i) ui.text(ae::Font::Small, x, y + lh * float(i), lines[i], th.text);
     }
 
     // Score, high score, lives and credits in four boxes.
@@ -1769,6 +1844,8 @@ struct App {
     }
 
     void draw() {
+        if (rom_loaded && game_started && interpolating()) upload_frame();
+        const uint64_t t_render = SDL_GetTicksNS();
         compute_layout();
         ui.french = !settings.english;
         hits.clear();
@@ -1786,10 +1863,20 @@ struct App {
             }
             running = false;
         }
+        const uint64_t t_present = SDL_GetTicksNS();
+        perf.render += t_present - t_render;
         SDL_RenderPresent(renderer);
+        uint64_t now = SDL_GetTicksNS();
+        perf.present += now - t_present;
+        if (perf.last_present) {
+            const uint64_t gap = now - perf.last_present;
+            perf.worst = std::max(perf.worst, gap);
+            if (vsync && pacer.refresh > 0.0f && double(gap) > 1.5e9 / double(pacer.refresh)) ++perf.missed;
+        }
+        perf.last_present = now;
+        ++perf.draws;
         update_hover();
 
-        uint64_t now = SDL_GetTicksNS();
         bool want_cursor = in_menu || !game_started || paused || now - mouse_moved_at < 2'000'000'000ull;
         if (want_cursor != cursor_visible) {
             cursor_visible = want_cursor;
@@ -1801,6 +1888,12 @@ struct App {
             measured_fps = stat_frames * 1e9 / double(now - stat_t0);
             stat_frames = 0;
             stat_t0 = now;
+            perf.roll();
+            if (cmd.perf_log)
+                SDL_Log("perf: game %.2f/s, %d draws/s, %d missed, per draw: emulate %.2f ms, picture %.2f ms, "
+                        "render %.2f ms, present %.2f ms, worst gap %.1f ms",
+                        measured_fps, perf.draws_per_s, perf.missed_per_s, perf.emulate_ms, perf.image_ms,
+                        perf.render_ms, perf.present_ms, perf.worst_ms);
         }
     }
 
@@ -2096,6 +2189,7 @@ int main(int argc, char** argv) {
     if (app.cmd.fullscreen) app.settings.fullscreen = *app.cmd.fullscreen;
     if (app.cmd.frame_delay_ms) app.settings.frame_delay_ms = *app.cmd.frame_delay_ms;
     if (app.cmd.volume) app.settings.volume = *app.cmd.volume;
+    if (app.cmd.motion) app.settings.smooth_motion = *app.cmd.motion;
     app.load_high_score();
     app.file_dialog_event = SDL_RegisterEvents(1);
 
@@ -2117,7 +2211,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     SDL_SetWindowMinimumSize(app.window, 640, 400);
-    app.ensure_game_texture(ae::smooth_factor(app.settings.smoothing));
+    app.ensure_game_texture(ae::smooth_factor(app.settings.smoothing), ae::smooth_factor(app.settings.smoothing) > 1);
     app.load_artwork(app.find_artwork());
     if (app.settings.fullscreen) SDL_SetWindowFullscreen(app.window, true);
     if (!app.ui.init(app.renderer)) {
@@ -2160,6 +2254,22 @@ int main(int argc, char** argv) {
             }
             app.draw();
             ++refresh_index;
+        } else if (app.vsync) {
+            // Display not a multiple of the game's rate: the game runs on a
+            // timer and every refresh is drawn, the picture placed between the
+            // last two frames. The display's vsync paces the loop.
+            const uint64_t frame_ns = app.pacer.frame_ns();
+            uint64_t now = SDL_GetTicksNS();
+            // A slow refresh is caught up, up to 8 frames; beyond, time is dropped.
+            if (now > next_deadline + 8 * frame_ns) next_deadline = now - 7 * frame_ns;
+            while (now >= next_deadline) {
+                if (active) app.emulate_frame();
+                next_deadline += frame_ns;
+            }
+            app.frame_alpha = active ? std::clamp(1.0 - double(next_deadline - now) / double(frame_ns), 0.0, 1.0) : 1.0;
+            app.draw();
+            // A driver that ignores vsync would spin: leave the CPU some rest.
+            if (SDL_GetTicksNS() - now < 1'000'000ull) SDL_DelayPrecise(1'000'000ull);
         } else {
             uint64_t now = SDL_GetTicksNS();
             if (now >= next_deadline) {

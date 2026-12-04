@@ -33,7 +33,8 @@ add_library(ae_core STATIC
     src/core/sha1.cpp
     src/core/scale.cpp
     src/core/persistence.cpp
-    src/core/layout.cpp)
+    src/core/layout.cpp
+    src/core/motion.cpp)
 target_include_directories(ae_core PUBLIC src)
 target_link_libraries(ae_core PRIVATE miniz)
 if(MSVC)
