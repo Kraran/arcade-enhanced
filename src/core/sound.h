@@ -34,6 +34,7 @@ private:
         double phase = 0.0;
         double phase2 = 0.0;
         float lp = 0.0f; // one-pole low-pass state for noise
+        float lp2 = 0.0f; // second low-pass stage
     };
 
     enum Kind { Shot, PlayerDeath, InvaderDeath, ExtraLife, Fleet1, Fleet2, Fleet3, Fleet4, UfoHit, KindCount };
@@ -45,7 +46,6 @@ private:
     uint32_t noise_ = 0x12345678u;
     float hp_x_ = 0.0f, hp_y_ = 0.0f; // DC blocker
     float amp_ = 0.0f;                // smoothed amplifier enable
-    float out_lp_ = 0.0f;             // output low-pass state
 
     void apply_event(const SoundEvent& e);
     void trigger(int kind);
