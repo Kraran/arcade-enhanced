@@ -58,6 +58,7 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("integer_scale")) integer_scale = to_bool(*v);
     if (auto v = get("smoothing")) smoothing = std::clamp(std::atoi(v->c_str()), 0, 3);
     if (auto v = get("persistence")) persistence = std::clamp(std::atoi(v->c_str()), 0, 10);
+    if (auto v = get("background")) background = std::clamp(std::atoi(v->c_str()), 0, 2);
     if (auto v = get("crt")) crt = std::atoi(v->c_str()) > 0 || *v == "true";
     auto level = [&](const char* k, int& out) {
         if (auto v = get(k)) out = std::clamp(std::atoi(v->c_str()), 0, 10);
@@ -101,6 +102,7 @@ bool Settings::save(const std::string& path) const {
     f << "integer_scale=" << integer_scale << "\n";
     f << "smoothing=" << smoothing << "\n";
     f << "persistence=" << persistence << "\n";
+    f << "background=" << background << "\n";
     f << "crt=" << crt << "\n";
     f << "crt_scanlines=" << crt_scanlines << "\n";
     f << "crt_mask=" << crt_mask << "\n";

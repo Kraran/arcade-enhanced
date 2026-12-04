@@ -889,6 +889,15 @@ struct App {
             {fixed(T("Couleurs", "Colours")), [this] { return palette_name(settings.palette); }, nullptr,
              [this](int dir) { cycle_palette(dir); },
              nullptr, nullptr},
+            {fixed(T("Fond animé", "Animated backdrop")),
+             [this] {
+                 static const char* const fr[] = {"Aucun", "Étoiles", "Étoiles et nébuleuse"};
+                 static const char* const en[] = {"Off", "Stars", "Stars and nebula"};
+                 const int b = settings.background < 0 || settings.background > 2 ? 0 : settings.background;
+                 return std::string((settings.english ? en : fr)[b]);
+             },
+             nullptr, [this](int dir) { settings.background = (settings.background + (dir < 0 ? 2 : 1)) % 3; },
+             nullptr, nullptr},
             {fixed(T("Synchro", "Sync")),
              [this] { return std::string(settings.exact_sync ? T("59,54 Hz exacts", "Exact 59.54 Hz")
                                                              : T("Écran", "Display")); },
@@ -1175,6 +1184,7 @@ struct App {
         ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border, std::max(1.0f, ui.px(2)));
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
+            if (settings.background > 0) draw_background(g);
             draw_game_texture();
             bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
             if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
@@ -1198,6 +1208,78 @@ struct App {
         if (settings.show_stats) draw_stats();
     }
 
+    // An original animated backdrop behind the playfield: drifting stars in
+    // three depths and, at level 2, slow coloured nebula clouds. The game is
+    // then added on top, so its black pixels let the backdrop through.
+    void draw_background(const SDL_FRect& g) {
+        const float t = float(seconds());
+        SDL_Rect clip{int(g.x), int(g.y), int(std::ceil(g.w)), int(std::ceil(g.h))};
+        SDL_SetRenderClipRect(renderer, &clip);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        auto hash = [](uint32_t v) {
+            v ^= v >> 16;
+            v *= 0x7FEB352Du;
+            v ^= v >> 15;
+            v *= 0x846CA68Bu;
+            v ^= v >> 16;
+            return float(v & 0xFFFFFF) / float(0x1000000);
+        };
+        if (settings.background >= 2) {
+            // Soft clouds: triangle fans, coloured centre fading to clear.
+            static const ae::Color tints[3] = {{40, 30, 110, 255}, {90, 20, 90, 255}, {10, 60, 100, 255}};
+            for (int i = 0; i < 3; ++i) {
+                const float fi = float(i);
+                const float cx = g.x + g.w * (0.25f + 0.5f * hash(uint32_t(i) * 7 + 1)) +
+                                 g.w * 0.12f * std::sin(t * 0.05f + fi * 2.1f);
+                const float cy = g.y + g.h * (0.2f + 0.6f * hash(uint32_t(i) * 7 + 2)) +
+                                 g.h * 0.08f * std::cos(t * 0.04f + fi * 1.3f);
+                const float rad = std::min(g.w, g.h) * (0.35f + 0.15f * hash(uint32_t(i) * 7 + 3));
+                const ae::Color c = tints[i];
+                const float a = 0.32f + 0.08f * std::sin(t * 0.3f + fi);
+                const int n = 40;
+                std::vector<SDL_Vertex> v;
+                std::vector<int> idx;
+                v.push_back({{cx, cy}, {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, a}, {0, 0}});
+                for (int k = 0; k <= n; ++k) {
+                    const float ang = float(k) / float(n) * 6.2831853f;
+                    const float wob = 1.0f + 0.18f * std::sin(ang * 3 + t * 0.2f + fi);
+                    v.push_back({{cx + std::cos(ang) * rad * wob, cy + std::sin(ang) * rad * 0.7f * wob},
+                                 {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 0.0f},
+                                 {0, 0}});
+                    if (k > 0) idx.insert(idx.end(), {0, k, k + 1});
+                }
+                SDL_RenderGeometry(renderer, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+            }
+        }
+        // Stars: three layers falling at different speeds, each one twinkling.
+        const int count = 140;
+        std::vector<SDL_Vertex> v;
+        std::vector<int> idx;
+        v.reserve(size_t(count) * 4);
+        idx.reserve(size_t(count) * 6);
+        const float unit = std::max(1.0f, g.h / 540.0f);
+        for (int i = 0; i < count; ++i) {
+            const uint32_t s = uint32_t(i) * 4 + 101;
+            const int layer = i % 3;
+            const float speed = 0.004f + 0.008f * float(layer);
+            const float x = g.x + hash(s) * g.w;
+            float y = hash(s + 1) + t * speed;
+            y = g.y + (y - std::floor(y)) * g.h;
+            const float size = unit * (1.0f + 0.6f * float(layer));
+            const float tw = 0.5f + 0.5f * std::sin(t * (1.0f + 2.0f * hash(s + 2)) + hash(s + 3) * 6.28f);
+            const float a = (0.25f + 0.18f * float(layer)) * (0.4f + 0.6f * tw);
+            const SDL_FColor col{0.75f + 0.25f * hash(s + 2), 0.8f, 1.0f, a};
+            const int b = int(v.size());
+            v.push_back({{x, y}, col, {0, 0}});
+            v.push_back({{x + size, y}, col, {0, 0}});
+            v.push_back({{x + size, y + size}, col, {0, 0}});
+            v.push_back({{x, y + size}, col, {0, 0}});
+            idx.insert(idx.end(), {b, b + 1, b + 2, b, b + 2, b + 3});
+        }
+        SDL_RenderGeometry(renderer, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+        SDL_SetRenderClipRect(renderer, nullptr);
+    }
+
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
         if (settings.crt) {
@@ -1207,9 +1289,12 @@ struct App {
             p.glow = settings.crt_glow;
             p.curve = settings.crt_curve;
             p.vignette = settings.crt_vignette;
+            p.additive = settings.background > 0;
             crt.draw(renderer, texture, W, H, g, p);
             return;
         }
+        const SDL_BlendMode over = settings.background > 0 ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
+        SDL_SetTextureBlendMode(texture, over);
         const int tw = W * texture_factor, th = H * texture_factor;
         float scale = g.w / float(tw);
         bool integer = std::fabs(scale - std::round(scale)) < 0.01f;
@@ -1231,10 +1316,12 @@ struct App {
             return;
         }
         SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
         SDL_SetRenderTarget(renderer, upscaled);
         SDL_RenderTexture(renderer, texture, nullptr, nullptr);
         SDL_SetRenderTarget(renderer, nullptr);
         SDL_SetTextureScaleMode(texture, texture_factor > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureBlendMode(upscaled, over);
         SDL_RenderTexture(renderer, upscaled, nullptr, &g);
     }
 

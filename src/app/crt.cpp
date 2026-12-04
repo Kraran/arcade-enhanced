@@ -110,6 +110,7 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
 
     SDL_SetRenderTarget(r, nullptr);
 
+    SDL_SetTextureBlendMode(big_, p.additive ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE);
     if (curve <= 0.0f) {
         SDL_RenderTexture(r, big_, nullptr, &dst);
     } else {
