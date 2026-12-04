@@ -13,6 +13,7 @@
 #include "../core/rom.h"
 #include "../core/sound.h"
 #include "settings.h"
+#include "crt.h"
 #include "ui.h"
 
 #include <SDL3/SDL.h>
@@ -274,6 +275,7 @@ struct App {
     Audio audio;
     UiSound ui_sound;
     ae::Ui ui;
+    ae::Crt crt;
     Pacer pacer;
     bool vsync = false;
     bool running = true;
@@ -783,6 +785,13 @@ struct App {
              [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
                                                                 : T("Maximale", "Fill")); },
              nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
+            {fixed(T("Effet CRT", "CRT look")),
+             [this] { return std::string(settings.crt == 0   ? T("Aucun", "Off")
+                                         : settings.crt == 1 ? T("Léger", "Light")
+                                                             : T("Fort", "Strong")); },
+             nullptr, [this](int dir) { settings.crt = (settings.crt + dir + 3) % 3; }, nullptr, nullptr},
+            {fixed(T("Écran bombé", "Curved screen")), [this] { return on_off(settings.crt_curve); }, nullptr,
+             [this](int) { settings.crt_curve = !settings.crt_curve; }, [this] { return settings.crt > 0; }, nullptr},
             {fixed(T("Couleurs", "Colours")),
              [this] { return std::string(settings.mono ? T("Noir et blanc", "Black and white")
                                                        : T("Bandes", "Overlay bands")); },
@@ -1065,6 +1074,10 @@ struct App {
 
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
+        if (settings.crt > 0) {
+            crt.draw(renderer, texture, W, H, g, ae::Crt::Level(settings.crt), settings.crt_curve);
+            return;
+        }
         float scale = g.w / float(W);
         bool integer = std::fabs(scale - std::round(scale)) < 0.01f;
         if (integer) {
@@ -1588,6 +1601,11 @@ struct App {
             upload_frame();
             break;
         case SDLK_F3: start_game(); break;
+        case SDLK_F8:
+            settings.crt = (settings.crt + 1) % 3;
+            notify(std::string(T("Effet CRT : ", "CRT look: ")) +
+                   (settings.crt == 0 ? T("aucun", "off") : settings.crt == 1 ? T("léger", "light") : T("fort", "strong")));
+            break;
         case SDLK_F4:
             settings.exact_sync = !settings.exact_sync;
             configure_pacing();
@@ -1744,6 +1762,7 @@ int main(int argc, char** argv) {
     if (app.pad) SDL_CloseGamepad(app.pad);
     if (app.audio.stream) SDL_DestroyAudioStream(app.audio.stream);
     if (app.ui_sound.stream) SDL_DestroyAudioStream(app.ui_sound.stream);
+    app.crt.release();
     if (app.upscaled) SDL_DestroyTexture(app.upscaled);
     SDL_DestroyTexture(app.texture);
     SDL_DestroyRenderer(app.renderer);

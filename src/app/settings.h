@@ -26,6 +26,8 @@ struct Settings {
     bool english = false;        // interface language
     bool ui_sounds = true;       // menu beeps
     bool integer_scale = false;  // false: largest size, sharp scaling
+    int crt = 0;                 // 0 off, 1 light, 2 strong
+    bool crt_curve = true;       // curved screen when the CRT look is on
     std::array<SDL_Scancode, kActionCount> keys{};
     std::array<SDL_GamepadButton, kActionCount> buttons{};
 

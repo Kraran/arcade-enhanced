@@ -91,7 +91,7 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts")
 
-    add_executable(arcade_enhanced WIN32 src/app/main.cpp src/app/settings.cpp src/app/ui.cpp ${AE_EMBEDDED})
+    add_executable(arcade_enhanced WIN32 src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/crt.cpp ${AE_EMBEDDED})
     target_include_directories(arcade_enhanced PRIVATE src)
     target_compile_definitions(arcade_enhanced PRIVATE AE_VERSION="${PROJECT_VERSION}")
     target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3_ttf::SDL3_ttf SDL3::SDL3)

@@ -55,6 +55,8 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("language")) english = *v == "en";
     if (auto v = get("ui_sounds")) ui_sounds = to_bool(*v);
     if (auto v = get("integer_scale")) integer_scale = to_bool(*v);
+    if (auto v = get("crt")) crt = std::clamp(std::atoi(v->c_str()), 0, 2);
+    if (auto v = get("crt_curve")) crt_curve = to_bool(*v);
     for (int i = 0; i < kActionCount; ++i) {
         if (auto v = get((std::string("key.") + kActionKey[i]).c_str())) {
             SDL_Scancode sc = SDL_GetScancodeFromName(v->c_str());
@@ -87,6 +89,8 @@ bool Settings::save(const std::string& path) const {
     f << "language=" << (english ? "en" : "fr") << "\n";
     f << "ui_sounds=" << ui_sounds << "\n";
     f << "integer_scale=" << integer_scale << "\n";
+    f << "crt=" << crt << "\n";
+    f << "crt_curve=" << crt_curve << "\n";
     for (int i = 0; i < kActionCount; ++i) {
         f << "key." << kActionKey[i] << "=" << SDL_GetScancodeName(keys[size_t(i)]) << "\n";
         const char* b = SDL_GetGamepadStringForButton(buttons[size_t(i)]);
