@@ -28,6 +28,8 @@ public:
         std::vector<std::string> hidden; // collections not drawn
         bool zoom = true;                // fit the screen area, art around it
         float screen_size = 1.0f;        // game size within the visible screen opening (0.88 = 88 %)
+        float margin = 0.0f;             // with zoom: art kept above and below the opening (0.06 = 6 % per side)
+        bool fill_sides = false;         // extend the art's edges, mirrored, into empty space at the sides
         uint32_t port = 0;               // drives element states (inputtag)
     };
     // Draws the view into `region`. `screen` draws the game into a rectangle.
@@ -48,6 +50,12 @@ private:
     std::map<std::string, SDL_Texture*> textures_; // key: file|alphafile
     std::map<std::string, bool> failed_;
     std::map<std::string, layout::Rect> openings_; // key: view, state, hidden collections
+    // The art without the game, drawn once, for the mirrored side extensions.
+    SDL_Texture* sides_ = nullptr;
+    std::string sides_key_;
+    bool draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
+                   const std::function<void(const SDL_FRect&)>* screen, SDL_FRect* drawn);
+    void fill_sides(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const SDL_FRect& drawn);
 };
 
 } // namespace ae
