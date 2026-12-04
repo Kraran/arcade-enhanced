@@ -11,8 +11,6 @@ namespace ae {
 enum class Action { Left, Right, Fire, Coin, Start1, Start2, Count };
 constexpr int kActionCount = int(Action::Count);
 
-const char* action_label(Action a); // shown in the menu
-
 struct Settings {
     bool fullscreen = false;
     bool mono = false;           // false: colour bands
@@ -23,6 +21,11 @@ struct Settings {
     bool muted = false;
     int lives = 3;               // 3..6
     bool bonus_at_1000 = false;  // false: extra life at 1500
+    int theme = 0;               // 0 Orbital, 1 Arcade, 2 Phosphore
+    bool menu_left = false;      // side panel on the left of the game
+    bool english = false;        // interface language
+    bool ui_sounds = true;       // menu beeps
+    bool integer_scale = false;  // false: largest size, sharp scaling
     std::array<SDL_Scancode, kActionCount> keys{};
     std::array<SDL_GamepadButton, kActionCount> buttons{};
 

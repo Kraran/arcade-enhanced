@@ -15,18 +15,6 @@ bool to_bool(const std::string& v) { return v == "1" || v == "true" || v == "yes
 
 } // namespace
 
-const char* action_label(Action a) {
-    switch (a) {
-    case Action::Left: return "Gauche";
-    case Action::Right: return "Droite";
-    case Action::Fire: return "Tir";
-    case Action::Coin: return "Credit";
-    case Action::Start1: return "Start 1J";
-    case Action::Start2: return "Start 2J";
-    default: return "?";
-    }
-}
-
 void Settings::reset_controls() {
     keys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE,
             SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2};
@@ -58,6 +46,15 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("muted")) muted = to_bool(*v);
     if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
     if (auto v = get("bonus_at_1000")) bonus_at_1000 = to_bool(*v);
+    if (auto v = get("theme")) {
+        if (*v == "arcade") theme = 1;
+        else if (*v == "phosphor") theme = 2;
+        else theme = 0;
+    }
+    if (auto v = get("menu_left")) menu_left = to_bool(*v);
+    if (auto v = get("language")) english = *v == "en";
+    if (auto v = get("ui_sounds")) ui_sounds = to_bool(*v);
+    if (auto v = get("integer_scale")) integer_scale = to_bool(*v);
     for (int i = 0; i < kActionCount; ++i) {
         if (auto v = get((std::string("key.") + kActionKey[i]).c_str())) {
             SDL_Scancode sc = SDL_GetScancodeFromName(v->c_str());
@@ -84,6 +81,12 @@ bool Settings::save(const std::string& path) const {
     f << "muted=" << muted << "\n";
     f << "lives=" << lives << "\n";
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
+    static const char* kThemes[] = {"orbital", "arcade", "phosphor"};
+    f << "theme=" << kThemes[std::clamp(theme, 0, 2)] << "\n";
+    f << "menu_left=" << menu_left << "\n";
+    f << "language=" << (english ? "en" : "fr") << "\n";
+    f << "ui_sounds=" << ui_sounds << "\n";
+    f << "integer_scale=" << integer_scale << "\n";
     for (int i = 0; i < kActionCount; ++i) {
         f << "key." << kActionKey[i] << "=" << SDL_GetScancodeName(keys[size_t(i)]) << "\n";
         const char* b = SDL_GetGamepadStringForButton(buttons[size_t(i)]);

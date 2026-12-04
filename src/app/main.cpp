@@ -1,4 +1,4 @@
-// Arcade Enhanced - milestone 3: launcher menu.
+// Arcade Enhanced: the game beside a side panel menu (themes, mouse, keyboard, gamepad).
 //
 // usage: arcade_enhanced [options] [path/to/invaders.zip]
 //   --sync=auto|exact, --frame-delay=MS, --volume=0..100, --mono, --fullscreen, --no-vsync
@@ -13,6 +13,7 @@
 #include "../core/rom.h"
 #include "../core/sound.h"
 #include "settings.h"
+#include "ui.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -60,8 +61,8 @@ CmdLine parse_cmdline(int argc, char** argv) {
             return a.compare(0, n, key) == 0 ? a.c_str() + n : nullptr;
         };
         if (const char* v = value("--sync=")) o.exact_sync = std::string(v) == "exact";
-        else if (const char* v = value("--frame-delay=")) o.frame_delay_ms = std::clamp(std::atoi(v), 0, 12);
-        else if (const char* v = value("--volume=")) o.volume = std::clamp(std::atoi(v), 0, 100);
+        else if (const char* d = value("--frame-delay=")) o.frame_delay_ms = std::clamp(std::atoi(d), 0, 12);
+        else if (const char* vol = value("--volume=")) o.volume = std::clamp(std::atoi(vol), 0, 100);
         else if (a == "--mono") o.mono = true;
         else if (a == "--fullscreen") o.fullscreen = true;
         else if (a == "--no-vsync") o.vsync = false;
@@ -167,14 +168,58 @@ bool write_file(const fs::path& p, const std::vector<uint8_t>& data) {
     return bool(f);
 }
 
+// ---------------------------------------------------------------- menu sounds
+
+// Short synthesized beeps for the menu, on their own stream so that they
+// play while the game sound is paused.
+struct UiSound {
+    SDL_AudioStream* stream = nullptr;
+    enum Kind { Move, Select, Back, Toggle, Error };
+
+    void open() {
+        SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kAudioRate};
+        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (stream) SDL_ResumeAudioStreamDevice(stream);
+    }
+    void play(Kind k, float volume) {
+        if (!stream || volume <= 0.0f) return;
+        struct Note { float f0, f1, dur; };
+        std::vector<Note> notes;
+        switch (k) {
+        case Move: notes = {{1320, 1320, 0.028f}}; break;
+        case Select: notes = {{880, 880, 0.035f}, {1320, 1320, 0.05f}}; break;
+        case Back: notes = {{700, 700, 0.03f}, {470, 470, 0.045f}}; break;
+        case Toggle: notes = {{990, 1180, 0.04f}}; break;
+        case Error: notes = {{220, 180, 0.09f}}; break;
+        }
+        std::vector<float> buf;
+        double phase = 0.0;
+        for (const Note& n : notes) {
+            int count = int(n.dur * kAudioRate);
+            for (int i = 0; i < count; ++i) {
+                float t = float(i) / float(count);
+                float f = n.f0 + (n.f1 - n.f0) * t;
+                phase += f / kAudioRate;
+                float env = std::min(1.0f, float(i) / 96.0f) * (1.0f - t) * (1.0f - t);
+                float sq = std::sin(float(phase * 6.283185307)) > 0.0f ? 1.0f : -1.0f;
+                float s = 0.7f * std::sin(float(phase * 6.283185307)) + 0.3f * sq;
+                buf.push_back(s * env * 0.16f * volume);
+            }
+        }
+        if (SDL_GetAudioStreamQueued(stream) > kAudioRate) SDL_ClearAudioStream(stream);
+        SDL_PutAudioStreamData(stream, buf.data(), int(buf.size() * sizeof(float)));
+    }
+};
+
 // ---------------------------------------------------------------- menu model
 
 struct MenuItem {
-    std::string label;
-    std::function<std::string()> value;  // optional: shown on the right
-    std::function<void()> activate;      // Enter / A
-    std::function<void(int)> adjust;     // Left / Right
-    std::function<bool()> enabled;       // optional: greyed out when false
+    std::function<std::string()> label;
+    std::function<std::string()> value;   // optional: shown on the right
+    std::function<void()> activate;       // Enter / A / click
+    std::function<void(int)> adjust;      // Left / Right
+    std::function<bool()> enabled;        // optional: greyed out when false
+    std::function<ae::Glyph()> glyph;     // optional: a key or button shown on the right
     bool is_enabled() const { return !enabled || enabled(); }
 };
 
@@ -182,10 +227,35 @@ struct MenuPage {
     std::string title;
     std::vector<MenuItem> items;
     int cursor = 0;
-    std::function<std::string()> note; // optional line under the title
+    int scroll = 0;
+    std::function<std::string()> note;    // optional line under the title
+    std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Main, Display, Sound, Controls, Cabinet, Rom, Count };
+enum class Page { Home, Options, Interface, Display, Sound, Controls, Cabinet, Rom, About, Count };
+
+struct Confirm {
+    std::string question;
+    std::function<void()> yes;
+    int choice = 1; // 0 yes, 1 no: "no" is focused first
+};
+
+struct Layout {
+    float w = 0, h = 0;
+    SDL_FRect game{}, panel{};
+    bool side = true; // panel beside the game, else drawn over it
+};
+
+// A clickable area recorded while drawing.
+struct Hit {
+    SDL_FRect rect;
+    int item;          // menu item, or one of the codes below
+    float minus_x0 = 0, minus_x1 = 0; // click there to decrease the value
+};
+constexpr int kHitConfirmYes = -10, kHitConfirmNo = -11, kHitOpenMenu = -12;
+
+// Game state read from the work RAM, shown in the side panel.
+int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 
 // ---------------------------------------------------------------- app
 
@@ -197,9 +267,13 @@ struct App {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* texture = nullptr;
+    SDL_Texture* upscaled = nullptr; // sharp scaling: integer upscale, then smooth to the final size
+    int upscaled_factor = 0;
     SDL_Gamepad* pad = nullptr;
     ae::Machine machine;
     Audio audio;
+    UiSound ui_sound;
+    ae::Ui ui;
     Pacer pacer;
     bool vsync = false;
     bool running = true;
@@ -217,14 +291,21 @@ struct App {
     // Menu
     std::array<MenuPage, size_t(Page::Count)> pages;
     std::vector<Page> stack;
+    std::optional<Confirm> confirm;
     std::optional<int> capture_key_for;    // action waiting for a key
     std::optional<int> capture_button_for; // action waiting for a pad button
+    bool rebuild_pending = false;
     uint64_t start_pressed_at = 0;
     bool start_long_fired = false;
     float stick_y_prev = 0.0f;
     uint32_t file_dialog_event = 0;
+    bool last_input_pad = false;
+    std::vector<Hit> hits;
+    uint64_t mouse_moved_at = 0;
+    bool cursor_visible = true;
 
     // Display
+    Layout layout;
     std::array<uint8_t, W * H> mono{};
     std::vector<uint32_t> pixels = std::vector<uint32_t>(W * H, 0);
     std::string osd;
@@ -232,7 +313,11 @@ struct App {
     uint64_t stat_t0 = 0;
     int stat_frames = 0;
     double measured_fps = 0.0;
-    float stars_t = 0.0f;
+    uint64_t t0 = SDL_GetTicksNS();
+    float flash = 0.0f;
+
+    const char* T(const char* fr, const char* en) const { return settings.english ? en : fr; }
+    double seconds() const { return double(SDL_GetTicksNS() - t0) / 1e9; }
 
     // ------------------------------------------------------------ paths
 
@@ -264,7 +349,10 @@ struct App {
 
     void notify(const std::string& text) {
         osd = text;
-        osd_until = SDL_GetTicksNS() + 2'000'000'000ull;
+        osd_until = SDL_GetTicksNS() + 2'500'000'000ull;
+    }
+    void beep(UiSound::Kind k) {
+        if (settings.ui_sounds && !settings.muted) ui_sound.play(k, float(settings.volume) / 100.0f);
     }
 
     // ------------------------------------------------------------ ROM
@@ -293,7 +381,9 @@ struct App {
         ae::RomLoadResult r = ae::load_invaders_rom(path);
         for (const auto& m : r.messages) SDL_Log("rom: %s", m.c_str());
         if (!r.ok) {
-            notify(r.messages.empty() ? std::string("ROM invalide") : "ROM invalide : " + r.messages.back());
+            notify(r.messages.empty() ? std::string(T("ROM invalide", "Invalid ROM"))
+                                      : std::string(T("ROM invalide : ", "Invalid ROM: ")) + r.messages.back());
+            beep(UiSound::Error);
             return false;
         }
         machine.load_rom(r.program);
@@ -303,7 +393,7 @@ struct App {
         rom_source = path;
         copy_into_roms(path);
         if (start) start_game();
-        if (!r.verified) notify("ROM chargee, version non verifiee");
+        if (!r.verified) notify(T("ROM chargée, version non vérifiée", "ROM loaded, unknown version"));
         return true;
     }
 
@@ -317,7 +407,7 @@ struct App {
         if (fs::exists(dst, ec)) return;
         if (fs::equivalent(src.parent_path(), roms_dir, ec)) return;
         if (fs::copy_file(src, dst, ec)) {
-            notify("ROM copiee dans le dossier roms");
+            notify(T("ROM copiée dans le dossier roms", "ROM copied into the roms folder"));
             rom_source = path_str(dst);
         }
     }
@@ -329,6 +419,7 @@ struct App {
         audio.synth.reset();
         last_port3 = 0;
         game_started = true;
+        paused = false;
         close_menu();
     }
 
@@ -364,6 +455,16 @@ struct App {
         if (machine.high_score() < saved_high_score) machine.set_high_score(saved_high_score);
         return true;
     }
+
+    // Values the side panel shows, read from the game's work RAM.
+    bool game_running() const { return game_started && machine.peek(0x20EF) != 0; }
+    bool second_player_turn() const { return machine.peek(0x2067) == 0x22; }
+    int current_score() const {
+        uint16_t a = second_player_turn() ? 0x20FC : 0x20F8;
+        return bcd(machine.peek(uint16_t(a + 1))) * 100 + bcd(machine.peek(a));
+    }
+    int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF); }
+    int credits() const { return bcd(machine.peek(0x20EB)); }
 
     // ------------------------------------------------------------ pacing
 
@@ -414,6 +515,7 @@ struct App {
             if (e.port != 3) continue;
             uint8_t rise = uint8_t(e.value & ~last_port3);
             if ((rise & 0x04) && pad) SDL_RumbleGamepad(pad, 0xC000, 0x9000, 450);
+            if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
         if (machine.frame_count() > 2) {
@@ -437,18 +539,21 @@ struct App {
 
     // ------------------------------------------------------------ menu
 
-    void open_menu(Page p = Page::Main) {
+    void open_menu(Page p = Page::Home) {
         in_menu = true;
-        stack = {Page::Main};
-        if (p != Page::Main) stack.push_back(p);
+        confirm.reset();
+        stack = {Page::Home};
+        if (p != Page::Home) stack.push_back(p);
         auto& page = pages[size_t(stack.back())];
         page.cursor = first_enabled(page, 0, 1);
+        page.scroll = 0;
         audio.pause(true);
     }
     void close_menu() {
         if (!game_started) return; // nothing to go back to
         in_menu = false;
         stack.clear();
+        confirm.reset();
         capture_key_for.reset();
         capture_button_for.reset();
         audio.pause(paused);
@@ -458,16 +563,32 @@ struct App {
         stack.push_back(p);
         auto& page = pages[size_t(p)];
         page.cursor = first_enabled(page, 0, 1);
+        page.scroll = 0;
+        beep(UiSound::Select);
     }
     void back() {
+        if (confirm) {
+            confirm.reset();
+            beep(UiSound::Back);
+            return;
+        }
         if (capture_key_for || capture_button_for) {
             capture_key_for.reset();
             capture_button_for.reset();
             return;
         }
         save_settings();
-        if (stack.size() > 1) stack.pop_back();
-        else close_menu();
+        if (stack.size() > 1) {
+            stack.pop_back();
+            beep(UiSound::Back);
+        } else if (game_started) {
+            close_menu();
+            beep(UiSound::Back);
+        }
+    }
+    void ask(const std::string& question, std::function<void()> yes) {
+        confirm = Confirm{question, std::move(yes), 1};
+        beep(UiSound::Toggle);
     }
 
     static int first_enabled(const MenuPage& p, int from, int dir) {
@@ -481,158 +602,356 @@ struct App {
     MenuPage& current_page() { return pages[size_t(stack.back())]; }
 
     void menu_move(int dir) {
+        if (confirm) {
+            confirm->choice = 1 - confirm->choice;
+            beep(UiSound::Move);
+            return;
+        }
         auto& p = current_page();
-        p.cursor = first_enabled(p, p.cursor + dir, dir);
+        int c = first_enabled(p, p.cursor + dir, dir);
+        if (c != p.cursor) beep(UiSound::Move);
+        p.cursor = c;
     }
     void menu_adjust(int dir) {
+        if (confirm) {
+            confirm->choice = dir < 0 ? 0 : 1;
+            beep(UiSound::Move);
+            return;
+        }
         auto& item = current_page().items[size_t(current_page().cursor)];
-        if (item.is_enabled() && item.adjust) item.adjust(dir);
+        if (item.is_enabled() && item.adjust) {
+            item.adjust(dir);
+            beep(UiSound::Toggle);
+        }
     }
     void menu_activate() {
+        if (confirm) {
+            Confirm c = *confirm;
+            confirm.reset();
+            if (c.choice == 0) {
+                beep(UiSound::Select);
+                c.yes();
+            } else {
+                beep(UiSound::Back);
+            }
+            return;
+        }
         auto& item = current_page().items[size_t(current_page().cursor)];
-        if (!item.is_enabled()) return;
-        if (item.activate) item.activate();
-        else if (item.adjust) item.adjust(1);
+        if (!item.is_enabled()) {
+            beep(UiSound::Error);
+            return;
+        }
+        if (item.activate) {
+            item.activate();
+        } else if (item.adjust) {
+            item.adjust(1);
+            beep(UiSound::Toggle);
+        }
     }
 
-    static std::string on_off(bool v) { return v ? "Oui" : "Non"; }
+    std::string on_off(bool v) const { return v ? T("Oui", "On") : T("Non", "Off"); }
+    static std::function<std::string()> fixed(std::string s) {
+        return [s = std::move(s)] { return s; };
+    }
+    std::string action_name(ae::Action a) const {
+        switch (a) {
+        case ae::Action::Left: return T("Gauche", "Left");
+        case ae::Action::Right: return T("Droite", "Right");
+        case ae::Action::Fire: return T("Tir", "Fire");
+        case ae::Action::Coin: return T("Crédit", "Coin");
+        case ae::Action::Start1: return T("Start 1 joueur", "Start 1 player");
+        case ae::Action::Start2: return T("Start 2 joueurs", "Start 2 players");
+        default: return "?";
+        }
+    }
 
+    void quit_requested() {
+        if (game_started)
+            ask(T("Quitter ? La partie en cours sera gardée pour « Reprendre ».",
+                  "Quit? The current game is kept for \"Resume\"."),
+                [this] { running = false; });
+        else
+            running = false;
+    }
+
+    // Labels are rebuilt when the language changes (see rebuild_pending).
     void build_menus() {
-        MenuItem back_item{"Retour", nullptr, [this] { back(); }, nullptr, nullptr};
+        auto back_item = [this] {
+            return MenuItem{fixed(T("Retour", "Back")), nullptr, [this] { back(); }, nullptr, nullptr, nullptr};
+        };
+        auto sub = [this](const char* fr, const char* en, Page p) {
+            return MenuItem{fixed(T(fr, en)), nullptr, [this, p] { push_page(p); }, nullptr, nullptr, nullptr};
+        };
 
-        auto& m = pages[size_t(Page::Main)];
-        m.title = "MENU";
+        auto& m = pages[size_t(Page::Home)];
+        m.title = T("Accueil", "Home");
         m.items = {
-            {"Jouer", nullptr,
-             [this] { if (game_started) close_menu(); else start_game(); },
-             nullptr, [this] { return rom_loaded; }},
-            {"Reprendre", nullptr,
+            {[this] { return std::string(game_started ? T("Continuer", "Continue") : T("Jouer", "Play")); }, nullptr,
              [this] {
-                 if (load_state_from(autosave_path())) close_menu();
-                 else notify("Pas de partie a reprendre");
+                 beep(UiSound::Select);
+                 if (game_started) close_menu();
+                 else start_game();
              },
-             nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(autosave_path(), ec); }},
-            {"Recommencer", nullptr, [this] { start_game(); }, nullptr, [this] { return game_started; }},
-            {"Sauver l'etat", nullptr,
-             [this] { notify(save_state_to(slot_path()) ? "Etat sauve" : "Echec de la sauvegarde"); },
-             nullptr, [this] { return game_started; }},
-            {"Charger l'etat", nullptr,
+             nullptr, [this] { return rom_loaded; }, nullptr},
+            {fixed(T("Reprendre la dernière partie", "Resume last game")), nullptr,
              [this] {
-                 if (load_state_from(slot_path())) { notify("Etat charge"); close_menu(); }
-                 else notify("Pas d'etat sauve");
+                 if (load_state_from(autosave_path())) {
+                     beep(UiSound::Select);
+                     close_menu();
+                 } else {
+                     notify(T("Pas de partie à reprendre", "No game to resume"));
+                     beep(UiSound::Error);
+                 }
              },
-             nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(slot_path(), ec); }},
-            {"Affichage", nullptr, [this] { push_page(Page::Display); }, nullptr, nullptr},
-            {"Son", nullptr, [this] { push_page(Page::Sound); }, nullptr, nullptr},
-            {"Controles", nullptr, [this] { push_page(Page::Controls); }, nullptr, nullptr},
-            {"Borne", nullptr, [this] { push_page(Page::Cabinet); }, nullptr, nullptr},
-            {"ROM", nullptr, [this] { push_page(Page::Rom); }, nullptr, nullptr},
-            {"Quitter", nullptr, [this] { running = false; }, nullptr, nullptr},
+             nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(autosave_path(), ec); }, nullptr},
+            {fixed(T("Recommencer", "Restart")), nullptr,
+             [this] { ask(T("Recommencer la partie depuis le début ?", "Restart the game from the beginning?"),
+                          [this] { start_game(); }); },
+             nullptr, [this] { return game_started; }, nullptr},
+            {fixed(T("Sauver l'état", "Save state")), nullptr,
+             [this] {
+                 bool ok = save_state_to(slot_path());
+                 notify(ok ? T("État sauvé", "State saved") : T("Échec de la sauvegarde", "Save failed"));
+                 beep(ok ? UiSound::Select : UiSound::Error);
+             },
+             nullptr, [this] { return game_started; }, nullptr},
+            {fixed(T("Charger l'état", "Load state")), nullptr,
+             [this] {
+                 if (load_state_from(slot_path())) {
+                     notify(T("État chargé", "State loaded"));
+                     beep(UiSound::Select);
+                     close_menu();
+                 } else {
+                     notify(T("Pas d'état sauvé", "No saved state"));
+                     beep(UiSound::Error);
+                 }
+             },
+             nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(slot_path(), ec); }, nullptr},
+            sub("Options", "Options", Page::Options),
+            sub("ROM", "ROM", Page::Rom),
+            sub("À propos", "About", Page::About),
+            {fixed(T("Quitter", "Quit")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
         };
         m.note = [this] {
-            if (!rom_loaded) return std::string("Aucune ROM : voir menu ROM");
-            return std::string("Meilleur score ") + std::to_string(saved_high_score);
+            if (!rom_loaded) return std::string(T("Aucune ROM : voir la page ROM", "No ROM: see the ROM page"));
+            if (paused || game_started) return std::string(T("Jeu en pause", "Game paused"));
+            return std::string();
+        };
+
+        auto& o = pages[size_t(Page::Options)];
+        o.title = T("Options", "Options");
+        o.items = {
+            sub("Interface", "Interface", Page::Interface),
+            sub("Affichage", "Display", Page::Display),
+            sub("Son", "Sound", Page::Sound),
+            sub("Contrôles", "Controls", Page::Controls),
+            sub("Borne", "Cabinet", Page::Cabinet),
+            back_item(),
+        };
+
+        auto& i = pages[size_t(Page::Interface)];
+        i.title = T("Interface", "Interface");
+        i.items = {
+            {fixed(T("Thème", "Theme")), [this] { return std::string(ae::theme(settings.theme).name); }, nullptr,
+             [this](int dir) { settings.theme = (settings.theme + dir + ae::kThemeCount) % ae::kThemeCount; },
+             nullptr, nullptr},
+            {fixed(T("Langue", "Language")), [this] { return std::string(settings.english ? "English" : "Français"); },
+             nullptr,
+             [this](int) {
+                 settings.english = !settings.english;
+                 rebuild_pending = true;
+             },
+             nullptr, nullptr},
+            {fixed(T("Position du menu", "Menu side")),
+             [this] { return std::string(settings.menu_left ? T("À gauche", "Left") : T("À droite", "Right")); },
+             nullptr, [this](int) { settings.menu_left = !settings.menu_left; }, nullptr, nullptr},
+            {fixed(T("Sons du menu", "Menu sounds")), [this] { return on_off(settings.ui_sounds); }, nullptr,
+             [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
+            back_item(),
         };
 
         auto& d = pages[size_t(Page::Display)];
-        d.title = "AFFICHAGE";
+        d.title = T("Affichage", "Display");
         d.items = {
-            {"Plein ecran", [this] { return on_off(settings.fullscreen); },
-             nullptr, [this](int) { settings.fullscreen = !settings.fullscreen; SDL_SetWindowFullscreen(window, settings.fullscreen); }, nullptr},
-            {"Couleurs", [this] { return std::string(settings.mono ? "N et B" : "Bandes"); },
-             nullptr, [this](int) { settings.mono = !settings.mono; if (rom_loaded) upload_frame(); }, nullptr},
-            {"Synchro", [this] { return std::string(settings.exact_sync ? "59.54Hz" : "Ecran"); },
-             nullptr, [this](int) { settings.exact_sync = !settings.exact_sync; configure_pacing(); }, nullptr},
-            {"Frame delay", [this] { return std::to_string(settings.frame_delay_ms) + " ms"; },
-             nullptr, [this](int dir) { settings.frame_delay_ms = std::clamp(settings.frame_delay_ms + 2 * dir, 0, 12); },
-             [this] { return pacer.locked; }},
-            {"Infos", [this] { return on_off(settings.show_stats); },
-             nullptr, [this](int) { settings.show_stats = !settings.show_stats; }, nullptr},
-            back_item,
+            {fixed(T("Plein écran", "Fullscreen")), [this] { return on_off(settings.fullscreen); }, nullptr,
+             [this](int) {
+                 settings.fullscreen = !settings.fullscreen;
+                 SDL_SetWindowFullscreen(window, settings.fullscreen);
+             },
+             nullptr, nullptr},
+            {fixed(T("Taille du jeu", "Game size")),
+             [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
+                                                                : T("Maximale", "Fill")); },
+             nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
+            {fixed(T("Couleurs", "Colours")),
+             [this] { return std::string(settings.mono ? T("Noir et blanc", "Black and white")
+                                                       : T("Bandes", "Overlay bands")); },
+             nullptr,
+             [this](int) {
+                 settings.mono = !settings.mono;
+                 if (rom_loaded) upload_frame();
+             },
+             nullptr, nullptr},
+            {fixed(T("Synchro", "Sync")),
+             [this] { return std::string(settings.exact_sync ? T("59,54 Hz exacts", "Exact 59.54 Hz")
+                                                             : T("Écran", "Display")); },
+             nullptr,
+             [this](int) {
+                 settings.exact_sync = !settings.exact_sync;
+                 configure_pacing();
+             },
+             nullptr, nullptr},
+            {fixed("Frame delay"), [this] { return std::to_string(settings.frame_delay_ms) + " ms"; }, nullptr,
+             [this](int dir) { settings.frame_delay_ms = std::clamp(settings.frame_delay_ms + 2 * dir, 0, 12); },
+             [this] { return pacer.locked; }, nullptr},
+            {fixed(T("Infos à l'écran", "On-screen info")), [this] { return on_off(settings.show_stats); }, nullptr,
+             [this](int) { settings.show_stats = !settings.show_stats; }, nullptr, nullptr},
+            back_item(),
         };
         d.note = [this] {
-            char buf[40];
-            SDL_snprintf(buf, sizeof buf, "Ecran %.2f Hz %s", double(pacer.refresh), pacer.locked ? "verrou" : "minuteur");
+            char buf[96];
+            SDL_snprintf(buf, sizeof buf, T("Écran %.2f Hz, %s", "Display %.2f Hz, %s"), double(pacer.refresh),
+                         pacer.locked ? T("jeu calé sur l'écran", "game locked to display")
+                                      : T("minuterie 59,54 Hz", "59.54 Hz timer"));
             return std::string(buf);
         };
 
         auto& s = pages[size_t(Page::Sound)];
-        s.title = "SON";
+        s.title = T("Son", "Sound");
         s.items = {
-            {"Volume", [this] { return std::to_string(settings.volume); },
-             nullptr, [this](int dir) { settings.volume = std::clamp(settings.volume + 10 * dir, 0, 100); }, nullptr},
-            {"Son", [this] { return std::string(settings.muted ? "Coupe" : "Actif"); },
-             nullptr, [this](int) { settings.muted = !settings.muted; }, nullptr},
-            back_item,
+            {fixed("Volume"), [this] { return std::to_string(settings.volume) + " %"; }, nullptr,
+             [this](int dir) { settings.volume = std::clamp(settings.volume + 10 * dir, 0, 100); }, nullptr, nullptr},
+            {fixed(T("Son", "Sound")),
+             [this] { return std::string(settings.muted ? T("Coupé", "Muted") : T("Actif", "On")); }, nullptr,
+             [this](int) { settings.muted = !settings.muted; }, nullptr, nullptr},
+            back_item(),
         };
 
         auto& c = pages[size_t(Page::Controls)];
-        c.title = "CONTROLES";
+        c.title = T("Contrôles", "Controls");
         c.items.clear();
-        for (int i = 0; i < ae::kActionCount; ++i) {
-            c.items.push_back({std::string(ae::action_label(ae::Action(i))),
-                               [this, i] {
-                                   if (capture_key_for == i) return std::string("touche ?");
-                                   return std::string(SDL_GetScancodeName(settings.keys[size_t(i)]));
+        for (int a = 0; a < ae::kActionCount; ++a) {
+            c.items.push_back({[this, a] { return action_name(ae::Action(a)); },
+                               [this, a] {
+                                   return capture_key_for == a ? std::string(T("Appuie…", "Press…")) : std::string();
                                },
-                               [this, i] { capture_key_for = i; }, nullptr, nullptr});
-        }
-        for (int i = 0; i < ae::kActionCount; ++i) {
-            c.items.push_back({std::string("Pad ") + ae::action_label(ae::Action(i)),
-                               [this, i] {
-                                   if (capture_button_for == i) return std::string("bouton ?");
-                                   const char* b = SDL_GetGamepadStringForButton(settings.buttons[size_t(i)]);
-                                   return std::string(b ? b : "-");
+                               [this, a] {
+                                   capture_key_for = a;
+                                   beep(UiSound::Toggle);
                                },
-                               [this, i] { capture_button_for = i; }, nullptr, nullptr});
+                               nullptr, nullptr,
+                               [this, a] {
+                                   if (capture_key_for == a) return ae::Glyph{};
+                                   return ae::Glyph{ae::Glyph::Key, settings.keys[size_t(a)]};
+                               }});
         }
-        c.items.push_back({"Par defaut", nullptr, [this] { settings.reset_controls(); notify("Controles par defaut"); }, nullptr, nullptr});
-        c.items.push_back(back_item);
+        for (int a = 0; a < ae::kActionCount; ++a) {
+            c.items.push_back({[this, a] { return std::string(T("Manette : ", "Pad: ")) + action_name(ae::Action(a)); },
+                               [this, a] {
+                                   return capture_button_for == a ? std::string(T("Appuie…", "Press…"))
+                                                                  : std::string();
+                               },
+                               [this, a] {
+                                   capture_button_for = a;
+                                   beep(UiSound::Toggle);
+                               },
+                               nullptr, nullptr,
+                               [this, a] {
+                                   if (capture_button_for == a) return ae::Glyph{};
+                                   ae::Glyph g{ae::Glyph::Button};
+                                   g.button = settings.buttons[size_t(a)];
+                                   return g;
+                               }});
+        }
+        c.items.push_back({fixed(T("Valeurs par défaut", "Defaults")), nullptr,
+                           [this] {
+                               settings.reset_controls();
+                               notify(T("Contrôles par défaut", "Default controls"));
+                               beep(UiSound::Select);
+                           },
+                           nullptr, nullptr, nullptr});
+        c.items.push_back(back_item());
         c.note = [this] {
-            return std::string(pad ? "Manette connectee" : "Pas de manette");
+            if (!pad) return std::string(T("Pas de manette", "No gamepad"));
+            return std::string(T("Manette : ", "Gamepad: ")) + SDL_GetGamepadName(pad);
         };
 
         auto& k = pages[size_t(Page::Cabinet)];
-        k.title = "BORNE";
+        k.title = T("Borne", "Cabinet");
         k.items = {
-            {"Vies", [this] { return std::to_string(settings.lives); },
-             nullptr, [this](int dir) { settings.lives = std::clamp(settings.lives + dir, 3, 6); }, nullptr},
-            {"Vie bonus", [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); },
-             nullptr, [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr},
-            {"Effacer record", nullptr,
-             [this] { store_high_score(0); if (rom_loaded) machine.set_high_score(0); notify("Record efface"); },
-             nullptr, nullptr},
-            back_item,
+            {fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.lives); }, nullptr,
+             [this](int dir) { settings.lives = std::clamp(settings.lives + dir, 3, 6); }, nullptr, nullptr},
+            {fixed(T("Vie bonus à", "Extra life at")),
+             [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); }, nullptr,
+             [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr},
+            {fixed(T("Effacer le record", "Clear high score")), nullptr,
+             [this] {
+                 ask(T("Effacer le meilleur score ?", "Clear the high score?"), [this] {
+                     store_high_score(0);
+                     if (rom_loaded) machine.set_high_score(0);
+                     notify(T("Record effacé", "High score cleared"));
+                 });
+             },
+             nullptr, nullptr, nullptr},
+            back_item(),
         };
-        k.note = [] { return std::string("Effet a la prochaine partie"); };
+        k.note = [this] { return std::string(T("Effet à la prochaine partie", "Applies to the next game")); };
 
         auto& r = pages[size_t(Page::Rom)];
         r.title = "ROM";
         r.items = {
-            {"Ouvrir un fichier", nullptr, [this] { open_file_dialog(); }, nullptr, nullptr},
-            {"Dossier roms", nullptr,
+            {fixed(T("Ouvrir un fichier", "Open a file")), nullptr, [this] { open_file_dialog(); }, nullptr, nullptr,
+             nullptr},
+            {fixed(T("Ouvrir le dossier roms", "Open the roms folder")), nullptr,
              [this] {
                  std::string url = "file:///" + path_str(roms_dir);
-                 if (!SDL_OpenURL(url.c_str())) notify("Impossible d'ouvrir le dossier");
+                 if (!SDL_OpenURL(url.c_str())) notify(T("Impossible d'ouvrir le dossier", "Cannot open the folder"));
              },
-             nullptr, nullptr},
-            {"Rechercher", nullptr,
+             nullptr, nullptr, nullptr},
+            {fixed(T("Rechercher à nouveau", "Search again")), nullptr,
              [this] {
                  std::string p = find_rom();
-                 if (p.empty()) notify("Aucune ROM trouvee");
-                 else load_rom(p, true);
+                 if (p.empty()) {
+                     notify(T("Aucune ROM trouvée", "No ROM found"));
+                     beep(UiSound::Error);
+                 } else {
+                     load_rom(p, true);
+                 }
              },
-             nullptr, nullptr},
-            back_item,
+             nullptr, nullptr, nullptr},
+            back_item(),
         };
         r.note = [this] {
-            if (!rom_loaded) return std::string("Mets la ROM dans roms");
-            return std::string(rom_verified ? "ROM verifiee" : "ROM non verifiee");
+            if (!rom_loaded) return std::string(T("Aucune ROM chargée", "No ROM loaded"));
+            return std::string(rom_verified ? T("ROM vérifiée", "ROM verified")
+                                            : T("ROM chargée, version non vérifiée", "ROM loaded, unknown version"));
+        };
+        r.body = [this] {
+            return std::string(T("Place invaders.zip dans le dossier roms, à côté du programme : le jeu démarre "
+                                 "alors tout seul. Tu peux aussi glisser le fichier sur la fenêtre.",
+                                 "Put invaders.zip in the roms folder next to the program and the game starts by "
+                                 "itself. You can also drop the file on the window."));
+        };
+
+        auto& ab = pages[size_t(Page::About)];
+        ab.title = T("À propos", "About");
+        ab.items = {back_item()};
+        ab.note = [] { return std::string("Arcade Enhanced " AE_VERSION); };
+        ab.body = [this] {
+            return std::string(T(
+                "Version PC native d'un jeu d'arcade 8080 de 1978 : émulateur, sons synthétisés, synchro écran et "
+                "menus écrits pour le projet.\n\nLa ROM, le nom et les graphismes du jeu d'origine appartiennent à "
+                "leurs ayants droit et ne sont pas fournis.\n\nPolices : Orbitron, Rajdhani, Bebas Neue, Teko, "
+                "Press Start 2P (SIL Open Font License 1.1).\n\nKraran, 2026.",
+                "Native PC version of a 1978 8080 arcade game: emulator, synthesized sound, display sync and menus "
+                "written for the project.\n\nThe ROM, name and artwork of the original game belong to their "
+                "owners and are not included.\n\nFonts: Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P "
+                "(SIL Open Font License 1.1).\n\nKraran, 2026."));
         };
     }
 
     void open_file_dialog() {
-        static const SDL_DialogFileFilter filters[] = {{"ROM (zip)", "zip"}, {"Tous les fichiers", "*"}};
+        static const SDL_DialogFileFilter filters[] = {{"ROM (zip)", "zip"}, {"*", "*"}};
         std::string start = path_str(roms_dir);
         SDL_ShowOpenFileDialog(
             [](void* userdata, const char* const* files, int) {
@@ -666,117 +985,391 @@ struct App {
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: menu_adjust(1); break;
         case SDL_GAMEPAD_BUTTON_SOUTH: menu_activate(); break;
         case SDL_GAMEPAD_BUTTON_EAST: back(); break;
-        case SDL_GAMEPAD_BUTTON_START: close_menu(); break;
+        case SDL_GAMEPAD_BUTTON_START:
+            if (!confirm) close_menu();
+            break;
         default: break;
         }
     }
 
+    // ------------------------------------------------------------ layout
+
+    void compute_layout() {
+        int ow = 0, oh = 0;
+        SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
+        Layout l;
+        l.w = float(ow);
+        l.h = float(oh);
+        l.side = l.w / std::max(1.0f, l.h) >= 1.2f;
+        float u = l.side ? std::min(l.w / 1920.0f, l.h / 1080.0f) : std::min(l.w / 1080.0f, l.h / 1920.0f);
+        ui.configure(settings.theme, u);
+        const float m = ui.px(22);
+        SDL_FRect region;
+        if (l.side) {
+            float pw = std::min(ui.px(660), l.w * 0.46f);
+            l.panel = {settings.menu_left ? m : l.w - pw - m, m, pw, l.h - 2 * m};
+            region = {settings.menu_left ? pw + 2 * m : m, m, l.w - pw - 3 * m, l.h - 2 * m};
+        } else {
+            float pw = std::min(l.w - 2 * m, ui.px(720));
+            l.panel = {(l.w - pw) / 2, m, pw, l.h - 2 * m};
+            region = {0, 0, l.w, l.h};
+        }
+        float fit = std::min(region.w / float(W), region.h / float(H));
+        float scale = fit;
+        if (settings.integer_scale && fit >= 1.0f) scale = std::floor(fit);
+        float gw = std::floor(float(W) * scale), gh = std::floor(float(H) * scale);
+        l.game = {std::floor(region.x + (region.w - gw) / 2), std::floor(region.y + (region.h - gh) / 2), gw, gh};
+        layout = l;
+    }
+
     // ------------------------------------------------------------ drawing
 
-    void text(float x, float y, const std::string& s, uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
-        SDL_SetRenderDrawColor(renderer, r, g, b, a);
-        SDL_RenderDebugText(renderer, x, y, s.c_str());
+    ae::Glyph key_glyph(SDL_Scancode sc) const { return ae::Glyph{ae::Glyph::Key, sc}; }
+    ae::Glyph pad_glyph(SDL_GamepadButton b) const {
+        ae::Glyph g{ae::Glyph::Button};
+        g.button = b;
+        return g;
     }
-    void text_centered(float y, const std::string& s, uint8_t r, uint8_t g, uint8_t b) {
-        text(float(W - int(s.size()) * 8) / 2.0f, y, s, r, g, b);
+    bool preview_pad = false; // AE_PREVIEW_PAD=xbox|ps|ps5|nintendo: show gamepad glyphs without a pad (screenshots)
+    bool show_pad() const { return preview_pad || (pad && last_input_pad); }
+
+    void draw_game_area() {
+        const ae::Theme& th = ui.th();
+        const SDL_FRect& g = layout.game;
+        float b = ui.px(3);
+        ui.fill({g.x - ui.px(10), g.y - ui.px(10), g.w + ui.px(20), g.h + ui.px(20)}, th.field_dim);
+        ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border, std::max(1.0f, ui.px(2)));
+        ui.fill(g, ae::Color{0, 0, 0, 255});
+        if (game_started) {
+            draw_game_texture();
+            if (in_menu || paused) ui.fill(g, ae::Color{0, 0, 0, 110});
+            if (paused && !in_menu)
+                ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
+                                 ui.label("Pause"), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
+        } else {
+            // Nothing running yet: an original placeholder.
+            float cx = g.x + g.w / 2, cy = g.y + g.h * 0.4f, s = std::min(g.w, g.h) * 0.16f;
+            double t = seconds();
+            SDL_FPoint d1[4] = {{cx, cy - s}, {cx + s, cy}, {cx, cy + s}, {cx - s, cy}};
+            ui.polygon(d1, 4, th.accent.alpha(0.25f + 0.1f * float(std::sin(t * 2))));
+            float s2 = s * 0.4f;
+            SDL_FPoint d2[4] = {{cx, cy - s2}, {cx + s2, cy}, {cx, cy + s2}, {cx - s2, cy}};
+            ui.polygon(d2, 4, th.accent.alpha(0.7f));
+            std::string msg = rom_loaded ? T("Prêt", "Ready")
+                                         : T("Glisse invaders.zip ici, ou mets-le dans le dossier roms.",
+                                             "Drop invaders.zip here, or put it in the roms folder.");
+            ui.paragraph(ae::Font::Small, g.x + g.w * 0.1f, cy + s * 1.6f, g.w * 0.8f, msg, th.muted);
+        }
+        if (settings.show_stats) draw_stats();
     }
 
-    // Original animated background shown when no game is running.
-    void draw_stars() {
-        stars_t += 1.0f;
-        for (int i = 0; i < 70; ++i) {
-            uint32_t h = uint32_t(i) * 2654435761u;
-            float speed = 0.2f + float(h % 7) * 0.15f;
-            float x = float(h % W);
-            float y = std::fmod(float((h >> 8) % H) + stars_t * speed, float(H));
-            uint8_t c = uint8_t(90 + (h % 120));
-            SDL_SetRenderDrawColor(renderer, c, c, uint8_t(std::min(255, c + 40)), 255);
-            SDL_RenderPoint(renderer, x, y);
+    void draw_game_texture() {
+        const SDL_FRect& g = layout.game;
+        float scale = g.w / float(W);
+        bool integer = std::fabs(scale - std::round(scale)) < 0.01f;
+        if (integer) {
+            SDL_RenderTexture(renderer, texture, nullptr, &g);
+            return;
+        }
+        // Sharp scaling: nearest to the next integer size, then smooth down.
+        int k = std::clamp(int(std::ceil(scale)), 1, 8);
+        if (k != upscaled_factor || !upscaled) {
+            if (upscaled) SDL_DestroyTexture(upscaled);
+            upscaled = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET, W * k, H * k);
+            if (upscaled) SDL_SetTextureScaleMode(upscaled, SDL_SCALEMODE_LINEAR);
+            upscaled_factor = k;
+        }
+        if (!upscaled) {
+            SDL_RenderTexture(renderer, texture, nullptr, &g);
+            return;
+        }
+        SDL_SetRenderTarget(renderer, upscaled);
+        SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+        SDL_SetRenderTarget(renderer, nullptr);
+        SDL_RenderTexture(renderer, upscaled, nullptr, &g);
+    }
+
+    void draw_stats() {
+        const ae::Theme& th = ui.th();
+        char lines[3][96];
+        SDL_snprintf(lines[0], sizeof lines[0], "%.2f Hz %s", double(pacer.refresh),
+                     pacer.locked ? T("calé écran", "locked") : T("minuterie", "timer"));
+        SDL_snprintf(lines[1], sizeof lines[1], T("jeu %.2f/s, audio %d ms", "game %.2f/s, audio %d ms"),
+                     measured_fps, audio.queued_samples() * 1000 / kAudioRate);
+        SDL_snprintf(lines[2], sizeof lines[2], T("délai %d ms, volume %d", "delay %d ms, volume %d"),
+                     settings.frame_delay_ms, settings.volume);
+        float lh = ui.line_height(ae::Font::Small);
+        float x = layout.game.x + ui.px(8), y = layout.game.y + ui.px(8);
+        ui.fill({x - ui.px(4), y - ui.px(2), ui.px(330), lh * 3 + ui.px(4)}, ae::Color{0, 0, 0, 170});
+        for (int i = 0; i < 3; ++i) ui.text(ae::Font::Small, x, y + lh * float(i), lines[i], th.text);
+    }
+
+    // Score, high score, lives and credits in four boxes.
+    float draw_info(float x, float y, float w) {
+        const ae::Theme& th = ui.th();
+        const float gap = ui.px(12);
+        const float bw = (w - gap) / 2, bh = ui.line_height(ae::Font::Small) + ui.line_height(ae::Font::Score) +
+                                               ui.px(20);
+        auto box = [&](float bx, float by, const char* label, const std::string& value) {
+            ui.fill({bx, by, bw, bh}, th.field_dim);
+            ui.outline({bx, by, bw, bh}, th.panel_border, std::max(1.0f, ui.px(1.5f)));
+            ui.fill({bx, by, ui.px(4), bh}, th.accent);
+            ui.text(ae::Font::Small, bx + ui.px(16), by + ui.px(5), ui.label(label), th.muted);
+            ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, th.text);
+        };
+        bool running_game = game_running();
+        char buf[16];
+        SDL_snprintf(buf, sizeof buf, "%04d", game_started ? current_score() : 0);
+        box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : "Score", buf);
+        SDL_snprintf(buf, sizeof buf, "%04d", std::max(saved_high_score, game_started ? machine.high_score() : 0));
+        box(x + bw + gap, y, T("Record", "High score"), buf);
+        std::string lives = running_game ? std::to_string(current_lives()) : std::string("-");
+        box(x, y + bh + gap, T("Vies", "Lives"), lives);
+        box(x + bw + gap, y + bh + gap, T("Crédits", "Credits"), game_started ? std::to_string(credits()) : "0");
+        return 2 * bh + gap;
+    }
+
+    struct HintItem {
+        std::vector<ae::Glyph> glyphs;
+        std::string text;
+    };
+
+    std::vector<HintItem> hint_items() {
+        std::vector<HintItem> h;
+        bool p = show_pad();
+        auto K = [this](SDL_Scancode s) { return key_glyph(s); };
+        auto B = [this](SDL_GamepadButton b) { return pad_glyph(b); };
+        if (confirm) {
+            h.push_back({{p ? B(SDL_GAMEPAD_BUTTON_SOUTH) : K(SDL_SCANCODE_RETURN)}, T("Valider", "Select")});
+            h.push_back({{p ? B(SDL_GAMEPAD_BUTTON_EAST) : K(SDL_SCANCODE_ESCAPE)}, T("Annuler", "Cancel")});
+        } else if (in_menu && (capture_key_for || capture_button_for)) {
+            h.push_back({{}, capture_key_for ? T("Appuie sur une touche", "Press a key")
+                                             : T("Appuie sur un bouton", "Press a button")});
+            h.push_back({{K(SDL_SCANCODE_ESCAPE)}, T("Annuler", "Cancel")});
+        } else if (in_menu) {
+            const MenuItem& it = current_page().items[size_t(current_page().cursor)];
+            if (p) h.push_back({{ae::Glyph{ae::Glyph::DpadVertical}}, T("Choisir", "Move")});
+            else h.push_back({{K(SDL_SCANCODE_UP), K(SDL_SCANCODE_DOWN)}, T("Choisir", "Move")});
+            if (it.adjust && it.is_enabled()) {
+                if (p) h.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}}, T("Régler", "Change")});
+                else h.push_back({{K(SDL_SCANCODE_LEFT), K(SDL_SCANCODE_RIGHT)}, T("Régler", "Change")});
+            }
+            h.push_back({{p ? B(SDL_GAMEPAD_BUTTON_SOUTH) : K(SDL_SCANCODE_RETURN)}, T("Valider", "Select")});
+            if (stack.size() > 1 || game_started)
+                h.push_back({{p ? B(SDL_GAMEPAD_BUTTON_EAST) : K(SDL_SCANCODE_ESCAPE)}, T("Retour", "Back")});
+        } else if (p) {
+            h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, T("Menu (maintenu)", "Menu (hold)")});
+        } else {
+            h.push_back({{K(SDL_SCANCODE_ESCAPE)}, "Menu"});
+            h.push_back({{K(SDL_SCANCODE_P)}, paused ? T("Reprendre", "Resume") : "Pause"});
+            h.push_back({{K(SDL_SCANCODE_F11)}, T("Plein écran", "Fullscreen")});
+        }
+        return h;
+    }
+
+    void draw_hint_bar(float x, float y, float w, float h) {
+        const ae::Theme& th = ui.th();
+        ui.fill({x, y, w, std::max(1.0f, ui.px(2))}, th.bar_line);
+        float gh = ui.px(34);
+        float cy = y + h / 2 + ui.px(2);
+        float cx = x;
+        float lh = ui.line_height(ae::Font::Small);
+        for (const HintItem& it : hint_items()) {
+            float need = ui.measure(ae::Font::Small, it.text).x;
+            for (const auto& g : it.glyphs) need += ui.glyph_width(gh, g) + ui.px(6);
+            if (cx + need > x + w) break;
+            for (const auto& g : it.glyphs) cx += ui.glyph(cx, cy, gh, g) + ui.px(6);
+            cx += ui.px(4);
+            cx += ui.text(ae::Font::Small, cx, cy - lh / 2, it.text, th.text);
+            cx += ui.px(28);
         }
     }
 
-    void draw_menu() {
-        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, game_started ? 190 : 0);
-        SDL_FRect full{0, 0, float(W), float(H)};
-        SDL_RenderFillRect(renderer, &full);
-        if (!game_started) draw_stars();
+    // While playing: the controls, with the glyphs of the last device used.
+    void draw_controls_help(float x, float y, float w, float bottom) {
+        const ae::Theme& th = ui.th();
+        ui.text(ae::Font::Heading, x, y, ui.label(T("Commandes", "Controls")), th.title);
+        y += ui.line_height(ae::Font::Heading) + ui.px(10);
+        bool p = show_pad();
+        float gh = ui.px(36), row = std::max(gh, ui.line_height(ae::Font::Body)) + ui.px(10);
+        auto act = [&](ae::Action a) {
+            return p ? pad_glyph(settings.buttons[size_t(a)]) : key_glyph(settings.keys[size_t(a)]);
+        };
+        std::vector<std::pair<std::vector<ae::Glyph>, std::string>> rows;
+        if (p) rows.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}, ae::Glyph{ae::Glyph::Stick}}, T("Déplacer", "Move")});
+        else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
+        rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
+        rows.push_back({{act(ae::Action::Coin)}, T("Insérer un crédit", "Insert coin")});
+        rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
+        rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
+        if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F6), key_glyph(SDL_SCANCODE_F7)}, T("Sauver / charger l'état", "Save / load state")});
+        // Labels line up after the widest group of glyphs.
+        float column = 0.0f;
+        for (const auto& [glyphs, label] : rows) {
+            float gw = 0.0f;
+            for (const auto& g : glyphs) gw += ui.glyph_width(gh, g) + ui.px(6);
+            column = std::max(column, gw);
+        }
+        column += ui.px(16);
+        for (const auto& [glyphs, label] : rows) {
+            if (y + row > bottom) break;
+            float cx = x;
+            for (const auto& g : glyphs) cx += ui.glyph(cx, y + row / 2, gh, g) + ui.px(6);
+            ui.text(ae::Font::Body, x + column, y + (row - ui.line_height(ae::Font::Body)) / 2, label, th.text);
+            y += row;
+        }
 
-        // Title, drawn at double size.
-        SDL_SetRenderScale(renderer, 2.0f, 2.0f);
-        text((float(W) / 2.0f - 6 * 8) / 2.0f, 6, "ARCADE", 80, 220, 255);
-        SDL_SetRenderScale(renderer, 1.0f, 1.0f);
-        text_centered(32, "E N H A N C E D", 255, 200, 60);
+        // A button for the mouse.
+        float bh = ui.px(58);
+        if (y + ui.px(16) + bh <= bottom) {
+            SDL_FRect r{x, y + ui.px(16), w, bh};
+            ae::Ui::ButtonState st;
+            st.hovered = hover_item == kHitOpenMenu;
+            ui.button(r, T("Menu", "Menu"), "", ae::Glyph{}, st, seconds());
+            hits.push_back({r, kHitOpenMenu});
+        }
+    }
 
-        const MenuPage& p = current_page();
-        SDL_SetRenderDrawColor(renderer, 80, 220, 255, 255);
-        SDL_FRect rule{16, 46, float(W - 32), 1};
-        SDL_RenderFillRect(renderer, &rule);
-        text(16, 52, p.title, 80, 220, 255);
+    int hover_item = -100;
+
+    void draw_menu_page(float x, float y, float w, float bottom) {
+        const ae::Theme& th = ui.th();
+        MenuPage& p = current_page();
+        ui.text_shadowed(ae::Font::Heading, x, y, ui.label(p.title), th.title, th.title_shadow,
+                         ui.px(th.shadow_offset * 0.5f));
+        y += ui.line_height(ae::Font::Heading) + ui.px(6);
         if (p.note) {
             std::string n = p.note();
-            if (n.size() > 25) n.resize(25);
-            text(16, 64, n, 150, 150, 170);
+            if (!n.empty()) {
+                ui.text(ae::Font::Small, x, y, n, th.muted);
+                y += ui.line_height(ae::Font::Small);
+            }
+        }
+        y += ui.px(10);
+        if (p.body && (stack.back() != Page::Rom || !rom_loaded)) {
+            y += ui.paragraph(ae::Font::Small, x, y, w, p.body(), th.text) + ui.px(16);
         }
 
-        // Items, scrolled if the page is long.
-        const float top = 80, step = 12;
-        const int visible = 12;
-        int first = std::clamp(p.cursor - visible / 2, 0, std::max(0, int(p.items.size()) - visible));
-        for (int i = first; i < std::min(int(p.items.size()), first + visible); ++i) {
+        const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
+        const float gap = ui.px(10);
+        int visible = std::max(1, int((bottom - y + gap) / (bh + gap)));
+        int n = int(p.items.size());
+        if (p.cursor < p.scroll) p.scroll = p.cursor;
+        if (p.cursor >= p.scroll + visible) p.scroll = p.cursor - visible + 1;
+        p.scroll = std::clamp(p.scroll, 0, std::max(0, n - visible));
+        const double t = seconds();
+        for (int i = p.scroll; i < std::min(n, p.scroll + visible); ++i) {
             const MenuItem& it = p.items[size_t(i)];
-            float y = top + float(i - first) * step;
-            bool sel = i == p.cursor;
-            if (sel) {
-                SDL_SetRenderDrawColor(renderer, 30, 90, 130, 255);
-                SDL_FRect bar{8, y - 2, float(W - 16), 12};
-                SDL_RenderFillRect(renderer, &bar);
-                SDL_SetRenderDrawColor(renderer, 80, 220, 255, 255);
-                SDL_FRect mark{8, y - 2, 2, 12};
-                SDL_RenderFillRect(renderer, &mark);
+            SDL_FRect r{x, y, w, bh};
+            ae::Ui::ButtonState st;
+            st.focused = i == p.cursor && !confirm;
+            st.hovered = i == hover_item;
+            st.enabled = it.is_enabled();
+            st.adjustable = bool(it.adjust);
+            ae::Glyph g = it.glyph ? it.glyph() : ae::Glyph{};
+            std::string value = it.value ? it.value() : std::string();
+            ui.button(r, it.label(), value, g, st, t);
+            Hit hit{r, i};
+            if (it.adjust) { // left third of the value area decreases
+                hit.minus_x0 = r.x + r.w * 0.55f;
+                hit.minus_x1 = r.x + r.w * 0.72f;
             }
-            bool en = it.is_enabled();
-            uint8_t c = en ? (sel ? 255 : 210) : 90;
-            text(16, y, it.label, c, c, c);
-            if (it.value) {
-                std::string v = it.value();
-                if (it.adjust && sel && en) v = "<" + v + ">";
-                if (v.size() > 12) v.resize(12);
-                text(float(W - 12 - int(v.size()) * 8), y, v, en ? 255 : 90, en ? 200 : 90, en ? 60 : 90);
-            }
+            hits.push_back(hit);
+            y += bh + gap;
         }
+        // More items above or below.
+        float a = ui.px(9);
+        float mx = x + w / 2;
+        if (p.scroll + visible < n) {
+            float yy = y - gap + ui.px(4);
+            ui.triangle({mx - a, yy}, {mx + a, yy}, {mx, yy + a}, th.accent);
+        }
+    }
 
-        const char* hint = (capture_key_for || capture_button_for) ? "Appuie... Echap annule"
-                                                                    : "Entree OK  Echap retour";
-        text_centered(H - 12, hint, 150, 150, 170);
+    void draw_confirm(float x, float y, float w) {
+        const ae::Theme& th = ui.th();
+        float inset = ui.px(24);
+        float qh = ui.paragraph(ae::Font::Body, -10000, -10000, w - 2 * inset, confirm->question, th.text);
+        float bh = ui.px(56);
+        float h = inset + qh + ui.px(20) + bh + inset;
+        SDL_FRect box{x, y, w, h};
+        ui.fill(box, ae::Color{th.panel.r, th.panel.g, th.panel.b, 250});
+        ui.outline(box, th.accent, std::max(1.0f, ui.px(2)));
+        ui.paragraph(ae::Font::Body, x + inset, y + inset, w - 2 * inset, confirm->question, th.text);
+        float bw = (w - 2 * inset - ui.px(16)) / 2, by = y + inset + qh + ui.px(20);
+        const double t = seconds();
+        for (int i = 0; i < 2; ++i) {
+            SDL_FRect r{x + inset + float(i) * (bw + ui.px(16)), by, bw, bh};
+            ae::Ui::ButtonState st;
+            st.focused = confirm->choice == i;
+            st.hovered = hover_item == (i == 0 ? kHitConfirmYes : kHitConfirmNo);
+            ui.button(r, i == 0 ? T("Oui", "Yes") : T("Non", "No"), "", ae::Glyph{}, st, t);
+            hits.push_back({r, i == 0 ? kHitConfirmYes : kHitConfirmNo});
+        }
+    }
+
+    void draw_toast(float x, float y_bottom, float w) {
+        if (SDL_GetTicksNS() >= osd_until) return;
+        const ae::Theme& th = ui.th();
+        float inset = ui.px(14);
+        float th_ = ui.paragraph(ae::Font::Small, -10000, -10000, w - 2 * inset, osd, th.text);
+        SDL_FRect r{x, y_bottom - th_ - 2 * inset, w, th_ + 2 * inset};
+        ui.fill(r, ae::Color{th.panel.r, th.panel.g, th.panel.b, 250});
+        ui.outline(r, th.accent, std::max(1.0f, ui.px(1.5f)));
+        ui.paragraph(ae::Font::Small, x + inset, r.y + inset, w - 2 * inset, osd, th.text);
+    }
+
+    void draw_panel() {
+        const SDL_FRect& P = layout.panel;
+        const bool overlay = !layout.side;
+        if (overlay && !in_menu) {
+            draw_toast(P.x, layout.h - ui.px(30), P.w);
+            return;
+        }
+        if (overlay) ui.fill({0, 0, layout.w, layout.h}, ae::Color{0, 0, 0, 120});
+        ui.panel_box(P);
+        const float inset = ui.px(34);
+        const float x = P.x + inset, w = P.w - 2 * inset;
+        float y = P.y + inset;
+        const double t = seconds();
+        ui.logo(x, y, w, t);
+        y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(24);
+        y += draw_info(x, y, w) + ui.px(26);
+
+        const float hint_h = ui.px(58);
+        const float hint_y = P.y + P.h - inset - hint_h + ui.px(14);
+        const float bottom = hint_y - ui.px(14);
+        if (in_menu) draw_menu_page(x, y, w, bottom);
+        else draw_controls_help(x, y, w, bottom);
+        if (confirm) {
+            ui.fill({P.x + ui.px(2), y - ui.px(8), P.w - ui.px(4), bottom - y + ui.px(8)},
+                    ae::Color{ui.th().panel.r, ui.th().panel.g, ui.th().panel.b, 215});
+            draw_confirm(x, y + ui.px(60), w);
+        }
+        draw_toast(x, bottom, w);
+        draw_hint_bar(x, hint_y, w, hint_h);
     }
 
     void draw() {
+        compute_layout();
+        ui.french = !settings.english;
+        hits.clear();
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
-        if (game_started) SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-        if (in_menu) draw_menu();
-        uint64_t now = SDL_GetTicksNS();
-        if (now < osd_until) {
-            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
-            SDL_FRect bg{0, float(H / 2 + 52), float(W), 14};
-            SDL_RenderFillRect(renderer, &bg);
-            std::string o = osd.size() > 27 ? osd.substr(0, 27) : osd;
-            text_centered(float(H / 2 + 55), o, 255, 255, 255);
-        }
-        if (paused && !in_menu) text_centered(124, "PAUSE", 255, 255, 255);
-        if (settings.show_stats && !in_menu) {
-            char line[64];
-            SDL_snprintf(line, sizeof line, "%.2fHz %s", double(pacer.refresh), pacer.locked ? "verrou" : "minuteur");
-            text(4, 224, line, 255, 255, 255);
-            SDL_snprintf(line, sizeof line, "jeu %.2f/s audio %dms", measured_fps, audio.queued_samples() * 1000 / kAudioRate);
-            text(4, 234, line, 255, 255, 255);
-            SDL_snprintf(line, sizeof line, "delai %dms vol %d", settings.frame_delay_ms, settings.volume);
-            text(4, 244, line, 255, 255, 255);
-        }
+        flash = std::max(0.0f, flash - 0.025f);
+        ui.backdrop(layout.w, layout.h, seconds(), flash);
+        draw_game_area();
+        draw_panel();
         SDL_RenderPresent(renderer);
+        update_hover();
 
+        uint64_t now = SDL_GetTicksNS();
+        bool want_cursor = in_menu || !game_started || paused || now - mouse_moved_at < 2'000'000'000ull;
+        if (want_cursor != cursor_visible) {
+            cursor_visible = want_cursor;
+            if (want_cursor) SDL_ShowCursor();
+            else SDL_HideCursor();
+        }
         if (stat_t0 == 0) stat_t0 = now;
         if (now - stat_t0 >= 1'000'000'000ull) {
             measured_fps = stat_frames * 1e9 / double(now - stat_t0);
@@ -787,7 +1380,71 @@ struct App {
 
     // ------------------------------------------------------------ events
 
-    void handle_event(const SDL_Event& ev) {
+    const Hit* hit_at(float x, float y) const {
+        for (const Hit& h : hits)
+            if (x >= h.rect.x && x < h.rect.x + h.rect.w && y >= h.rect.y && y < h.rect.y + h.rect.h) return &h;
+        return nullptr;
+    }
+
+    // Hover follows the pointer, using the areas of the frame just drawn.
+    void update_hover() {
+        float mx = 0, my = 0;
+        SDL_GetMouseState(&mx, &my);
+        float d = SDL_GetWindowPixelDensity(window);
+        const Hit* h = SDL_GetMouseFocus() == window && !last_input_pad ? hit_at(mx * d, my * d) : nullptr;
+        hover_item = h ? h->item : -100;
+    }
+
+    void mouse_motion(float x, float y) {
+        mouse_moved_at = SDL_GetTicksNS();
+        last_input_pad = false;
+        const Hit* h = hit_at(x, y);
+        if (!h) return;
+        int item = h->item;
+        if (confirm && (item == kHitConfirmYes || item == kHitConfirmNo)) {
+            confirm->choice = item == kHitConfirmYes ? 0 : 1;
+            beep(UiSound::Move);
+        } else if (!confirm && in_menu && item >= 0) {
+            auto& p = current_page();
+            if (item < int(p.items.size()) && p.items[size_t(item)].is_enabled() && p.cursor != item) {
+                p.cursor = item;
+                beep(UiSound::Move);
+            }
+        }
+    }
+
+    void mouse_click(float x, float y, int button) {
+        last_input_pad = false;
+        if (button == SDL_BUTTON_RIGHT) {
+            if (in_menu) back();
+            return;
+        }
+        if (button != SDL_BUTTON_LEFT) return;
+        const Hit* h = hit_at(x, y);
+        if (!h) return;
+        Hit hit = *h; // the list is rebuilt by what the click does
+        if (hit.item == kHitOpenMenu) {
+            open_menu();
+            beep(UiSound::Select);
+            return;
+        }
+        if (confirm) {
+            if (hit.item == kHitConfirmYes || hit.item == kHitConfirmNo) {
+                confirm->choice = hit.item == kHitConfirmYes ? 0 : 1;
+                menu_activate();
+            }
+            return;
+        }
+        if (!in_menu || hit.item < 0) return;
+        auto& p = current_page();
+        if (hit.item >= int(p.items.size())) return;
+        p.cursor = hit.item;
+        const MenuItem& it = p.items[size_t(hit.item)];
+        if (it.adjust && x >= hit.minus_x0 && x < hit.minus_x1) menu_adjust(-1);
+        else menu_activate();
+    }
+
+    void handle_event(SDL_Event ev) {
         if (ev.type == file_dialog_event) {
             char* path = static_cast<char*>(ev.user.data1);
             if (path) {
@@ -808,21 +1465,45 @@ struct App {
         case SDL_EVENT_GAMEPAD_ADDED:
             if (!pad) {
                 pad = SDL_OpenGamepad(ev.gdevice.which);
-                if (pad) notify(std::string("Manette : ") + SDL_GetGamepadName(pad));
+                if (pad) {
+                    update_pad_family();
+                    last_input_pad = true;
+                    notify(std::string(T("Manette : ", "Gamepad: ")) + SDL_GetGamepadName(pad));
+                }
             }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) {
                 SDL_CloseGamepad(pad);
                 pad = nullptr;
-                notify("Manette deconnectee");
+                last_input_pad = false;
+                notify(T("Manette déconnectée", "Gamepad disconnected"));
             }
             break;
+        case SDL_EVENT_MOUSE_MOTION:
+            SDL_ConvertEventToRenderCoordinates(renderer, &ev);
+            mouse_motion(ev.motion.x, ev.motion.y);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            SDL_ConvertEventToRenderCoordinates(renderer, &ev);
+            mouse_click(ev.button.x, ev.button.y, ev.button.button);
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
+            break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+            last_input_pad = true;
             auto b = SDL_GamepadButton(ev.gbutton.button);
             if (in_menu && capture_button_for) {
                 settings.buttons[size_t(*capture_button_for)] = b;
                 capture_button_for.reset();
+                beep(UiSound::Select);
+                break;
+            }
+            // Guide + Start: quit from anywhere.
+            if (b == SDL_GAMEPAD_BUTTON_START && pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE)) {
+                if (!in_menu) open_menu();
+                quit_requested();
                 break;
             }
             if (in_menu) { menu_button(b); break; }
@@ -837,6 +1518,7 @@ struct App {
             if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_START) start_pressed_at = 0;
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (std::abs(ev.gaxis.value) > 16000) last_input_pad = true;
             if (in_menu && ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
                 float y = float(ev.gaxis.value) / 32767.0f;
                 if (y < -0.6f && stick_y_prev >= -0.6f) menu_move(-1);
@@ -845,13 +1527,20 @@ struct App {
             }
             break;
         case SDL_EVENT_KEY_DOWN:
+            last_input_pad = false;
             if (in_menu && capture_key_for) {
                 if (ev.key.repeat) break;
-                if (ev.key.key == SDLK_ESCAPE) capture_key_for.reset();
-                else {
+                if (ev.key.key == SDLK_ESCAPE) {
+                    capture_key_for.reset();
+                } else {
                     settings.keys[size_t(*capture_key_for)] = ev.key.scancode;
                     capture_key_for.reset();
+                    beep(UiSound::Select);
                 }
+                break;
+            }
+            if (in_menu && capture_button_for && ev.key.key == SDLK_ESCAPE) {
+                capture_button_for.reset();
                 break;
             }
             if (ev.key.key == SDLK_F11 || (ev.key.key == SDLK_RETURN && (ev.key.mod & SDL_KMOD_ALT))) {
@@ -869,9 +1558,26 @@ struct App {
         }
     }
 
+    void update_pad_family() {
+        if (!pad) return;
+        switch (SDL_GetGamepadType(pad)) {
+        case SDL_GAMEPAD_TYPE_PS3:
+        case SDL_GAMEPAD_TYPE_PS4: ui.pad_family = ae::PadFamily::PlayStation; break;
+        case SDL_GAMEPAD_TYPE_PS5: ui.pad_family = ae::PadFamily::PlayStation5; break;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: ui.pad_family = ae::PadFamily::Nintendo; break;
+        default: ui.pad_family = ae::PadFamily::Xbox; break;
+        }
+    }
+
     void game_key(SDL_Keycode key) {
         switch (key) {
-        case SDLK_ESCAPE: open_menu(); break;
+        case SDLK_ESCAPE:
+            open_menu();
+            beep(UiSound::Select);
+            break;
         case SDLK_P:
             paused = !paused;
             audio.pause(paused);
@@ -885,17 +1591,22 @@ struct App {
         case SDLK_F4:
             settings.exact_sync = !settings.exact_sync;
             configure_pacing();
-            notify(settings.exact_sync ? "Synchro exacte 59.54Hz" : "Synchro ecran");
+            notify(settings.exact_sync ? T("Synchro exacte 59,54 Hz", "Exact sync 59.54 Hz")
+                                       : T("Synchro écran", "Display sync"));
             break;
         case SDLK_F5:
             settings.frame_delay_ms = (settings.frame_delay_ms + 2) % 10;
             notify("Frame delay " + std::to_string(settings.frame_delay_ms) + " ms");
             break;
-        case SDLK_F6: notify(save_state_to(slot_path()) ? "Etat sauve" : "Echec de la sauvegarde"); break;
-        case SDLK_F7: notify(load_state_from(slot_path()) ? "Etat charge" : "Pas d'etat sauve"); break;
+        case SDLK_F6:
+            notify(save_state_to(slot_path()) ? T("État sauvé", "State saved") : T("Échec de la sauvegarde", "Save failed"));
+            break;
+        case SDLK_F7:
+            notify(load_state_from(slot_path()) ? T("État chargé", "State loaded") : T("Pas d'état sauvé", "No saved state"));
+            break;
         case SDLK_M:
             settings.muted = !settings.muted;
-            notify(settings.muted ? "Son coupe" : "Son actif");
+            notify(settings.muted ? T("Son coupé", "Sound off") : T("Son actif", "Sound on"));
             break;
         case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
             settings.volume = std::min(100, settings.volume + 10);
@@ -915,7 +1626,18 @@ struct App {
         if (SDL_GetTicksNS() - start_pressed_at >= kLongPressNs) {
             start_long_fired = true;
             open_menu();
+            beep(UiSound::Select);
         }
+    }
+
+    // Menus are rebuilt outside of their own callbacks.
+    void after_events() {
+        if (!rebuild_pending) return;
+        rebuild_pending = false;
+        std::array<int, size_t(Page::Count)> cursors{};
+        for (size_t i = 0; i < pages.size(); ++i) cursors[i] = pages[i].cursor;
+        build_menus();
+        for (size_t i = 0; i < pages.size(); ++i) pages[i].cursor = cursors[i];
     }
 
     void shutdown() {
@@ -943,23 +1665,44 @@ int main(int argc, char** argv) {
     app.load_high_score();
     app.file_dialog_event = SDL_RegisterEvents(1);
 
-    if (!SDL_CreateWindowAndRenderer("Arcade Enhanced", W * kDefaultScale, H * kDefaultScale,
+    // A 16:9 window sized from the screen, like the game's side-panel layout expects.
+    int win_w = 1280, win_h = 720;
+    SDL_Rect usable;
+    if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable)) {
+        win_h = std::max(540, int(float(usable.h) * 0.82f));
+        win_w = win_h * 16 / 9;
+        if (win_w > int(float(usable.w) * 0.95f)) {
+            win_w = int(float(usable.w) * 0.95f);
+            win_h = win_w * 9 / 16;
+        }
+    }
+    if (!SDL_CreateWindowAndRenderer("Arcade Enhanced", win_w, win_h,
                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY,
                                      &app.window, &app.renderer)) {
         std::fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_SetWindowMinimumSize(app.window, W, H);
-    SDL_SetRenderLogicalPresentation(app.renderer, W, H, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+    SDL_SetWindowMinimumSize(app.window, 640, 400);
     app.texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     SDL_SetTextureScaleMode(app.texture, SDL_SCALEMODE_NEAREST);
     if (app.settings.fullscreen) SDL_SetWindowFullscreen(app.window, true);
+    if (!app.ui.init(app.renderer)) {
+        std::fprintf(stderr, "fonts: %s\n", SDL_GetError());
+        return 1;
+    }
 
     app.vsync = app.cmd.vsync && SDL_SetRenderVSync(app.renderer, 1);
     if (!app.cmd.vsync) SDL_SetRenderVSync(app.renderer, 0);
     app.configure_pacing();
     app.audio.open();
+    app.ui_sound.open();
     app.build_menus();
+    if (const char* p = SDL_getenv("AE_PREVIEW_PAD")) {
+        std::string f = p;
+        app.preview_pad = true;
+        app.ui.pad_family = f == "ps5" ? ae::PadFamily::PlayStation5 : f == "ps" ? ae::PadFamily::PlayStation
+                            : f == "nintendo" ? ae::PadFamily::Nintendo : ae::PadFamily::Xbox;
+    }
 
     // ROM given on the command line, or found in the roms folder: start at once.
     std::string rom = app.cmd.rom.empty() ? app.find_rom() : app.cmd.rom;
@@ -971,6 +1714,7 @@ int main(int argc, char** argv) {
     while (app.running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) app.handle_event(ev);
+        app.after_events();
         app.poll_long_press();
 
         const bool active = app.game_started && !app.paused && !app.in_menu;
@@ -996,8 +1740,11 @@ int main(int argc, char** argv) {
     }
 
     app.shutdown();
+    app.ui.shutdown();
     if (app.pad) SDL_CloseGamepad(app.pad);
     if (app.audio.stream) SDL_DestroyAudioStream(app.audio.stream);
+    if (app.ui_sound.stream) SDL_DestroyAudioStream(app.ui_sound.stream);
+    if (app.upscaled) SDL_DestroyTexture(app.upscaled);
     SDL_DestroyTexture(app.texture);
     SDL_DestroyRenderer(app.renderer);
     SDL_DestroyWindow(app.window);
