@@ -12,3 +12,7 @@ out/
 *.ppm
 *.wav
 captures/
+
+# Never commit MAME artwork (scans of the original cabinet)
+/artwork/
+*.lay

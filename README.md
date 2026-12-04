@@ -114,6 +114,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 - **Rémanence** (Options > Affichage, de 0 à 10) : comme sur un écran à phosphore, un pixel qui s'éteint s'estompe sur quelques images. Les tirs et les déplacements laissent de courtes traînées.
 - **Couleurs** (Options > Affichage, ou F2) : bandes colorées façon calque, noir et blanc, phosphore vert, phosphore ambre, arc-en-ciel vertical ou néon (dégradé cyan vers magenta).
 - **Fond animé** (Options > Affichage) : un champ d'étoiles qui défile doucement, avec ou sans nébuleuse, derrière l'aire de jeu. C'est un décor original : le jeu est ajouté par-dessus, ses pixels noirs laissent voir le fond.
+- **Artwork façon MAME** (Options > Affichage > Artwork) : si tu as un artwork MAME pour ce jeu (le fichier `invaders.zip` avec son `.lay` et ses images), mets-le dans le dossier `artwork` à côté du programme, ou glisse-le sur la fenêtre. Il est aussi trouvé dans un dossier `artwork` jusqu'à trois niveaux au-dessus. La page Artwork choisit la vue du fichier `.lay`, le cadrage (sur l'écran, avec le décor autour, ou la vue entière) et affiche ou masque chaque collection (calque, fond, cadre, panneau de commande). Comme dans MAME, les éléments sont dessinés dans l'ordre du fichier, avec les modes de mélange normal, additif et multiplicatif. Les cartes qui dépendent des DIP switches (vie bonus, nombre de vies) suivent les réglages de la borne. Quand l'artwork a son propre calque de couleur, les bandes de couleur du programme sont remplacées par du blanc pour ne pas colorer deux fois. Non pris en charge : `param`, `repeat`, disques, textes, LED et rotations de 90°.
 - Chaque ligne de la mémoire vidéo est lue au moment où le faisceau y passe, comme sur la borne : pas de sprite à moitié redessiné.
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Sans VRR, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
@@ -136,7 +137,7 @@ La sortie audio vise environ 45 ms de latence. Le nombre d'échantillons suit la
 cmake --build build --config Release --target package
 ```
 
-produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans dépendance, pas besoin du redistribuable Visual C++), un dossier `roms` vide avec une note, ce fichier et les licences. On le décompresse où on veut, on met la ROM dans `roms`, et c'est prêt. Le programme garde `roms` et `save` à côté de lui, c'est pourquoi il n'est pas installé dans « Program Files ».
+produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans dépendance, pas besoin du redistribuable Visual C++), un dossier `roms` et un dossier `artwork` vides avec une note, ce fichier et les licences. On le décompresse où on veut, on met la ROM dans `roms`, et c'est prêt. Le programme garde `roms` et `save` à côté de lui, c'est pourquoi il n'est pas installé dans « Program Files ».
 
 ## Tests
 
@@ -169,7 +170,7 @@ Pour des captures du menu avec les glyphes de manette sans manette branchée : v
 ## Arborescence
 
 ```
-src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1
+src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1, lecture des fichiers .lay
 src/app/    application SDL3 (fenêtre, panneau et menus, thèmes et glyphes, réglages, clavier, souris, manette avec vibration, rendu, audio, synchro)
 assets/     polices du menu (SIL OFL 1.1, licences dans assets/fonts)
 tools/      exécution sans fenêtre, intégration des polices à la compilation
@@ -178,4 +179,4 @@ tests/      tests du CPU et de non-régression
 
 ## Droits
 
-La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko et Press Start 2P sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.
+La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko et Press Start 2P sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.

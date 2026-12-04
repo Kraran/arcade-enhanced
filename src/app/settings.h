@@ -29,6 +29,10 @@ struct Settings {
     int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x
     int persistence = 0;         // phosphor afterglow: 0 (off) to 10
     int background = 0;          // behind the game: 0 black, 1 stars, 2 stars and nebula
+    bool artwork = true;         // MAME artwork around the game, when one is found
+    std::string artwork_view;    // view of the .lay file (empty: the first one)
+    bool artwork_zoom = true;    // true: fit the screen area, false: the whole view
+    std::string artwork_hidden;  // collections not drawn, separated by '|'
     bool crt = false;            // CRT look on or off
     int crt_scanlines = 5;       // each CRT effect: 0 (off) to 10
     int crt_mask = 4;

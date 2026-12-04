@@ -15,6 +15,7 @@
 #include "../core/scale.h"
 #include "../core/sound.h"
 #include "settings.h"
+#include "artwork.h"
 #include "crt.h"
 #include "ui.h"
 
@@ -263,7 +264,7 @@ struct MenuPage {
     std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Home, Options, Interface, Display, Crt, Sound, Controls, Cabinet, Rom, About, Count };
+enum class Page { Home, Options, Interface, Display, Crt, Artwork, Sound, Controls, Cabinet, Rom, About, Count };
 
 struct Confirm {
     std::string question;
@@ -274,6 +275,7 @@ struct Confirm {
 struct Layout {
     float w = 0, h = 0;
     SDL_FRect game{}, panel{};
+    SDL_FRect region{}; // where the game (or its artwork) goes
     bool side = true; // panel beside the game, else drawn over it
 };
 
@@ -293,7 +295,9 @@ int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 struct App {
     ae::Settings settings;
     CmdLine cmd;
-    fs::path base_dir, roms_dir, save_dir;
+    fs::path base_dir, roms_dir, save_dir, artwork_dir;
+    ae::Artwork artwork;
+    std::string artwork_status; // shown in the artwork page
 
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
@@ -363,8 +367,10 @@ struct App {
         base_dir = base ? fs::path(base) : fs::current_path();
         roms_dir = base_dir / "roms";
         save_dir = base_dir / "save";
+        artwork_dir = base_dir / "artwork";
         std::error_code ec;
         fs::create_directories(roms_dir, ec);
+        fs::create_directories(artwork_dir, ec);
         fs::create_directories(save_dir, ec);
         if (ec || !fs::is_directory(save_dir)) {
             if (char* pref = SDL_GetPrefPath("ArcadeEnhanced", "ArcadeEnhanced")) {
@@ -393,6 +399,113 @@ struct App {
     }
 
     // ------------------------------------------------------------ ROM
+
+    // ------------------------------------------------------------ artwork
+
+    // MAME artwork is supplied by the player, like the ROM: "invaders.zip" (or
+    // an "invaders" folder) in the artwork folder next to the program, or in
+    // an artwork folder up to three levels above it.
+    std::string find_artwork() const {
+        fs::path dir = base_dir;
+        std::error_code ec;
+        for (int up = 0; up < 4 && !dir.empty(); ++up) {
+            fs::path a = up == 0 ? artwork_dir : dir / "artwork";
+            for (const fs::path& c : {a / "invaders.zip", a / "invaders"})
+                if (fs::exists(c, ec)) return path_str(c);
+            fs::path parent = dir.parent_path();
+            if (parent == dir) break;
+            dir = parent;
+        }
+        return {};
+    }
+
+    static std::vector<std::string> split_list(const std::string& s) {
+        std::vector<std::string> out;
+        size_t a = 0;
+        while (a <= s.size()) {
+            size_t b = s.find('|', a);
+            if (b == std::string::npos) b = s.size();
+            if (b > a) out.push_back(s.substr(a, b - a));
+            a = b + 1;
+        }
+        return out;
+    }
+    static std::string join_list(const std::vector<std::string>& v) {
+        std::string s;
+        for (const auto& x : v) s += (s.empty() ? "" : "|") + x;
+        return s;
+    }
+
+    void select_artwork_view(const std::string& name) {
+        const ae::layout::View* v = artwork.view(name);
+        if (!v) return;
+        settings.artwork_view = name;
+        settings.artwork_hidden = join_list(v->hidden_by_default);
+        rebuild_pending = true;
+        if (rom_loaded) upload_frame();
+    }
+
+    bool load_artwork(const std::string& path) {
+        if (path.empty()) {
+            artwork.close();
+            artwork_status = T("Aucun artwork trouvé", "No artwork found");
+            rebuild_pending = true;
+            return false;
+        }
+        std::string err;
+        if (!artwork.open(path, err)) {
+            SDL_Log("artwork %s: %s", path.c_str(), err.c_str());
+            artwork_status = std::string(T("Artwork illisible : ", "Unreadable artwork: ")) + err;
+            rebuild_pending = true;
+            return false;
+        }
+        if (!artwork.view(settings.artwork_view)) select_artwork_view(artwork.view_names().front());
+        artwork_status = fs::path(path).filename().string() + " : " + std::to_string(artwork.view_names().size()) +
+                         T(" vues", " views");
+        SDL_Log("artwork: %s", path.c_str());
+        rebuild_pending = true;
+        if (rom_loaded) upload_frame();
+        return true;
+    }
+
+    bool artwork_active() const {
+        return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
+    }
+
+    // The artwork's colour overlay already tints the screen: the colour bands
+    // would tint it twice, so the picture stays white under it.
+    int effective_palette() const {
+        if (settings.palette != 0 || !artwork_active()) return settings.palette;
+        const std::vector<std::string> hidden = split_list(settings.artwork_hidden);
+        for (const auto& it : artwork.view(settings.artwork_view)->items)
+            if (it.blend == ae::layout::Blend::Multiply &&
+                std::find(hidden.begin(), hidden.end(), it.collection) == hidden.end())
+                return 1;
+        return 0;
+    }
+
+    // Port 2 as the cabinet's DIP switches set it (drives artwork element states).
+    uint32_t dip_port() const {
+        return uint32_t((std::clamp(settings.lives, 3, 6) - 3) & 0x03) | (settings.bonus_at_1000 ? 0x08u : 0u);
+    }
+
+    static std::string pretty(std::string s) {
+        std::replace(s.begin(), s.end(), '_', ' ');
+        return s;
+    }
+
+    // A dropped artwork is copied into the artwork folder for next time.
+    void install_artwork(const std::string& path) {
+        std::error_code ec;
+        fs::path src(path), dst = artwork_dir / "invaders.zip";
+        if (!fs::is_directory(src, ec) && !fs::equivalent(src, dst, ec)) {
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+            if (!ec) src = dst;
+        }
+        settings.artwork = true;
+        load_artwork(path_str(src));
+        notify(artwork_status);
+    }
 
     // Looks for the ROM in the roms folder (any zip or the loose chips), then
     // next to the executable and in the current folder.
@@ -599,11 +712,12 @@ struct App {
             ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
             src = smoothed.data();
         }
-        if (colour_map_palette != settings.palette) {
+        const int palette = effective_palette();
+        if (colour_map_palette != palette) {
             colour_map.resize(size_t(W) * size_t(H));
             for (int y = 0; y < H; ++y)
-                for (int x = 0; x < W; ++x) colour_map[size_t(y) * W + size_t(x)] = palette_color(settings.palette, x, y);
-            colour_map_palette = settings.palette;
+                for (int x = 0; x < W; ++x) colour_map[size_t(y) * W + size_t(x)] = palette_color(palette, x, y);
+            colour_map_palette = palette;
         }
         const int tw = W * k, th = H * k;
         pixels.resize(size_t(tw) * size_t(th));
@@ -883,6 +997,12 @@ struct App {
              },
              nullptr, [this](int dir) { settings.persistence = std::clamp(settings.persistence + dir, 0, 10); },
              nullptr, nullptr},
+            {fixed("Artwork"),
+             [this] {
+                 if (!artwork.loaded()) return std::string(T("Introuvable", "Not found"));
+                 return artwork_active() ? pretty(settings.artwork_view) : std::string(T("Inactif", "Off"));
+             },
+             [this] { push_page(Page::Artwork); }, nullptr, nullptr, nullptr},
             {fixed(T("Effet CRT", "CRT look")),
              [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },
              [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
@@ -957,6 +1077,72 @@ struct App {
         };
         crt_page.note = [this] {
             return std::string(T("Chaque effet de 0 à 10, visible en direct", "Each effect from 0 to 10, live preview"));
+        };
+
+        auto& art = pages[size_t(Page::Artwork)];
+        art.title = "Artwork";
+        art.items = {
+            {fixed("Artwork"), [this] { return on_off(settings.artwork); }, nullptr,
+             [this](int) {
+                 settings.artwork = !settings.artwork;
+                 if (rom_loaded) upload_frame();
+             },
+             [this] { return artwork.loaded(); }, nullptr},
+            {fixed(T("Vue", "View")), [this] { return pretty(settings.artwork_view); }, nullptr,
+             [this](int dir) {
+                 std::vector<std::string> v = artwork.view_names();
+                 if (v.empty()) return;
+                 auto it = std::find(v.begin(), v.end(), settings.artwork_view);
+                 int i = it == v.end() ? 0 : int(it - v.begin());
+                 i = (i + (dir < 0 ? int(v.size()) - 1 : 1)) % int(v.size());
+                 select_artwork_view(v[size_t(i)]);
+             },
+             [this] { return artwork_active(); }, nullptr},
+            {fixed(T("Cadrage", "Framing")),
+             [this] { return std::string(settings.artwork_zoom ? T("Écran", "Screen") : T("Vue entière", "Whole view")); },
+             nullptr, [this](int) { settings.artwork_zoom = !settings.artwork_zoom; },
+             [this] { return artwork_active(); }, nullptr},
+        };
+        if (const ae::layout::View* view = artwork.view(settings.artwork_view)) {
+            for (const std::string& c : view->collections)
+                art.items.push_back(
+                    {fixed(pretty(c)),
+                     [this, c] {
+                         auto h = split_list(settings.artwork_hidden);
+                         return on_off(std::find(h.begin(), h.end(), c) == h.end());
+                     },
+                     nullptr,
+                     [this, c](int) {
+                         auto h = split_list(settings.artwork_hidden);
+                         auto it = std::find(h.begin(), h.end(), c);
+                         if (it == h.end()) h.push_back(c);
+                         else h.erase(it);
+                         settings.artwork_hidden = join_list(h);
+                         if (rom_loaded) upload_frame();
+                     },
+                     [this] { return artwork_active(); }, nullptr});
+        }
+        art.items.push_back({fixed(T("Ouvrir le dossier artwork", "Open the artwork folder")), nullptr,
+                             [this] {
+                                 std::string url = "file:///" + path_str(artwork_dir);
+                                 if (!SDL_OpenURL(url.c_str()))
+                                     notify(T("Impossible d'ouvrir le dossier", "Cannot open the folder"));
+                             },
+                             nullptr, nullptr, nullptr});
+        art.items.push_back({fixed(T("Rechercher à nouveau", "Search again")), nullptr,
+                             [this] {
+                                 load_artwork(find_artwork());
+                                 notify(artwork_status);
+                             },
+                             nullptr, nullptr, nullptr});
+        art.items.push_back(back_item());
+        art.note = [this] { return artwork_status; };
+        art.body = [this] {
+            if (artwork.loaded()) return std::string();
+            return std::string(T("Mets un artwork MAME (invaders.zip avec son fichier .lay) dans le dossier artwork, ou "
+                                 "glisse-le sur la fenêtre.",
+                                 "Put a MAME artwork (invaders.zip with its .lay file) in the artwork folder, or drop "
+                                 "it on the window."));
         };
 
         auto& s = pages[size_t(Page::Sound)];
@@ -1157,6 +1343,7 @@ struct App {
             l.panel = {(l.w - pw) / 2, m, pw, l.h - 2 * m};
             region = {0, 0, l.w, l.h};
         }
+        l.region = region;
         float fit = std::min(region.w / float(W), region.h / float(H));
         float scale = fit;
         if (settings.integer_scale && fit >= 1.0f) scale = std::floor(fit);
@@ -1177,6 +1364,10 @@ struct App {
     bool show_pad() const { return preview_pad || (pad && last_input_pad); }
 
     void draw_game_area() {
+        if (game_started && artwork_active()) {
+            draw_artwork();
+            return;
+        }
         const ae::Theme& th = ui.th();
         const SDL_FRect& g = layout.game;
         float b = ui.px(3);
@@ -1278,6 +1469,35 @@ struct App {
         }
         SDL_RenderGeometry(renderer, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
         SDL_SetRenderClipRect(renderer, nullptr);
+    }
+
+    // The game inside the artwork view: the screen rectangle comes from the
+    // layout, the rest of the region shows the backdrop, bezel and overlay.
+    void draw_artwork() {
+        const ae::Theme& th = ui.th();
+        const SDL_FRect region = layout.region, saved = layout.game;
+        ui.fill(region, ae::Color{0, 0, 0, 255});
+        ae::Artwork::Options o;
+        o.view = settings.artwork_view;
+        o.hidden = split_list(settings.artwork_hidden);
+        o.zoom = settings.artwork_zoom;
+        o.port = dip_port();
+        SDL_FRect shown = saved;
+        artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {
+            layout.game = s;
+            shown = s;
+            ui.fill(s, ae::Color{0, 0, 0, 255});
+            if (settings.background > 0) draw_background(s);
+            draw_game_texture();
+        });
+        bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
+        if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
+        if (paused && !in_menu)
+            ui.text_shadowed(ae::Font::Title, shown.x + shown.w / 2,
+                             shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label("Pause"), th.title,
+                             th.title_shadow, ui.px(3), ae::Align::Center);
+        if (settings.show_stats) draw_stats();
+        layout.game = saved;
     }
 
     void draw_game_texture() {
@@ -1692,7 +1912,11 @@ struct App {
         switch (ev.type) {
         case SDL_EVENT_QUIT: running = false; break;
         case SDL_EVENT_DROP_FILE:
-            if (ev.drop.data) load_rom(ev.drop.data, true);
+            if (ev.drop.data) {
+                ae::ArtworkFiles probe;
+                if (probe.open(ev.drop.data)) install_artwork(ev.drop.data);
+                else load_rom(ev.drop.data, true);
+            }
             break;
         case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
@@ -1924,6 +2148,7 @@ int main(int argc, char** argv) {
     }
     SDL_SetWindowMinimumSize(app.window, 640, 400);
     app.ensure_game_texture(ae::smooth_factor(app.settings.smoothing));
+    app.load_artwork(app.find_artwork());
     if (app.settings.fullscreen) SDL_SetWindowFullscreen(app.window, true);
     if (!app.ui.init(app.renderer)) {
         std::fprintf(stderr, "fonts: %s\n", SDL_GetError());
@@ -1985,6 +2210,7 @@ int main(int argc, char** argv) {
     if (app.ui_sound.stream) SDL_DestroyAudioStream(app.ui_sound.stream);
     app.crt.release();
     if (app.upscaled) SDL_DestroyTexture(app.upscaled);
+    app.artwork.close();
     SDL_DestroyTexture(app.texture);
     SDL_DestroyRenderer(app.renderer);
     SDL_DestroyWindow(app.window);

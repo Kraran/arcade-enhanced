@@ -1,0 +1,48 @@
+// Draws a MAME-style artwork view (see core/layout.h) around the game
+// screen: backdrops, bezels, colour overlays and instruction cards supplied
+// by the user. Images are decoded on demand and kept as textures.
+#pragma once
+
+#include "core/layout.h"
+
+#include <SDL3/SDL.h>
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ae {
+
+class Artwork {
+public:
+    // Opens a zip or folder holding a .lay file. False with a reason on error.
+    bool open(const std::string& path, std::string& error);
+    bool loaded() const { return !lay_.views.empty(); }
+    const std::string& path() const { return files_.path(); }
+    std::vector<std::string> view_names() const;
+    const layout::View* view(const std::string& name) const { return lay_.view(name); }
+
+    struct Options {
+        std::string view;
+        std::vector<std::string> hidden; // collections not drawn
+        bool zoom = true;                // fit the screen area, art around it
+        uint32_t port = 0;               // drives element states (inputtag)
+    };
+    // Draws the view into `region`. `screen` draws the game into a rectangle.
+    // Returns false when the view is missing (nothing drawn).
+    bool draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
+              const std::function<void(const SDL_FRect&)>& screen);
+    void release(); // textures only
+    void close();
+
+private:
+    SDL_Texture* texture(SDL_Renderer* r, const layout::Component& c);
+
+    ArtworkFiles files_;
+    layout::Layout lay_;
+    std::map<std::string, SDL_Texture*> textures_; // key: file|alphafile
+    std::map<std::string, bool> failed_;
+};
+
+} // namespace ae

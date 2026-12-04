@@ -32,7 +32,8 @@ add_library(ae_core STATIC
     src/core/sound.cpp
     src/core/sha1.cpp
     src/core/scale.cpp
-    src/core/persistence.cpp)
+    src/core/persistence.cpp
+    src/core/layout.cpp)
 target_include_directories(ae_core PUBLIC src)
 target_link_libraries(ae_core PRIVATE miniz)
 if(MSVC)
@@ -105,7 +106,7 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts")
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/crt.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
@@ -131,6 +132,7 @@ if(AE_BUILD_APP)
     install(FILES README.md DESTINATION . RENAME LISEZMOI.md)
     install(FILES assets/fonts/LICENCES-POLICES.txt DESTINATION licences)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/packaging/roms/LISEZMOI.txt DESTINATION roms)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/packaging/artwork/LISEZMOI.txt DESTINATION artwork)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/packaging/THIRD-PARTY.txt DESTINATION licences)
 
     set(CPACK_PACKAGE_NAME "ArcadeEnhanced")
