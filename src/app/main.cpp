@@ -1,7 +1,8 @@
 // Arcade Enhanced: the game beside a side panel menu (themes, mouse, keyboard, gamepad).
 //
 // usage: arcade_enhanced [options] [path/to/invaders.zip]
-//   --sync=auto|exact, --frame-delay=MS, --volume=0..100, --mono, --fullscreen, --no-vsync
+//   --sync=auto|exact, --frame-delay=MS, --volume=0..100, --mono, --fullscreen, --no-vsync,
+//   --shot=FILE [--shot-after=SECONDS]: save a PNG of the window after a delay, then quit
 // Command line options override the saved settings for this session only.
 //
 // The ROM is never bundled. The player puts it in the "roms" folder next to
@@ -54,6 +55,8 @@ struct CmdLine {
     std::optional<bool> exact_sync, mono, fullscreen;
     std::optional<int> frame_delay_ms, volume;
     bool vsync = true;
+    std::string shot;         // --shot=FILE: save a PNG of the window, then quit (tests)
+    double shot_after = 45.0; // --shot-after=SECONDS
 };
 
 CmdLine parse_cmdline(int argc, char** argv) {
@@ -70,6 +73,8 @@ CmdLine parse_cmdline(int argc, char** argv) {
         else if (a == "--mono") o.mono = true;
         else if (a == "--fullscreen") o.fullscreen = true;
         else if (a == "--no-vsync") o.vsync = false;
+        else if (const char* f = value("--shot=")) o.shot = f;
+        else if (const char* t = value("--shot-after=")) o.shot_after = std::atof(t);
         else if (a.rfind("--", 0) != 0) o.rom = a;
     }
     return o;
@@ -1816,6 +1821,13 @@ struct App {
         ui.backdrop(layout.w, layout.h, seconds(), flash);
         draw_game_area();
         draw_panel();
+        if (!cmd.shot.empty() && seconds() >= cmd.shot_after) {
+            if (SDL_Surface* px = SDL_RenderReadPixels(renderer, nullptr)) {
+                if (!SDL_SavePNG(px, cmd.shot.c_str())) SDL_Log("shot: %s", SDL_GetError());
+                SDL_DestroySurface(px);
+            }
+            running = false;
+        }
         SDL_RenderPresent(renderer);
         update_hover();
 

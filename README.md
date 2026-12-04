@@ -106,6 +106,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 | `--mono` | Noir et blanc au lieu des bandes de couleur |
 | `--fullscreen` | Démarre en plein écran |
 | `--no-vsync` | Désactive le vsync (minuterie) |
+| `--shot=FICHIER` | Enregistre une capture PNG de la fenêtre puis quitte (tests), après 45 s ou `--shot-after=SECONDES` |
 
 ## Affichage et timing
 
