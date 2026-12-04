@@ -54,7 +54,8 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | --- | --- |
 | Accueil | Jouer / Continuer, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
 | Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, sons du menu |
-| Options > Affichage | Plein écran, effet CRT (aucun, léger, fort) et écran bombé, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Options > Affichage | Plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume, son actif ou coupé |
 | Options > Contrôles | Une touche et un bouton de manette par action, réassignables, valeurs par défaut |
 | Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer le record |
@@ -86,7 +87,7 @@ Raccourcis en jeu :
 | Volume + / - , couper | + / - , M |
 | Infos (Hz, synchro, latence audio) | F1 |
 | Couleurs | F2 |
-| Effet CRT aucun / léger / fort | F8 |
+| Effet CRT actif / inactif | F8 |
 | Recommencer | F3 |
 | Synchro écran / exacte | F4 |
 | Frame delay 0 à 8 ms | F5 |
@@ -113,7 +114,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Sans VRR, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
 - **Mode exact (F4 ou `--sync=exact`)** : minuterie à 59,54 Hz et une présentation par image. Parfait avec G-Sync / FreeSync, une image doublée toutes les 2,2 s sur un écran fixe à 60 Hz.
-- **Effet CRT** (F8 ou Options > Affichage) : lignes de balayage, masque de phosphore RVB, halo lumineux, vignettage et, si tu veux, écran bombé. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
+- **Effet CRT** (F8 pour l'activer, réglages dans Options > Affichage > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
 - Les entrées sont lues juste avant chaque image émulée. Le frame delay (F5) rapproche ce moment du vsync suivant ; s'il provoque des saccades, reviens à 0.
 - Le choix de la synchro est rappelé dans la console au lancement, et F1 l'affiche en jeu.
 

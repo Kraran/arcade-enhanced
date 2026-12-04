@@ -7,13 +7,20 @@
 
 namespace ae {
 
+// Each effect has its own strength, 0 (off) to 10.
+struct CrtParams {
+    int scanlines = 5;
+    int mask = 4;     // phosphor stripes
+    int glow = 4;     // halo
+    int curve = 3;    // curved screen
+    int vignette = 4; // darker edges
+};
+
 class Crt {
 public:
-    enum Level { Off = 0, Light = 1, Strong = 2 };
-
     // Draws `game` (the 224x256 frame, nearest filtering) into `dst`.
-    void draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const SDL_FRect& dst, Level level,
-              bool curved);
+    void draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const SDL_FRect& dst,
+              const CrtParams& p);
     void release();
 
 private:
@@ -23,7 +30,7 @@ private:
     SDL_Texture* half_ = nullptr;  // blurred copies for the glow
     SDL_Texture* quarter_ = nullptr;
     SDL_Texture* mask_ = nullptr;  // 3x1 RGB stripes
-    SDL_Texture* mask_light_ = nullptr;
+    int mask_level_ = -1;
     int factor_ = 0, w_ = 0, h_ = 0;
 };
 

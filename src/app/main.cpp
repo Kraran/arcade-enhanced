@@ -233,7 +233,7 @@ struct MenuPage {
     std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Home, Options, Interface, Display, Sound, Controls, Cabinet, Rom, About, Count };
+enum class Page { Home, Options, Interface, Display, Crt, Sound, Controls, Cabinet, Rom, About, Count };
 
 struct Confirm {
     std::string question;
@@ -787,12 +787,8 @@ struct App {
                                                                 : T("Maximale", "Fill")); },
              nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
             {fixed(T("Effet CRT", "CRT look")),
-             [this] { return std::string(settings.crt == 0   ? T("Aucun", "Off")
-                                         : settings.crt == 1 ? T("Léger", "Light")
-                                                             : T("Fort", "Strong")); },
-             nullptr, [this](int dir) { settings.crt = (settings.crt + dir + 3) % 3; }, nullptr, nullptr},
-            {fixed(T("Écran bombé", "Curved screen")), [this] { return on_off(settings.crt_curve); }, nullptr,
-             [this](int) { settings.crt_curve = !settings.crt_curve; }, [this] { return settings.crt > 0; }, nullptr},
+             [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },
+             [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
             {fixed(T("Couleurs", "Colours")),
              [this] { return std::string(settings.mono ? T("Noir et blanc", "Black and white")
                                                        : T("Bandes", "Overlay bands")); },
@@ -824,6 +820,43 @@ struct App {
                          pacer.locked ? T("jeu calé sur l'écran", "game locked to display")
                                       : T("minuterie 59,54 Hz", "59.54 Hz timer"));
             return std::string(buf);
+        };
+
+        auto& crt_page = pages[size_t(Page::Crt)];
+        crt_page.title = T("Effet CRT", "CRT look");
+        auto level_item = [this](const char* fr, const char* en, int ae::Settings::*field) {
+            return MenuItem{fixed(T(fr, en)),
+                            [this, field] {
+                                int v = settings.*field;
+                                return v == 0 ? std::string(T("Aucun", "Off")) : std::to_string(v) + " / 10";
+                            },
+                            nullptr,
+                            [this, field](int dir) { settings.*field = std::clamp(settings.*field + dir, 0, 10); },
+                            [this] { return settings.crt; }, nullptr};
+        };
+        crt_page.items = {
+            {fixed(T("Effet CRT", "CRT look")), [this] { return on_off(settings.crt); }, nullptr,
+             [this](int) { settings.crt = !settings.crt; }, nullptr, nullptr},
+            level_item("Lignes de balayage", "Scanlines", &ae::Settings::crt_scanlines),
+            level_item("Phosphore", "Phosphor mask", &ae::Settings::crt_mask),
+            level_item("Halo", "Glow", &ae::Settings::crt_glow),
+            level_item("Écran bombé", "Curvature", &ae::Settings::crt_curve),
+            level_item("Vignettage", "Vignette", &ae::Settings::crt_vignette),
+            {fixed(T("Valeurs par défaut", "Defaults")), nullptr,
+             [this] {
+                 ae::Settings d;
+                 settings.crt_scanlines = d.crt_scanlines;
+                 settings.crt_mask = d.crt_mask;
+                 settings.crt_glow = d.crt_glow;
+                 settings.crt_curve = d.crt_curve;
+                 settings.crt_vignette = d.crt_vignette;
+                 beep(UiSound::Select);
+             },
+             nullptr, [this] { return settings.crt; }, nullptr},
+            back_item(),
+        };
+        crt_page.note = [this] {
+            return std::string(T("Chaque effet de 0 à 10, visible en direct", "Each effect from 0 to 10, live preview"));
         };
 
         auto& s = pages[size_t(Page::Sound)];
@@ -1052,7 +1085,8 @@ struct App {
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
             draw_game_texture();
-            if (in_menu || paused) ui.fill(g, ae::Color{0, 0, 0, 110});
+            bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
+            if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
             if (paused && !in_menu)
                 ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
                                  ui.label("Pause"), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
@@ -1075,8 +1109,14 @@ struct App {
 
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
-        if (settings.crt > 0) {
-            crt.draw(renderer, texture, W, H, g, ae::Crt::Level(settings.crt), settings.crt_curve);
+        if (settings.crt) {
+            ae::CrtParams p;
+            p.scanlines = settings.crt_scanlines;
+            p.mask = settings.crt_mask;
+            p.glow = settings.crt_glow;
+            p.curve = settings.crt_curve;
+            p.vignette = settings.crt_vignette;
+            crt.draw(renderer, texture, W, H, g, p);
             return;
         }
         float scale = g.w / float(W);
@@ -1603,9 +1643,8 @@ struct App {
             break;
         case SDLK_F3: start_game(); break;
         case SDLK_F8:
-            settings.crt = (settings.crt + 1) % 3;
-            notify(std::string(T("Effet CRT : ", "CRT look: ")) +
-                   (settings.crt == 0 ? T("aucun", "off") : settings.crt == 1 ? T("léger", "light") : T("fort", "strong")));
+            settings.crt = !settings.crt;
+            notify(std::string(T("Effet CRT : ", "CRT look: ")) + (settings.crt ? T("actif", "on") : T("inactif", "off")));
             break;
         case SDLK_F4:
             settings.exact_sync = !settings.exact_sync;
