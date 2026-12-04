@@ -11,6 +11,7 @@
 
 #include "../core/machine.h"
 #include "../core/rom.h"
+#include "../core/scale.h"
 #include "../core/sound.h"
 #include "settings.h"
 #include "crt.h"
@@ -269,7 +270,7 @@ struct App {
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* texture = nullptr;
     SDL_Texture* upscaled = nullptr; // sharp scaling: integer upscale, then smooth to the final size
-    int upscaled_factor = 0;
+    int upscaled_w = 0, upscaled_h = 0;
     SDL_Gamepad* pad = nullptr;
     ae::Machine machine;
     Audio audio;
@@ -310,6 +311,8 @@ struct App {
     Layout layout;
     std::array<uint8_t, W * H> mono{};
     std::vector<uint32_t> pixels = std::vector<uint32_t>(W * H, 0);
+    std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
+    int texture_factor = 1;         // the game texture is (W x H) times this
     std::string osd;
     uint64_t osd_until = 0;
     uint64_t stat_t0 = 0;
@@ -529,15 +532,36 @@ struct App {
         ++stat_frames;
     }
 
+    // The streaming texture the frame is uploaded to, sized for the smoothing.
+    bool ensure_game_texture(int k) {
+        if (texture && k == texture_factor) return true;
+        if (texture) SDL_DestroyTexture(texture);
+        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * k, H * k);
+        texture_factor = k;
+        if (!texture) return false;
+        // Smoothed frames already have round edges: filter them when resizing.
+        SDL_SetTextureScaleMode(texture, k > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        return true;
+    }
+
     void upload_frame() {
         machine.render_mono(mono);
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) {
-                size_t i = size_t(y) * W + size_t(x);
-                uint32_t on = settings.mono ? 0xFFFFFF : band_color(x, y);
-                pixels[i] = mono[i] ? on : 0x000000;
+        const int k = ae::smooth_factor(settings.smoothing);
+        if (!ensure_game_texture(k)) return;
+        const uint8_t* src = mono.data();
+        if (k > 1) {
+            ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
+            src = smoothed.data();
+        }
+        const int tw = W * k, th = H * k;
+        pixels.resize(size_t(tw) * size_t(th));
+        for (int y = 0; y < th; ++y)
+            for (int x = 0; x < tw; ++x) {
+                size_t i = size_t(y) * size_t(tw) + size_t(x);
+                uint32_t on = settings.mono ? 0xFFFFFF : band_color(x / k, y / k);
+                pixels[i] = src[i] ? on : 0x000000;
             }
-        SDL_UpdateTexture(texture, nullptr, pixels.data(), W * int(sizeof(uint32_t)));
+        SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
     }
 
     // ------------------------------------------------------------ menu
@@ -786,6 +810,19 @@ struct App {
              [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
                                                                 : T("Maximale", "Fill")); },
              nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
+            {fixed(T("Lissage des pixels", "Pixel smoothing")),
+             [this] {
+                 static const char* const fr[] = {"Inactif", "Scale2x", "Scale3x", "Scale4x"};
+                 static const char* const en[] = {"Off", "Scale2x", "Scale3x", "Scale4x"};
+                 const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
+                 return std::string((settings.english ? en : fr)[level]);
+             },
+             nullptr,
+             [this](int dir) {
+                 settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
+                 if (rom_loaded) upload_frame();
+             },
+             nullptr, nullptr},
             {fixed(T("Effet CRT", "CRT look")),
              [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },
              [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
@@ -1119,27 +1156,31 @@ struct App {
             crt.draw(renderer, texture, W, H, g, p);
             return;
         }
-        float scale = g.w / float(W);
+        const int tw = W * texture_factor, th = H * texture_factor;
+        float scale = g.w / float(tw);
         bool integer = std::fabs(scale - std::round(scale)) < 0.01f;
-        if (integer) {
+        if (integer || scale < 1.0f) {
             SDL_RenderTexture(renderer, texture, nullptr, &g);
             return;
         }
         // Sharp scaling: nearest to the next integer size, then smooth down.
         int k = std::clamp(int(std::ceil(scale)), 1, 8);
-        if (k != upscaled_factor || !upscaled) {
+        if (!upscaled || upscaled_w != tw * k || upscaled_h != th * k) {
             if (upscaled) SDL_DestroyTexture(upscaled);
-            upscaled = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET, W * k, H * k);
+            upscaled = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET, tw * k, th * k);
             if (upscaled) SDL_SetTextureScaleMode(upscaled, SDL_SCALEMODE_LINEAR);
-            upscaled_factor = k;
+            upscaled_w = tw * k;
+            upscaled_h = th * k;
         }
         if (!upscaled) {
             SDL_RenderTexture(renderer, texture, nullptr, &g);
             return;
         }
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
         SDL_SetRenderTarget(renderer, upscaled);
         SDL_RenderTexture(renderer, texture, nullptr, nullptr);
         SDL_SetRenderTarget(renderer, nullptr);
+        SDL_SetTextureScaleMode(texture, texture_factor > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
         SDL_RenderTexture(renderer, upscaled, nullptr, &g);
     }
 
@@ -1741,8 +1782,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     SDL_SetWindowMinimumSize(app.window, 640, 400);
-    app.texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-    SDL_SetTextureScaleMode(app.texture, SDL_SCALEMODE_NEAREST);
+    app.ensure_game_texture(ae::smooth_factor(app.settings.smoothing));
     if (app.settings.fullscreen) SDL_SetWindowFullscreen(app.window, true);
     if (!app.ui.init(app.renderer)) {
         std::fprintf(stderr, "fonts: %s\n", SDL_GetError());
