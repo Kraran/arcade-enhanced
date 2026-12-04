@@ -2237,7 +2237,7 @@ int main(int argc, char** argv) {
     if (rom.empty() || !app.load_rom(rom, true)) app.open_menu(Page::Rom);
 
     uint64_t next_deadline = SDL_GetTicksNS();
-    uint64_t refresh_index = 0;
+    uint64_t refresh_index = 0, emulated = 0, last_draw = 0;
 
     while (app.running) {
         SDL_Event ev;
@@ -2247,13 +2247,28 @@ int main(int argc, char** argv) {
 
         const bool active = app.game_started && !app.paused && !app.in_menu;
         if (app.pacer.locked) {
-            if (active && refresh_index % uint64_t(app.pacer.refreshes_per_frame) == 0) {
+            // One game frame per refresh (or per 2 / 4). When the driver
+            // skips a refresh, the frames it would have shown are emulated
+            // anyway, so that the game keeps its speed.
+            const uint64_t rpf = uint64_t(app.pacer.refreshes_per_frame);
+            const uint64_t due = refresh_index / rpf + 1;
+            if (!active) {
+                emulated = due;
+            } else if (emulated < due) {
                 if (app.settings.frame_delay_ms > 0)
                     SDL_DelayPrecise(uint64_t(app.settings.frame_delay_ms) * 1'000'000ull);
-                app.emulate_frame();
+                for (int n = 0; emulated < due && n < 4; ++n, ++emulated) app.emulate_frame();
+                emulated = due;
             }
             app.draw();
-            ++refresh_index;
+            const uint64_t now = SDL_GetTicksNS();
+            uint64_t refreshes = 1;
+            if (last_draw && app.pacer.refresh > 0.0f) {
+                const double r = double(now - last_draw) * double(app.pacer.refresh) / 1e9;
+                refreshes = uint64_t(std::clamp<long>(std::lround(r), 1, 4));
+            }
+            last_draw = now;
+            refresh_index += refreshes;
         } else if (app.vsync) {
             // Display not a multiple of the game's rate: the game runs on a
             // timer and every refresh is drawn, the picture placed between the
