@@ -10,6 +10,13 @@
 
 namespace ae {
 
+// A write to a sound port, timestamped in CPU cycles from the start of the frame.
+struct SoundEvent {
+    uint32_t cycle;
+    uint8_t port; // 3 or 5
+    uint8_t value;
+};
+
 // Logical inputs, independent from keyboard or gamepad.
 struct Inputs {
     bool coin = false;
@@ -59,6 +66,8 @@ public:
     // Sound trigger state, latched from the last writes to ports 3 and 5.
     uint8_t sound_port3() const { return sound3_; }
     uint8_t sound_port5() const { return sound5_; }
+    // Every write to ports 3 and 5 during the last frame, in order.
+    const std::vector<SoundEvent>& sound_events() const { return sound_events_; }
 
     // Raw memory access (RAM, VRAM) for renderers and tools. Read only by design.
     uint8_t peek(uint16_t addr) const { return mem_[addr & 0x3FFF]; }
@@ -80,13 +89,15 @@ private:
     uint64_t frames_ = 0;
     int64_t cycle_debt_ = 0;
     std::array<uint8_t, 0x1C00> display_{}; // VRAM rows latched as the beam scanned them
+    std::vector<SoundEvent> sound_events_;
+    int64_t frame_cycle_ = 0;
     uint8_t pending_irq_ = 0; // RST opcode held on the bus until accepted
 
     uint8_t read(uint16_t addr) const;
     void write(uint16_t addr, uint8_t v);
     uint8_t port_in(uint8_t port) const;
     void port_out(uint8_t port, uint8_t v);
-    void run_until(int64_t target_cycle_in_frame, int64_t& frame_cycle);
+    void run_until(int64_t target_cycle_in_frame);
 };
 
 } // namespace ae

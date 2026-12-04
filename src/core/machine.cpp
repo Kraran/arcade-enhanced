@@ -1,5 +1,6 @@
 #include "machine.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace ae {
@@ -28,6 +29,8 @@ void Machine::reset() {
     cycle_debt_ = 0;
     pending_irq_ = 0;
     display_.fill(0);
+    sound_events_.clear();
+    frame_cycle_ = 0;
 }
 
 uint8_t Machine::read(uint16_t addr) const {
@@ -67,22 +70,28 @@ uint8_t Machine::port_in(uint8_t port) const {
 void Machine::port_out(uint8_t port, uint8_t v) {
     switch (port) {
     case 2: shift_amount_ = v & 0x07; break;
-    case 3: sound3_ = v; break;
+    case 3:
+        sound3_ = v;
+        sound_events_.push_back({uint32_t(std::max<int64_t>(frame_cycle_, 0)), 3, v});
+        break;
     case 4: shift_reg_ = uint16_t(v << 8 | shift_reg_ >> 8); break;
-    case 5: sound5_ = v; break;
+    case 5:
+        sound5_ = v;
+        sound_events_.push_back({uint32_t(std::max<int64_t>(frame_cycle_, 0)), 5, v});
+        break;
     case 6: break; // watchdog reset
     default: break;
     }
 }
 
-void Machine::run_until(int64_t target, int64_t& frame_cycle) {
-    while (frame_cycle < target) {
+void Machine::run_until(int64_t target) {
+    while (frame_cycle_ < target) {
         if (pending_irq_ && cpu_.interrupt(pending_irq_)) {
             pending_irq_ = 0;
-            frame_cycle += 11;
+            frame_cycle_ += 11;
             continue;
         }
-        frame_cycle += cpu_.step();
+        frame_cycle_ += cpu_.step();
     }
 }
 
@@ -92,7 +101,8 @@ void Machine::run_frame() {
     // this (it redraws the top half after RST 1 and the bottom half after
     // RST 2), so we latch each row when the beam reaches it instead of taking
     // a snapshot at the end of the frame, which would catch half-drawn sprites.
-    int64_t frame_cycle = cycle_debt_; // cycles spent past the end of the previous frame
+    frame_cycle_ = cycle_debt_; // cycles spent past the end of the previous frame
+    sound_events_.clear();
     for (int line = 0; line < kTotalLines; ++line) {
         if (line == kMidScreenLine) pending_irq_ = 0xCF; // RST 1: beam at mid screen
         if (line == kVblankLine) pending_irq_ = 0xD7;    // RST 2: start of vertical blank
@@ -100,9 +110,9 @@ void Machine::run_frame() {
             const uint8_t* row = &mem_[0x2400 + line * 32];
             std::copy(row, row + 32, display_.begin() + line * 32);
         }
-        run_until(int64_t(line + 1) * kCyclesPerLine, frame_cycle);
+        run_until(int64_t(line + 1) * kCyclesPerLine);
     }
-    cycle_debt_ = frame_cycle - kCyclesPerFrame;
+    cycle_debt_ = frame_cycle_ - kCyclesPerFrame;
     ++frames_;
 }
 
