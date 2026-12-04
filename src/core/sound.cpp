@@ -47,6 +47,12 @@ float SoundSynth::noise() {
 
 void SoundSynth::trigger(int kind) {
     Voice& v = voices_[size_t(kind)];
+    if (v.kind == kind) {
+        // Retrigger while still sounding: keep oscillator, filters and level
+        // continuous so the restart does not click.
+        v.t = 0.0;
+        return;
+    }
     v = Voice{};
     v.kind = kind;
 }
@@ -107,8 +113,9 @@ float SoundSynth::voice_sample(Voice& v) {
         advance(v.phase, kFleetHz[v.kind - Fleet1], sr_);
         v.lp += 0.04f * (float(square(v.phase)) - v.lp);
         v.lp2 += 0.04f * (v.lp - v.lp2);
-        double env = std::min(1.0, t / 0.004) * std::exp(-t * 18.0);
-        s = (0.40 * std::sin(kTwoPi * v.phase) + 0.60 * v.lp2) * env;
+        double env = std::exp(-t * 18.0);
+        v.env += 0.02f * (float(env) - v.env); // ~1 ms smoothing: soft attack, no jump on retrigger
+        s = (0.40 * std::sin(kTwoPi * v.phase) + 0.60 * v.lp2) * v.env;
         break;
     }
     case UfoHit: {
@@ -119,6 +126,9 @@ float SoundSynth::voice_sample(Voice& v) {
     }
     default: break;
     }
+    // Fade out over the last 20 ms so no effect ends on a non-zero sample.
+    double remaining = kLength[v.kind] - t;
+    if (remaining < 0.02) s *= std::max(0.0, remaining / 0.02);
     v.t += 1.0 / sr_;
     if (v.t >= kLength[v.kind]) v.kind = -1;
     return float(s);

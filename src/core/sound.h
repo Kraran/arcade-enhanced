@@ -35,6 +35,7 @@ private:
         double phase2 = 0.0;
         float lp = 0.0f; // one-pole low-pass state for noise
         float lp2 = 0.0f; // second low-pass stage
+        float env = 0.0f; // smoothed envelope (fleet notes)
     };
 
     enum Kind { Shot, PlayerDeath, InvaderDeath, ExtraLife, Fleet1, Fleet2, Fleet3, Fleet4, UfoHit, KindCount };
