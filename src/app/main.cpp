@@ -10,6 +10,7 @@
 // from the menu; it is then copied into "roms" for the next launches.
 
 #include "../core/machine.h"
+#include "../core/persistence.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
 #include "../core/sound.h"
@@ -312,6 +313,7 @@ struct App {
     std::array<uint8_t, W * H> mono{};
     std::vector<uint32_t> pixels = std::vector<uint32_t>(W * H, 0);
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
+    std::vector<uint32_t> trail;    // last shown frame, for the phosphor persistence
     int texture_factor = 1;         // the game texture is (W x H) times this
     std::string osd;
     uint64_t osd_until = 0;
@@ -561,6 +563,7 @@ struct App {
                 uint32_t on = settings.mono ? 0xFFFFFF : band_color(x / k, y / k);
                 pixels[i] = src[i] ? on : 0x000000;
             }
+        ae::apply_persistence(pixels.data(), pixels.size(), settings.persistence, trail);
         SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
     }
 
@@ -822,6 +825,13 @@ struct App {
                  settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
                  if (rom_loaded) upload_frame();
              },
+             nullptr, nullptr},
+            {fixed(T("Rémanence", "Persistence")),
+             [this] {
+                 int v = settings.persistence;
+                 return v == 0 ? std::string(T("Aucune", "Off")) : std::to_string(v) + " / 10";
+             },
+             nullptr, [this](int dir) { settings.persistence = std::clamp(settings.persistence + dir, 0, 10); },
              nullptr, nullptr},
             {fixed(T("Effet CRT", "CRT look")),
              [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },

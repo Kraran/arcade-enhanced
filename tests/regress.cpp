@@ -10,6 +10,7 @@
 
 #include "core/machine.h"
 #include "core/rom.h"
+#include "core/persistence.h"
 #include "core/scale.h"
 #include "core/sha1.h"
 #include "core/sound.h"
@@ -194,6 +195,32 @@ void test_smoothing() {
     check(lit(out) == out.size(), "a full area stays full");
 }
 
+void test_persistence() {
+    std::printf("persistence\n");
+    std::vector<uint32_t> trail;
+    uint32_t px[2] = {0xFFFFFF, 0x000000};
+    ae::apply_persistence(px, 2, 6, trail);
+    check(px[0] == 0xFFFFFF && px[1] == 0, "a first frame is unchanged");
+    px[0] = 0;
+    px[1] = 0x30FF50;
+    ae::apply_persistence(px, 2, 6, trail);
+    check(px[1] == 0x30FF50, "a lit pixel stays at full brightness");
+    const uint32_t r = (px[0] >> 16) & 0xFF;
+    check(r > 150 && r < 255, "a pixel that went dark fades instead");
+    int frames = 0;
+    for (; frames < 200 && px[0] != 0; ++frames) {
+        px[0] = 0;
+        ae::apply_persistence(px, 2, 6, trail);
+    }
+    check(px[0] == 0 && frames < 100, "the trail goes fully dark");
+    std::vector<uint32_t> t2;
+    uint32_t a[1] = {0xFFFFFF};
+    ae::apply_persistence(a, 1, 0, t2);
+    a[0] = 0;
+    ae::apply_persistence(a, 1, 0, t2);
+    check(a[0] == 0, "level 0 leaves no trail");
+}
+
 // ------------------------------------------------------------ with the ROM
 
 void scripted(uint64_t frame, ae::Inputs& in) {
@@ -281,6 +308,7 @@ int main(int argc, char** argv) {
     test_save_state_synthetic();
     test_sound();
     test_smoothing();
+    test_persistence();
     if (argc > 1) test_rom(argv[1]);
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);
