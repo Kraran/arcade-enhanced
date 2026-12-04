@@ -31,23 +31,39 @@ int smooth_factor(int level) {
 }
 
 void scale2x(const uint8_t* src, int w, int h, uint8_t* dst) {
+    // A copy with a one pixel border (edges repeated) avoids clamping in the loop.
+    const size_t pw = size_t(w) + 2;
+    thread_local std::vector<uint8_t> pad;
+    pad.resize(pw * size_t(h + 2));
+    for (int y = -1; y <= h; ++y) {
+        const uint8_t* row = src + size_t(std::clamp(y, 0, h - 1)) * size_t(w);
+        uint8_t* d = pad.data() + size_t(y + 1) * pw;
+        d[0] = row[0];
+        std::copy(row, row + w, d + 1);
+        d[pw - 1] = row[w - 1];
+    }
     const size_t ow = size_t(w) * 2;
-    for (int y = 0; y < h; ++y)
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* up = pad.data() + size_t(y) * pw + 1;
+        const uint8_t* mid = up + pw;
+        const uint8_t* dn = mid + pw;
+        uint8_t* o0 = dst + size_t(y) * 2 * ow;
+        uint8_t* o1 = o0 + ow;
         for (int x = 0; x < w; ++x) {
-            Around p = around(src, w, h, x, y);
-            uint8_t e0 = p.e, e1 = p.e, e2 = p.e, e3 = p.e;
-            if (p.b != p.h && p.d != p.f) {
-                if (p.d == p.b) e0 = p.d;
-                if (p.b == p.f) e1 = p.f;
-                if (p.d == p.h) e2 = p.d;
-                if (p.h == p.f) e3 = p.f;
+            const uint8_t b = up[x], d = mid[x - 1], e = mid[x], f = mid[x + 1], hh = dn[x];
+            uint8_t e0 = e, e1 = e, e2 = e, e3 = e;
+            if (b != hh && d != f) {
+                if (d == b) e0 = d;
+                if (b == f) e1 = f;
+                if (d == hh) e2 = d;
+                if (hh == f) e3 = f;
             }
-            uint8_t* o = dst + size_t(y) * 2 * ow + size_t(x) * 2;
-            o[0] = e0;
-            o[1] = e1;
-            o[ow] = e2;
-            o[ow + 1] = e3;
+            o0[2 * x] = e0;
+            o0[2 * x + 1] = e1;
+            o1[2 * x] = e2;
+            o1[2 * x + 1] = e3;
         }
+    }
 }
 
 void scale3x(const uint8_t* src, int w, int h, uint8_t* dst) {
@@ -80,7 +96,8 @@ void smooth(const uint8_t* src, int w, int h, int level, std::vector<uint8_t>& d
     case 1: scale2x(src, w, h, dst.data()); break;
     case 2: scale3x(src, w, h, dst.data()); break;
     case 3: {
-        std::vector<uint8_t> mid(size_t(w) * size_t(h) * 4);
+        thread_local std::vector<uint8_t> mid;
+        mid.resize(size_t(w) * size_t(h) * 4);
         scale2x(src, w, h, mid.data());
         scale2x(mid.data(), w * 2, h * 2, dst.data());
         break;
