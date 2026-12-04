@@ -3,12 +3,12 @@
 Version PC native d'un jeu d'arcade 8080 de 1978, à partir de la ROM « invaders » **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origine : seulement un émulateur écrit pour le projet.
 
-État : **jalon 3** (jouable, fluide, avec son synthétisé et menu de lancement).
+État : **0.4** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral).
 
 ## Compiler
 
 Prérequis : CMake 3.20+, un compilateur C++20 (Visual Studio 2022, GCC 11+, Clang 14+) et Git.
-SDL3 et miniz sont téléchargés automatiquement au premier configure si SDL3 n'est pas installé.
+SDL3, SDL3_ttf (avec FreeType) et miniz sont téléchargés automatiquement au premier configure. Les polices du menu sont intégrées à l'exécutable : il n'y a rien d'autre à copier.
 
 Windows (invite de commandes « Developer Command Prompt for VS 2022 ») :
 
@@ -37,22 +37,32 @@ Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le
 
 La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si les noms de fichiers sont reconnus, avec l'avertissement « ROM non verifiee ».
 
-## Menu
+## Écran et menu
 
-Échap au clavier, ou Start maintenu (ou le bouton Guide) à la manette, ouvre le menu et met le jeu en pause.
+La fenêtre s'ouvre en 16:9. Le jeu est affiché à gauche dans un cadre, à la plus grande taille possible, et un panneau à droite montre :
+
+- le logo, le score, le record, les vies et les crédits (lus dans la mémoire du jeu) ;
+- en jeu, les commandes avec les touches ou les boutons de la manette, selon le dernier périphérique utilisé ;
+- quand le menu est ouvert, les pages du menu, le jeu restant visible et figé derrière un voile ;
+- en bas, une barre d'aide avec les glyphes clavier ou manette (Xbox, PlayStation ou Nintendo).
+
+Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
+
+Échap au clavier, Start maintenu ou le bouton Guide à la manette, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Guide + Start propose de quitter.
 
 | Page | Contenu |
 | --- | --- |
-| Menu | Jouer / Continuer, Reprendre (la partie en cours à la dernière fermeture), Recommencer, Sauver et charger l'état, Quitter |
-| Affichage | Plein écran, couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
-| Son | Volume, son actif ou coupé |
-| Contrôles | Une touche et un bouton de manette par action, réassignables, retour aux valeurs par défaut |
-| Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer le record |
-| ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher |
+| Accueil | Jouer / Continuer, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
+| Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, sons du menu |
+| Options > Affichage | Plein écran, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Options > Son | Volume, son actif ou coupé |
+| Options > Contrôles | Une touche et un bouton de manette par action, réassignables, valeurs par défaut |
+| Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer le record |
+| ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
-Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. Les réglages sont enregistrés en quittant chaque page.
+Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit pour revenir. Recommencer, Quitter pendant une partie et Effacer le record demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
 
-Le meilleur score est conservé d'une session à l'autre (la borne d'origine l'oubliait à l'extinction). En quittant pendant une partie, elle est sauvegardée et « Reprendre » la relance.
+Le meilleur score est conservé d'une session à l'autre (la borne d'origine l'oubliait à l'extinction). En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
 
 ## Touches
 
@@ -97,7 +107,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 
 ## Affichage et timing
 
-- Mise à l'échelle entière, pixels nets, fenêtre redimensionnable.
+- Mise à l'échelle nette : le jeu est agrandi au multiple entier supérieur sans lissage, puis réduit à la taille du cadre. Les pixels restent nets et réguliers à toutes les tailles. L'option « Pixels entiers » garde un multiple entier exact.
 - Chaque ligne de la mémoire vidéo est lue au moment où le faisceau y passe, comme sur la borne : pas de sprite à moitié redessiné.
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Sans VRR, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
@@ -130,15 +140,18 @@ ae_headless invaders.zip --frames 2000 --play --shot 700:partie.ppm
 
 Ne publie pas ces captures : elles montrent les graphismes d'origine.
 
+Pour des captures du menu avec les glyphes de manette sans manette branchée : variable d'environnement `AE_PREVIEW_PAD=xbox`, `ps`, `ps5` ou `nintendo`.
+
 ## Arborescence
 
 ```
 src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1
-src/app/    application SDL3 (fenêtre, menus, réglages, clavier, manette avec vibration, rendu, audio, synchro)
-tools/      exécution sans fenêtre
+src/app/    application SDL3 (fenêtre, panneau et menus, thèmes et glyphes, réglages, clavier, souris, manette avec vibration, rendu, audio, synchro)
+assets/     polices du menu (SIL OFL 1.1, licences dans assets/fonts)
+tools/      exécution sans fenêtre, intégration des polices à la compilation
 tests/      tests du CPU
 ```
 
 ## Droits
 
-La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.
+La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko et Press Start 2P sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.

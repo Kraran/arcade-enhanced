@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ArcadeEnhanced VERSION 0.1.0 LANGUAGES C CXX)
+project(ArcadeEnhanced VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,40 @@ if(AE_BUILD_APP)
         FetchContent_MakeAvailable(SDL3)
     endif()
 
-    add_executable(arcade_enhanced WIN32 src/app/main.cpp src/app/settings.cpp)
-    target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3::SDL3)
+    # SDL3_ttf draws the menu text (zlib licence), with its bundled FreeType.
+    FetchContent_Declare(SDL3_ttf
+        GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
+        GIT_TAG release-3.2.2
+        GIT_SHALLOW TRUE
+        GIT_SUBMODULES external/freetype)
+    set(SDLTTF_VENDORED ON CACHE BOOL "" FORCE)
+    set(SDLTTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
+    set(SDLTTF_PLUTOSVG OFF CACHE BOOL "" FORCE)
+    set(SDLTTF_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(SDLTTF_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(SDL3_ttf)
+
+    # Fonts (SIL OFL 1.1) embedded in the executable.
+    set(AE_FONTS
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Orbitron-ExtraBold.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Rajdhani-SemiBold.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BebasNeue-Regular.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Teko-SemiBold.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/PressStart2P-Regular.ttf)
+    add_executable(ae_embed tools/embed.cpp)
+    set(AE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.cpp)
+    add_custom_command(OUTPUT ${AE_EMBEDDED}
+        COMMAND ae_embed ${AE_EMBEDDED} ${AE_FONTS}
+        DEPENDS ae_embed ${AE_FONTS}
+        COMMENT "Embedding fonts")
+
+    add_executable(arcade_enhanced WIN32 src/app/main.cpp src/app/settings.cpp src/app/ui.cpp ${AE_EMBEDDED})
+    target_include_directories(arcade_enhanced PRIVATE src)
+    target_compile_definitions(arcade_enhanced PRIVATE AE_VERSION="${PROJECT_VERSION}")
+    target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3_ttf::SDL3_ttf SDL3::SDL3)
+    if(MSVC)
+        target_compile_options(arcade_enhanced PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(arcade_enhanced PRIVATE -Wall -Wextra)
+    endif()
 endif()
