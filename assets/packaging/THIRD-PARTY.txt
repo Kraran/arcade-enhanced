@@ -1,0 +1,14 @@
+Arcade Enhanced uses the following libraries, linked into the executable:
+
+- SDL 3 (zlib licence) - https://libsdl.org
+- SDL_ttf 3 (zlib licence) - https://github.com/libsdl-org/SDL_ttf
+- FreeType (FreeType licence, BSD style) - https://freetype.org
+  Portions of this software are copyright (c) The FreeType Project
+  (www.freetype.org). All rights reserved.
+- miniz (MIT licence) - https://github.com/richgel999/miniz
+
+Fonts (SIL Open Font License 1.1, see LICENCES-POLICES.txt):
+Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P.
+
+The ROM, name and artwork of the original game belong to their owners and
+are not included.

@@ -3,7 +3,7 @@
 Version PC native d'un jeu d'arcade 8080 de 1978, à partir de la ROM « invaders » **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origine : seulement un émulateur écrit pour le projet.
 
-État : **0.4** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral).
+État : **0.9** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral, effet CRT, version portable).
 
 ## Compiler
 
@@ -125,7 +125,24 @@ La sortie audio vise environ 45 ms de latence. Le nombre d'échantillons suit la
 
 `ae_headless ... --wav sortie.wav` enregistre le son d'une partie automatique pour l'écouter ou l'analyser.
 
+## Version portable (Windows)
+
+```
+cmake --build build --config Release --target package
+```
+
+produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans dépendance, pas besoin du redistribuable Visual C++), un dossier `roms` vide avec une note, ce fichier et les licences. On le décompresse où on veut, on met la ROM dans `roms`, et c'est prêt. Le programme garde `roms` et `save` à côté de lui, c'est pourquoi il n'est pas installé dans « Program Files ».
+
 ## Tests
+
+`ae_regress` vérifie la machine sans aucune donnée protégée (registre à décalage, interruptions, mémoire vidéo, sauvegardes d'état, synthèse sonore). Avec ta ROM, il joue aussi une partie automatique et contrôle le déterminisme, le score, les crédits, la relecture d'une sauvegarde d'état, la restauration du record et le réglage des vies :
+
+```
+ae_regress                     # sans ROM, ~1 s
+ae_regress roms/invaders.zip   # avec la partie
+ctest --test-dir build -C Release   # les mêmes, via CTest (option -DAE_ROM=chemin pour la partie)
+```
+
 
 `ae_cpu_tests` passe les programmes de test CP/M classiques du 8080 (TST8080, 8080PRE, CPUTEST, 8080EXM), avec un compte de cycles identique à la référence. Ces programmes ne sont pas fournis ici :
 
@@ -151,7 +168,7 @@ src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interrupt
 src/app/    application SDL3 (fenêtre, panneau et menus, thèmes et glyphes, réglages, clavier, souris, manette avec vibration, rendu, audio, synchro)
 assets/     polices du menu (SIL OFL 1.1, licences dans assets/fonts)
 tools/      exécution sans fenêtre, intégration des polices à la compilation
-tests/      tests du CPU
+tests/      tests du CPU et de non-régression
 ```
 
 ## Droits

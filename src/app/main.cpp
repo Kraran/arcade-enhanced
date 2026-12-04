@@ -465,7 +465,8 @@ struct App {
         uint16_t a = second_player_turn() ? 0x20FC : 0x20F8;
         return bcd(machine.peek(uint16_t(a + 1))) * 100 + bcd(machine.peek(a));
     }
-    int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF); }
+    // The RAM holds the reserve ships; the ship in play counts as one more.
+    int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF) + 1; }
     int credits() const { return bcd(machine.peek(0x20EB)); }
 
     // ------------------------------------------------------------ pacing
