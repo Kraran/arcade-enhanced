@@ -64,7 +64,10 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("artwork_hidden")) artwork_hidden = *v;
     if (auto v = get("artwork_screen_size")) artwork_screen_size = std::clamp(std::atoi(v->c_str()), 60, 100);
     if (auto v = get("artwork_frame")) artwork_margin = std::clamp(std::atoi(v->c_str()), 0, 20);
-    if (auto v = get("artwork_fill_sides")) artwork_fill_sides = to_bool(*v);
+    if (auto v = get("artwork_sides")) {
+        const int n = std::atoi(v->c_str());
+        artwork_fill_sides = n >= 0 && n <= 2 ? n : 1;
+    }
     if (auto v = get("crt")) crt = std::atoi(v->c_str()) > 0 || *v == "true";
     auto level = [&](const char* k, int& out) {
         if (auto v = get(k)) out = std::clamp(std::atoi(v->c_str()), 0, 10);
@@ -114,7 +117,7 @@ bool Settings::save(const std::string& path) const {
     f << "artwork_hidden=" << artwork_hidden << "\n";
     f << "artwork_screen_size=" << artwork_screen_size << "\n";
     f << "artwork_frame=" << artwork_margin << "\n";
-    f << "artwork_fill_sides=" << (artwork_fill_sides ? 1 : 0) << "\n";
+    f << "artwork_sides=" << artwork_fill_sides << "\n";
     f << "crt=" << crt << "\n";
     f << "crt_scanlines=" << crt_scanlines << "\n";
     f << "crt_mask=" << crt_mask << "\n";

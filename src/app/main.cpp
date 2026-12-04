@@ -1127,8 +1127,12 @@ struct App {
              [this](int dir) { settings.artwork_margin = std::clamp(settings.artwork_margin + dir, 0, 20); },
              [this] { return artwork_active() && settings.artwork_zoom; }, nullptr},
             {fixed(T("Prolonger sur les côtés", "Extend at the sides")),
-             [this] { return std::string(settings.artwork_fill_sides ? T("Oui", "Yes") : T("Non", "No")); }, nullptr,
-             [this](int) { settings.artwork_fill_sides = !settings.artwork_fill_sides; },
+             [this] {
+                 static const char* const fr[] = {"Non", "Flou", "Miroir"};
+                 static const char* const en[] = {"No", "Blurred", "Mirrored"};
+                 return std::string((settings.english ? en : fr)[settings.artwork_fill_sides % 3]);
+             },
+             nullptr, [this](int dir) { settings.artwork_fill_sides = (settings.artwork_fill_sides + (dir < 0 ? 2 : 1)) % 3; },
              [this] { return artwork_active(); }, nullptr},
         };
         if (const ae::layout::View* view = artwork.view(settings.artwork_view)) {
