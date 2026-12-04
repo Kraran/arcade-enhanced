@@ -1,0 +1,95 @@
+#include "settings.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+
+namespace ae {
+
+namespace {
+
+const char* kActionKey[kActionCount] = {"left", "right", "fire", "coin", "start1", "start2"};
+
+bool to_bool(const std::string& v) { return v == "1" || v == "true" || v == "yes"; }
+
+} // namespace
+
+const char* action_label(Action a) {
+    switch (a) {
+    case Action::Left: return "Gauche";
+    case Action::Right: return "Droite";
+    case Action::Fire: return "Tir";
+    case Action::Coin: return "Credit";
+    case Action::Start1: return "Start 1J";
+    case Action::Start2: return "Start 2J";
+    default: return "?";
+    }
+}
+
+void Settings::reset_controls() {
+    keys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE,
+            SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2};
+    buttons = {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,
+               SDL_GAMEPAD_BUTTON_BACK,      SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_NORTH};
+}
+
+bool Settings::load(const std::string& path) {
+    std::ifstream f(path);
+    if (!f) return false;
+    std::map<std::string, std::string> kv;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        auto eq = line.find('=');
+        if (eq != std::string::npos) kv[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    auto get = [&](const char* k) -> const std::string* {
+        auto it = kv.find(k);
+        return it == kv.end() ? nullptr : &it->second;
+    };
+    if (auto v = get("fullscreen")) fullscreen = to_bool(*v);
+    if (auto v = get("mono")) mono = to_bool(*v);
+    if (auto v = get("exact_sync")) exact_sync = to_bool(*v);
+    if (auto v = get("frame_delay_ms")) frame_delay_ms = std::clamp(std::atoi(v->c_str()), 0, 12);
+    if (auto v = get("show_stats")) show_stats = to_bool(*v);
+    if (auto v = get("volume")) volume = std::clamp(std::atoi(v->c_str()), 0, 100);
+    if (auto v = get("muted")) muted = to_bool(*v);
+    if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
+    if (auto v = get("bonus_at_1000")) bonus_at_1000 = to_bool(*v);
+    for (int i = 0; i < kActionCount; ++i) {
+        if (auto v = get((std::string("key.") + kActionKey[i]).c_str())) {
+            SDL_Scancode sc = SDL_GetScancodeFromName(v->c_str());
+            if (sc != SDL_SCANCODE_UNKNOWN) keys[size_t(i)] = sc;
+        }
+        if (auto v = get((std::string("pad.") + kActionKey[i]).c_str())) {
+            SDL_GamepadButton b = SDL_GetGamepadButtonFromString(v->c_str());
+            if (b != SDL_GAMEPAD_BUTTON_INVALID) buttons[size_t(i)] = b;
+        }
+    }
+    return true;
+}
+
+bool Settings::save(const std::string& path) const {
+    std::ofstream f(path, std::ios::trunc);
+    if (!f) return false;
+    f << "# Arcade Enhanced settings\n";
+    f << "fullscreen=" << fullscreen << "\n";
+    f << "mono=" << mono << "\n";
+    f << "exact_sync=" << exact_sync << "\n";
+    f << "frame_delay_ms=" << frame_delay_ms << "\n";
+    f << "show_stats=" << show_stats << "\n";
+    f << "volume=" << volume << "\n";
+    f << "muted=" << muted << "\n";
+    f << "lives=" << lives << "\n";
+    f << "bonus_at_1000=" << bonus_at_1000 << "\n";
+    for (int i = 0; i < kActionCount; ++i) {
+        f << "key." << kActionKey[i] << "=" << SDL_GetScancodeName(keys[size_t(i)]) << "\n";
+        const char* b = SDL_GetGamepadStringForButton(buttons[size_t(i)]);
+        f << "pad." << kActionKey[i] << "=" << (b ? b : "") << "\n";
+    }
+    return bool(f);
+}
+
+} // namespace ae

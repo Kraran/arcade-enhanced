@@ -1,0 +1,36 @@
+// User settings, saved as a small key=value text file.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <string>
+
+namespace ae {
+
+enum class Action { Left, Right, Fire, Coin, Start1, Start2, Count };
+constexpr int kActionCount = int(Action::Count);
+
+const char* action_label(Action a); // shown in the menu
+
+struct Settings {
+    bool fullscreen = false;
+    bool mono = false;           // false: colour bands
+    bool exact_sync = false;     // false: lock to the display
+    int frame_delay_ms = 0;      // 0..12
+    bool show_stats = false;
+    int volume = 70;             // 0..100
+    bool muted = false;
+    int lives = 3;               // 3..6
+    bool bonus_at_1000 = false;  // false: extra life at 1500
+    std::array<SDL_Scancode, kActionCount> keys{};
+    std::array<SDL_GamepadButton, kActionCount> buttons{};
+
+    Settings() { reset_controls(); }
+    void reset_controls();
+
+    bool load(const std::string& path);
+    bool save(const std::string& path) const;
+};
+
+} // namespace ae

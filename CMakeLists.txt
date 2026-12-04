@@ -64,6 +64,6 @@ if(AE_BUILD_APP)
         FetchContent_MakeAvailable(SDL3)
     endif()
 
-    add_executable(arcade_enhanced WIN32 src/app/main.cpp)
+    add_executable(arcade_enhanced WIN32 src/app/main.cpp src/app/settings.cpp)
     target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3::SDL3)
 endif()

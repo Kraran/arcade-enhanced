@@ -72,6 +72,18 @@ public:
     // Raw memory access (RAM, VRAM) for renderers and tools. Read only by design.
     uint8_t peek(uint16_t addr) const { return mem_[addr & 0x3FFF]; }
     const uint8_t* vram() const { return &mem_[0x2400]; }
+    // Writes RAM (ROM is ignored). Used to restore the saved high score.
+    void poke(uint16_t addr, uint8_t v) { write(addr, v); }
+
+    // High score kept by the game in RAM, as 4 BCD digits (0..9990).
+    static constexpr uint16_t kHiScoreLo = 0x20F4;
+    static constexpr uint16_t kHiScoreHi = 0x20F5;
+    int high_score() const;
+    void set_high_score(int score);
+
+    // Full machine state (RAM, CPU, video latch, I/O). ROM is not included.
+    std::vector<uint8_t> save_state() const;
+    bool load_state(const std::vector<uint8_t>& data);
 
     // Converts the last displayed frame (VRAM as the beam saw it, row by row)
     // to an upright 224x256 image, one byte per pixel (0 or 1).

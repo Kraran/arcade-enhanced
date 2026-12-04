@@ -43,6 +43,10 @@ public:
     void set_de(uint16_t v) { d = uint8_t(v >> 8); e = uint8_t(v); }
     void set_hl(uint16_t v) { h = uint8_t(v >> 8); l = uint8_t(v); }
 
+    // Interrupt-delay latch after EI, needed to save and restore the exact state.
+    bool ei_pending() const { return ei_pending_; }
+    void set_ei_pending(bool v) { ei_pending_ = v; }
+
     uint8_t flags() const;
     void set_flags(uint8_t f);
 

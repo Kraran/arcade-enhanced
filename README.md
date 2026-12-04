@@ -3,7 +3,7 @@
 Version PC native d'un jeu d'arcade 8080 de 1978, à partir de la ROM « invaders » **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origine : seulement un émulateur écrit pour le projet.
 
-État : **jalon 2** (jouable, fluide, avec son synthétisé).
+État : **jalon 3** (jouable, fluide, avec son synthétisé et menu de lancement).
 
 ## Compiler
 
@@ -28,35 +28,62 @@ cmake --build build -j
 
 ## Lancer
 
-Trois façons de donner la ROM :
+Au premier lancement, le programme crée deux dossiers à côté de l'exécutable :
 
-- `arcade_enhanced chemin\vers\invaders.zip`
-- poser `invaders.zip` à côté de l'exécutable
-- glisser-déposer le zip (ou le dossier des 4 puces) sur la fenêtre
+- `roms` : mets-y `invaders.zip` (ou les 4 puces). **Si la ROM y est, le jeu démarre directement.**
+- `save` : réglages (`settings.ini`), meilleur score (`hiscore.txt`) et sauvegardes d'état.
+
+Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le dossier `roms` ou relancer la recherche. Une ROM ouverte ailleurs (menu, glisser-déposer, ligne de commande) est copiée dans `roms` pour les prochains lancements.
 
 La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si les noms de fichiers sont reconnus, avec l'avertissement « ROM non verifiee ».
 
+## Menu
+
+Échap au clavier, ou Start maintenu (ou le bouton Guide) à la manette, ouvre le menu et met le jeu en pause.
+
+| Page | Contenu |
+| --- | --- |
+| Menu | Jouer / Continuer, Reprendre (la partie en cours à la dernière fermeture), Recommencer, Sauver et charger l'état, Quitter |
+| Affichage | Plein écran, couleurs, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
+| Son | Volume, son actif ou coupé |
+| Contrôles | Une touche et un bouton de manette par action, réassignables, retour aux valeurs par défaut |
+| Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer le record |
+| ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher |
+
+Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. Les réglages sont enregistrés en quittant chaque page.
+
+Le meilleur score est conservé d'une session à l'autre (la borne d'origine l'oubliait à l'extinction). En quittant pendant une partie, elle est sauvegardée et « Reprendre » la relance.
+
 ## Touches
+
+Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 
 | Action | Clavier | Manette |
 | --- | --- | --- |
-| Crédit | 5 ou C | Select / Back |
-| Start 1 joueur | 1 ou Entrée | Start |
+| Crédit | 5 | Back / Select |
+| Start 1 joueur | 1 | Start |
 | Start 2 joueurs | 2 | Y (bouton du haut) |
-| Gauche / droite | Flèches ou A / D | Croix, stick gauche |
-| Tir | Espace, Ctrl gauche ou flèche haut | A, B ou gâchette droite |
-| Pause | P | |
-| Volume + / - | + / - | |
-| Couper le son | M | |
-| Infos (Hz, synchro, latence audio) | F1 | |
-| Synchro écran / exacte 59,54 Hz | F4 | |
-| Frame delay 0, 2, 4, 6, 8 ms | F5 | |
-| Reset | F3 | |
-| Couleurs (bandes / noir et blanc) | F2 | |
-| Plein écran | F11 ou Alt+Entrée | |
-| Quitter | Échap | |
+| Gauche / droite | Flèches | Croix (le stick gauche marche toujours) |
+| Tir | Espace | A (bouton du bas) |
+| Menu | Échap | Start maintenu, Guide |
+
+Raccourcis en jeu :
+
+| Action | Touche |
+| --- | --- |
+| Pause | P |
+| Sauver / charger l'état | F6 / F7 |
+| Volume + / - , couper | + / - , M |
+| Infos (Hz, synchro, latence audio) | F1 |
+| Couleurs | F2 |
+| Recommencer | F3 |
+| Synchro écran / exacte | F4 |
+| Frame delay 0 à 8 ms | F5 |
+| Plein écran | F11 ou Alt+Entrée |
 
 ## Options de lancement
+
+Les options de ligne de commande remplacent les réglages enregistrés pour la session.
 
 | Option | Effet |
 | --- | --- |
@@ -107,7 +134,7 @@ Ne publie pas ces captures : elles montrent les graphismes d'origine.
 
 ```
 src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1
-src/app/    application SDL3 (fenêtre, clavier, manette avec vibration, rendu, audio, synchro)
+src/app/    application SDL3 (fenêtre, menus, réglages, clavier, manette avec vibration, rendu, audio, synchro)
 tools/      exécution sans fenêtre
 tests/      tests du CPU
 ```
