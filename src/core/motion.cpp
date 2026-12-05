@@ -279,9 +279,9 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         if (f.y != t.y) t.dur = std::min(t.dur, 8.0);
         t.last_move = frame;
     }
-    // Pose change of an invader: morph over the same time as the glide. The
-    // invader shots keep their own pictures, so that each kind stays easy to tell.
-    if (continuing && jump <= 9 && slot < kInvaders && f.w == t.w && f.h == t.h && f.bits != t.bits) {
+    // Pose change of an invader or an invader shot: morph over the same time as the glide.
+    const bool posed = slot < kInvaders || (slot >= kSlotShots && slot < kSlotShots + 3);
+    if (continuing && jump <= 9 && posed && f.w == t.w && f.h == t.h && f.bits != t.bits) {
         t.morphing = true;
         t.from_bits = t.bits;
         t.m0 = double(frame) - 1.0;

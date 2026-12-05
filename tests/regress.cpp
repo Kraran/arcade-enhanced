@@ -469,7 +469,7 @@ void test_motion_rom(const std::string& path) {
             ms.compose(img.data(), t, 0, plain);
             ms.set_morph(true);
             morph_frames += mid != plain;
-            // Invader shots keep their own pictures: none drawn in between.
+            // Invader shots morph too: compare only their rows of the picture.
             for (int sl = ae::MotionSmoother::kInvaders; sl < ae::MotionSmoother::kInvaders + 3; ++sl) {
                 if (!ms.seen(sl)) continue;
                 const auto p = ms.shown_at(sl, t);
@@ -503,7 +503,7 @@ void test_motion_rom(const std::string& path) {
     check(kind_frames[0] > 100, "invader explosions are animated");
     check(kind_frames[1] > 100, "the cannon's explosion is animated");
     check(kind_frames[2] > 20, "the saucer's explosion is animated");
-    check(shot_morphs == 0, "invader shots keep their own pictures");
+    check(shot_morphs > 20, "invader shots show in-between poses");
     std::printf("  invader shots: falling %.2f to %.2f px per frame\n", shot_min_dy, shot_max_dy);
     check(shot_min_dy > 1.0 && shot_max_dy < 1.7, "invader shots fall at a steady speed");
     // The game moves them 2 pixels at once; the saucer catching up on a
