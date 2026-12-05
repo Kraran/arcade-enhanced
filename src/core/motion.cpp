@@ -277,12 +277,28 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         const Pos now = t.at(double(frame) - 1.0);
         int interval = t.last_move ? int(frame - t.last_move) : first_interval;
         if (interval > max_interval) interval = first_interval;
+        double dur = double(std::clamp(interval, min_interval, max_interval));
+        // An invader still on its way (the slow first step after the pause
+        // while one explodes, or a step that came early): change speed
+        // gradually instead of lurching to catch up. At most twice the speed
+        // it had, aiming for the game's pace plus a third of its lag per step.
+        // With few invaders left, the steps come fast and a lurch shows.
+        const double t_now = double(frame) - 1.0;
+        if (slot < kInvaders && t_now < t.t0 + t.dur - 1e-6 && t.dur > 0.0) {
+            const double step = std::hypot(double(f.x - t.x), double(f.y - t.y));
+            const double dist = std::hypot(f.x - now.x, f.y - now.y);
+            const double prev_speed = std::hypot(t.tx - t.fx, t.ty - t.fy) / t.dur;
+            const double pace = double(std::max(1, first_interval));
+            const double want = step / pace + std::max(0.0, dist - step) / (3.0 * pace);
+            const double speed = std::min(want, 2.0 * prev_speed);
+            if (speed > 1e-9) dur = std::clamp(dist / speed, 0.5 * pace, double(max_interval));
+        }
         t.fx = now.x;
         t.fy = now.y;
         t.tx = f.x;
         t.ty = f.y;
         t.t0 = double(frame) - 1.0;
-        t.dur = double(std::clamp(interval, min_interval, max_interval));
+        t.dur = dur;
         // The invaders' step down at the edges is 8 pixels: keep it short, so
         // that they never lag far above where the game has them.
         if (f.y != t.y) t.dur = std::min(t.dur, 8.0);

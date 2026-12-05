@@ -520,6 +520,66 @@ void test_motion_rom(const std::string& path) {
     check(worst_lag <= 8.01, "the picture never lags more than one step behind the game");
 }
 
+
+// Few invaders left, the player shooting: after the pause while one explodes,
+// the others ease back to speed without lurching ahead to catch up.
+void test_motion_few_invaders(const std::string& path) {
+    std::printf("smooth motion, few invaders (%s)\n", path.c_str());
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    ae::Machine m;
+    m.load_rom(r.program);
+    ae::MotionSmoother ms;
+    std::array<uint8_t, size_t(ae::MotionSmoother::kW) * ae::MotionSmoother::kH> img{};
+    std::vector<double> lastx(ae::MotionSmoother::kInvaders, -1.0), lastr(ae::MotionSmoother::kInvaders, -1.0);
+    double worst_jump = 0.0;
+    int moving = 0;
+    for (uint64_t f = 1; f <= 12000; ++f) {
+        ae::Inputs in{};
+        if (f >= 200 && f < 205) in.coin = true;
+        if (f >= 300 && f < 305) in.start1 = true;
+        if (f > 500) {
+            in.p1_left = (f / 150) % 2 == 0;
+            in.p1_right = !in.p1_left;
+            in.p1_fire = (f % 20) < 2;
+        }
+        m.inputs = in;
+        m.run_frame();
+        if (f >= 300 && f <= 420) { // keep the first 12 invaders of the wave
+            for (int i = 12; i < ae::MotionSmoother::kInvaders; ++i) m.poke(uint16_t(0x2100 + i), 0);
+            if (f > 330) m.poke(0x2082, 12);
+        }
+        m.render_mono(img);
+        ms.update(m, img.data());
+        const int n = std::max(1, int(m.peek(0x2082)));
+        if (f < 700 || n > 12 || n < 2) {
+            std::fill(lastx.begin(), lastx.end(), -1.0);
+            continue;
+        }
+        const double t = double(m.frame_count());
+        for (int i = 0; i < ae::MotionSmoother::kInvaders; ++i) {
+            if (!ms.seen(i)) {
+                lastx[size_t(i)] = -1.0;
+                continue;
+            }
+            const double x = ms.shown_at(i, t).x;
+            if (lastx[size_t(i)] >= 0.0) {
+                const double dx = std::fabs(x - lastx[size_t(i)]);
+                if (dx > 1e-6) {
+                    ++moving;
+                    const double ratio = dx * n / 2.0; // 1 = the game's pace
+                    if (lastr[size_t(i)] > 0.0) worst_jump = std::max(worst_jump, std::fabs(ratio - lastr[size_t(i)]));
+                    lastr[size_t(i)] = ratio;
+                }
+            }
+            lastx[size_t(i)] = x;
+        }
+    }
+    std::printf("  %d moving frames, worst change of speed between frames %.2f x the game's pace\n", moving, worst_jump);
+    check(moving > 1000, "the few invaders are followed");
+    check(worst_jump < 1.2, "the invaders change speed gradually");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -535,6 +595,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         test_rom(argv[1]);
         test_motion_rom(argv[1]);
+        test_motion_few_invaders(argv[1]);
     }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);
