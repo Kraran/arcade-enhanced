@@ -85,7 +85,7 @@ Raccourcis en jeu :
 | Pause | P |
 | Sauver / charger l'état | F6 / F7 |
 | Volume + / - , couper | + / - , M |
-| Infos (Hz, synchro, latence audio) | F1 |
+| Infos à l'écran (Non / Simple / Détails) | F1 |
 | Palette suivante | F2 |
 | Effet CRT actif / inactif | F8 |
 | Recommencer | F3 |
@@ -125,7 +125,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 - **Effet CRT** (F8 pour l'activer, réglages dans Options > Affichage > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
 - Les entrées sont lues juste avant chaque image émulée. Le frame delay (F5) rapproche ce moment du vsync suivant ; s'il provoque des saccades, reviens à 0.
 - Le choix de la synchro est rappelé dans la console au lancement, et F1 l'affiche en jeu.
-- **Infos à l'écran** (F1) : en plus de la synchro, le temps moyen par image passé à émuler, à préparer l'image, à dessiner et à attendre le vsync, le nombre d'images affichées par seconde, celles qui ont raté un rafraîchissement et le plus grand écart entre deux images. Quand le jeu tourne à moins de 59 images/s, c'est là qu'on voit quelle étape coûte trop.
+- **Infos à l'écran** (F1, ou menu Affichage) : affichées tout à gauche de la fenêtre, en trois réglages. *Non* les cache, *Simple* montre seulement les images par seconde (fps), *Détails* montre tout : en plus de la synchro, le temps moyen par image passé à émuler, à préparer l'image, à dessiner et à attendre le vsync, le nombre d'images affichées par seconde, celles qui ont raté un rafraîchissement et le plus grand écart entre deux images. Quand le jeu tourne à moins de 59 images/s, c'est là qu'on voit quelle étape coûte trop.
 
 ## Son
 

@@ -1154,8 +1154,14 @@ struct App {
                  notify(T("Pris en compte au prochain lancement", "Applies at the next launch"));
              },
              nullptr, nullptr},
-            {fixed(T("Infos à l'écran", "On-screen info")), [this] { return on_off(settings.show_stats); }, nullptr,
-             [this](int) { settings.show_stats = !settings.show_stats; }, nullptr, nullptr},
+            {fixed(T("Infos à l'écran", "On-screen info")),
+             [this] {
+                 return std::string(settings.show_stats == 0   ? T("Non", "Off")
+                                    : settings.show_stats == 1 ? T("Simple", "Simple")
+                                                               : T("Détails", "Details"));
+             },
+             nullptr, [this](int dir) { settings.show_stats = (settings.show_stats + (dir < 0 ? 2 : 1)) % 3; }, nullptr,
+             nullptr},
             back_item(),
         };
         d.note = [this] {
@@ -1617,8 +1623,22 @@ struct App {
         SDL_RenderTexture(renderer, upscaled, nullptr, &g);
     }
 
+    // On-screen info, at the far left of the window (right of the panel when
+    // the panel sits on the left): the frame rate alone, or every detail.
     void draw_stats() {
         const ae::Theme& th = ui.th();
+        const float m = ui.px(22);
+        float lh = ui.line_height(ae::Font::Small);
+        float x = (layout.side && settings.menu_left ? layout.panel.x + layout.panel.w + m : 0) + ui.px(8);
+        float y = ui.px(8);
+        if (settings.show_stats == 1) {
+            char fps[32];
+            SDL_snprintf(fps, sizeof fps, "%d fps", perf.draws_per_s);
+            ui.fill({x - ui.px(4), y - ui.px(2), ui.measure(ae::Font::Small, fps).x + ui.px(8), lh + ui.px(4)},
+                    ae::Color{0, 0, 0, 170});
+            ui.text(ae::Font::Small, x, y, fps, th.text);
+            return;
+        }
         char lines[5][112];
         SDL_snprintf(lines[0], sizeof lines[0], "%.2f Hz %s, %s", double(pacer.refresh),
                      pacer.locked ? T("calé écran", "locked") : T("minuterie", "timer"), renderer_name.c_str());
@@ -1631,9 +1651,9 @@ struct App {
                      perf.emulate_ms, perf.image_ms, perf.render_ms, perf.present_ms);
         SDL_snprintf(lines[4], sizeof lines[4], T("%d images/s, %d ratées, pire écart %.1f ms", "%d frames/s, %d missed, worst gap %.1f ms"),
                      perf.draws_per_s, perf.missed_per_s, perf.worst_ms);
-        float lh = ui.line_height(ae::Font::Small);
-        float x = layout.game.x + ui.px(8), y = layout.game.y + ui.px(8);
-        ui.fill({x - ui.px(4), y - ui.px(2), ui.px(470), lh * 5 + ui.px(4)}, ae::Color{0, 0, 0, 170});
+        float w = 0;
+        for (auto& l : lines) w = std::max(w, ui.measure(ae::Font::Small, l).x);
+        ui.fill({x - ui.px(4), y - ui.px(2), w + ui.px(8), lh * 5 + ui.px(4)}, ae::Color{0, 0, 0, 170});
         for (int i = 0; i < 5; ++i) ui.text(ae::Font::Small, x, y + lh * float(i), lines[i], th.text);
     }
 
@@ -2145,7 +2165,7 @@ struct App {
             paused = !paused;
             audio.pause(paused);
             break;
-        case SDLK_F1: settings.show_stats = !settings.show_stats; break;
+        case SDLK_F1: settings.show_stats = (settings.show_stats + 1) % 3; break;
         case SDLK_F2:
             cycle_palette(1);
             notify(std::string(T("Couleurs : ", "Colours: ")) + palette_name(settings.palette));

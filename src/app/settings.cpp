@@ -42,7 +42,8 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("palette")) palette = std::clamp(std::atoi(v->c_str()), 0, 5);
     if (auto v = get("exact_sync")) exact_sync = to_bool(*v);
     if (auto v = get("frame_delay_ms")) frame_delay_ms = std::clamp(std::atoi(v->c_str()), 0, 12);
-    if (auto v = get("show_stats")) show_stats = to_bool(*v);
+    if (auto v = get("show_stats")) show_stats = to_bool(*v) ? 2 : 0; // before 1.2: on/off
+    if (auto v = get("stats")) show_stats = std::clamp(std::atoi(v->c_str()), 0, 2);
     if (auto v = get("volume")) volume = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("muted")) muted = to_bool(*v);
     if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
@@ -102,7 +103,7 @@ bool Settings::save(const std::string& path) const {
     f << "palette=" << palette << "\n";
     f << "exact_sync=" << exact_sync << "\n";
     f << "frame_delay_ms=" << frame_delay_ms << "\n";
-    f << "show_stats=" << show_stats << "\n";
+    f << "stats=" << show_stats << "\n";
     f << "volume=" << volume << "\n";
     f << "muted=" << muted << "\n";
     f << "lives=" << lives << "\n";
