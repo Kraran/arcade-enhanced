@@ -255,11 +255,7 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         // that it arrives just as the next step comes.
         const Pos now = t.at(double(frame) - 1.0);
         int interval = t.last_move ? int(frame - t.last_move) : first_interval;
-        // A step much later than the game's rhythm comes after a pause (the
-        // whole wave stands still while an invader explodes): keep the usual
-        // pace instead of stretching the glide over the pause, which would
-        // show the wave crawling.
-        if (interval > max_interval || interval > first_interval + 2) interval = first_interval;
+        if (interval > max_interval) interval = first_interval;
         t.fx = now.x;
         t.fy = now.y;
         t.tx = f.x;
@@ -277,7 +273,6 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         t.from_bits = t.bits;
         t.m0 = double(frame) - 1.0;
         int interval = t.last_move && jump == 0 ? int(frame - t.last_move) : int(t.dur);
-        if (interval > first_interval + 2) interval = first_interval;
         t.mdur = double(std::clamp(interval, min_interval, max_interval));
         if (jump > 0) {
             t.m0 = t.t0;
