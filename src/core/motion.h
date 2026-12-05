@@ -38,12 +38,24 @@ public:
     // travelling to a pixel of the new pose. On by default.
     void set_morph(bool on) { morph_ = on; }
 
-    // Explosions, animated (invaders, the player's cannon, the saucer): the
+    // Explosions, animated (invaders, the player's cannon, the saucer, the
+    // shots' impacts, pieces knocked off the shields): the
     // sprite turns into the explosion, which then bursts into debris that fly
     // apart and fade. The cannon's two explosion pictures morph into each
     // other and throw sparks; the saucer's score dissolves in. On by default.
     void set_bursts(bool on) { bursts_ = on; }
-    enum BurstKind { kBurstInvader, kBurstPlayer, kBurstSaucer, kBurstKinds };
+    enum BurstKind {
+        kBurstInvader,
+        kBurstPlayer,
+        kBurstSaucer,
+        kBurstPlayerShot, // the player's shot blowing up (top of the screen, a shield, a shot)
+        kBurstShot0,      // the three invader shots blowing up
+        kBurstShot1,
+        kBurstShot2,
+        kBurstKinds
+    };
+    // Pieces of shield knocked off, flying (for tests).
+    int shield_debris() const { return int(debris_.size()); }
     // True while an explosion is being animated (for tests).
     bool burst_active(double t) const;
     bool burst_active(double t, int kind) const;
@@ -127,6 +139,18 @@ private:
     void draw_burst(int kind, double t, int smooth_level, std::vector<uint8_t>& out);
     void dissolve_score(double t);
     void morph_into(const uint8_t* from, const uint8_t* to, int w, int h, double a);
+
+    // Shields: how long each pixel has been lit, to tell a shield pixel
+    // knocked off from a sprite passing by; and the pieces flying off.
+    struct Debris {
+        float x, y;
+        uint64_t born;
+        uint32_t seed;
+    };
+    std::vector<uint8_t> lit_age_;
+    std::vector<Debris> debris_;
+    void update_shields(const uint8_t* image, uint64_t frame);
+    void draw_shield_debris(double t, int K, std::vector<uint8_t>& out);
     void stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out);
     static void dot(double x, double y, int K, std::vector<uint8_t>& out);
 
