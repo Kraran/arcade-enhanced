@@ -249,6 +249,18 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         t.t0 = double(frame);
         t.dur = 1;
         t.last_move = 0;
+        // An invader shot keeps falling at its steady speed: when it comes
+        // back after a frame or two out of sight, it glides on from where it
+        // was shown; a new one starts gliding from one step higher, as if it
+        // had already been falling, instead of standing still at first.
+        if (slot >= kSlotShots && slot < kSlotShots + 3 && !t.seen) {
+            const bool back = t.lost_frame && frame - t.lost_frame <= 3 && std::fabs(t.lost_pos.x - f.x) < 0.5 &&
+                              f.y - t.lost_pos.y > 0.0 && f.y - t.lost_pos.y <= 12.0;
+            t.fy = back ? t.lost_pos.y : double(f.y - 4);
+            t.t0 = double(frame) - 1.0;
+            t.dur = double(min_interval);
+            t.last_move = frame;
+        }
     } else if (jump > 0) {
         // It moved: glide from where it is shown now to its new place, over
         // the time it took for this step (the game keeps a steady rhythm), so
