@@ -31,8 +31,8 @@ void Settings::apply_profile() {
         invader_explosions = false;
         persistence = 0;
     } else if (profile == ProfileEnhanced) {
-        // Every improvement on.
-        smoothing = 3;
+        // Every improvement on, on square pixels (Franck prefers them unsmoothed).
+        smoothing = 0;
         smooth_motion = true;
         invader_poses = true;
         invader_explosions = true;
