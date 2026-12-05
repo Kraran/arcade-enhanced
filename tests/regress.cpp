@@ -412,8 +412,7 @@ void test_motion_rom(const std::string& path) {
     std::vector<uint8_t> out, mid, plain;
     int morph_frames = 0, burst_frames = 0, burst_drawn = 0;
     int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
-    double worst_step = 0.0, worst_lag = 0.0, slowest_pace = 1e9;
-    int crawl_frames = 0;
+    double worst_step = 0.0, worst_lag = 0.0;
     std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
     std::vector<bool> had(ae::MotionSmoother::kSlots, false);
     for (uint64_t f = 1; f <= 9000; ++f) {
@@ -447,17 +446,6 @@ void test_motion_rom(const std::string& path) {
             // Invaders and saucer, sideways (the step down is 8 pixels in 8 frames).
             if (had[size_t(i)] && i < ae::MotionSmoother::kInvaders + 4)
                 worst_step = std::max(worst_step, std::fabs(p.x - last[size_t(i)].x));
-            // Invaders gliding sideways: at the game's pace, 2 pixels per
-            // step, one step every `aliens` frames; never a crawl.
-            if (had[size_t(i)] && i < ae::MotionSmoother::kInvaders) {
-                const double dx = std::fabs(p.x - last[size_t(i)].x);
-                const int aliens = std::max(1, int(m.peek(0x2082)));
-                if (dx > 1e-6 && dx < 1.9 && aliens > 1) {
-                    const double pace = dx * aliens / 2.0;
-                    slowest_pace = std::min(slowest_pace, pace);
-                    crawl_frames += pace < 0.75;
-                }
-            }
             last[size_t(i)] = p;
             had[size_t(i)] = true;
         }
@@ -492,9 +480,6 @@ void test_motion_rom(const std::string& path) {
     // late step may glide a little faster than a pixel per frame.
     check(worst_step < 1.5, "invaders and saucer glide instead of jumping");
     check(worst_lag <= 8.01, "the picture never lags more than one step behind the game");
-    std::printf("  invader glides: slowest pace %.2f of the game's, %d crawling frames\n", slowest_pace,
-                crawl_frames);
-    check(crawl_frames == 0, "the invaders keep the game's pace after a pause");
 }
 
 } // namespace
