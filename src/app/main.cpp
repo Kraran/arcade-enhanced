@@ -156,6 +156,9 @@ struct Pacer {
 // Time spent in each step, summed over one second, to find what slows a PC.
 struct Perf {
     uint64_t emulate = 0, image = 0, render = 0, present = 0; // nanoseconds
+    // The picture step, split: motion compose, colouring, afterglow, texture upload.
+    uint64_t img_compose = 0, img_colour = 0, img_trail = 0, img_upload = 0;
+    double compose_ms = 0, colour_ms = 0, trail_ms = 0, upload_ms = 0;
     uint64_t draws = 0, worst = 0, last_present = 0;
     int missed = 0; // refreshes skipped: the display waited more than one refresh
     // Last second, per drawn frame, in milliseconds.
@@ -169,6 +172,11 @@ struct Perf {
         render_ms = double(render) / n / 1e6;
         present_ms = double(present) / n / 1e6;
         worst_ms = double(worst) / 1e6;
+        compose_ms = double(img_compose) / n / 1e6;
+        colour_ms = double(img_colour) / n / 1e6;
+        trail_ms = double(img_trail) / n / 1e6;
+        upload_ms = double(img_upload) / n / 1e6;
+        img_compose = img_colour = img_trail = img_upload = 0;
         draws_per_s = int(draws);
         missed_per_s = missed;
         emulate = image = render = present = draws = worst = 0;
@@ -382,10 +390,11 @@ struct App {
     // Display
     Layout layout;
     std::array<uint8_t, W * H> mono{};
-    std::vector<uint32_t> pixels = std::vector<uint32_t>(W * H, 0);
-    std::vector<uint32_t> uploaded; // what the texture holds, to send only the rows that changed
+    std::vector<uint32_t> pixels;   // last picture sent, coloured, with its afterglow
+    std::vector<uint8_t> row_live;  // rows of `pixels` with something lit (or still glowing)
+    std::vector<uint32_t> row_colours;
+    bool upload_all = true;         // the texture needs the whole picture
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
-    std::vector<uint32_t> trail;    // last shown frame, for the phosphor persistence
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
     int colour_map_palette = -1;
     int texture_factor = 1;         // the game texture is (W x H) times this
@@ -757,7 +766,7 @@ struct App {
         }
         if (!texture) {
             texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * k, H * k);
-            uploaded.clear(); // a new texture gets the whole picture
+            upload_all = true; // a new texture gets the whole picture
         }
         texture_factor = k;
         texture_linear = linear;
@@ -798,6 +807,8 @@ struct App {
             ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
             src = smoothed.data();
         }
+        const uint64_t t_composed = SDL_GetTicksNS();
+        perf.img_compose += t_composed - t_img;
         const int palette = effective_palette();
         if (colour_map_palette != palette) {
             colour_map.resize(size_t(W) * size_t(H));
@@ -805,45 +816,73 @@ struct App {
                 for (int x = 0; x < W; ++x) colour_map[size_t(y) * W + size_t(x)] = palette_color(palette, x, y);
             colour_map_palette = palette;
         }
+        // Colour and afterglow in one pass, written over the last picture, which
+        // `pixels` still holds: the afterglow fades from it, and only the band
+        // of rows that changed goes to the texture (the scores, the ground and
+        // the empty sky usually don't). Rows dark before and now are skipped.
         const int tw = W * k, th = H * k;
-        pixels.resize(size_t(tw) * size_t(th));
-        for (int y = 0; y < th; ++y) {
-            const uint32_t* colours = colour_map.data() + size_t(y / k) * W;
-            const uint8_t* in = src + size_t(y) * size_t(tw);
-            uint32_t* out = pixels.data() + size_t(y) * size_t(tw);
-            // Branch-free (the inputs are 0 or 1), so that the compiler can vectorise it.
-            if (k == 1) {
-                for (int x = 0; x < tw; ++x) out[x] = colours[x] & (0u - uint32_t(in[x] != 0));
-            } else {
-                for (int x = 0, cx = 0; cx < W; ++cx) {
-                    const uint32_t c = colours[cx];
-                    for (int j = 0; j < k; ++j, ++x) out[x] = c & (0u - uint32_t(in[x] != 0));
-                }
-            }
-        }
-        ae::apply_persistence(pixels.data(), pixels.size(), settings.persistence, trail);
-        // Send only the rows between the first and the last that changed:
-        // the scores, the ground and the empty sky usually stay the same.
         const size_t row = size_t(tw);
-        if (uploaded.size() != pixels.size()) {
-            SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
-            uploaded = pixels;
-        } else {
-            auto same = [&](int y) {
-                return std::equal(pixels.begin() + ptrdiff_t(size_t(y) * row), pixels.begin() + ptrdiff_t(size_t(y + 1) * row),
-                                  uploaded.begin() + ptrdiff_t(size_t(y) * row));
-            };
-            int y0 = 0, y1 = th - 1;
-            while (y0 < th && same(y0)) ++y0;
-            while (y1 > y0 && same(y1)) --y1;
-            if (y0 < th) {
-                const SDL_Rect r{0, y0, tw, y1 - y0 + 1};
-                SDL_UpdateTexture(texture, &r, pixels.data() + size_t(y0) * row, tw * int(sizeof(uint32_t)));
-                std::copy(pixels.begin() + ptrdiff_t(size_t(y0) * row), pixels.begin() + ptrdiff_t(size_t(y1 + 1) * row),
-                          uploaded.begin() + ptrdiff_t(size_t(y0) * row));
+        if (pixels.size() != row * size_t(th) || row_live.size() != size_t(th)) {
+            pixels.assign(row * size_t(th), 0);
+            row_live.assign(size_t(th), 0);
+            upload_all = true;
+        }
+        const int glow = settings.persistence;
+        const uint32_t decay = uint32_t(ae::persistence_decay(glow) * 256.0f + 0.5f);
+        int y0 = th, y1 = -1;
+        for (int y = 0; y < th; ++y) {
+            if (y % k == 0) { // the colours of this game row, one per fine pixel
+                const uint32_t* cm = colour_map.data() + size_t(y / k) * W;
+                row_colours.resize(row);
+                for (int x = 0, cx = 0; cx < W; ++cx)
+                    for (int j = 0; j < k; ++j, ++x) row_colours[size_t(x)] = cm[cx];
+            }
+            const uint32_t* colours = row_colours.data();
+            const uint8_t* in = src + size_t(y) * row;
+            uint32_t* out = pixels.data() + size_t(y) * row;
+            bool any_in = false;
+            for (int x = 0; x < tw && !any_in; x += 8) {
+                uint64_t v = 0;
+                std::memcpy(&v, in + x, std::min<size_t>(8, size_t(tw - x)));
+                any_in = v != 0;
+            }
+            if (!any_in && !row_live[size_t(y)]) continue; // dark before, dark now
+            uint32_t diff = 0, live = 0;
+            for (int x = 0; x < tw; ++x) {
+                uint32_t c = colours[x] & (0u - uint32_t(in[x] != 0));
+                const uint32_t old = out[x];
+                if (glow > 0 && old != 0 && c != 0xFFFFFF) {
+                    // Each channel: the brighter of the new colour and the faded old one.
+                    uint32_t m = 0;
+                    for (int sh = 0; sh < 24; sh += 8) {
+                        const uint32_t n = (c >> sh) & 0xFF, o = (((old >> sh) & 0xFF) * decay) >> 8;
+                        m |= std::max(n, o) << sh;
+                    }
+                    c = m;
+                }
+                diff |= old ^ c;
+                live |= c;
+                out[x] = c;
+            }
+            row_live[size_t(y)] = live != 0;
+            if (diff) {
+                y0 = std::min(y0, y);
+                y1 = y;
             }
         }
-        perf.image += SDL_GetTicksNS() - t_img;
+        const uint64_t t_coloured = SDL_GetTicksNS();
+        perf.img_colour += t_coloured - t_composed;
+        const uint64_t t_trail = t_coloured;
+        if (upload_all) {
+            SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
+            upload_all = false;
+        } else if (y1 >= y0) {
+            const SDL_Rect r{0, y0, tw, y1 - y0 + 1};
+            SDL_UpdateTexture(texture, &r, pixels.data() + size_t(y0) * row, tw * int(sizeof(uint32_t)));
+        }
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_trail;
+        perf.image += t_end - t_img;
     }
 
     // ------------------------------------------------------------ menu
@@ -1221,9 +1260,9 @@ struct App {
                          "As on the cabinet: square pixels, step-by-step moves, original poses and explosions, "
                          "no afterglow. Pick Manual to tune everything.");
             if (settings.profile == ae::ProfileEnhanced)
-                return T("Toutes les améliorations : lissage Scale4x, mouvements fluides, poses intermédiaires, "
+                return T("Toutes les améliorations sur des pixels nets : mouvements fluides, poses intermédiaires, "
                          "explosions animées, légère rémanence. Choisis Manuel pour tout régler.",
-                         "Every improvement: Scale4x smoothing, smooth motion, in-between poses, animated "
+                         "Every improvement on crisp pixels: smooth motion, in-between poses, animated "
                          "explosions, light afterglow. Pick Manual to tune everything.");
             return {};
         };
@@ -2019,6 +2058,9 @@ struct App {
                         "render %.2f ms, present %.2f ms, worst gap %.1f ms",
                         measured_fps, perf.draws_per_s, perf.missed_per_s, perf.emulate_ms, perf.image_ms,
                         perf.render_ms, perf.present_ms, perf.worst_ms);
+            if (cmd.perf_log)
+                SDL_Log("perf: picture = compose %.2f + colour and afterglow %.2f + upload %.2f ms",
+                        perf.compose_ms, perf.colour_ms, perf.upload_ms);
         }
     }
 
