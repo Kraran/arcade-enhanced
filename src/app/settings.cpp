@@ -22,6 +22,24 @@ void Settings::reset_controls() {
                SDL_GAMEPAD_BUTTON_BACK,      SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_NORTH};
 }
 
+void Settings::apply_profile() {
+    if (profile == ProfileOriginal) {
+        // What the cabinet showed: square pixels, the game's own steps and drawings, no afterglow.
+        smoothing = 0;
+        smooth_motion = false;
+        invader_poses = false;
+        invader_explosions = false;
+        persistence = 0;
+    } else if (profile == ProfileEnhanced) {
+        // Every improvement on.
+        smoothing = 3;
+        smooth_motion = true;
+        invader_poses = true;
+        invader_explosions = true;
+        persistence = 2;
+    }
+}
+
 bool Settings::load(const std::string& path) {
     std::ifstream f(path);
     if (!f) return false;
@@ -37,6 +55,12 @@ bool Settings::load(const std::string& path) {
         auto it = kv.find(k);
         return it == kv.end() ? nullptr : &it->second;
     };
+    // Files written before profiles keep their own tuning: they load as Manual.
+    profile = ProfileManual;
+    if (auto v = get("profile")) {
+        if (*v == "original") profile = ProfileOriginal;
+        else if (*v == "enhanced") profile = ProfileEnhanced;
+    }
     if (auto v = get("fullscreen")) fullscreen = to_bool(*v);
     if (auto v = get("mono")) palette = to_bool(*v) ? 1 : 0; // before 1.1
     if (auto v = get("palette")) palette = std::clamp(std::atoi(v->c_str()), 0, 5);
@@ -99,6 +123,8 @@ bool Settings::save(const std::string& path) const {
     std::ofstream f(path, std::ios::trunc);
     if (!f) return false;
     f << "# Arcade Enhanced settings\n";
+    static const char* kProfiles[] = {"original", "enhanced", "manual"};
+    f << "profile=" << kProfiles[std::clamp(profile, 0, 2)] << "\n";
     f << "fullscreen=" << fullscreen << "\n";
     f << "palette=" << palette << "\n";
     f << "exact_sync=" << exact_sync << "\n";

@@ -959,6 +959,18 @@ struct App {
     }
 
     std::string on_off(bool v) const { return v ? T("Oui", "On") : T("Non", "Off"); }
+    std::string profile_name(int p) const {
+        return p == ae::ProfileOriginal ? T("Original", "Original")
+               : p == ae::ProfileEnhanced ? T("Enhanced", "Enhanced")
+                                          : T("Manuel", "Manual");
+    }
+    // Manual starts from the values of the profile it leaves.
+    void set_profile(int p) {
+        settings.profile = p;
+        settings.apply_profile();
+        if (rom_loaded) upload_frame();
+        rebuild_pending = true; // the Display page folds or unfolds
+    }
     static std::function<std::string()> fixed(std::string s) {
         return [s = std::move(s)] { return s; };
     }
@@ -1081,13 +1093,20 @@ struct App {
 
         auto& d = pages[size_t(Page::Display)];
         d.title = T("Affichage", "Display");
+        // Original and Enhanced decide the picture and animation settings and hide them with
+        // the technical ones; Manual unfolds the whole page for fine tuning.
+        const bool manual = settings.profile == ae::ProfileManual;
         d.items = {
+            {fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
+             [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr},
             {fixed(T("Plein écran", "Fullscreen")), [this] { return on_off(settings.fullscreen); }, nullptr,
              [this](int) {
                  settings.fullscreen = !settings.fullscreen;
                  SDL_SetWindowFullscreen(window, settings.fullscreen);
              },
              nullptr, nullptr},
+        };
+        if (manual) d.items.insert(d.items.end(), {
             {fixed(T("Taille du jeu", "Game size")),
              [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
                                                                 : T("Maximale", "Fill")); },
@@ -1114,8 +1133,7 @@ struct App {
              nullptr, nullptr},
             {fixed(T("Poses intermédiaires", "In-between poses")),
              [this] {
-                 return std::string(settings.invader_poses ? T("Intermédiaires", "In-betweens")
-                                                           : T("D'origine", "Original"));
+                 return std::string(settings.invader_poses ? T("Actives", "On") : T("D'origine", "Original"));
              },
              nullptr,
              [this](int) {
@@ -1138,6 +1156,8 @@ struct App {
              },
              nullptr, [this](int dir) { settings.persistence = std::clamp(settings.persistence + dir, 0, 10); },
              nullptr, nullptr},
+        });
+        d.items.insert(d.items.end(), {
             {fixed("Artwork"),
              [this] {
                  if (!artwork.loaded()) return std::string(T("Introuvable", "Not found"));
@@ -1150,6 +1170,8 @@ struct App {
             {fixed(T("Couleurs", "Colours")), [this] { return palette_name(settings.palette); }, nullptr,
              [this](int dir) { cycle_palette(dir); },
              nullptr, nullptr},
+        });
+        if (manual) d.items.insert(d.items.end(), {
             {fixed(T("Synchro", "Sync")),
              [this] { return std::string(settings.exact_sync ? T("59,54 Hz exacts", "Exact 59.54 Hz")
                                                              : T("Écran", "Display")); },
@@ -1180,6 +1202,8 @@ struct App {
                  notify(T("Pris en compte au prochain lancement", "Applies at the next launch"));
              },
              nullptr, nullptr},
+        });
+        d.items.insert(d.items.end(), {
             {fixed(T("Infos à l'écran", "On-screen info")),
              [this] {
                  return std::string(settings.show_stats == 0   ? T("Non", "Off")
@@ -1189,8 +1213,22 @@ struct App {
              nullptr, [this](int dir) { settings.show_stats = (settings.show_stats + (dir < 0 ? 2 : 1)) % 3; }, nullptr,
              nullptr},
             back_item(),
+        });
+        d.body = [this]() -> std::string {
+            if (settings.profile == ae::ProfileOriginal)
+                return T("Comme sur la borne : pixels carrés, déplacements par à-coups, poses et explosions "
+                         "d'origine, sans rémanence. Choisis Manuel pour tout régler.",
+                         "As on the cabinet: square pixels, step-by-step moves, original poses and explosions, "
+                         "no afterglow. Pick Manual to tune everything.");
+            if (settings.profile == ae::ProfileEnhanced)
+                return T("Toutes les améliorations : lissage Scale4x, mouvements fluides, poses intermédiaires, "
+                         "explosions animées, légère rémanence. Choisis Manuel pour tout régler.",
+                         "Every improvement: Scale4x smoothing, smooth motion, in-between poses, animated "
+                         "explosions, light afterglow. Pick Manual to tune everything.");
+            return {};
         };
         d.note = [this] {
+            if (settings.profile != ae::ProfileManual) return std::string();
             char buf[96];
             SDL_snprintf(buf, sizeof buf, T("Écran %.2f Hz, %s", "Display %.2f Hz, %s"), double(pacer.refresh),
                          pacer.locked ? T("jeu calé sur l'écran", "game locked to display")
@@ -1826,7 +1864,8 @@ struct App {
         }
         y += ui.px(10);
         if (p.body && (stack.back() != Page::Rom || !rom_loaded)) {
-            y += ui.paragraph(ae::Font::Small, x, y, w, p.body(), th.text) + ui.px(16);
+            const std::string b = p.body();
+            if (!b.empty()) y += ui.paragraph(ae::Font::Small, x, y, w, b, th.text) + ui.px(16);
         }
 
         const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
@@ -2250,7 +2289,8 @@ struct App {
         std::array<int, size_t(Page::Count)> cursors{};
         for (size_t i = 0; i < pages.size(); ++i) cursors[i] = pages[i].cursor;
         build_menus();
-        for (size_t i = 0; i < pages.size(); ++i) pages[i].cursor = cursors[i];
+        for (size_t i = 0; i < pages.size(); ++i)
+            pages[i].cursor = std::clamp(cursors[i], 0, std::max(0, int(pages[i].items.size()) - 1));
     }
 
     void shutdown() {
@@ -2275,6 +2315,7 @@ int main(int argc, char** argv) {
     if (app.cmd.fullscreen) app.settings.fullscreen = *app.cmd.fullscreen;
     if (app.cmd.frame_delay_ms) app.settings.frame_delay_ms = *app.cmd.frame_delay_ms;
     if (app.cmd.volume) app.settings.volume = *app.cmd.volume;
+    app.settings.apply_profile();
     if (app.cmd.motion) app.settings.smooth_motion = *app.cmd.motion;
     app.load_high_score();
     app.file_dialog_event = SDL_RegisterEvents(1);

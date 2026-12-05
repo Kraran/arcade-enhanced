@@ -11,7 +11,12 @@ namespace ae {
 enum class Action { Left, Right, Fire, Coin, Start1, Start2, Count };
 constexpr int kActionCount = int(Action::Count);
 
+// Picture profile: Original and Enhanced fix the picture and animation settings
+// listed in apply_profile(); Manual leaves every one of them to the user.
+enum Profile { ProfileOriginal = 0, ProfileEnhanced = 1, ProfileManual = 2 };
+
 struct Settings {
+    int profile = ProfileEnhanced; // a settings file from before profiles loads as Manual
     bool fullscreen = false;
     int palette = 0;             // 0 overlay bands, 1 white, 2 green, 3 amber, 4 rainbow, 5 neon
     bool exact_sync = false;     // false: lock to the display
@@ -50,6 +55,8 @@ struct Settings {
 
     Settings() { reset_controls(); }
     void reset_controls();
+    // Sets the settings the profile decides (nothing for Manual).
+    void apply_profile();
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;
