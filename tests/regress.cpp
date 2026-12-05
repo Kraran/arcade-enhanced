@@ -413,7 +413,7 @@ void test_motion_rom(const std::string& path) {
     int morph_frames = 0, burst_frames = 0, burst_drawn = 0, shot_morphs = 0;
     int kind_frames[ae::MotionSmoother::kBurstKinds] = {};
     int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
-    double worst_step = 0.0, worst_lag = 0.0;
+    double worst_step = 0.0, worst_lag = 0.0, shot_min_dy = 1e9, shot_max_dy = 0.0;
     std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
     std::vector<bool> had(ae::MotionSmoother::kSlots, false);
     for (uint64_t f = 1; f <= 9000; ++f) {
@@ -448,6 +448,13 @@ void test_motion_rom(const std::string& path) {
             // Invaders and saucer, sideways (the step down is 8 pixels in 8 frames).
             if (had[size_t(i)] && i < ae::MotionSmoother::kInvaders + 4)
                 worst_step = std::max(worst_step, std::fabs(p.x - last[size_t(i)].x));
+            // Invader shots: 4 pixels every third frame, glided evenly.
+            if (had[size_t(i)] && i >= ae::MotionSmoother::kInvaders && i < ae::MotionSmoother::kInvaders + 3 &&
+                std::fabs(p.x - last[size_t(i)].x) < 0.01) {
+                const double dy = p.y - last[size_t(i)].y;
+                shot_min_dy = std::min(shot_min_dy, dy);
+                shot_max_dy = std::max(shot_max_dy, dy);
+            }
             last[size_t(i)] = p;
             had[size_t(i)] = true;
         }
@@ -462,7 +469,7 @@ void test_motion_rom(const std::string& path) {
             ms.compose(img.data(), t, 0, plain);
             ms.set_morph(true);
             morph_frames += mid != plain;
-            // Invader shots morph too: compare only their rows of the picture.
+            // Invader shots keep their own pictures: none drawn in between.
             for (int sl = ae::MotionSmoother::kInvaders; sl < ae::MotionSmoother::kInvaders + 3; ++sl) {
                 if (!ms.seen(sl)) continue;
                 const auto p = ms.shown_at(sl, t);
@@ -496,7 +503,9 @@ void test_motion_rom(const std::string& path) {
     check(kind_frames[0] > 100, "invader explosions are animated");
     check(kind_frames[1] > 100, "the cannon's explosion is animated");
     check(kind_frames[2] > 20, "the saucer's explosion is animated");
-    check(shot_morphs > 20, "invader shots show in-between poses");
+    check(shot_morphs == 0, "invader shots keep their own pictures");
+    std::printf("  invader shots: falling %.2f to %.2f px per frame\n", shot_min_dy, shot_max_dy);
+    check(shot_min_dy > 1.0 && shot_max_dy < 1.7, "invader shots fall at a steady speed");
     // The game moves them 2 pixels at once; the saucer catching up on a
     // late step may glide a little faster than a pixel per frame.
     check(worst_step < 1.5, "invaders and saucer glide instead of jumping");
