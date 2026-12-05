@@ -788,6 +788,7 @@ struct App {
         const uint8_t* src = mono.data();
         if (moving) {
             motion.set_morph(settings.invader_poses);
+            motion.set_bursts(settings.invader_explosions);
             motion.compose(mono.data(), display_time(), settings.smoothing, canvas);
             src = canvas.data();
         } else if (k > 1) {
@@ -1093,6 +1094,14 @@ struct App {
              nullptr,
              [this](int) {
                  settings.invader_poses = !settings.invader_poses;
+                 if (rom_loaded) upload_frame();
+             },
+             [this] { return settings.smooth_motion; }, nullptr},
+            {fixed(T("Explosions des envahisseurs", "Invader explosions")),
+             [this] { return std::string(settings.invader_explosions ? T("Animées", "Animated") : T("D'origine", "Original")); },
+             nullptr,
+             [this](int) {
+                 settings.invader_explosions = !settings.invader_explosions;
                  if (rom_loaded) upload_frame();
              },
              [this] { return settings.smooth_motion; }, nullptr},

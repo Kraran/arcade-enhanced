@@ -60,6 +60,7 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("renderer")) renderer = *v;
     if (auto v = get("smooth_motion")) smooth_motion = to_bool(*v);
     if (auto v = get("invader_poses")) invader_poses = to_bool(*v);
+    if (auto v = get("invader_explosions")) invader_explosions = to_bool(*v);
     if (auto v = get("persistence")) persistence = std::clamp(std::atoi(v->c_str()), 0, 10);
     if (auto v = get("artwork")) artwork = to_bool(*v);
     if (auto v = get("artwork_view")) artwork_view = *v;
@@ -116,6 +117,7 @@ bool Settings::save(const std::string& path) const {
     f << "renderer=" << renderer << "\n";
     f << "smooth_motion=" << smooth_motion << "\n";
     f << "invader_poses=" << invader_poses << "\n";
+    f << "invader_explosions=" << invader_explosions << "\n";
     f << "persistence=" << persistence << "\n";
     f << "artwork=" << artwork << "\n";
     f << "artwork_view=" << artwork_view << "\n";
