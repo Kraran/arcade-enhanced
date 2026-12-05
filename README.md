@@ -41,7 +41,7 @@ La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si l
 
 La fenêtre s'ouvre en 16:9. Le jeu est affiché à gauche dans un cadre, à la plus grande taille possible, et un panneau à droite montre :
 
-- le logo, le score, le record, les vies et les crédits (lus dans la mémoire du jeu) ;
+- le logo, le score, le record, les vies et le nombre de joueurs (lus dans la mémoire du jeu) ;
 - en jeu, les commandes avec les touches ou les boutons de la manette, selon le dernier périphérique utilisé ;
 - quand le menu est ouvert, les pages du menu, le jeu restant visible et figé derrière un voile ;
 - en bas, une barre d'aide avec les glyphes clavier ou manette (Xbox, PlayStation ou Nintendo).
@@ -52,7 +52,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
 | Page | Contenu |
 | --- | --- |
-| Accueil | Jouer / Continuer, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
+| Accueil | Continuer, 1 joueur, 2 joueurs, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
 | Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, sons du menu |
 | Options > Affichage | Plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
@@ -63,6 +63,8 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
 Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit pour revenir. Recommencer, Quitter pendant une partie et Effacer le record demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
 
+Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran est masqué et la table « 1 PLAYER 1 COIN » n'est plus affichée.
+
 Le meilleur score est conservé d'une session à l'autre (la borne d'origine l'oubliait à l'extinction). En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
 
 ## Touches
@@ -71,9 +73,8 @@ Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 
 | Action | Clavier | Manette |
 | --- | --- | --- |
-| Crédit | 5 | Back / Select |
-| Start 1 joueur | 1 | Start |
-| Start 2 joueurs | 2 | Y (bouton du haut) |
+| Partie 1 joueur | 1 | Start |
+| Partie 2 joueurs | 2 | Y (bouton du haut) |
 | Gauche / droite | Flèches | Croix (le stick gauche marche toujours) |
 | Tir | Espace | A (bouton du bas) |
 | Menu | Échap | Start maintenu, Guide |
