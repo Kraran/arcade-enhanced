@@ -38,11 +38,15 @@ public:
     // travelling to a pixel of the new pose. On by default.
     void set_morph(bool on) { morph_ = on; }
 
-    // Invader explosions, animated: the invader turns into the explosion,
-    // which then bursts into debris that fly apart and fade. On by default.
+    // Explosions, animated (invaders, the player's cannon, the saucer): the
+    // sprite turns into the explosion, which then bursts into debris that fly
+    // apart and fade. The cannon's two explosion pictures morph into each
+    // other and throw sparks; the saucer's score dissolves in. On by default.
     void set_bursts(bool on) { bursts_ = on; }
+    enum BurstKind { kBurstInvader, kBurstPlayer, kBurstSaucer, kBurstKinds };
     // True while an explosion is being animated (for tests).
     bool burst_active(double t) const;
+    bool burst_active(double t, int kind) const;
 
     // Call after every emulated frame, with the picture from render_mono().
     void update(const Machine& m, const uint8_t* image);
@@ -106,17 +110,23 @@ private:
 
     // An invader explosion: born at frame `start` where the game draws it,
     // shown by the game until `gone` (0 while it is still there).
+    // `bits` is the picture the game shows now; when it swaps pictures, the
+    // previous one is `prev_bits`, swapped at frame `changed`.
     struct Burst {
         bool active = false, in_game = false, has_from = false;
-        uint64_t start = 0, gone = 0, last = 0;
+        uint64_t start = 0, gone = 0, last = 0, changed = 0;
+        double change_dur = 5.0;
         int x = 0, y = 0, w = 0, h = 0;
-        std::array<uint8_t, kMaxW * kMaxH> bits{}, from_bits{};
+        std::array<uint8_t, kMaxW * kMaxH> bits{}, first_bits{}, prev_bits{}, from_bits{};
         Pos from{0, 0};
     };
-    Burst burst_;
+    std::array<Burst, kBurstKinds> bursts_list_{};
     bool bursts_ = true;
-    void update_burst(const Machine& m, const uint8_t* image, uint64_t frame);
-    void draw_burst(double t, int smooth_level, std::vector<uint8_t>& out);
+    void update_bursts(const Machine& m, const uint8_t* image, uint64_t frame);
+    void update_burst(int kind, const Found& f, uint64_t frame, int from_slot, int to_slot);
+    void draw_burst(int kind, double t, int smooth_level, std::vector<uint8_t>& out);
+    void dissolve_score(double t);
+    void morph_into(const uint8_t* from, const uint8_t* to, int w, int h, double a);
     void stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out);
     static void dot(double x, double y, int K, std::vector<uint8_t>& out);
 

@@ -110,7 +110,7 @@ MotionSmoother::Pos MotionSmoother::Track::at(double t) const {
 
 void MotionSmoother::reset() {
     tracks_ = {};
-    burst_ = {};
+    bursts_list_ = {};
 }
 
 namespace {
@@ -267,8 +267,9 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
         if (f.y != t.y) t.dur = std::min(t.dur, 8.0);
         t.last_move = frame;
     }
-    // Pose change of an invader: morph over the same time as the glide.
-    if (continuing && jump <= 9 && slot < kInvaders && f.w == t.w && f.h == t.h && f.bits != t.bits) {
+    // Pose change of an invader or an invader shot: morph over the same time as the glide.
+    const bool posed = slot < kInvaders || (slot >= kSlotShots && slot < kSlotShots + 3);
+    if (continuing && jump <= 9 && posed && f.w == t.w && f.h == t.h && f.bits != t.bits) {
         t.morphing = true;
         t.from_bits = t.bits;
         t.m0 = double(frame) - 1.0;
@@ -348,7 +349,7 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
         track(kSlotSaucer, f, frame, 3, 3, 3);
     }
 
-    update_burst(m, image, frame);
+    update_bursts(m, image, frame);
 
     // Player and player shot already move every frame: tracked so that they
     // can be placed between two frames when the display is faster than the game.
@@ -373,8 +374,26 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
 
 namespace {
 constexpr uint16_t kExpAlien = 0x2062, kExpAlienYr = 0x2064, kExpAlienXr = 0x2065, kExpAlienSize = 0x2066;
-constexpr double kBurstMorph = 6.0;   // frames for the invader to turn into the explosion
-constexpr double kBurstDebris = 32.0; // frames for the debris to fly apart and fade
+// Pictures in the program ROM: the player's two explosion pictures, and the
+// saucer's explosion (the score shown afterwards is printed, not a sprite).
+constexpr uint16_t kPlayerBlowup1 = 0x1C70, kPlayerBlowup2 = 0x1C80, kSaucerBlowup = 0x1D7C;
+
+// How each kind of explosion is animated.
+struct BurstStyle {
+    double morph;      // frames for the sprite to turn into the explosion
+    double debris;     // frames for the debris to fly apart and fade
+    double spread;     // how far the debris fly
+    double fall;       // how far they fall, in game pixels
+    int lost_window;   // the exploding sprite vanished at most this many frames before
+    bool sparks;       // sparks fly up while the game shows the explosion
+    bool score;        // the score that follows dissolves in
+};
+constexpr BurstStyle kStyles[MotionSmoother::kBurstKinds] = {
+    {6.0, 32.0, 1.3, 3.0, 2, false, false}, // invader
+    {4.0, 44.0, 1.7, 5.0, 6, true, false},  // player
+    {6.0, 40.0, 1.8, 4.0, 2, false, true},  // saucer
+};
+constexpr double kSparkLife = 18.0, kSparkEvery = 2.0, kScoreIn = 14.0;
 
 // A repeatable number in [0, 1) for pixel k of explosion `seed`.
 double noise(uint64_t seed, int k, int salt) {
@@ -386,15 +405,39 @@ double noise(uint64_t seed, int k, int salt) {
 }
 } // namespace
 
-void MotionSmoother::update_burst(const Machine& m, const uint8_t* image, uint64_t frame) {
-    Found f;
-    const int n = m.peek(kExpAlienSize);
-    if (n > 0 && n <= kMaxW)
-        f = search(m, image, {word(m, kExpAlien)}, n, int(m.peek(kExpAlienXr)) - kXrOffset, m.peek(kExpAlienYr),
-                   {0, -1, 1, -2, 2}, {0}, nullptr, nullptr);
-    Burst& b = burst_;
+void MotionSmoother::update_bursts(const Machine& m, const uint8_t* image, uint64_t frame) {
+    {
+        Found f;
+        const int n = m.peek(kExpAlienSize);
+        if (n > 0 && n <= kMaxW)
+            f = search(m, image, {word(m, kExpAlien)}, n, int(m.peek(kExpAlienXr)) - kXrOffset, m.peek(kExpAlienYr),
+                       {0, -1, 1, -2, 2}, {0}, nullptr, nullptr);
+        update_burst(kBurstInvader, f, frame, 0, kInvaders);
+    }
+    {
+        // The player's cannon blowing up: two pictures, swapped every 5 frames.
+        Found f;
+        const uint16_t img = word(m, kPlayer.image);
+        if (m.peek(kPlayer.status) != 0xFF && m.peek(kPlayer.size) == 16 &&
+            (img == kPlayerBlowup1 || img == kPlayerBlowup2))
+            f = search(m, image, {img, img == kPlayerBlowup1 ? kPlayerBlowup2 : kPlayerBlowup1}, 16,
+                       int(m.peek(kPlayer.xr)) - kXrOffset, m.peek(kPlayer.yr), {0, -1, 1}, {0}, nullptr, nullptr);
+        update_burst(kBurstPlayer, f, frame, kSlotPlayer, kSlotPlayer + 1);
+    }
+    {
+        Found f;
+        if (m.peek(kSaucerHit) && word(m, kSaucer.image) == kSaucerBlowup && m.peek(kSaucer.size) == 24)
+            f = search(m, image, {kSaucerBlowup}, 24, int(m.peek(kSaucer.xr)) - kXrOffset, m.peek(kSaucer.yr),
+                       {0, -1, 1, -2, 2}, {0}, nullptr, nullptr);
+        update_burst(kBurstSaucer, f, frame, kSlotSaucer, kSlotSaucer + 1);
+    }
+}
+
+void MotionSmoother::update_burst(int kind, const Found& f, uint64_t frame, int from_slot, int to_slot) {
+    const BurstStyle& st = kStyles[kind];
+    Burst& b = bursts_list_[size_t(kind)];
     if (f.ok) {
-        const bool same = b.active && b.in_game && f.x == b.x && f.y == b.y && b.last + 1 == frame;
+        const bool same = b.active && b.in_game && f.x == b.x && f.y == b.y && f.w == b.w && b.last + 1 == frame;
         if (!same) {
             b = Burst{};
             b.active = true;
@@ -403,12 +446,14 @@ void MotionSmoother::update_burst(const Machine& m, const uint8_t* image, uint64
             b.y = f.y;
             b.w = f.w;
             b.h = f.h;
-            b.bits = f.bits;
-            // The invader that was hit: it vanished just now, where the explosion is.
+            b.bits = b.first_bits = f.bits;
+            // The sprite that blew up: it vanished just now, where the explosion is.
             double best = 5.0;
-            for (int i = 0; i < kInvaders; ++i) {
+            for (int i = from_slot; i < to_slot; ++i) {
                 const Track& tr = tracks_[size_t(i)];
-                if (tr.seen || tr.lost_frame == 0 || frame - tr.lost_frame > 2 || tr.w != f.w || tr.h != f.h) continue;
+                if (tr.seen || tr.lost_frame == 0 || frame - tr.lost_frame > uint64_t(st.lost_window) ||
+                    tr.w != f.w || tr.h != f.h)
+                    continue;
                 const double d = std::max(std::fabs(tr.lost_pos.x - f.x), std::fabs(tr.lost_pos.y - f.y));
                 if (d < best) {
                     best = d;
@@ -417,6 +462,13 @@ void MotionSmoother::update_burst(const Machine& m, const uint8_t* image, uint64
                     b.from = tr.lost_pos;
                 }
             }
+        } else if (f.bits != b.bits) {
+            // The game swaps pictures (the player's explosion): morph from one
+            // to the other over the time between swaps.
+            b.prev_bits = b.bits;
+            b.bits = f.bits;
+            b.change_dur = std::clamp(b.changed ? double(frame - b.changed) : 5.0, 2.0, 8.0);
+            b.changed = frame;
         }
         b.in_game = true;
         b.last = frame;
@@ -424,42 +476,28 @@ void MotionSmoother::update_burst(const Machine& m, const uint8_t* image, uint64
         b.in_game = false;
         b.gone = frame;
     }
-    if (b.active && !b.in_game && double(frame) > double(b.gone) + kBurstDebris + 2.0) b.active = false;
+    const double tail = std::max(st.debris, st.score ? kScoreIn : 0.0) + (st.sparks ? kSparkLife : 0.0);
+    if (b.active && !b.in_game && double(frame) > double(b.gone) + tail + 2.0) b.active = false;
+}
+
+bool MotionSmoother::burst_active(double t, int kind) const {
+    const Burst& b = bursts_list_[size_t(kind)];
+    return b.active && (b.in_game || t < double(b.gone) - 1.0 + kStyles[kind].debris);
 }
 
 bool MotionSmoother::burst_active(double t) const {
-    return burst_.active && (burst_.in_game || t < double(burst_.gone) - 1.0 + kBurstDebris);
+    for (int k = 0; k < kBurstKinds; ++k)
+        if (burst_active(t, k)) return true;
+    return false;
 }
 
-void MotionSmoother::draw_burst(double t, int smooth_level, std::vector<uint8_t>& out) {
-    const Burst& b = burst_;
+void MotionSmoother::draw_burst(int kind, double t, int smooth_level, std::vector<uint8_t>& out) {
+    const Burst& b = bursts_list_[size_t(kind)];
     if (!b.active) return;
+    const BurstStyle& st = kStyles[kind];
     const int K = canvas_factor(smooth_level);
     const double debris_from = b.in_game ? 1e300 : double(b.gone) - 1.0;
-    if (t < debris_from) {
-        // The invader turns into the explosion, pixel by pixel, while it
-        // slides from where it was shown to where the game hit it.
-        const double a = (t - (double(b.start) - 1.0)) / kBurstMorph;
-        if (b.has_from && a < 1.0) {
-            const double k = std::clamp(a, 0.0, 1.0);
-            mid_.fill(0);
-            for (const Trip& tp : trips(b.from_bits.data(), b.bits.data(), b.w, b.h)) {
-                const int x = int(std::lround(tp.fx + (tp.tx - tp.fx) * k));
-                const int y = int(std::lround(tp.fy + (tp.ty - tp.fy) * k));
-                mid_[size_t(y * b.w + x)] = 1;
-            }
-            const Pos p{b.from.x + (b.x - b.from.x) * k, b.from.y + (b.y - b.from.y) * k};
-            stamp(mid_.data(), b.w, b.h, p, smooth_level, out);
-        } else {
-            stamp(b.bits.data(), b.w, b.h, Pos{double(b.x), double(b.y)}, smooth_level, out);
-        }
-        return;
-    }
-    // Once the game erases it: the explosion bursts into debris, each pixel
-    // flying away from the centre at its own speed, falling a little and
-    // going out at its own time.
-    const double s = (t - debris_from) / kBurstDebris;
-    if (s >= 1.0) return;
+
     double cx = 0, cy = 0;
     int lit = 0;
     for (int r = 0; r < b.h; ++r)
@@ -472,6 +510,46 @@ void MotionSmoother::draw_burst(double t, int smooth_level, std::vector<uint8_t>
     if (!lit) return;
     cx /= lit;
     cy /= lit;
+
+    // Sparks thrown up from the explosion while the game shows it: each one
+    // flies out, slows down, falls back and goes out.
+    if (st.sparks) {
+        const double emit_end = std::min(t, b.in_game ? double(b.last) : double(b.gone) - 1.0);
+        for (int k = 0;; ++k) {
+            const double birth = double(b.start) - 1.0 + k * kSparkEvery;
+            if (birth > emit_end) break;
+            const double age = (t - birth) / kSparkLife;
+            if (age < 0.0 || age >= 0.6 + 0.4 * noise(b.start, k, 7)) continue;
+            const double f = age * kSparkLife;
+            const double vx = (noise(b.start, k, 8) - 0.5) * 1.2;
+            const double vy = -(0.7 + 0.8 * noise(b.start, k, 9));
+            dot(b.x + cx - 0.5 + vx * f, b.y + cy - 1.5 + vy * f + 0.06 * f * f, K, out);
+        }
+    }
+
+    if (t < debris_from) {
+        const double a = (t - (double(b.start) - 1.0)) / st.morph;
+        if (b.has_from && a < 1.0) {
+            // The sprite turns into the explosion, pixel by pixel, while it
+            // slides from where it was shown to where the game hit it.
+            const double k = std::clamp(a, 0.0, 1.0);
+            morph_into(b.from_bits.data(), b.first_bits.data(), b.w, b.h, k);
+            const Pos p{b.from.x + (b.x - b.from.x) * k, b.from.y + (b.y - b.from.y) * k};
+            stamp(mid_.data(), b.w, b.h, p, smooth_level, out);
+        } else if (b.changed && t < double(b.changed) - 1.0 + b.change_dur) {
+            const double k = std::clamp((t - (double(b.changed) - 1.0)) / b.change_dur, 0.0, 1.0);
+            morph_into(b.prev_bits.data(), b.bits.data(), b.w, b.h, k);
+            stamp(mid_.data(), b.w, b.h, Pos{double(b.x), double(b.y)}, smooth_level, out);
+        } else {
+            stamp(b.bits.data(), b.w, b.h, Pos{double(b.x), double(b.y)}, smooth_level, out);
+        }
+        return;
+    }
+    // Once the game erases it: the explosion bursts into debris, each pixel
+    // flying away from the centre at its own speed, falling a little and
+    // going out at its own time.
+    const double s = (t - debris_from) / st.debris;
+    if (s >= 1.0) return;
     const double ease = 1.0 - (1.0 - s) * (1.0 - s);
     int k = 0;
     for (int r = 0; r < b.h; ++r)
@@ -482,9 +560,32 @@ void MotionSmoother::draw_burst(double t, int smooth_level, std::vector<uint8_t>
             if (s > life) continue;
             const double dx = c + 0.5 - cx + (noise(b.start, k, 2) - 0.5) * 0.8;
             const double dy = r + 0.5 - cy + (noise(b.start, k, 3) - 0.5) * 0.8;
-            const double spread = 1.3 * (0.8 + 0.8 * noise(b.start, k, 4)) * ease;
-            dot(b.x + c + dx * spread, b.y + r + dy * spread + 3.0 * s * s, K, out);
+            const double spread = st.spread * (0.8 + 0.8 * noise(b.start, k, 4)) * ease;
+            dot(b.x + c + dx * spread, b.y + r + dy * spread + st.fall * s * s, K, out);
         }
+}
+
+// The pose a fraction `a` of the way from `from` to `to`, into mid_, each
+// pixel kept on the game's grid.
+void MotionSmoother::morph_into(const uint8_t* from, const uint8_t* to, int w, int h, double a) {
+    mid_.fill(0);
+    for (const Trip& tp : trips(from, to, w, h)) {
+        const int x = int(std::lround(tp.fx + (tp.tx - tp.fx) * a));
+        const int y = int(std::lround(tp.fy + (tp.ty - tp.fy) * a));
+        mid_[size_t(y * w + x)] = 1;
+    }
+}
+
+// The saucer's score appears where it blew up: shown pixel by pixel, in a
+// random order, instead of all at once.
+void MotionSmoother::dissolve_score(double t) {
+    const Burst& b = bursts_list_[kBurstSaucer];
+    if (!b.active || b.in_game) return;
+    const double a = (t - (double(b.gone) - 1.0)) / kScoreIn;
+    if (a >= 1.0) return;
+    for (int y = std::max(0, b.y - 1); y < std::min(kH, b.y + b.h + 1); ++y)
+        for (int x = std::max(0, b.x - 8); x < std::min(kW, b.x + b.w + 8); ++x)
+            if (noise(b.start, y * kW + x, 6) >= a) background_[size_t(y) * kW + size_t(x)] = 0;
 }
 
 void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, std::vector<uint8_t>& out) {
@@ -500,11 +601,14 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
             for (int c = 0; c < tr.w; ++c)
                 if (tr.bits[size_t(r * tr.w + c)]) background_[size_t(tr.y + r) * kW + size_t(tr.x + c)] = 0;
     }
-    if (bursts_ && burst_.active && burst_.in_game) {
-        for (int r = 0; r < burst_.h; ++r)
-            for (int c = 0; c < burst_.w; ++c)
-                if (burst_.bits[size_t(r * burst_.w + c)])
-                    background_[size_t(burst_.y + r) * kW + size_t(burst_.x + c)] = 0;
+    if (bursts_) {
+        for (const Burst& b : bursts_list_) {
+            if (!b.active || !b.in_game) continue;
+            for (int r = 0; r < b.h; ++r)
+                for (int c = 0; c < b.w; ++c)
+                    if (b.bits[size_t(r * b.w + c)]) background_[size_t(b.y + r) * kW + size_t(b.x + c)] = 0;
+        }
+        dissolve_score(t);
     }
     const uint8_t* bg = background_.data();
     if (ks > 1) {
@@ -533,18 +637,14 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
         const uint8_t* bits = tr.bits.data();
         if (morph_ && tr.morphing && tr.mdur > 0.0 && t < tr.m0 + tr.mdur) {
             const double a = std::clamp((t - tr.m0) / tr.mdur, 0.0, 1.0);
-            mid_.fill(0);
-            for (const Trip& tp : trips(tr.from_bits.data(), tr.bits.data(), tr.w, tr.h)) {
-                const int x = int(std::lround(tp.fx + (tp.tx - tp.fx) * a));
-                const int y = int(std::lround(tp.fy + (tp.ty - tp.fy) * a));
-                mid_[size_t(y * tr.w + x)] = 1;
-            }
+            morph_into(tr.from_bits.data(), tr.bits.data(), tr.w, tr.h, a);
             bits = mid_.data();
         }
         stamp(bits, tr.w, tr.h, tr.at(t), smooth_level, out);
     }
 
-    if (bursts_) draw_burst(t, smooth_level, out);
+    if (bursts_)
+        for (int k = 0; k < kBurstKinds; ++k) draw_burst(k, t, smooth_level, out);
 }
 
 void MotionSmoother::stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out) {

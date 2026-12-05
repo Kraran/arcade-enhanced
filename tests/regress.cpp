@@ -410,7 +410,8 @@ void test_motion_rom(const std::string& path) {
     constexpr int kW = ae::MotionSmoother::kW, kH = ae::MotionSmoother::kH;
     std::array<uint8_t, size_t(kW) * kH> img{};
     std::vector<uint8_t> out, mid, plain;
-    int morph_frames = 0, burst_frames = 0, burst_drawn = 0;
+    int morph_frames = 0, burst_frames = 0, burst_drawn = 0, shot_morphs = 0;
+    int kind_frames[ae::MotionSmoother::kBurstKinds] = {};
     int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
     double worst_step = 0.0, worst_lag = 0.0;
     std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
@@ -423,6 +424,7 @@ void test_motion_rom(const std::string& path) {
         if (f < 400) continue;
         ++frames;
         const double t = double(m.frame_count());
+        for (int k = 0; k < ae::MotionSmoother::kBurstKinds; ++k) kind_frames[k] += ms.burst_active(t, k);
         if (ms.burst_active(t)) {
             ++burst_frames;
             // The explosion animation draws something the game does not.
@@ -460,6 +462,19 @@ void test_motion_rom(const std::string& path) {
             ms.compose(img.data(), t, 0, plain);
             ms.set_morph(true);
             morph_frames += mid != plain;
+            // Invader shots morph too: compare only their rows of the picture.
+            for (int sl = ae::MotionSmoother::kInvaders; sl < ae::MotionSmoother::kInvaders + 3; ++sl) {
+                if (!ms.seen(sl)) continue;
+                const auto p = ms.shown_at(sl, t);
+                bool diff = false;
+                for (int y = std::max(0, int(p.y) * 4); y < std::min(kH * 4, int(p.y + 9) * 4) && !diff; ++y)
+                    for (int x = std::max(0, int(p.x) * 4); x < std::min(kW * 4, int(p.x + 4) * 4); ++x)
+                        if (mid[size_t(y) * kW * 4 + size_t(x)] != plain[size_t(y) * kW * 4 + size_t(x)]) {
+                            diff = true;
+                            break;
+                        }
+                shot_morphs += diff;
+            }
             ms.compose(img.data(), t, 2, mid); // Scale3x, mid glide: must not crash, right size
             check(mid.size() == size_t(kW) * kH * 9, "smoothed canvas size");
         }
@@ -475,7 +490,13 @@ void test_motion_rom(const std::string& path) {
     std::printf("  in-between invader poses in %d of %d checked frames\n", morph_frames, frames / 7);
     check(morph_frames > frames / 7 / 4, "invaders show in-between poses");
     std::printf("  explosion animated in %d frames, %d differing from the game\n", burst_frames, burst_drawn);
-    check(burst_frames > 100 && burst_drawn > burst_frames / 2, "invader explosions are animated");
+    check(burst_frames > 100 && burst_drawn > burst_frames / 2, "explosions are animated");
+    std::printf("  explosions: invaders %d frames, cannon %d, saucer %d; invader shots mid-pose %d times\n",
+                kind_frames[0], kind_frames[1], kind_frames[2], shot_morphs);
+    check(kind_frames[0] > 100, "invader explosions are animated");
+    check(kind_frames[1] > 100, "the cannon's explosion is animated");
+    check(kind_frames[2] > 20, "the saucer's explosion is animated");
+    check(shot_morphs > 20, "invader shots show in-between poses");
     // The game moves them 2 pixels at once; the saucer catching up on a
     // late step may glide a little faster than a pixel per frame.
     check(worst_step < 1.5, "invaders and saucer glide instead of jumping");
