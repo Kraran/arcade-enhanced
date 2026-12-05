@@ -383,6 +383,7 @@ struct App {
     Layout layout;
     std::array<uint8_t, W * H> mono{};
     std::vector<uint32_t> pixels = std::vector<uint32_t>(W * H, 0);
+    std::vector<uint32_t> uploaded; // what the texture holds, to send only the rows that changed
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
     std::vector<uint32_t> trail;    // last shown frame, for the phosphor persistence
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
@@ -754,8 +755,10 @@ struct App {
             SDL_DestroyTexture(texture);
             texture = nullptr;
         }
-        if (!texture)
+        if (!texture) {
             texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * k, H * k);
+            uploaded.clear(); // a new texture gets the whole picture
+        }
         texture_factor = k;
         texture_linear = linear;
         if (!texture) return false;
@@ -808,15 +811,38 @@ struct App {
             const uint32_t* colours = colour_map.data() + size_t(y / k) * W;
             const uint8_t* in = src + size_t(y) * size_t(tw);
             uint32_t* out = pixels.data() + size_t(y) * size_t(tw);
+            // Branch-free (the inputs are 0 or 1), so that the compiler can vectorise it.
             if (k == 1) {
-                for (int x = 0; x < tw; ++x) out[x] = in[x] ? colours[x] : 0;
+                for (int x = 0; x < tw; ++x) out[x] = colours[x] & (0u - uint32_t(in[x] != 0));
             } else {
-                for (int x = 0, cx = 0; cx < W; ++cx)
-                    for (int j = 0; j < k; ++j, ++x) out[x] = in[x] ? colours[cx] : 0;
+                for (int x = 0, cx = 0; cx < W; ++cx) {
+                    const uint32_t c = colours[cx];
+                    for (int j = 0; j < k; ++j, ++x) out[x] = c & (0u - uint32_t(in[x] != 0));
+                }
             }
         }
         ae::apply_persistence(pixels.data(), pixels.size(), settings.persistence, trail);
-        SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
+        // Send only the rows between the first and the last that changed:
+        // the scores, the ground and the empty sky usually stay the same.
+        const size_t row = size_t(tw);
+        if (uploaded.size() != pixels.size()) {
+            SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
+            uploaded = pixels;
+        } else {
+            auto same = [&](int y) {
+                return std::equal(pixels.begin() + ptrdiff_t(size_t(y) * row), pixels.begin() + ptrdiff_t(size_t(y + 1) * row),
+                                  uploaded.begin() + ptrdiff_t(size_t(y) * row));
+            };
+            int y0 = 0, y1 = th - 1;
+            while (y0 < th && same(y0)) ++y0;
+            while (y1 > y0 && same(y1)) --y1;
+            if (y0 < th) {
+                const SDL_Rect r{0, y0, tw, y1 - y0 + 1};
+                SDL_UpdateTexture(texture, &r, pixels.data() + size_t(y0) * row, tw * int(sizeof(uint32_t)));
+                std::copy(pixels.begin() + ptrdiff_t(size_t(y0) * row), pixels.begin() + ptrdiff_t(size_t(y1 + 1) * row),
+                          uploaded.begin() + ptrdiff_t(size_t(y0) * row));
+            }
+        }
         perf.image += SDL_GetTicksNS() - t_img;
     }
 
