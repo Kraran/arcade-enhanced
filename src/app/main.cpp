@@ -1086,7 +1086,7 @@ struct App {
                  if (rom_loaded) upload_frame();
              },
              nullptr, nullptr},
-            {fixed(T("Poses des envahisseurs", "Invader poses")),
+            {fixed(T("Poses intermédiaires", "In-between poses")),
              [this] {
                  return std::string(settings.invader_poses ? T("Intermédiaires", "In-betweens")
                                                            : T("D'origine", "Original"));
@@ -1097,7 +1097,7 @@ struct App {
                  if (rom_loaded) upload_frame();
              },
              [this] { return settings.smooth_motion; }, nullptr},
-            {fixed(T("Explosions des envahisseurs", "Invader explosions")),
+            {fixed(T("Explosions", "Explosions")),
              [this] { return std::string(settings.invader_explosions ? T("Animées", "Animated") : T("D'origine", "Original")); },
              nullptr,
              [this](int) {
