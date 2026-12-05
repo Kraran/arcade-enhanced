@@ -38,6 +38,12 @@ public:
     // travelling to a pixel of the new pose. On by default.
     void set_morph(bool on) { morph_ = on; }
 
+    // Invader explosions, animated: the invader turns into the explosion,
+    // which then bursts into debris that fly apart and fade. On by default.
+    void set_bursts(bool on) { bursts_ = on; }
+    // True while an explosion is being animated (for tests).
+    bool burst_active(double t) const;
+
     // Call after every emulated frame, with the picture from render_mono().
     void update(const Machine& m, const uint8_t* image);
 
@@ -85,6 +91,9 @@ private:
         bool morphing = false;
         std::array<uint8_t, kMaxW * kMaxH> from_bits{};
         double m0 = 0, mdur = 1;
+        // Last time it was seen: frame and where it was shown then.
+        uint64_t lost_frame = 0;
+        Pos lost_pos{0, 0};
 
         Pos at(double t) const;
     };
@@ -93,7 +102,23 @@ private:
     struct Trip {
         int8_t fx, fy, tx, ty;
     };
-    const std::vector<Trip>& trips(const Track& t);
+    const std::vector<Trip>& trips(const uint8_t* from, const uint8_t* to, int w, int h);
+
+    // An invader explosion: born at frame `start` where the game draws it,
+    // shown by the game until `gone` (0 while it is still there).
+    struct Burst {
+        bool active = false, in_game = false, has_from = false;
+        uint64_t start = 0, gone = 0, last = 0;
+        int x = 0, y = 0, w = 0, h = 0;
+        std::array<uint8_t, kMaxW * kMaxH> bits{}, from_bits{};
+        Pos from{0, 0};
+    };
+    Burst burst_;
+    bool bursts_ = true;
+    void update_burst(const Machine& m, const uint8_t* image, uint64_t frame);
+    void draw_burst(double t, int smooth_level, std::vector<uint8_t>& out);
+    void stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out);
+    static void dot(double x, double y, int K, std::vector<uint8_t>& out);
 
     std::array<Track, kSlots> tracks_{};
     bool morph_ = true;

@@ -410,7 +410,7 @@ void test_motion_rom(const std::string& path) {
     constexpr int kW = ae::MotionSmoother::kW, kH = ae::MotionSmoother::kH;
     std::array<uint8_t, size_t(kW) * kH> img{};
     std::vector<uint8_t> out, mid, plain;
-    int morph_frames = 0;
+    int morph_frames = 0, burst_frames = 0, burst_drawn = 0;
     int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
     double worst_step = 0.0, worst_lag = 0.0;
     std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
@@ -423,6 +423,15 @@ void test_motion_rom(const std::string& path) {
         if (f < 400) continue;
         ++frames;
         const double t = double(m.frame_count());
+        if (ms.burst_active(t)) {
+            ++burst_frames;
+            // The explosion animation draws something the game does not.
+            ms.compose(img.data(), t, 0, mid);
+            ms.set_bursts(false);
+            ms.compose(img.data(), t, 0, plain);
+            ms.set_bursts(true);
+            burst_drawn += mid != plain;
+        }
         for (int i = 0; i < ae::MotionSmoother::kSlots; ++i) {
             const bool s = ms.seen(i);
             if (s && i < ae::MotionSmoother::kInvaders) ++invaders_seen;
@@ -465,6 +474,8 @@ void test_motion_rom(const std::string& path) {
     check(mismatches == 0, "glides end exactly where the game draws");
     std::printf("  in-between invader poses in %d of %d checked frames\n", morph_frames, frames / 7);
     check(morph_frames > frames / 7 / 4, "invaders show in-between poses");
+    std::printf("  explosion animated in %d frames, %d differing from the game\n", burst_frames, burst_drawn);
+    check(burst_frames > 100 && burst_drawn > burst_frames / 2, "invader explosions are animated");
     // The game moves them 2 pixels at once; the saucer catching up on a
     // late step may glide a little faster than a pixel per frame.
     check(worst_step < 1.5, "invaders and saucer glide instead of jumping");

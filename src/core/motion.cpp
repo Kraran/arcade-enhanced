@@ -108,7 +108,10 @@ MotionSmoother::Pos MotionSmoother::Track::at(double t) const {
     return {fx + (tx - fx) * a, fy + (ty - fy) * a};
 }
 
-void MotionSmoother::reset() { tracks_ = {}; }
+void MotionSmoother::reset() {
+    tracks_ = {};
+    burst_ = {};
+}
 
 namespace {
 
@@ -168,11 +171,11 @@ std::vector<int> assign(const std::vector<std::vector<double>>& cost) {
 // Every lit pixel of the old pose travels to a lit pixel of the new one, the
 // shortest trips overall. When one pose has more pixels, its extra pixels
 // split from (or merge into) the nearest pixel of the other.
-const std::vector<MotionSmoother::Trip>& MotionSmoother::trips(const Track& t) {
-    const size_t n = size_t(t.w) * size_t(t.h);
-    std::string key(reinterpret_cast<const char*>(t.from_bits.data()), n);
-    key.append(reinterpret_cast<const char*>(t.bits.data()), n);
-    key.push_back(char(t.w));
+const std::vector<MotionSmoother::Trip>& MotionSmoother::trips(const uint8_t* from, const uint8_t* to, int w, int h) {
+    const size_t n = size_t(w) * size_t(h);
+    std::string key(reinterpret_cast<const char*>(from), n);
+    key.append(reinterpret_cast<const char*>(to), n);
+    key.push_back(char(w));
     auto it = trips_.find(key);
     if (it != trips_.end()) return it->second;
 
@@ -180,10 +183,10 @@ const std::vector<MotionSmoother::Trip>& MotionSmoother::trips(const Track& t) {
         int x, y;
     };
     std::vector<P> a, b;
-    for (int r = 0; r < t.h; ++r)
-        for (int c = 0; c < t.w; ++c) {
-            if (t.from_bits[size_t(r * t.w + c)]) a.push_back({c, r});
-            if (t.bits[size_t(r * t.w + c)]) b.push_back({c, r});
+    for (int r = 0; r < h; ++r)
+        for (int c = 0; c < w; ++c) {
+            if (from[size_t(r * w + c)]) a.push_back({c, r});
+            if (to[size_t(r * w + c)]) b.push_back({c, r});
         }
     std::vector<Trip> out;
     if (!a.empty() && !b.empty()) {
@@ -230,6 +233,10 @@ void MotionSmoother::track(int slot, const Found& f, uint64_t frame, int first_i
                            int max_interval) {
     Track& t = tracks_[size_t(slot)];
     if (!f.ok) {
+        if (t.seen) {
+            t.lost_frame = frame;
+            t.lost_pos = t.at(double(frame) - 1.0);
+        }
         t.seen = false;
         return;
     }
@@ -341,6 +348,8 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
         track(kSlotSaucer, f, frame, 3, 3, 3);
     }
 
+    update_burst(m, image, frame);
+
     // Player and player shot already move every frame: tracked so that they
     // can be placed between two frames when the display is faster than the game.
     {
@@ -360,6 +369,124 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
     }
 }
 
+// ------------------------------------------------------------ explosions
+
+namespace {
+constexpr uint16_t kExpAlien = 0x2062, kExpAlienYr = 0x2064, kExpAlienXr = 0x2065, kExpAlienSize = 0x2066;
+constexpr double kBurstMorph = 6.0;   // frames for the invader to turn into the explosion
+constexpr double kBurstDebris = 32.0; // frames for the debris to fly apart and fade
+
+// A repeatable number in [0, 1) for pixel k of explosion `seed`.
+double noise(uint64_t seed, int k, int salt) {
+    uint64_t h = seed * 0x9E3779B97F4A7C15ull ^ uint64_t(k) * 0xBF58476D1CE4E5B9ull ^ uint64_t(salt) * 0x94D049BB133111EBull;
+    h ^= h >> 31;
+    h *= 0xD6E8FEB86659FD93ull;
+    h ^= h >> 32;
+    return double(h & 0xFFFFFF) / double(0x1000000);
+}
+} // namespace
+
+void MotionSmoother::update_burst(const Machine& m, const uint8_t* image, uint64_t frame) {
+    Found f;
+    const int n = m.peek(kExpAlienSize);
+    if (n > 0 && n <= kMaxW)
+        f = search(m, image, {word(m, kExpAlien)}, n, int(m.peek(kExpAlienXr)) - kXrOffset, m.peek(kExpAlienYr),
+                   {0, -1, 1, -2, 2}, {0}, nullptr, nullptr);
+    Burst& b = burst_;
+    if (f.ok) {
+        const bool same = b.active && b.in_game && f.x == b.x && f.y == b.y && b.last + 1 == frame;
+        if (!same) {
+            b = Burst{};
+            b.active = true;
+            b.start = frame;
+            b.x = f.x;
+            b.y = f.y;
+            b.w = f.w;
+            b.h = f.h;
+            b.bits = f.bits;
+            // The invader that was hit: it vanished just now, where the explosion is.
+            double best = 5.0;
+            for (int i = 0; i < kInvaders; ++i) {
+                const Track& tr = tracks_[size_t(i)];
+                if (tr.seen || tr.lost_frame == 0 || frame - tr.lost_frame > 2 || tr.w != f.w || tr.h != f.h) continue;
+                const double d = std::max(std::fabs(tr.lost_pos.x - f.x), std::fabs(tr.lost_pos.y - f.y));
+                if (d < best) {
+                    best = d;
+                    b.has_from = true;
+                    b.from_bits = tr.bits;
+                    b.from = tr.lost_pos;
+                }
+            }
+        }
+        b.in_game = true;
+        b.last = frame;
+    } else if (b.active && b.in_game) {
+        b.in_game = false;
+        b.gone = frame;
+    }
+    if (b.active && !b.in_game && double(frame) > double(b.gone) + kBurstDebris + 2.0) b.active = false;
+}
+
+bool MotionSmoother::burst_active(double t) const {
+    return burst_.active && (burst_.in_game || t < double(burst_.gone) - 1.0 + kBurstDebris);
+}
+
+void MotionSmoother::draw_burst(double t, int smooth_level, std::vector<uint8_t>& out) {
+    const Burst& b = burst_;
+    if (!b.active) return;
+    const int K = canvas_factor(smooth_level);
+    const double debris_from = b.in_game ? 1e300 : double(b.gone) - 1.0;
+    if (t < debris_from) {
+        // The invader turns into the explosion, pixel by pixel, while it
+        // slides from where it was shown to where the game hit it.
+        const double a = (t - (double(b.start) - 1.0)) / kBurstMorph;
+        if (b.has_from && a < 1.0) {
+            const double k = std::clamp(a, 0.0, 1.0);
+            mid_.fill(0);
+            for (const Trip& tp : trips(b.from_bits.data(), b.bits.data(), b.w, b.h)) {
+                const int x = int(std::lround(tp.fx + (tp.tx - tp.fx) * k));
+                const int y = int(std::lround(tp.fy + (tp.ty - tp.fy) * k));
+                mid_[size_t(y * b.w + x)] = 1;
+            }
+            const Pos p{b.from.x + (b.x - b.from.x) * k, b.from.y + (b.y - b.from.y) * k};
+            stamp(mid_.data(), b.w, b.h, p, smooth_level, out);
+        } else {
+            stamp(b.bits.data(), b.w, b.h, Pos{double(b.x), double(b.y)}, smooth_level, out);
+        }
+        return;
+    }
+    // Once the game erases it: the explosion bursts into debris, each pixel
+    // flying away from the centre at its own speed, falling a little and
+    // going out at its own time.
+    const double s = (t - debris_from) / kBurstDebris;
+    if (s >= 1.0) return;
+    double cx = 0, cy = 0;
+    int lit = 0;
+    for (int r = 0; r < b.h; ++r)
+        for (int c = 0; c < b.w; ++c)
+            if (b.bits[size_t(r * b.w + c)]) {
+                cx += c + 0.5;
+                cy += r + 0.5;
+                ++lit;
+            }
+    if (!lit) return;
+    cx /= lit;
+    cy /= lit;
+    const double ease = 1.0 - (1.0 - s) * (1.0 - s);
+    int k = 0;
+    for (int r = 0; r < b.h; ++r)
+        for (int c = 0; c < b.w; ++c) {
+            if (!b.bits[size_t(r * b.w + c)]) continue;
+            ++k;
+            const double life = 0.45 + 0.55 * noise(b.start, k, 1);
+            if (s > life) continue;
+            const double dx = c + 0.5 - cx + (noise(b.start, k, 2) - 0.5) * 0.8;
+            const double dy = r + 0.5 - cy + (noise(b.start, k, 3) - 0.5) * 0.8;
+            const double spread = 1.3 * (0.8 + 0.8 * noise(b.start, k, 4)) * ease;
+            dot(b.x + c + dx * spread, b.y + r + dy * spread + 3.0 * s * s, K, out);
+        }
+}
+
 void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, std::vector<uint8_t>& out) {
     const int ks = smooth_factor(smooth_level);
     const int mul = std::max(1, 4 / ks);
@@ -372,6 +499,12 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
         for (int r = 0; r < tr.h; ++r)
             for (int c = 0; c < tr.w; ++c)
                 if (tr.bits[size_t(r * tr.w + c)]) background_[size_t(tr.y + r) * kW + size_t(tr.x + c)] = 0;
+    }
+    if (bursts_ && burst_.active && burst_.in_game) {
+        for (int r = 0; r < burst_.h; ++r)
+            for (int c = 0; c < burst_.w; ++c)
+                if (burst_.bits[size_t(r * burst_.w + c)])
+                    background_[size_t(burst_.y + r) * kW + size_t(burst_.x + c)] = 0;
     }
     const uint8_t* bg = background_.data();
     if (ks > 1) {
@@ -401,40 +534,58 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
         if (morph_ && tr.morphing && tr.mdur > 0.0 && t < tr.m0 + tr.mdur) {
             const double a = std::clamp((t - tr.m0) / tr.mdur, 0.0, 1.0);
             mid_.fill(0);
-            for (const Trip& tp : trips(tr)) {
+            for (const Trip& tp : trips(tr.from_bits.data(), tr.bits.data(), tr.w, tr.h)) {
                 const int x = int(std::lround(tp.fx + (tp.tx - tp.fx) * a));
                 const int y = int(std::lround(tp.fy + (tp.ty - tp.fy) * a));
                 mid_[size_t(y * tr.w + x)] = 1;
             }
             bits = mid_.data();
         }
-        // One blank pixel around the sprite, so that smoothing rounds its edges
-        // as it would in the full picture.
-        const int pw = tr.w + 2, ph = tr.h + 2;
-        sprite_.assign(size_t(pw) * size_t(ph), 0);
-        for (int r = 0; r < tr.h; ++r)
-            for (int c = 0; c < tr.w; ++c) sprite_[size_t((r + 1) * pw + c + 1)] = bits[size_t(r * tr.w + c)];
-        const uint8_t* sp = sprite_.data();
-        if (ks > 1) {
-            smooth(sp, pw, ph, smooth_level, sprite_smoothed_);
-            sp = sprite_smoothed_.data();
-        }
-        const Pos p = tr.at(t);
-        const int ox = int(std::lround((p.x - 1.0) * K)), oy = int(std::lround((p.y - 1.0) * K));
-        const int sw = pw * ks, sh = ph * ks;
-        for (int sy = 0; sy < sh; ++sy)
-            for (int sx = 0; sx < sw; ++sx) {
-                if (!sp[size_t(sy) * size_t(sw) + size_t(sx)]) continue;
-                for (int j = 0; j < mul; ++j) {
-                    const int y = oy + sy * mul + j;
-                    if (y < 0 || y >= oh) continue;
-                    uint8_t* row = out.data() + size_t(y) * size_t(ow);
-                    for (int i = 0; i < mul; ++i) {
-                        const int x = ox + sx * mul + i;
-                        if (x >= 0 && x < ow) row[x] = 1;
-                    }
+        stamp(bits, tr.w, tr.h, tr.at(t), smooth_level, out);
+    }
+
+    if (bursts_) draw_burst(t, smooth_level, out);
+}
+
+void MotionSmoother::stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out) {
+    const int ks = smooth_factor(smooth_level);
+    const int mul = std::max(1, 4 / ks);
+    const int K = ks * mul, ow = kW * K, oh = kH * K;
+    // One blank pixel around the sprite, so that smoothing rounds its edges
+    // as it would in the full picture.
+    const int pw = w + 2, ph = h + 2;
+    sprite_.assign(size_t(pw) * size_t(ph), 0);
+    for (int r = 0; r < h; ++r)
+        for (int c = 0; c < w; ++c) sprite_[size_t((r + 1) * pw + c + 1)] = bits[size_t(r * w + c)];
+    const uint8_t* sp = sprite_.data();
+    if (ks > 1) {
+        smooth(sp, pw, ph, smooth_level, sprite_smoothed_);
+        sp = sprite_smoothed_.data();
+    }
+    const int ox = int(std::lround((p.x - 1.0) * K)), oy = int(std::lround((p.y - 1.0) * K));
+    const int sw = pw * ks, sh = ph * ks;
+    for (int sy = 0; sy < sh; ++sy)
+        for (int sx = 0; sx < sw; ++sx) {
+            if (!sp[size_t(sy) * size_t(sw) + size_t(sx)]) continue;
+            for (int j = 0; j < mul; ++j) {
+                const int y = oy + sy * mul + j;
+                if (y < 0 || y >= oh) continue;
+                uint8_t* row = out.data() + size_t(y) * size_t(ow);
+                for (int i = 0; i < mul; ++i) {
+                    const int x = ox + sx * mul + i;
+                    if (x >= 0 && x < ow) row[x] = 1;
                 }
             }
+        }
+}
+
+// A game pixel's worth of light at (x, y), on the fine grid.
+void MotionSmoother::dot(double x, double y, int K, std::vector<uint8_t>& out) {
+    const int ow = kW * K, oh = kH * K;
+    const int x0 = int(std::lround(x * K)), y0 = int(std::lround(y * K));
+    for (int yy = std::max(0, y0); yy < std::min(oh, y0 + K); ++yy) {
+        uint8_t* row = out.data() + size_t(yy) * size_t(ow);
+        for (int xx = std::max(0, x0); xx < std::min(ow, x0 + K); ++xx) row[xx] = 1;
     }
 }
 
