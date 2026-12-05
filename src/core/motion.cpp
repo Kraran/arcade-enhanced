@@ -22,6 +22,7 @@ constexpr uint16_t kPlayerDataMsb = 0x2067;
 constexpr uint16_t kNumAliens = 0x2082;
 constexpr uint16_t kAlienSprites = 0x1C00; // 6 bitmaps of 16 columns
 constexpr int kXrOffset = 32;
+constexpr double kGroundY = 239.0; // the ground line on the upright picture
 
 // A game object as the game describes it: status, picture pointer, Yr, Xr, size.
 struct ObjectRam {
@@ -52,14 +53,19 @@ bool lit(const uint8_t* image, int x, int yr) {
 
 // True when the n-column bitmap at `addr` is drawn exactly at (x, yr): every
 // lit and every dark pixel of the 8-pixel high sprite matches.
-bool matches(const Machine& m, const uint8_t* image, uint16_t addr, int n, int x, int yr) {
+// With `lit_only`, only the lit pixels must match: for a blast drawn over
+// something else (the ground line), whose position the game gives anyway.
+bool matches(const Machine& m, const uint8_t* image, uint16_t addr, int n, int x, int yr, bool lit_only = false) {
     if (x < 0 || x + n > kW || yr < 0 || yr + 8 > kH) return false;
     bool any = false;
     for (int c = 0; c < n; ++c) {
         const uint8_t b = m.peek(uint16_t(addr + c));
         any = any || b != 0;
-        for (int bit = 0; bit < 8; ++bit)
-            if (lit(image, x + c, yr + bit) != (((b >> bit) & 1) != 0)) return false;
+        for (int bit = 0; bit < 8; ++bit) {
+            const bool want = ((b >> bit) & 1) != 0;
+            if (lit_only && !want) continue;
+            if (lit(image, x + c, yr + bit) != want) return false;
+        }
     }
     return any;
 }
@@ -84,13 +90,14 @@ Found make_found(const Machine& m, uint16_t addr, int n, int x, int yr) {
 // Searches the bitmaps `images` around (x, yr) with the given offsets. With
 // several matches, the one closest to `near` (the last known position) wins.
 Found search(const Machine& m, const uint8_t* image, std::initializer_list<uint16_t> images, int n, int x, int yr,
-             std::initializer_list<int> dxs, std::initializer_list<int> dys, const int* near_x, const int* near_y) {
+             std::initializer_list<int> dxs, std::initializer_list<int> dys, const int* near_x, const int* near_y,
+             bool lit_only = false) {
     Found best;
     int best_d = 1 << 30;
     for (uint16_t addr : images)
         for (int dy : dys)
             for (int dx : dxs) {
-                if (!matches(m, image, addr, n, x + dx, yr + dy)) continue;
+                if (!matches(m, image, addr, n, x + dx, yr + dy, lit_only)) continue;
                 Found f = make_found(m, addr, n, x + dx, yr + dy);
                 int d = near_x ? std::abs(f.x - *near_x) + std::abs(f.y - *near_y) : std::abs(dx) + std::abs(dy);
                 if (d < best_d) {
@@ -111,6 +118,8 @@ MotionSmoother::Pos MotionSmoother::Track::at(double t) const {
 void MotionSmoother::reset() {
     tracks_ = {};
     bursts_list_ = {};
+    lit_age_.clear();
+    debris_.clear();
 }
 
 namespace {
@@ -362,6 +371,7 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
     }
 
     update_bursts(m, image, frame);
+    update_shields(image, frame);
 
     // Player and player shot already move every frame: tracked so that they
     // can be placed between two frames when the display is faster than the game.
@@ -389,6 +399,9 @@ constexpr uint16_t kExpAlien = 0x2062, kExpAlienYr = 0x2064, kExpAlienXr = 0x206
 // Pictures in the program ROM: the player's two explosion pictures, and the
 // saucer's explosion (the score shown afterwards is printed, not a sprite).
 constexpr uint16_t kPlayerBlowup1 = 0x1C70, kPlayerBlowup2 = 0x1C80, kSaucerBlowup = 0x1D7C;
+// Shots blowing up: the player's (status 3, 16 frames), an invader's (status
+// 0x81, about 9 frames), each with its own picture.
+constexpr uint16_t kPlayerShotBlowup = 0x1C91, kAlienShotBlowup = 0x1CDC;
 
 // How each kind of explosion is animated.
 struct BurstStyle {
@@ -404,6 +417,10 @@ constexpr BurstStyle kStyles[MotionSmoother::kBurstKinds] = {
     {6.0, 32.0, 1.3, 3.0, 2, false, false}, // invader
     {4.0, 44.0, 1.7, 5.0, 6, true, false},  // player
     {6.0, 40.0, 1.8, 4.0, 2, false, true},  // saucer
+    {3.0, 18.0, 1.4, 1.0, 2, false, false}, // player shot
+    {3.0, 18.0, 1.4, 1.5, 2, false, false}, // invader shots
+    {3.0, 18.0, 1.4, 1.5, 2, false, false},
+    {3.0, 18.0, 1.4, 1.5, 2, false, false},
 };
 constexpr double kSparkLife = 18.0, kSparkEvery = 2.0, kScoreIn = 14.0;
 
@@ -416,6 +433,56 @@ double noise(uint64_t seed, int k, int salt) {
     return double(h & 0xFFFFFF) / double(0x1000000);
 }
 } // namespace
+
+// ------------------------------------------------------------ shields
+
+namespace {
+// The shields' rows on the upright picture, and how long a pixel must have
+// stayed lit to count as part of a shield rather than a sprite passing by.
+constexpr int kShieldTop = 176, kShieldBottom = 216, kShieldAge = 20;
+constexpr double kDebrisLife = 26.0;
+constexpr size_t kMaxDebris = 800;
+} // namespace
+
+void MotionSmoother::update_shields(const uint8_t* image, uint64_t frame) {
+    lit_age_.resize(size_t(kW) * size_t(kShieldBottom - kShieldTop), 0);
+    // Pieces gone out.
+    debris_.erase(std::remove_if(debris_.begin(), debris_.end(),
+                                 [&](const Debris& d) { return double(frame - d.born) > kDebrisLife + 2.0; }),
+                  debris_.end());
+    for (int y = kShieldTop; y < kShieldBottom; ++y)
+        for (int x = 0; x < kW; ++x) {
+            uint8_t& age = lit_age_[size_t(y - kShieldTop) * kW + size_t(x)];
+            if (image[size_t(y) * kW + size_t(x)]) {
+                if (age < 255) ++age;
+                continue;
+            }
+            const bool knocked_off = age >= kShieldAge;
+            age = 0;
+            if (!knocked_off || debris_.size() >= kMaxDebris) continue;
+            // Not an invader that just stepped away.
+            bool invader = false;
+            for (int i = 0; i < kInvaders && !invader; ++i) {
+                const Track& tr = tracks_[size_t(i)];
+                if (!tr.seen && (tr.lost_frame == 0 || frame - tr.lost_frame > 2)) continue;
+                invader = x >= tr.x - 3 && x < tr.x + tr.w + 3 && y >= tr.y - 9 && y < tr.y + tr.h + 9;
+            }
+            if (!invader)
+                debris_.push_back({float(x), float(y), frame, uint32_t(frame * 7919u + uint64_t(y) * 263u + uint64_t(x))});
+        }
+}
+
+// Each piece knocked off a shield pops out a little, falls and goes out.
+void MotionSmoother::draw_shield_debris(double t, int K, std::vector<uint8_t>& out) {
+    for (const Debris& d : debris_) {
+        const double f = t - (double(d.born) - 1.0);
+        const double life = kDebrisLife * (0.5 + 0.5 * noise(d.seed, 0, 11));
+        if (f < 0.0 || f >= life) continue;
+        const double vx = (noise(d.seed, 0, 12) - 0.5) * 0.5;
+        const double vy = -(0.1 + 0.35 * noise(d.seed, 0, 13));
+        dot(d.x + vx * f, std::min(kGroundY - 1.0, d.y + vy * f + 0.035 * f * f), K, out);
+    }
+}
 
 void MotionSmoother::update_bursts(const Machine& m, const uint8_t* image, uint64_t frame) {
     {
@@ -443,6 +510,22 @@ void MotionSmoother::update_bursts(const Machine& m, const uint8_t* image, uint6
                        {0, -1, 1, -2, 2}, {0}, nullptr, nullptr);
         update_burst(kBurstSaucer, f, frame, kSlotSaucer, kSlotSaucer + 1);
     }
+    {
+        Found f;
+        if (m.peek(kPlayerShot.status) == 3 && word(m, kPlayerShot.image) == kPlayerShotBlowup &&
+            m.peek(kPlayerShot.size) == 8)
+            f = search(m, image, {kPlayerShotBlowup}, 8, int(m.peek(kPlayerShot.xr)) - kXrOffset,
+                       m.peek(kPlayerShot.yr), {0}, {0}, nullptr, nullptr, true);
+        update_burst(kBurstPlayerShot, f, frame, kSlotPlayerShot, kSlotPlayerShot + 1);
+    }
+    for (int s = 0; s < 3; ++s) {
+        const ObjectRam& o = kAlienShots[s];
+        Found f;
+        if (m.peek(o.status) == 0x81 && word(m, o.image) == kAlienShotBlowup && m.peek(o.size) == 6)
+            f = search(m, image, {kAlienShotBlowup}, 6, int(m.peek(o.xr)) - kXrOffset, m.peek(o.yr), {0}, {0},
+                       nullptr, nullptr, true);
+        update_burst(kBurstShot0 + s, f, frame, kSlotShots + s, kSlotShots + s + 1);
+    }
 }
 
 void MotionSmoother::update_burst(int kind, const Found& f, uint64_t frame, int from_slot, int to_slot) {
@@ -463,15 +546,35 @@ void MotionSmoother::update_burst(int kind, const Found& f, uint64_t frame, int 
             double best = 5.0;
             for (int i = from_slot; i < to_slot; ++i) {
                 const Track& tr = tracks_[size_t(i)];
-                if (tr.seen || tr.lost_frame == 0 || frame - tr.lost_frame > uint64_t(st.lost_window) ||
-                    tr.w != f.w || tr.h != f.h)
+                if (tr.seen || tr.lost_frame == 0 || frame - tr.lost_frame > uint64_t(st.lost_window)) continue;
+                if (tr.w == f.w && tr.h == f.h) {
+                    const double d = std::max(std::fabs(tr.lost_pos.x - f.x), std::fabs(tr.lost_pos.y - f.y));
+                    if (d < best) {
+                        best = d;
+                        b.has_from = true;
+                        b.from_bits = tr.bits;
+                        b.from = tr.lost_pos;
+                    }
                     continue;
-                const double d = std::max(std::fabs(tr.lost_pos.x - f.x), std::fabs(tr.lost_pos.y - f.y));
-                if (d < best) {
-                    best = d;
+                }
+                // A shot turning into its blast: put the shot where it was
+                // shown inside the blast's box, and grow it from there.
+                const int ox = int(std::lround(tr.lost_pos.x)) - f.x, oy = int(std::lround(tr.lost_pos.y)) - f.y;
+                if (std::abs(ox) > f.w || std::abs(oy) > 10) continue;
+                std::array<uint8_t, kMaxW * kMaxH> in{};
+                bool any = false;
+                for (int r = 0; r < tr.h; ++r)
+                    for (int c = 0; c < tr.w; ++c) {
+                        const int x = c + ox, y = r + oy;
+                        if (!tr.bits[size_t(r * tr.w + c)] || x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
+                        in[size_t(y * f.w + x)] = 1;
+                        any = true;
+                    }
+                if (any && best > 0.0) {
+                    best = 0.0;
                     b.has_from = true;
-                    b.from_bits = tr.bits;
-                    b.from = tr.lost_pos;
+                    b.from_bits = in;
+                    b.from = {double(f.x), double(f.y)};
                 }
             }
         } else if (f.bits != b.bits) {
@@ -573,7 +676,8 @@ void MotionSmoother::draw_burst(int kind, double t, int smooth_level, std::vecto
             const double dx = c + 0.5 - cx + (noise(b.start, k, 2) - 0.5) * 0.8;
             const double dy = r + 0.5 - cy + (noise(b.start, k, 3) - 0.5) * 0.8;
             const double spread = st.spread * (0.8 + 0.8 * noise(b.start, k, 4)) * ease;
-            dot(b.x + c + dx * spread, b.y + r + dy * spread + st.fall * s * s, K, out);
+            // Debris land on the ground line rather than fall through it.
+            dot(b.x + c + dx * spread, std::min(kGroundY - 1.0, b.y + r + dy * spread + st.fall * s * s), K, out);
         }
 }
 
@@ -655,8 +759,10 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
         stamp(bits, tr.w, tr.h, tr.at(t), smooth_level, out);
     }
 
-    if (bursts_)
+    if (bursts_) {
         for (int k = 0; k < kBurstKinds; ++k) draw_burst(k, t, smooth_level, out);
+        draw_shield_debris(t, K, out);
+    }
 }
 
 void MotionSmoother::stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out) {

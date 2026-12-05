@@ -412,6 +412,7 @@ void test_motion_rom(const std::string& path) {
     std::vector<uint8_t> out, mid, plain;
     int morph_frames = 0, burst_frames = 0, burst_drawn = 0, shot_morphs = 0;
     int kind_frames[ae::MotionSmoother::kBurstKinds] = {};
+    int debris_frames = 0;
     int frames = 0, invaders_seen = 0, shots_seen = 0, saucer_seen = 0, mismatches = 0;
     double worst_step = 0.0, worst_lag = 0.0, shot_min_dy = 1e9, shot_max_dy = 0.0;
     std::vector<ae::MotionSmoother::Pos> last(ae::MotionSmoother::kSlots);
@@ -425,6 +426,7 @@ void test_motion_rom(const std::string& path) {
         ++frames;
         const double t = double(m.frame_count());
         for (int k = 0; k < ae::MotionSmoother::kBurstKinds; ++k) kind_frames[k] += ms.burst_active(t, k);
+        debris_frames += ms.shield_debris() > 0;
         if (ms.burst_active(t)) {
             ++burst_frames;
             // The explosion animation draws something the game does not.
@@ -503,6 +505,12 @@ void test_motion_rom(const std::string& path) {
     check(kind_frames[0] > 100, "invader explosions are animated");
     check(kind_frames[1] > 100, "the cannon's explosion is animated");
     check(kind_frames[2] > 20, "the saucer's explosion is animated");
+    const int shot_impacts = kind_frames[4] + kind_frames[5] + kind_frames[6];
+    std::printf("  impacts: player shot %d frames, invader shots %d; shield debris in %d frames\n", kind_frames[3],
+                shot_impacts, debris_frames);
+    check(kind_frames[3] > 100, "the player's shot blows up with an animation");
+    check(shot_impacts > 100, "invader shots blow up with an animation");
+    check(debris_frames > 50, "pieces fly off the shields");
     check(shot_morphs > 20, "invader shots show in-between poses");
     std::printf("  invader shots: falling %.2f to %.2f px per frame\n", shot_min_dy, shot_max_dy);
     check(shot_min_dy > 1.0 && shot_max_dy < 1.7, "invader shots fall at a steady speed");
