@@ -10,7 +10,9 @@ Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origin
 Prérequis : CMake 3.20+, un compilateur C++20 (Visual Studio 2022, GCC 11+, Clang 14+) et Git.
 SDL3, SDL3_ttf (avec FreeType) et miniz sont téléchargés automatiquement au premier configure. Les polices du menu sont intégrées à l'exécutable : il n'y a rien d'autre à copier.
 
-Windows (invite de commandes « Developer Command Prompt for VS 2022 ») :
+Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts.
+
+À la main (invite de commandes « Developer Command Prompt for VS 2022 ») :
 
 ```
 cmake -S . -B build

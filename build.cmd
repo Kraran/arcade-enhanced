@@ -1,0 +1,119 @@
+@echo off
+rem Arcade Enhanced : compilation Windows en une commande.
+rem
+rem   .\build.cmd            configure si besoin, compile en Release, lance les tests
+rem   .\build.cmd notests    sans les tests
+rem   .\build.cmd run        lance le jeu apres une compilation reussie
+rem   .\build.cmd package    fabrique aussi le ZIP portable
+rem   .\build.cmd reconfig   relance la configuration CMake (sans rien effacer)
+rem
+rem Les options se combinent : .\build.cmd notests run
+rem Le dossier build\ n'est jamais efface : build\Release\roms et build\Release\save
+rem (ROM, reglages, record) restent intacts.
+
+setlocal EnableExtensions
+cd /d "%~dp0"
+
+set "AE_TESTS=1"
+set "AE_RUN=0"
+set "AE_PACKAGE=0"
+set "AE_RECONFIG=0"
+
+:args
+if "%~1"=="" goto args_done
+if /i "%~1"=="notests"  set "AE_TESTS=0"    & shift & goto args
+if /i "%~1"=="run"      set "AE_RUN=1"      & shift & goto args
+if /i "%~1"=="package"  set "AE_PACKAGE=1"  & shift & goto args
+if /i "%~1"=="reconfig" set "AE_RECONFIG=1" & shift & goto args
+if /i "%~1"=="help"     goto usage
+if /i "%~1"=="-h"       goto usage
+if /i "%~1"=="/?"       goto usage
+echo Option inconnue : %~1
+goto usage
+:args_done
+
+rem --- 1. Trouver CMake (sur le PATH, sinon celui de Visual Studio via vswhere) ---
+set "CMAKE_EXE="
+set "CTEST_EXE="
+for /f "delims=" %%i in ('where cmake 2^>nul') do if not defined CMAKE_EXE set "CMAKE_EXE=%%i"
+for /f "delims=" %%i in ('where ctest 2^>nul') do if not defined CTEST_EXE set "CTEST_EXE=%%i"
+if defined CMAKE_EXE if defined CTEST_EXE goto have_cmake
+
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" goto no_vs
+set "VS_PATH="
+for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_PATH=%%i"
+if not defined VS_PATH goto no_vs
+set "VS_CMAKE_DIR=%VS_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
+if not exist "%VS_CMAKE_DIR%\cmake.exe" goto no_cmake
+set "CMAKE_EXE=%VS_CMAKE_DIR%\cmake.exe"
+set "CTEST_EXE=%VS_CMAKE_DIR%\ctest.exe"
+
+:have_cmake
+echo CMake : %CMAKE_EXE%
+
+rem --- 2. Configurer si le dossier build n'existe pas encore (ou sur demande) ---
+if "%AE_RECONFIG%"=="1" goto configure
+if exist "build\CMakeCache.txt" goto build
+
+:configure
+set "AE_ROM_ARG="
+if exist "build\Release\roms\invaders.zip" set "AE_ROM_ARG=-DAE_ROM=%CD%\build\Release\roms\invaders.zip"
+rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
+set "AE_ARCH_ARG="
+if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
+echo.
+echo === Configuration ===
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG%
+if errorlevel 1 goto failed
+
+rem --- 3. Compiler en Release ---
+:build
+echo.
+echo === Compilation (Release) ===
+"%CMAKE_EXE%" --build build --config Release --parallel
+if errorlevel 1 goto failed
+
+rem --- 4. Tests ---
+if "%AE_TESTS%"=="0" goto after_tests
+echo.
+echo === Tests ===
+"%CTEST_EXE%" --test-dir build -C Release --output-on-failure
+if errorlevel 1 goto failed
+:after_tests
+
+rem --- 5. ZIP portable ---
+if "%AE_PACKAGE%"=="0" goto after_package
+echo.
+echo === ZIP portable ===
+"%CMAKE_EXE%" --build build --config Release --target package
+if errorlevel 1 goto failed
+:after_package
+
+echo.
+echo OK : build\Release\arcade_enhanced.exe
+if "%AE_RUN%"=="1" start "" /d "%CD%\build\Release" "%CD%\build\Release\arcade_enhanced.exe"
+endlocal & exit /b 0
+
+:failed
+echo.
+echo ECHEC (code %errorlevel%). Voir les messages ci-dessus.
+endlocal & exit /b 1
+
+:no_vs
+echo Visual Studio 2022 (ou ses Build Tools) avec le composant C++ est introuvable.
+echo Installe "Desktop development with C++" depuis Visual Studio Installer.
+endlocal & exit /b 1
+
+:no_cmake
+echo CMake introuvable dans "%VS_PATH%".
+echo Ajoute le composant "C++ CMake tools for Windows" dans Visual Studio Installer.
+endlocal & exit /b 1
+
+:usage
+echo Usage : .\build.cmd [notests] [run] [package] [reconfig]
+echo   notests   ne lance pas les tests
+echo   run       lance le jeu apres la compilation
+echo   package   fabrique aussi le ZIP portable
+echo   reconfig  relance la configuration CMake (rien n'est efface)
+endlocal & exit /b 2
