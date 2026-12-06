@@ -307,6 +307,8 @@ struct MenuItem {
     std::function<void(int)> adjust;      // Left / Right
     std::function<bool()> enabled;        // optional: greyed out when false
     std::function<ae::Glyph()> glyph;     // optional: a key or button shown on the right
+    std::function<float()> slider;        // optional: drawn as a slider, position 0..1
+    std::function<void(float)> slide;     // sets the value from a slider position (mouse drag)
     bool is_enabled() const { return !enabled || enabled(); }
 };
 
@@ -319,7 +321,7 @@ struct MenuPage {
     std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Home, Options, Interface, Display, Crt, Artwork, Sound, Controls, Cabinet, Rom, About, Scores, Initials, Count };
+enum class Page { Home, Options, Interface, Display, Crt, Artwork, Sound, Rumble, Controls, Cabinet, Rom, About, Scores, Initials, Count };
 
 struct Confirm {
     std::string question;
@@ -339,6 +341,7 @@ struct Hit {
     SDL_FRect rect;
     int item;          // menu item, or one of the codes below
     float minus_x0 = 0, minus_x1 = 0; // click there to decrease the value
+    float slide_x0 = 0, slide_x1 = 0; // slider bar: press or drag there to set the value
 };
 constexpr int kHitConfirmYes = -10, kHitConfirmNo = -11, kHitOpenMenu = -12;
 constexpr int kHitInitialsSave = -20, kHitInitialsSkip = -21, kHitInitialsLetter = -30; // -30, -31, -32: the letters
@@ -396,6 +399,8 @@ struct App {
     bool pad_dir_latched = false;
     uint64_t pad_dir_repeat_at = 0;
     uint8_t last_port3 = 0;
+    std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
+    float slider_drag_x0 = 0, slider_drag_x1 = 0;
 
     // Menu
     std::array<MenuPage, size_t(Page::Count)> pages;
@@ -721,7 +726,34 @@ struct App {
 
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
+    // Vibration of the gamepad or joystick, scaled by the Vibration setting.
+    enum class Rumble { Shot, Death, GameOver, Test };
+    void rumble(Rumble kind) {
+        float low = 1.0f, high = 1.0f;
+        uint32_t ms = 500;
+        switch (kind) {
+        case Rumble::Shot: low = 0.10f; high = 0.35f; ms = 70; break;     // light and short
+        case Rumble::Death: ms = 500; break;                              // very strong
+        case Rumble::GameOver: ms = 1400; break;                          // very strong, longer
+        case Rumble::Test: ms = 250; break;                               // the strength chosen
+        }
+        const float k = float(std::clamp(settings.rumble, 0, 100)) / 100.0f;
+        auto level = [k](float v) { return uint16_t(std::lround(std::clamp(v * k, 0.0f, 1.0f) * 65535.0f)); };
+        const uint16_t lo = level(low), hi = level(high);
+        if (!test_lines.empty()) SDL_Log("RUMBLE kind=%d low=%u high=%u ms=%u", int(kind), lo, hi, ms);
+        if (lo == 0 && hi == 0) return;
+        if (pad) SDL_RumbleGamepad(pad, lo, hi, ms);
+        if (joy) SDL_RumbleJoystick(joy, lo, hi, ms);
+    }
+    bool can_rumble() const {
+        auto caps = [](SDL_PropertiesID p) {
+            return SDL_GetBooleanProperty(p, SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, false);
+        };
+        return (pad && caps(SDL_GetGamepadProperties(pad))) || (joy && caps(SDL_GetJoystickProperties(joy)));
+    }
+
     void on_game_over() {
+        rumble(Rumble::GameOver);
         pending_entries.clear();
         for (int p = 0; p < game_over.players(); ++p)
             pending_entries.push_back({p, game_over.players(), game_over.score(p)});
@@ -1066,7 +1098,10 @@ struct App {
         for (const auto& e : machine.sound_events()) {
             if (e.port != 3) continue;
             uint8_t rise = uint8_t(e.value & ~last_port3);
-            if ((rise & 0x04) && pad) SDL_RumbleGamepad(pad, 0xC000, 0x9000, 450);
+            if (game_running()) {
+                if (rise & 0x02) rumble(Rumble::Shot);
+                if (rise & 0x04) rumble(Rumble::Death);
+            }
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
@@ -1462,6 +1497,7 @@ struct App {
             sub("Interface", "Interface", Page::Interface),
             sub("Affichage", "Display", Page::Display),
             sub("Son", "Sound", Page::Sound),
+            sub("Vibration", "Vibration", Page::Rumble),
             sub("Contrôles", "Controls", Page::Controls),
             sub("Borne", "Cabinet", Page::Cabinet),
             back_item(),
@@ -1761,10 +1797,44 @@ struct App {
         s.title = T("Son", "Sound");
         s.items = {
             {fixed("Volume"), [this] { return std::to_string(settings.volume) + " %"; }, nullptr,
-             [this](int dir) { settings.volume = std::clamp(settings.volume + 10 * dir, 0, 100); }, nullptr, nullptr},
+             [this](int dir) { settings.volume = std::clamp(settings.volume + 5 * dir, 0, 100); }, nullptr, nullptr,
+             [this] { return float(settings.volume) / 100.0f; },
+             [this](float f) { settings.volume = std::clamp(int(std::lround(f * 20.0f)) * 5, 0, 100); }},
             {fixed(T("Son", "Sound")),
              [this] { return std::string(settings.muted ? T("Coupé", "Muted") : T("Actif", "On")); }, nullptr,
              [this](int) { settings.muted = !settings.muted; }, nullptr, nullptr},
+            back_item(),
+        };
+
+        auto& vib = pages[size_t(Page::Rumble)];
+        vib.title = T("Vibration", "Vibration");
+        vib.note = [this] {
+            if (!pad && !joy) return std::string(T("Aucune manette branchée", "No gamepad plugged in"));
+            if (!can_rumble()) return std::string(T("Cette manette ne vibre pas", "This controller cannot vibrate"));
+            return std::string(pad ? T("Manette : ", "Gamepad: ") + pad_name() : "Joystick : " + joy_name());
+        };
+        vib.body = [this] {
+            return std::string(T("Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la "
+                                 "fin de partie.",
+                                 "Light when firing, very strong when a cannon is lost, very strong and longer at "
+                                 "game over."));
+        };
+        vib.items = {
+            {fixed(T("Intensité", "Strength")),
+             [this] { return settings.rumble == 0 ? std::string(T("Off", "Off")) : std::to_string(settings.rumble) + " %"; },
+             nullptr,
+             [this](int dir) {
+                 settings.rumble = std::clamp(settings.rumble + 5 * dir, 0, 100);
+                 rumble(Rumble::Test);
+             },
+             nullptr, nullptr, [this] { return float(settings.rumble) / 100.0f; },
+             [this](float f) { settings.rumble = std::clamp(int(std::lround(f * 20.0f)) * 5, 0, 100); }},
+            {fixed(T("Essayer", "Try it")), nullptr,
+             [this] {
+                 beep(UiSound::Select);
+                 rumble(Rumble::Death);
+             },
+             nullptr, [this] { return settings.rumble > 0; }, nullptr},
             back_item(),
         };
 
@@ -2522,11 +2592,16 @@ struct App {
             st.hovered = i == hover_item;
             st.enabled = it.is_enabled();
             st.adjustable = bool(it.adjust);
+            if (it.slider) st.slider = it.slider();
             ae::Glyph g = it.glyph ? it.glyph() : ae::Glyph{};
             std::string value = it.value ? it.value() : std::string();
             ui.button(r, it.label(), value, g, st, t);
             Hit hit{r, i};
-            if (it.adjust) { // left third of the value area decreases
+            if (it.slide) {
+                const SDL_FRect tr = ui.slider_track(r);
+                hit.slide_x0 = tr.x;
+                hit.slide_x1 = tr.x + tr.w;
+            } else if (it.adjust) { // left third of the value area decreases
                 hit.minus_x0 = r.x + r.w * 0.55f;
                 hit.minus_x1 = r.x + r.w * 0.72f;
             }
@@ -2699,6 +2774,10 @@ struct App {
         mouse_y = y;
         mouse_moved_at = SDL_GetTicksNS();
         last_input_pad = false;
+        if (slider_drag) {
+            slider_drag_to(x);
+            return;
+        }
         const Hit* h = hit_at(x, y);
         if (!h) return;
         int item = h->item;
@@ -2751,8 +2830,40 @@ struct App {
         if (hit.item >= int(p.items.size())) return;
         p.cursor = hit.item;
         const MenuItem& it = p.items[size_t(hit.item)];
+        if (it.slide) {
+            // Press anywhere from the bar (a knob's width before it) to the
+            // value: the knob jumps there and follows the pointer until release.
+            const float grab = ui.px(24);
+            if (it.is_enabled() && x >= hit.slide_x0 - grab) {
+                slider_drag = hit.item;
+                slider_drag_x0 = hit.slide_x0;
+                slider_drag_x1 = hit.slide_x1;
+                slider_drag_to(x);
+            }
+            return;
+        }
         if (it.adjust && x >= hit.minus_x0 && x < hit.minus_x1) menu_adjust(-1);
         else menu_activate();
+    }
+    void slider_drag_to(float x) {
+        auto& p = current_page();
+        if (!in_menu || confirm || !slider_drag || *slider_drag >= int(p.items.size())) {
+            slider_drag.reset();
+            return;
+        }
+        const MenuItem& it = p.items[size_t(*slider_drag)];
+        if (!it.slide || !it.slider) return;
+        const float w = std::max(1.0f, slider_drag_x1 - slider_drag_x0);
+        const float before = it.slider();
+        it.slide(std::clamp((x - slider_drag_x0) / w, 0.0f, 1.0f));
+        if (it.slider() != before) beep(UiSound::Move);
+    }
+    void mouse_release(int button) {
+        if (button != SDL_BUTTON_LEFT || !slider_drag) return;
+        const bool vibration = in_menu && !stack.empty() && stack.back() == Page::Rumble;
+        slider_drag.reset();
+        beep(UiSound::Toggle);
+        if (vibration) rumble(Rumble::Test); // feel the strength just chosen
     }
 
     void handle_event(SDL_Event ev) {
@@ -2846,6 +2957,9 @@ struct App {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             SDL_ConvertEventToRenderCoordinates(renderer, &ev);
             mouse_click(ev.button.x, ev.button.y, ev.button.button);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            mouse_release(ev.button.button);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             if (initials_active() && ev.wheel.y != 0.0f) initials_step(ev.wheel.y > 0 ? 1 : 2);
@@ -3063,6 +3177,7 @@ struct App {
     //   joy-button N 0|1 | joy-hat up|down|left|right|centered | joy-axis N VALUE
     //   key NAME                       a key press and release (SDL key name)
     //   wheel UP|DOWN | rclick         mouse wheel step / right button
+    //   mouse-down|mouse-move|mouse-up X Y  left button, render coordinates (sliders)
     //   shot FILE | state | quit       PNG of the next picture / log the menu state / stop
     struct TestLine {
         double at = 0;
@@ -3105,6 +3220,10 @@ struct App {
             d.nbuttons = 12;
             d.name = "Virtual arcade stick";
         }
+        d.Rumble = [](void*, Uint16 low, Uint16 high) {
+            SDL_Log("VIRTUAL RUMBLE low=%u high=%u", unsigned(low), unsigned(high));
+            return true;
+        };
         const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
         SDL_Log("test input: %s %u, gamepad=%d", d.name, unsigned(id), int(SDL_IsGamepad(id)));
         return id ? SDL_OpenJoystick(id) : nullptr;
@@ -3147,17 +3266,24 @@ struct App {
                 e.wheel.y = arg(1) == "up" ? 1.0f : -1.0f;
                 SDL_PushEvent(&e);
             } else if (c == "rclick") mouse_click(0, 0, SDL_BUTTON_RIGHT);
+            else if (c == "mouse-down") mouse_click(float(num(1)), float(num(2)), SDL_BUTTON_LEFT);
+            else if (c == "mouse-move") mouse_motion(float(num(1)), float(num(2)));
+            else if (c == "mouse-up") mouse_release(SDL_BUTTON_LEFT);
             else if (c == "shot") test_shot = arg(1);
             else if (c == "quit") running = false;
             else if (c == "state") {
                 const int page = stack.empty() ? -1 : int(stack.back());
                 SDL_Log("STATE t=%.1f menu=%d page=%d cursor=%d confirm=%d paused=%d running=%d initials=%s "
-                        "volume=%d joy.fire=%d capture_joy=%d pad=%d joy=%d last_joy=%d in=%d%d%d",
+                        "volume=%d rumble=%d joy.fire=%d capture_joy=%d pad=%d joy=%d last_joy=%d in=%d%d%d",
                         seconds(), int(in_menu), page, page >= 0 ? pages[size_t(page)].cursor : -1, int(bool(confirm)),
-                        int(paused), int(game_running()), initials ? initials->text().c_str() : "-", settings.volume,
+                        int(paused), int(game_running()), initials ? initials->text().c_str() : "-", settings.volume, settings.rumble,
                         settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
                         int(joy != nullptr), int(last_input_joy), int(machine.inputs.p1_left),
                         int(machine.inputs.p1_right), int(machine.inputs.p1_fire));
+                for (const Hit& h : hits)
+                    if (h.slide_x1 > h.slide_x0)
+                        SDL_Log("SLIDER item=%d x0=%.0f x1=%.0f y=%.0f", h.item, h.slide_x0, h.slide_x1,
+                                h.rect.y + h.rect.h / 2);
             } else SDL_Log("test input: unknown command %s", c.c_str());
         }
     }

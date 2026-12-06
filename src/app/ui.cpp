@@ -455,6 +455,21 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
     float arrow = px(9);
     float cy = r.y + r.h / 2.0f;
     float vw = 0.0f;
+    if (s.slider >= 0.0f) {
+        // Value on the right, a bar with a knob between the label and the value.
+        text(Font::Body, right, ty, label(value), vc, Align::Right);
+        const SDL_FRect tr = slider_track(r);
+        const float k = std::clamp(s.slider, 0.0f, 1.0f);
+        const float bar = std::max(2.0f, px(6));
+        Color empty = s.focused ? th.focus_text.alpha(0.25f) : th.field_dim;
+        Color full = s.enabled ? (s.focused ? th.focus_text : th.accent) : th.muted.alpha(0.6f);
+        fill({tr.x, cy - bar / 2, tr.w, bar}, empty);
+        fill({tr.x, cy - bar / 2, tr.w * k, bar}, full);
+        const float knob = px(s.focused ? 12.0f : 10.0f);
+        if (s.focused) circle(tr.x + tr.w * k, cy, knob + px(3), th.focus_glow);
+        circle(tr.x + tr.w * k, cy, knob, full);
+        return;
+    }
     if (g.kind != Glyph::None) {
         float gh = r.h * 0.62f;
         vw = glyph_width(gh, g);
@@ -469,6 +484,14 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
         float xl = right - arrow * 2.4f - vw - arrow * 2.0f;
         triangle({xl + arrow, cy - arrow}, {xl + arrow, cy + arrow}, {xl, cy}, vc);
     }
+}
+
+SDL_FRect Ui::slider_track(const SDL_FRect& r) {
+    const float sk = theme_->skew * r.h;
+    const float right = r.x + r.w - px(22) - sk * 0.5f;
+    const float x1 = right - measure(Font::Body, label("100 %")).x - px(26);
+    const float x0 = std::min(x1 - px(60), r.x + r.w * 0.40f);
+    return {x0, r.y, x1 - x0, r.h};
 }
 
 // ---------------------------------------------------------------- glyphs

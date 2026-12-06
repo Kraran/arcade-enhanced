@@ -74,6 +74,7 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("stats")) show_stats = std::clamp(std::atoi(v->c_str()), 0, 2);
     if (auto v = get("volume")) volume = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("muted")) muted = to_bool(*v);
+    if (auto v = get("rumble")) rumble = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
     if (auto v = get("bonus_at_1000")) bonus_at_1000 = to_bool(*v);
     if (auto v = get("theme")) {
@@ -145,6 +146,7 @@ bool Settings::save(const std::string& path) const {
     f << "stats=" << show_stats << "\n";
     f << "volume=" << volume << "\n";
     f << "muted=" << muted << "\n";
+    f << "rumble=" << rumble << "\n";
     f << "lives=" << lives << "\n";
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
     static const char* kThemes[] = {"orbital", "arcade", "phosphor"};
