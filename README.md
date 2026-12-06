@@ -46,11 +46,11 @@ La fenêtre s'ouvre en 16:9. Le jeu est affiché à gauche dans un cadre, à la 
 - le logo, le score, le record, les vies et le nombre de joueurs (lus dans la mémoire du jeu) ;
 - en jeu, les commandes avec les touches ou les boutons de la manette, selon le dernier périphérique utilisé ; en démonstration, les commandes et les meilleurs scores en alternance ;
 - quand le menu est ouvert, les pages du menu, le jeu restant visible et figé derrière un voile ;
-- en bas, une barre d'aide avec les glyphes clavier ou manette (Xbox, PlayStation ou Nintendo).
+- en bas, une barre d'aide avec les glyphes clavier, manette (Xbox, PlayStation ou Nintendo) ou joystick (numéros de boutons).
 
 Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
-Échap au clavier, Start maintenu ou le bouton Guide à la manette, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Guide + Start propose de quitter.
+Échap au clavier, Start maintenu ou le bouton Guide à la manette, le bouton Retour ou Pause / Menu maintenu au joystick, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Guide + Start propose de quitter. Fermer le menu reprend toujours la partie, même mise en pause avec P.
 
 | Page | Contenu |
 | --- | --- |
@@ -59,11 +59,11 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | Options > Affichage | Profil (Original, Enhanced ou Manuel), plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume, son actif ou coupé |
-| Options > Contrôles | Une touche et un bouton de manette par action, réassignables, valeurs par défaut |
+| Options > Contrôles | Une touche et un bouton de manette par action, et un bouton de joystick par rôle quand un joystick est branché, réassignables, valeurs par défaut |
 | Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer les meilleurs scores |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
-Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit pour revenir. Recommencer, Quitter pendant une partie et Effacer les meilleurs scores demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
+Navigation : flèches, croix ou stick (maintenir répète), Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir ; au joystick, le manche ou le chapeau, le bouton de tir pour valider et le bouton Retour pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit ou bouton « précédent » de la souris pour revenir. Recommencer, Quitter pendant une partie et Effacer les meilleurs scores demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
 
 Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran et « INSERT COIN » dans la démo sont masqués, et la table « 1 PLAYER 1 COIN » n'est plus affichée.
 
@@ -75,6 +75,7 @@ En fin de partie, un score qui entre dans le tableau ouvre la saisie de trois le
 
 - **Clavier** : tape les lettres directement, ou choisis la lettre avec haut / bas et la place avec gauche / droite. Retour arrière revient d'une lettre, Entrée enregistre, Échap passe la saisie. Les touches de jeu marchent aussi (tir = lettre suivante).
 - **Manette** : haut / bas à la croix ou au stick change la lettre, gauche / droite la place (maintenir répète). A passe à la lettre suivante et enregistre sur la dernière, B revient à la précédente et, sur la première, passe la saisie. Start enregistre.
+- **Joystick** : le manche ou le chapeau comme la croix, le bouton de tir passe à la lettre suivante, le bouton Retour revient en arrière, le bouton Pause / Menu enregistre.
 - **Souris** : clic sur une case pour la choisir, molette pour changer la lettre, boutons Enregistrer et Passer.
 
 Le tableau s'affiche ensuite avec le nouveau score en surbrillance. À égalité, les scores déjà inscrits gardent leur place. En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
@@ -83,13 +84,16 @@ Le tableau s'affiche ensuite avec le nouveau score en surbrillance. À égalité
 
 Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 
-| Action | Clavier | Manette |
-| --- | --- | --- |
-| Partie 1 joueur | 1 | Start |
-| Partie 2 joueurs | 2 | Y (bouton du haut) |
-| Gauche / droite | Flèches | Croix (le stick gauche marche toujours) |
-| Tir | Espace | A (bouton du bas) |
-| Menu | Échap | Start maintenu, Guide |
+| Action | Clavier | Manette | Joystick |
+| --- | --- | --- | --- |
+| Partie 1 joueur | 1 | Start | bouton 10 |
+| Partie 2 joueurs | 2 | Y (bouton du haut) | bouton 9 |
+| Gauche / droite | Flèches | Croix (le stick gauche marche toujours) | manche ou chapeau |
+| Tir | Espace | A (bouton du bas) | bouton 1 |
+| Pause | P | Start (appui court) | bouton 10 (appui court) |
+| Menu | Échap | Start maintenu, Guide | bouton 2, ou bouton 10 maintenu |
+
+Le joystick, c'est un contrôleur que SDL ne reconnaît pas comme une manette : stick arcade, joystick de vol, vieille manette USB. Ses boutons n'ont que des numéros (comptés à partir de 1, comme dans le panneau « Contrôleurs de jeu » de Windows), d'où les rôles réassignables dans Contrôles : Tir / Valider, 1 joueur, 2 joueurs, Retour / Menu, Pause / Menu. Les numéros par défaut sont ceux des manettes USB génériques.
 
 Raccourcis en jeu :
 
@@ -183,7 +187,9 @@ ae_headless invaders.zip --frames 2000 --play --shot 700:partie.ppm
 
 Ne publie pas ces captures : elles montrent les graphismes d'origine.
 
-Pour des captures du menu avec les glyphes de manette sans manette branchée : variable d'environnement `AE_PREVIEW_PAD=xbox`, `ps`, `ps5` ou `nintendo`.
+Pour des captures du menu avec les glyphes de manette sans manette branchée : variable d'environnement `AE_PREVIEW_PAD=xbox`, `ps`, `ps5`, `nintendo` ou `joy`.
+
+Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INPUT=fichier` joue des lignes « secondes commande » (manette et joystick virtuels de SDL, touches, molette, captures, état du menu dans le journal). La liste des commandes est en tête de `run_test_input()` dans `src/app/main.cpp`.
 
 ## Arborescence
 
