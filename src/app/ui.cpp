@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "assets.h"
+#include "settings.h"
 
 #include <cmath>
 #include <vector>
@@ -516,18 +517,45 @@ std::string Ui::key_name(SDL_Scancode sc) const {
     return (n && *n) ? n : "?";
 }
 
+PadFamily pad_family_of(SDL_GamepadType type) {
+    switch (type) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4: return PadFamily::PlayStation;
+    case SDL_GAMEPAD_TYPE_PS5: return PadFamily::PlayStation5;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+    case SDL_GAMEPAD_TYPE_GAMECUBE: return PadFamily::Nintendo;
+    default: return PadFamily::Xbox;
+    }
+}
+
 std::string Ui::button_name(SDL_GamepadButton b) const {
     const bool ps = pad_family == PadFamily::PlayStation || pad_family == PadFamily::PlayStation5;
+    const bool ps5 = pad_family == PadFamily::PlayStation5;
     const bool nin = pad_family == PadFamily::Nintendo;
+    const bool left_jc = pad_type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT;
+    const bool pair = pad_type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+    if (b == kPadLeftTrigger) return ps ? "L2" : nin ? "ZL" : "LT";
+    if (b == kPadRightTrigger) return ps ? "R2" : nin ? "ZR" : "RT";
     switch (b) {
-    case SDL_GAMEPAD_BUTTON_START: return ps ? "Options" : nin ? "+" : "Menu";
-    case SDL_GAMEPAD_BUTTON_BACK:
-        return pad_family == PadFamily::PlayStation5 ? "Create" : ps ? "Share" : nin ? "−" : (french ? "Vue" : "View");
-    case SDL_GAMEPAD_BUTTON_GUIDE: return ps ? "PS" : nin ? "Home" : "Xbox";
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return ps ? "L1" : nin ? "L" : "LB";
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return ps ? "R1" : nin ? "R" : "RB";
+    case SDL_GAMEPAD_BUTTON_START: return ps ? "Options" : nin ? (left_jc ? "−" : "+") : "Menu";
+    case SDL_GAMEPAD_BUTTON_BACK: return ps5 ? "Create" : ps ? "Share" : nin ? "−" : (french ? "Vue" : "View");
+    case SDL_GAMEPAD_BUTTON_GUIDE: return ps ? "PS" : nin ? (left_jc ? "Capture" : "Home") : "Xbox";
+    // A single Joy-Con held sideways: its rail buttons are the shoulders.
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return single_joycon() ? "SL" : ps ? "L1" : nin ? "L" : "LB";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return single_joycon() ? "SR" : ps ? "R1" : nin ? "R" : "RB";
     case SDL_GAMEPAD_BUTTON_LEFT_STICK: return ps ? "L3" : "LS";
     case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return ps ? "R3" : "RS";
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD: return french ? "Pavé" : "Touch pad";
+    case SDL_GAMEPAD_BUTTON_MISC1:
+        return ps5 ? (french ? "Micro" : "Mic") : nin ? "Capture" : (french ? "Partage" : "Share");
+    // Joy-Con rails (pair or single), back paddles elsewhere.
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return nin ? (pair ? "SR d" : "SR") : "P1";
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return nin ? (pair ? "SL g" : "SL") : "P3";
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: return nin ? (pair ? "SL d" : "SL") : "P2";
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: return nin ? (pair ? "SR g" : "SR") : "P4";
     default: break;
     }
     const char* n = SDL_GetGamepadStringForButton(b);
@@ -550,42 +578,50 @@ bool is_dpad(SDL_GamepadButton b) {
            b == SDL_GAMEPAD_BUTTON_DPAD_LEFT || b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
 }
 
+bool is_shoulder(SDL_GamepadButton b) {
+    return b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || is_pad_trigger(b);
+}
+
 } // namespace
 
+// How a gamepad button is drawn, from its kind and the pad family.
+enum class ButtonShape { Face, Dpad, Round, Shoulder, Trigger, Pill };
+
+static ButtonShape shape_of(SDL_GamepadButton b, PadFamily fam) {
+    if (is_face(b)) return ButtonShape::Face;
+    if (is_dpad(b)) return ButtonShape::Dpad;
+    if (is_pad_trigger(b)) return ButtonShape::Trigger;
+    if (is_shoulder(b)) return ButtonShape::Shoulder;
+    const bool ps = fam == PadFamily::PlayStation || fam == PadFamily::PlayStation5;
+    // Small round buttons with a drawn symbol: Nintendo + − Home, Xbox Menu and View.
+    if ((b == SDL_GAMEPAD_BUTTON_START || b == SDL_GAMEPAD_BUTTON_BACK) && !ps) return ButtonShape::Round;
+    if (b == SDL_GAMEPAD_BUTTON_GUIDE && fam == PadFamily::Nintendo) return ButtonShape::Round;
+    return ButtonShape::Pill;
+}
+
 float Ui::glyph_width(float h, const Glyph& g) {
+    auto text_w = [&](const std::string& s) {
+        int w = 0, hh = 0;
+        if (TTF_Text* t = cached(Font::Count, s)) TTF_GetTextSize(t, &w, &hh);
+        return float(w);
+    };
     switch (g.kind) {
-    case Glyph::Key: {
+    case Glyph::Key:
         if (is_arrow(g.key)) return h;
-        float tw = 0;
-        if (TTF_Text* t = cached(Font::Count, key_name(g.key))) {
-            int w = 0, hh = 0;
-            TTF_GetTextSize(t, &w, &hh);
-            tw = float(w);
+        return std::max(h, text_w(key_name(g.key)) + h * 0.55f);
+    case Glyph::Button:
+        switch (shape_of(g.button, pad_family)) {
+        case ButtonShape::Face:
+        case ButtonShape::Dpad:
+        case ButtonShape::Round: return h;
+        case ButtonShape::Shoulder:
+        case ButtonShape::Trigger: return std::max(h * 1.5f, text_w(button_name(g.button)) + h * 0.8f);
+        default: return std::max(h * 1.4f, text_w(button_name(g.button)) + h * 0.8f);
         }
-        return std::max(h, tw + h * 0.55f);
-    }
-    case Glyph::Button: {
-        if (is_face(g.button) || is_dpad(g.button)) return h;
-        float tw = 0;
-        if (TTF_Text* t = cached(Font::Count, button_name(g.button))) {
-            int w = 0, hh = 0;
-            TTF_GetTextSize(t, &w, &hh);
-            tw = float(w);
-        }
-        return std::max(h * 1.4f, tw + h * 0.8f);
-    }
     case Glyph::DpadHorizontal:
     case Glyph::DpadVertical:
     case Glyph::Stick: return h;
-    case Glyph::JoyButton: {
-        float tw = 0;
-        if (TTF_Text* t = cached(Font::Count, std::to_string(g.joy_button + 1))) {
-            int w = 0, hh = 0;
-            TTF_GetTextSize(t, &w, &hh);
-            tw = float(w);
-        }
-        return std::max(h, tw + h * 0.6f);
-    }
+    case Glyph::JoyButton: return std::max(h, text_w(std::to_string(g.joy_button + 1)) + h * 0.6f);
     default: return 0.0f;
     }
 }
@@ -601,6 +637,27 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
             TTF_SetTextColor(t, c.r, c.g, c.b, c.a);
             TTF_DrawRendererText(t, std::round(centre_x - float(tw) / 2.0f), std::round(cy - float(th) / 2.0f));
         }
+    };
+    // A thick segment, as a quad.
+    auto stroke = [&](SDL_FPoint p0, SDL_FPoint p1, float t, Color col) {
+        float dx = p1.x - p0.x, dy = p1.y - p0.y, len = std::sqrt(dx * dx + dy * dy);
+        if (len <= 0.0f) return;
+        float nx = -dy / len * t / 2, ny = dx / len * t / 2;
+        SDL_FPoint q[4] = {{p0.x + nx, p0.y + ny}, {p1.x + nx, p1.y + ny}, {p1.x - nx, p1.y - ny}, {p0.x - nx, p0.y - ny}};
+        polygon(q, 4, col);
+    };
+    auto pill = [&](float px0, float py0, float pw, float ph, Color col) {
+        float rad = std::min(pw, ph) / 2;
+        circle(px0 + rad, py0 + ph / 2, rad, col);
+        circle(px0 + pw - rad, py0 + ph / 2, rad, col);
+        fill({px0 + rad, py0, pw - 2 * rad, ph}, col);
+    };
+    // Rectangle with rounded top corners (bumpers) or a rounded top (triggers).
+    auto top_rounded = [&](float px0, float py0, float pw, float ph, float rad, Color col) {
+        circle(px0 + rad, py0 + rad, rad, col);
+        circle(px0 + pw - rad, py0 + rad, rad, col);
+        fill({px0 + rad, py0, pw - 2 * rad, rad}, col);
+        fill({px0, py0 + rad, pw, ph - rad}, col);
     };
     auto dpad = [&](int lit) { // lit: 0 horizontal, 1 vertical, or a button
         Color base = Color{70, 78, 92, 255}.alpha(k), on = Color{235, 240, 248, 255}.alpha(k);
@@ -622,6 +679,8 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
         else if (lit == SDL_GAMEPAD_BUTTON_DPAD_UP) arm(2);
         else arm(3);
     };
+    const Color white = Color{245, 245, 245, 255}.alpha(k);
+    const Color body = Color{48, 54, 68, 255}.alpha(k);
 
     switch (g.kind) {
     case Glyph::Key: {
@@ -643,27 +702,33 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
         break;
     }
     case Glyph::Button: {
-        if (is_dpad(g.button)) {
-            dpad(int(g.button));
-            break;
-        }
-        if (is_face(g.button)) {
-            SDL_GamepadType type = pad_family == PadFamily::Nintendo ? SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
-                                   : pad_family == PadFamily::PlayStation5 ? SDL_GAMEPAD_TYPE_PS5
-                                   : pad_family == PadFamily::PlayStation  ? SDL_GAMEPAD_TYPE_PS4
-                                                                           : SDL_GAMEPAD_TYPE_XBOXONE;
-            SDL_GamepadButtonLabel lab = SDL_GetGamepadButtonLabelForType(type, g.button);
-            float cx = x + w / 2, rad = h / 2;
-            Color white = Color{245, 245, 245, 255}.alpha(k);
+        const float cx = x + w / 2, rad = h / 2;
+        switch (shape_of(g.button, pad_family)) {
+        case ButtonShape::Dpad: dpad(int(g.button)); break;
+        case ButtonShape::Face: {
+            if (single_joycon()) {
+                // A Joy-Con held sideways: its four buttons have no fixed letter
+                // for each place, so the place itself is drawn, lit.
+                const float d = h * 0.3f, r = h * 0.17f;
+                const SDL_FPoint at[4] = {{cx, cy + d}, {cx + d, cy}, {cx - d, cy}, {cx, cy - d}}; // S E W N
+                for (int i = 0; i < 4; ++i) {
+                    const bool on = int(g.button) == i;
+                    circle(at[i].x, at[i].y, r, on ? white : Color{78, 86, 100, 255}.alpha(k));
+                }
+                break;
+            }
+            SDL_GamepadButtonLabel lab = SDL_GetGamepadButtonLabelForType(pad_type, g.button);
             switch (lab) {
             case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
             case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
             case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
             case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: {
-                Color col = lab == SDL_GAMEPAD_BUTTON_LABEL_CROSS    ? hx("#82aef0")
-                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CIRCLE ? hx("#ee7a72")
-                            : lab == SDL_GAMEPAD_BUTTON_LABEL_SQUARE ? hx("#df90d0")
-                                                                     : hx("#4fcfa6");
+                // DualShock 4: coloured symbols. DualSense: light grey, as printed on it.
+                Color col = pad_family == PadFamily::PlayStation5          ? hx("#d9dde4")
+                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CROSS    ? hx("#82aef0")
+                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CIRCLE   ? hx("#ee7a72")
+                            : lab == SDL_GAMEPAD_BUTTON_LABEL_SQUARE   ? hx("#df90d0")
+                                                                       : hx("#4fcfa6");
                 col = col.alpha(k);
                 circle(cx, cy, rad, Color{30, 34, 44, 255}.alpha(k));
                 float a = rad * 0.45f, t = std::max(1.5f, rad * 0.16f);
@@ -673,25 +738,11 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
                     outline({cx - a * 0.85f, cy - a * 0.85f, a * 1.7f, a * 1.7f}, col, t);
                 } else if (lab == SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE) {
                     SDL_FPoint p[3] = {{cx, cy - a}, {cx + a * 0.95f, cy + a * 0.7f}, {cx - a * 0.95f, cy + a * 0.7f}};
-                    for (int i = 0; i < 3; ++i) {
-                        SDL_FPoint p0 = p[i], p1 = p[(i + 1) % 3];
-                        float dx = p1.x - p0.x, dy = p1.y - p0.y, len = std::sqrt(dx * dx + dy * dy);
-                        float nx = -dy / len * t / 2, ny = dx / len * t / 2;
-                        SDL_FPoint q[4] = {{p0.x + nx, p0.y + ny}, {p1.x + nx, p1.y + ny}, {p1.x - nx, p1.y - ny},
-                                           {p0.x - nx, p0.y - ny}};
-                        polygon(q, 4, col);
-                    }
+                    for (int i = 0; i < 3; ++i) stroke(p[i], p[(i + 1) % 3], t, col);
                 } else { // cross: two thick diagonals
-                    auto stroke = [&](SDL_FPoint p0, SDL_FPoint p1) {
-                        float dx = p1.x - p0.x, dy = p1.y - p0.y, len = std::sqrt(dx * dx + dy * dy);
-                        float nx = -dy / len * t / 2, ny = dx / len * t / 2;
-                        SDL_FPoint q[4] = {{p0.x + nx, p0.y + ny}, {p1.x + nx, p1.y + ny}, {p1.x - nx, p1.y - ny},
-                                           {p0.x - nx, p0.y - ny}};
-                        polygon(q, 4, col);
-                    };
                     float c = a * 0.8f;
-                    stroke({cx - c, cy - c}, {cx + c, cy + c});
-                    stroke({cx + c, cy - c}, {cx - c, cy + c});
+                    stroke({cx - c, cy - c}, {cx + c, cy + c}, t, col);
+                    stroke({cx + c, cy - c}, {cx - c, cy + c}, t, col);
                 }
                 break;
             }
@@ -701,23 +752,63 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
                                      : lab == SDL_GAMEPAD_BUTTON_LABEL_X ? "X"
                                                                          : "Y";
                 Color col;
-                if (pad_family == PadFamily::Nintendo) col = Color{60, 64, 74, 255};
+                if (pad_type == SDL_GAMEPAD_TYPE_GAMECUBE)
+                    col = letter[0] == 'A' ? hx("#2fb38a") : letter[0] == 'B' ? hx("#d8443c") : Color{150, 156, 168, 255};
+                else if (pad_family == PadFamily::Nintendo) col = Color{60, 64, 74, 255};
                 else col = letter[0] == 'A' ? hx("#5ec84b") : letter[0] == 'B' ? hx("#e5443b")
                          : letter[0] == 'X' ? hx("#3d8eef") : hx("#f0c02c");
                 circle(cx, cy, rad, col.alpha(k));
+                if (pad_family == PadFamily::Nintendo) ring(cx, cy, rad * 0.9f, std::max(1.0f, h * 0.04f), Color{120, 126, 140, 255}.alpha(k));
                 sym_text(letter, cx, white);
                 break;
             }
             }
             break;
         }
-        // Pill with the button's name.
-        Color body = Color{48, 54, 68, 255}.alpha(k);
-        float rad = h / 2;
-        circle(x + rad, cy, rad, body);
-        circle(x + w - rad, cy, rad, body);
-        fill({x + rad, y, w - 2 * rad, h}, body);
-        sym_text(button_name(g.button), x + w / 2, Color{240, 240, 240, 255}.alpha(k));
+        case ButtonShape::Round: {
+            circle(cx, cy, rad, body);
+            const float t = std::max(1.5f, h * 0.09f), a = h * 0.22f;
+            if (pad_family == PadFamily::Nintendo && g.button == SDL_GAMEPAD_BUTTON_GUIDE) {
+                // Home: a small house.
+                SDL_FPoint roof[3] = {{cx, cy - a * 1.05f}, {cx + a * 1.05f, cy - a * 0.05f}, {cx - a * 1.05f, cy - a * 0.05f}};
+                polygon(roof, 3, white);
+                fill({cx - a * 0.7f, cy - a * 0.1f, a * 1.4f, a * 1.0f}, white);
+                fill({cx - a * 0.2f, cy + a * 0.35f, a * 0.4f, a * 0.55f}, body);
+            } else if (pad_family == PadFamily::Nintendo) {
+                // + and −, drawn so they keep their size in every font.
+                stroke({cx - a, cy}, {cx + a, cy}, t, white);
+                if (button_name(g.button) == "+") stroke({cx, cy - a}, {cx, cy + a}, t, white);
+            } else if (g.button == SDL_GAMEPAD_BUTTON_START) {
+                // Menu: three lines.
+                for (int i = -1; i <= 1; ++i) stroke({cx - a, cy + i * a * 0.75f}, {cx + a, cy + i * a * 0.75f}, t * 0.8f, white);
+            } else {
+                // View: two overlapping windows.
+                const float s = a * 1.15f, lt = std::max(1.0f, t * 0.6f);
+                outline({cx - a * 0.9f, cy - a * 0.75f, s, s * 0.8f}, white, lt);
+                fill({cx - a * 0.25f, cy - a * 0.15f, s, s * 0.8f}, body);
+                outline({cx - a * 0.25f, cy - a * 0.15f, s, s * 0.8f}, white, lt);
+            }
+            break;
+        }
+        case ButtonShape::Shoulder:
+            top_rounded(x, y + h * 0.12f, w, h * 0.76f, h * 0.3f, body);
+            sym_text(button_name(g.button), cx, white);
+            break;
+        case ButtonShape::Trigger:
+            top_rounded(x, y, w, h, h * 0.45f, body);
+            fill({x, y + h - std::max(1.0f, h * 0.08f), w, std::max(1.0f, h * 0.08f)}, Color{110, 118, 134, 255}.alpha(k));
+            sym_text(button_name(g.button), cx, white);
+            break;
+        default:
+            if (g.button == SDL_GAMEPAD_BUTTON_TOUCHPAD) {
+                fill({x, y + h * 0.1f, w, h * 0.8f}, body);
+                outline({x, y + h * 0.1f, w, h * 0.8f}, Color{110, 118, 134, 255}.alpha(k), std::max(1.0f, h * 0.05f));
+            } else {
+                pill(x, y, w, h, body);
+            }
+            sym_text(button_name(g.button), cx, Color{240, 240, 240, 255}.alpha(k));
+            break;
+        }
         break;
     }
     case Glyph::DpadHorizontal: dpad(0); break;

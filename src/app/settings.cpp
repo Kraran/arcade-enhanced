@@ -16,6 +16,19 @@ bool to_bool(const std::string& v) { return v == "1" || v == "true" || v == "yes
 
 } // namespace
 
+const char* pad_button_string(SDL_GamepadButton b) {
+    if (b == kPadLeftTrigger) return "lefttrigger";
+    if (b == kPadRightTrigger) return "righttrigger";
+    const char* n = SDL_GetGamepadStringForButton(b);
+    return n ? n : "";
+}
+
+SDL_GamepadButton pad_button_from_string(const std::string& s) {
+    if (s == "lefttrigger") return kPadLeftTrigger;
+    if (s == "righttrigger") return kPadRightTrigger;
+    return SDL_GetGamepadButtonFromString(s.c_str());
+}
+
 void Settings::reset_controls() {
     keys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE,
             SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2};
@@ -75,6 +88,8 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("volume")) volume = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("muted")) muted = to_bool(*v);
     if (auto v = get("rumble")) rumble = std::clamp(std::atoi(v->c_str()), 0, 100);
+    if (auto v = get("nintendo_confirm_a")) nintendo_confirm_a = to_bool(*v);
+    if (auto v = get("pad_light")) pad_light = to_bool(*v);
     if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
     if (auto v = get("bonus_at_1000")) bonus_at_1000 = to_bool(*v);
     if (auto v = get("theme")) {
@@ -122,7 +137,7 @@ bool Settings::load(const std::string& path) {
             if (sc != SDL_SCANCODE_UNKNOWN) keys[size_t(i)] = sc;
         }
         if (auto v = get((std::string("pad.") + kActionKey[i]).c_str())) {
-            SDL_GamepadButton b = SDL_GetGamepadButtonFromString(v->c_str());
+            SDL_GamepadButton b = pad_button_from_string(*v);
             if (b != SDL_GAMEPAD_BUTTON_INVALID) buttons[size_t(i)] = b;
         }
     }
@@ -147,6 +162,8 @@ bool Settings::save(const std::string& path) const {
     f << "volume=" << volume << "\n";
     f << "muted=" << muted << "\n";
     f << "rumble=" << rumble << "\n";
+    f << "nintendo_confirm_a=" << nintendo_confirm_a << "\n";
+    f << "pad_light=" << pad_light << "\n";
     f << "lives=" << lives << "\n";
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
     static const char* kThemes[] = {"orbital", "arcade", "phosphor"};
@@ -178,8 +195,7 @@ bool Settings::save(const std::string& path) const {
     f << "last_initials=" << last_initials << "\n";
     for (int i = 0; i < kActionCount; ++i) {
         f << "key." << kActionKey[i] << "=" << SDL_GetScancodeName(keys[size_t(i)]) << "\n";
-        const char* b = SDL_GetGamepadStringForButton(buttons[size_t(i)]);
-        f << "pad." << kActionKey[i] << "=" << (b ? b : "") << "\n";
+        f << "pad." << kActionKey[i] << "=" << pad_button_string(buttons[size_t(i)]) << "\n";
     }
     for (int i = 0; i < kJoyRoleCount; ++i) f << "joy." << kJoyRoleKey[i] << "=" << joy_buttons[size_t(i)] << "\n";
     return bool(f);
