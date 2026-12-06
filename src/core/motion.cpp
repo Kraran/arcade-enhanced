@@ -342,7 +342,11 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
     const uint8_t page = m.peek(kPlayerDataMsb);
     const int aliens = std::max(1, int(m.peek(kNumAliens)));
     const bool rack = page == 0x21 || page == 0x22;
-    const int ref_x = int(m.peek(kRefAlienXr)) - kXrOffset, ref_y = m.peek(kRefAlienYr);
+    // The reference invader is the bottom-left one, even when it is dead: once
+    // the left columns (or the bottom rows) are shot down, the rack can go so
+    // far that its place falls off the screen and wraps round, the game's
+    // coordinates being bytes. Each invader's place wraps the same way.
+    const int ref_xr = m.peek(kRefAlienXr), ref_yr = m.peek(kRefAlienYr);
     for (int i = 0; i < kInvaders; ++i) {
         Found f;
         if (rack && m.peek(uint16_t(page << 8 | i)) != 0) {
@@ -351,7 +355,8 @@ void MotionSmoother::update(const Machine& m, const uint8_t* image) {
             const int* nx;
             const int* ny;
             near(i, nx, ny);
-            f = search(m, image, {a, uint16_t(a + 48)}, 16, ref_x + col * 16, ref_y + row * 16,
+            const int x = ((ref_xr + col * 16) & 0xFF) - kXrOffset, yr = (ref_yr + row * 16) & 0xFF;
+            f = search(m, image, {a, uint16_t(a + 48)}, 16, x, yr,
                        {0, -2, 2, -1, 1, -3, 3}, {0, 8, -8}, nx, ny);
         }
         track(i, f, frame, aliens, 1, 64);

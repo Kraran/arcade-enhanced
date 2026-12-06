@@ -713,6 +713,60 @@ void test_motion_few_invaders(const std::string& path) {
     check(worst_jump < 1.2, "the invaders change speed gradually");
 }
 
+
+// Only the right-hand column left: the rack travels so far left that the
+// place of the bottom-left invader (dead, but the reference of the game's
+// coordinates) falls off the screen and wraps round. The invaders left must
+// still be found and glide, and the march must still sound where they are.
+void test_motion_rack_wraps(const std::string& path) {
+    std::printf("smooth motion, rack beyond the left edge (%s)\n", path.c_str());
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    ae::Machine m;
+    m.load_rom(r.program);
+    ae::MotionSmoother ms;
+    std::array<uint8_t, size_t(ae::MotionSmoother::kW) * ae::MotionSmoother::kH> img{};
+    int wrapped = 0, alive = 0, seen = 0, panned = 0, pan_ok = 0;
+    for (uint64_t f = 1; f <= 9000; ++f) {
+        ae::Inputs in{};
+        if (f >= 200 && f < 205) in.coin = true;
+        if (f >= 300 && f < 305) in.start1 = true;
+        m.inputs = in; // the cannon stays still at the left and never fires
+        if (m.peek(0x20EF) != 0 && m.peek(0x21FF) < 2) m.poke(0x21FF, 2);
+        m.run_frame();
+        if (f >= 300 && f <= 420) { // keep the right-hand column only
+            for (int i = 0; i < ae::MotionSmoother::kInvaders; ++i)
+                if (i % 11 != 10) m.poke(uint16_t(0x2100 + i), 0);
+            if (f > 330) m.poke(0x2082, 5);
+        }
+        m.render_mono(img);
+        ms.update(m, img.data());
+        if (f < 700 || m.peek(0x2067) != 0x21 || m.peek(0x200A) < 0xC0) continue;
+        ++wrapped; // the reference invader's place is off the screen, wrapped round
+        double sum = 0.0;
+        int n = 0;
+        for (int i = 10; i < ae::MotionSmoother::kInvaders; i += 11) {
+            if (!m.peek(uint16_t(0x2100 + i))) continue;
+            ++alive;
+            if (!ms.seen(i)) continue;
+            ++seen;
+            sum += ms.true_pos(i).x + 8.0;
+            ++n;
+        }
+        const ae::SoundPositions p = ae::read_sound_positions(m);
+        if (n > 0 && p.fleet_count > 0) {
+            ++panned;
+            const float want = ae::stereo_position(float(sum / n) + 32.0f);
+            pan_ok += std::fabs(p.fleet - want) < 0.05f ? 1 : 0;
+        }
+    }
+    std::printf("  %d frames with the rack wrapped, invaders found %d / %d, march panned at them %d / %d\n", wrapped, seen,
+                alive, pan_ok, panned);
+    check(wrapped > 300, "the rack goes beyond the left edge");
+    check(alive > 0 && seen * 100 >= alive * 97, "the invaders are still found");
+    check(panned > 0 && pan_ok * 100 >= panned * 97, "the march sounds where the invaders are");
+}
+
 } // namespace
 
 // ------------------------------------------------------------ best scores
@@ -889,6 +943,7 @@ int main(int argc, char** argv) {
         test_launcher_rom(argv[1]);
         test_motion_rom(argv[1]);
         test_motion_few_invaders(argv[1]);
+        test_motion_rack_wraps(argv[1]);
         test_game_over_rom(argv[1]);
         test_stereo_rom(argv[1]);
     }

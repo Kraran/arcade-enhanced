@@ -38,7 +38,9 @@ SoundPositions read_sound_positions(const Machine& m) {
     p.saucer = stereo_position(float(m.peek(kSaucerXr)) + 0.5f * float(saucer_w));
 
     // The rack: 55 bytes, 1 for an invader alive, 11 per row; columns are 16
-    // pixels apart from the reference invader.
+    // pixels apart from the reference invader, wrapping round like the game's
+    // byte coordinates (the bottom-left invader's place, dead or alive, can go
+    // off the screen once the left columns are shot down).
     const uint8_t page = m.peek(kPlayerDataMsb);
     if (page == 0x21 || page == 0x22) {
         const int ref = m.peek(kRefAlienXr);
@@ -46,7 +48,7 @@ SoundPositions read_sound_positions(const Machine& m) {
         int n = 0;
         for (int i = 0; i < 55; ++i)
             if (m.peek(uint16_t(page << 8 | i)) != 0) {
-                sum += ref + (i % 11) * 16 + 8;
+                sum += ((ref + (i % 11) * 16) & 0xFF) + 8;
                 ++n;
             }
         if (n > 0) {
