@@ -202,6 +202,10 @@ Pour des captures du menu avec les glyphes de manette sans manette branchée : v
 
 Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INPUT=fichier` joue des lignes « secondes commande » (manette et joystick virtuels de SDL, modèles PS4, PS5, Switch Pro, Joy-Con, Xbox, touches, molette, captures, état du menu dans le journal). La liste des commandes est en tête de `run_test_input()` dans `src/app/main.cpp`.
 
+## Ajouter un thème
+
+Un thème est une simple fiche de données dans `src/app/theme.cpp` : couleurs, polices et tailles, formes (inclinaison et coins coupés des boutons, coins du panneau et des cadres, épaisseur des bordures, halo du bouton actif, ombre) et décor (fond animé, emblème de l'en-tête, marque du bouton actif). Le menu ne lit que cette fiche, il n'y a donc rien d'autre à modifier, sauf pour un nouveau style de décor (`Backdrop`, `Emblem`, `FocusMark` dans `src/app/theme.h`, une fonction de dessin chacun dans `src/app/ui.cpp`). Le thème est enregistré par son identifiant (`theme=orbital` dans `save/settings.ini`) : ne renomme jamais l'identifiant d'un thème existant.
+
 ## Arborescence
 
 ```

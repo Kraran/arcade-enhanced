@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include "theme.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -93,11 +95,7 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("pad_light")) pad_light = to_bool(*v);
     if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
     if (auto v = get("bonus_at_1000")) bonus_at_1000 = to_bool(*v);
-    if (auto v = get("theme")) {
-        if (*v == "arcade") theme = 1;
-        else if (*v == "phosphor") theme = 2;
-        else theme = 0;
-    }
+    if (auto v = get("theme")) theme = theme_index(*v);
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
     if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
     if (auto v = get("language")) english = *v == "en";
@@ -168,8 +166,7 @@ bool Settings::save(const std::string& path) const {
     f << "pad_light=" << pad_light << "\n";
     f << "lives=" << lives << "\n";
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
-    static const char* kThemes[] = {"orbital", "arcade", "phosphor"};
-    f << "theme=" << kThemes[std::clamp(theme, 0, 2)] << "\n";
+    f << "theme=" << ae::theme(theme).id << "\n";
     f << "menu_left=" << menu_left << "\n";
     f << "menu_autohide=" << menu_autohide << "\n";
     f << "language=" << (english ? "en" : "fr") << "\n";

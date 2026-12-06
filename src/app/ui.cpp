@@ -12,21 +12,6 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 
-Color hx(const char* s) {
-    auto nib = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return 0;
-    };
-    if (*s == '#') ++s;
-    size_t n = SDL_strlen(s);
-    auto byte = [&](size_t i) { return uint8_t(nib(s[i]) * 16 + nib(s[i + 1])); };
-    Color c{byte(0), byte(2), byte(4), 255};
-    if (n >= 8) c.a = byte(6);
-    return c;
-}
-
 const char* font_file(FontFile f) {
     switch (f) {
     case FontFile::Orbitron: return "Orbitron-ExtraBold";
@@ -87,49 +72,9 @@ std::string upper_utf8(const std::string& s) {
     return out;
 }
 
-std::vector<Theme> make_themes() {
-    std::vector<Theme> t(kThemeCount);
-    // Orbital: cyan on night blue, straight buttons.
-    t[0] = Theme{"orbital", "Orbital",
-                 hx("#0f2a44"), hx("#0a1626"), hx("#03070d"), hx("#3ff0d214"), hx("#7fc8ff26"),
-                 hx("#06101ce8"), hx("#2a5a7a"),
-                 hx("#14304a"), hx("#0a1a2c"), hx("#2a5a7a"), hx("#d8f2ff"), hx("#3ff0d2"),
-                 hx("#6ffbe2"), hx("#1fbfa6"), hx("#e6fffb"), hx("#03221c"), hx("#3ff0d255"),
-                 hx("#e6f4ff"), hx("#1aa58f"), hx("#e6f4ff"), hx("#7d93a8"), hx("#3ff0d2"), hx("#ff6a5f"),
-                 hx("#7be368"), hx("#3ff0d2"), hx("#03070d8c"),
-                 0.0f, 0.0f, FontFile::Orbitron, FontFile::Rajdhani, FontFile::Rajdhani,
-                 50, 30, 33, 26, 46, true};
-    // Arcade: yellow and red on violet, slanted buttons.
-    t[1] = Theme{"arcade", "Arcade",
-                 hx("#4a1257"), hx("#2a0b3a"), hx("#0b0418"), hx("#ff782826"), hx("#ffb43c30"),
-                 hx("#1e082ceb"), hx("#7a2a8a"),
-                 hx("#3a1050"), hx("#22072f"), hx("#7a2a8a"), hx("#f2d7ff"), hx("#c25ad6"),
-                 hx("#fff36a"), hx("#ff9d14"), hx("#d81e2c"), hx("#120614"), hx("#ffc8264d"),
-                 hx("#ffd21f"), hx("#d81e2c"), hx("#fff4d6"), hx("#b79ac7"), hx("#ffd21f"), hx("#ff5a1f"),
-                 hx("#7be368"), hx("#d81e2c"), hx("#0b04188c"),
-                 0.21f, 4.0f, FontFile::Bebas, FontFile::Teko, FontFile::PressStart,
-                 84, 44, 40, 31, 30, true};
-    // Phosphore: green monochrome, high contrast.
-    t[2] = Theme{"phosphor", "Phosphore",
-                 hx("#06200b"), hx("#031207"), hx("#010601"), hx("#5dff7a10"), hx("#5dff7a26"),
-                 hx("#020a03f0"), hx("#2b7a38"),
-                 hx("#03140a"), hx("#020a03"), hx("#2b7a38"), hx("#9dffb0"), hx("#5dff7a"),
-                 hx("#7dff95"), hx("#3ddc5c"), hx("#c8ffd2"), hx("#001a05"), hx("#5dff7a55"),
-                 hx("#5dff7a"), hx("#1d6b2a"), hx("#c8ffd2"), hx("#5fae6c"), hx("#5dff7a"), hx("#ffd24a"),
-                 hx("#5dff7a"), hx("#2b7a38"), hx("#0106018c"),
-                 0.0f, 0.0f, FontFile::PressStart, FontFile::PressStart, FontFile::PressStart,
-                 38, 22, 20, 16, 30, false};
-    return t;
-}
-
 SDL_Vertex vtx(float x, float y, SDL_FColor c) { return SDL_Vertex{{x, y}, c, {0, 0}}; }
 
 } // namespace
-
-const Theme& theme(int index) {
-    static const std::vector<Theme> themes = make_themes();
-    return themes[size_t(std::clamp(index, 0, kThemeCount - 1))];
-}
 
 // ---------------------------------------------------------------- setup
 
@@ -162,7 +107,7 @@ void Ui::configure(int theme_index, float scale) {
     clear_cache();
     for (auto*& f : fonts_) if (f) { TTF_CloseFont(f); f = nullptr; }
     for (auto*& f : symbol_) if (f) { TTF_CloseFont(f); f = nullptr; }
-    const Theme& t = *theme_;
+    const ThemeType& t = theme_->type;
     fonts_[size_t(Font::Title)] = open_font(t.title_font, t.title_px * scale);
     fonts_[size_t(Font::Heading)] = open_font(t.title_font, t.heading_px * scale);
     fonts_[size_t(Font::Body)] = open_font(t.body_font, t.body_px * scale);
@@ -236,7 +181,7 @@ float Ui::paragraph(Font f, float x, float y, float width, const std::string& s,
     return float(h);
 }
 
-std::string Ui::label(const std::string& s) const { return theme_->upper ? upper_utf8(s) : s; }
+std::string Ui::label(const std::string& s) const { return theme_->type.upper ? upper_utf8(s) : s; }
 
 // ---------------------------------------------------------------- shapes
 
@@ -253,42 +198,103 @@ void Ui::outline(const SDL_FRect& r, Color c, float t) {
     fill({r.x + r.w - t, r.y + t, t, r.h - 2 * t}, c);
 }
 
-void Ui::gradient(const SDL_FRect& r, Color top, Color bottom, float skew) {
-    float s = skew * r.h;
-    SDL_FColor a = top.f(), b = bottom.f();
-    SDL_Vertex v[4] = {vtx(r.x + s, r.y, a), vtx(r.x + r.w, r.y, a), vtx(r.x + r.w - s, r.y + r.h, b),
-                       vtx(r.x, r.y + r.h, b)};
-    int idx[6] = {0, 1, 2, 0, 2, 3};
-    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-    SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
-}
+void Ui::gradient(const SDL_FRect& r, Color top, Color bottom, float skew) { shape_fill(r, top, bottom, skew, 0.0f); }
 
-void Ui::slanted_outline(const SDL_FRect& r, Color c, float t, float skew) {
-    if (skew == 0.0f) {
-        outline(r, c, t);
-        return;
+void Ui::slanted_outline(const SDL_FRect& r, Color c, float t, float skew) { shape_outline(r, c, t, skew, 0.0f); }
+
+namespace {
+
+// Corners of a box slanted by skew (top edge shifted right by skew * h,
+// bottom edge left) with each corner cut by cut pixels, clockwise on screen
+// from the top-left. Convex. Returns the number of points (4 or 8).
+int shape_points(const SDL_FRect& r, float skew, float cut, SDL_FPoint out[8]) {
+    const float s = skew * r.h;
+    const SDL_FPoint p[4] = {{r.x + s, r.y}, {r.x + r.w, r.y}, {r.x + r.w - s, r.y + r.h}, {r.x, r.y + r.h}};
+    cut = std::min(cut, std::min(r.w, r.h) * 0.5f);
+    if (cut <= 0.0f) {
+        for (int i = 0; i < 4; ++i) out[i] = p[i];
+        return 4;
     }
-    float s = skew * r.h;
-    SDL_FPoint o[4] = {{r.x + s, r.y}, {r.x + r.w, r.y}, {r.x + r.w - s, r.y + r.h}, {r.x, r.y + r.h}};
-    // Inner corners, moved inwards by t along each edge's normal (approximately).
-    float k = t * std::sqrt(1.0f + skew * skew);
-    SDL_FPoint in[4] = {{o[0].x + k, o[0].y + t}, {o[1].x - k, o[1].y + t}, {o[2].x - k, o[2].y - t},
-                        {o[3].x + k, o[3].y - t}};
-    SDL_FColor col = c.f();
-    SDL_Vertex v[8];
-    for (int i = 0; i < 4; ++i) {
-        v[i] = vtx(o[i].x, o[i].y, col);
-        v[4 + i] = vtx(in[i].x, in[i].y, col);
-    }
-    int idx[24];
     int n = 0;
     for (int i = 0; i < 4; ++i) {
-        int j = (i + 1) % 4;
-        int q[6] = {i, j, 4 + j, i, 4 + j, 4 + i};
-        for (int e : q) idx[n++] = e;
+        const SDL_FPoint a = p[(i + 3) % 4], b = p[i], c = p[(i + 1) % 4];
+        auto toward = [&](SDL_FPoint q) {
+            const float dx = q.x - b.x, dy = q.y - b.y, len = std::sqrt(dx * dx + dy * dy);
+            return len > 0.0f ? SDL_FPoint{b.x + dx / len * cut, b.y + dy / len * cut} : b;
+        };
+        out[n++] = toward(a);
+        out[n++] = toward(c);
+    }
+    return n;
+}
+
+} // namespace
+
+void Ui::shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut) {
+    SDL_FPoint p[8];
+    const int n = shape_points(r, skew, cut, p);
+    const SDL_FColor a = top.f(), b = bottom.f();
+    SDL_Vertex v[8];
+    for (int i = 0; i < n; ++i) {
+        const float k = r.h > 0.0f ? std::clamp((p[i].y - r.y) / r.h, 0.0f, 1.0f) : 0.0f;
+        v[i] = vtx(p[i].x, p[i].y,
+                   SDL_FColor{a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k,
+                              a.a + (b.a - a.a) * k});
+    }
+    int idx[18];
+    int m = 0;
+    for (int i = 1; i + 1 < n; ++i) {
+        idx[m++] = 0;
+        idx[m++] = i;
+        idx[m++] = i + 1;
     }
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-    SDL_RenderGeometry(r_, nullptr, v, 8, idx, 24);
+    SDL_RenderGeometry(r_, nullptr, v, n, idx, m);
+}
+
+void Ui::shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut) {
+    if (skew == 0.0f && cut <= 0.0f) {
+        outline(r, c, t); // pixel-exact edges for plain rectangles
+        return;
+    }
+    SDL_FPoint o[8];
+    const int n = shape_points(r, skew, cut, o);
+    // Inner ring: each corner moved inwards so that every edge is t thick
+    // (mitred). Points run clockwise on screen, so the inward normal of an
+    // edge (dx, dy) is (-dy, dx).
+    SDL_FPoint in[8];
+    for (int i = 0; i < n; ++i) {
+        const SDL_FPoint a = o[(i + n - 1) % n], b = o[i], c2 = o[(i + 1) % n];
+        auto normal = [](SDL_FPoint p0, SDL_FPoint p1) {
+            const float dx = p1.x - p0.x, dy = p1.y - p0.y, len = std::sqrt(dx * dx + dy * dy);
+            return len > 0.0f ? SDL_FPoint{-dy / len, dx / len} : SDL_FPoint{0, 0};
+        };
+        const SDL_FPoint n1 = normal(a, b), n2 = normal(b, c2);
+        const float d = std::max(0.2f, 1.0f + n1.x * n2.x + n1.y * n2.y);
+        in[i] = {b.x + (n1.x + n2.x) * t / d, b.y + (n1.y + n2.y) * t / d};
+    }
+    const SDL_FColor col = c.f();
+    SDL_Vertex v[16];
+    for (int i = 0; i < n; ++i) {
+        v[i] = vtx(o[i].x, o[i].y, col);
+        v[n + i] = vtx(in[i].x, in[i].y, col);
+    }
+    int idx[48];
+    int m = 0;
+    for (int i = 0; i < n; ++i) {
+        const int j = (i + 1) % n;
+        const int q[6] = {i, j, n + j, i, n + j, n + i};
+        for (int e : q) idx[m++] = e;
+    }
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, nullptr, v, 2 * n, idx, m);
+}
+
+void Ui::box(const SDL_FRect& r, Color fill_c, Color border, float t) {
+    const float cut = px(theme_->shape.panel_corner);
+    if (cut <= 0.0f) fill(r, fill_c);
+    else shape_fill(r, fill_c, fill_c, 0.0f, cut);
+    if (t > 0.0f) shape_outline(r, border, t, 0.0f, cut);
 }
 
 void Ui::circle(float cx, float cy, float radius, Color c) {
@@ -343,9 +349,17 @@ void Ui::polygon(const SDL_FPoint* pts, int n, Color c) {
 
 // ---------------------------------------------------------------- widgets
 
-// Animated background: radial glow, slowly turning rays and a scrolling
-// line screen. Entirely procedural.
+// Animated background, in the theme's style. Entirely procedural.
 void Ui::backdrop(float w, float h, double t, float flash) {
+    switch (theme_->decor.backdrop) {
+    case Backdrop::Radial: backdrop_radial(w, h, t); break;
+    }
+    const Color a = theme_->accent;
+    if (flash > 0.0f) fill({0, 0, w, h}, Color{a.r, a.g, a.b, uint8_t(90.0f * std::min(1.0f, flash))});
+}
+
+// Radial glow, slowly turning rays and a scrolling line screen.
+void Ui::backdrop_radial(float w, float h, double t) {
     const Theme& th = *theme_;
     const float cx = w * 0.5f, cy = h * 0.45f;
     const float R = std::sqrt(w * w + h * h) * 0.6f;
@@ -373,7 +387,7 @@ void Ui::backdrop(float w, float h, double t, float flash) {
     SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 
     // Rays.
-    const int rays = 14;
+    const int rays = th.decor.rays;
     float rot = float(std::fmod(t * 0.05, 2.0 * kPi));
     SDL_FColor rc = th.rays.f();
     SDL_FColor rc0 = rc;
@@ -387,26 +401,50 @@ void Ui::backdrop(float w, float h, double t, float flash) {
     }
 
     // Scrolling line screen.
-    float step = std::max(4.0f, px(7.0f));
-    float off = float(std::fmod(t * px(18.0f), double(step)));
-    Color hl = th.halftone.alpha(0.45f);
-    for (float y = off - step; y < h; y += step) fill({0, y, w, std::max(1.0f, px(1.5f))}, hl);
+    if (th.decor.line_step > 0.0f) {
+        float step = std::max(4.0f, px(th.decor.line_step));
+        float off = float(std::fmod(t * px(th.decor.line_speed), double(step)));
+        Color hl = th.halftone.alpha(0.45f);
+        for (float y = off - step; y < h; y += step) fill({0, y, w, std::max(1.0f, px(1.5f))}, hl);
+    }
 
-    if (flash > 0.0f) fill({0, 0, w, h}, Color{th.accent.r, th.accent.g, th.accent.b, uint8_t(90.0f * std::min(1.0f, flash))});
 }
 
 void Ui::panel_box(const SDL_FRect& r) {
     const Theme& th = *theme_;
-    fill(r, th.panel);
-    outline(r, th.panel_border, std::max(1.0f, px(2.0f)));
+    box(r, th.panel, th.panel_border, std::max(1.0f, px(th.shape.border)));
 }
 
-// Original emblem: two nested diamonds, then the name in two lines.
+void Ui::field_box(const SDL_FRect& r) {
+    const Theme& th = *theme_;
+    box(r, th.field_dim, th.panel_border, std::max(1.0f, px(th.shape.box_border)));
+}
+
+void Ui::dialog_box(const SDL_FRect& r) {
+    const Theme& th = *theme_;
+    box(r, th.panel.with_alpha(250), th.accent, std::max(1.0f, px(th.shape.border)));
+}
+
+// The theme's emblem, then the name in two lines.
 void Ui::logo(float x, float y, float w, double t) {
     const Theme& th = *theme_;
     float lh = line_height(Font::Title);
     float size = lh * 0.95f;
-    float cx = x + size * 0.5f, cy = y + lh * 0.55f;
+    switch (th.decor.emblem) {
+    case Emblem::Diamonds: emblem_diamonds(x + size * 0.5f, y + lh * 0.55f, size, t); break;
+    }
+
+    float tx = x + size + px(18);
+    float off = px(th.shape.shadow_offset);
+    text_shadowed(Font::Title, tx, y, label("Arcade"), th.title, th.title_shadow, std::max(off, px(3)));
+    const std::string sub = th.type.subtitle;
+    text(Font::Heading, tx + px(2), y + lh * 1.04f, sub, th.accent);
+    (void)w;
+}
+
+// Three nested diamonds, the outer one pulsing (original design).
+void Ui::emblem_diamonds(float cx, float cy, float size, double t) {
+    const Theme& th = *theme_;
     float pulse = 0.85f + 0.15f * float(std::sin(t * 2.0));
     SDL_FPoint outer[4] = {{cx, cy - size / 2}, {cx + size / 2, cy}, {cx, cy + size / 2}, {cx - size / 2, cy}};
     polygon(outer, 4, th.accent.alpha(pulse));
@@ -416,33 +454,31 @@ void Ui::logo(float x, float y, float w, double t) {
     float s3 = size * 0.16f;
     SDL_FPoint in[4] = {{cx, cy - s3}, {cx + s3, cy}, {cx, cy + s3}, {cx - s3, cy}};
     polygon(in, 4, th.title);
-
-    float tx = x + size + px(18);
-    float off = px(th.shadow_offset);
-    text_shadowed(Font::Title, tx, y, label("Arcade"), th.title, th.title_shadow, std::max(off, px(3)));
-    std::string sub = th.upper ? "E N H A N C E D" : "enhanced";
-    text(Font::Heading, tx + px(2), y + lh * 1.04f, sub, th.accent);
-    (void)w;
 }
 
 void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& value, const Glyph& g,
                 ButtonState s, double t) {
     const Theme& th = *theme_;
-    const float skew = th.skew;
+    const ThemeShape& sh = th.shape;
+    const float skew = sh.skew;
     const float sk = skew * r.h;
-    if (th.shadow_offset > 0.0f) {
-        float o = px(th.shadow_offset);
-        gradient({r.x + o, r.y + o, r.w, r.h}, Color{0, 0, 0, 150}, Color{0, 0, 0, 150}, skew);
+    const float cut = px(sh.button_corner);
+    const float border = std::max(1.0f, px(sh.border));
+    if (sh.shadow_offset > 0.0f) {
+        float o = px(sh.shadow_offset);
+        shape_fill({r.x + o, r.y + o, r.w, r.h}, Color{0, 0, 0, 150}, Color{0, 0, 0, 150}, skew, cut);
     }
     if (s.focused) {
-        float glow = px(5.0f) * (0.8f + 0.2f * float(std::sin(t * 4.0)));
-        slanted_outline({r.x - glow, r.y - glow, r.w + 2 * glow, r.h + 2 * glow}, th.focus_glow, glow, skew);
-        gradient(r, th.focus_top, th.focus_bottom, skew);
-        slanted_outline(r, th.focus_border, std::max(1.0f, px(2.0f)), skew);
+        if (th.decor.focus == FocusMark::Glow && sh.glow > 0.0f) {
+            float glow = px(sh.glow) * (0.8f + 0.2f * float(std::sin(t * 4.0)));
+            SDL_FRect halo{r.x - glow, r.y - glow, r.w + 2 * glow, r.h + 2 * glow};
+            shape_outline(halo, th.focus_glow, glow, skew, cut > 0.0f ? cut + glow * 0.41f : 0.0f);
+        }
+        shape_fill(r, th.focus_top, th.focus_bottom, skew, cut);
+        shape_outline(r, th.focus_border, border, skew, cut);
     } else {
-        gradient(r, th.button_top, th.button_bottom, skew);
-        slanted_outline(r, s.hovered && s.enabled ? th.hover_border : th.button_border, std::max(1.0f, px(2.0f)),
-                        skew);
+        shape_fill(r, th.button_top, th.button_bottom, skew, cut);
+        shape_outline(r, s.hovered && s.enabled ? th.hover_border : th.button_border, border, skew, cut);
     }
     Color tc = s.focused ? th.focus_text : th.button_text;
     if (!s.enabled) tc = th.muted.alpha(0.6f);
@@ -488,7 +524,7 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
 }
 
 SDL_FRect Ui::slider_track(const SDL_FRect& r) {
-    const float sk = theme_->skew * r.h;
+    const float sk = theme_->shape.skew * r.h;
     const float right = r.x + r.w - px(22) - sk * 0.5f;
     const float x1 = right - measure(Font::Body, label("100 %")).x - px(26);
     const float x0 = std::min(x1 - px(60), r.x + r.w * 0.40f);
@@ -724,11 +760,11 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
             case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
             case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: {
                 // DualShock 4: coloured symbols. DualSense: light grey, as printed on it.
-                Color col = pad_family == PadFamily::PlayStation5          ? hx("#d9dde4")
-                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CROSS    ? hx("#82aef0")
-                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CIRCLE   ? hx("#ee7a72")
-                            : lab == SDL_GAMEPAD_BUTTON_LABEL_SQUARE   ? hx("#df90d0")
-                                                                       : hx("#4fcfa6");
+                Color col = pad_family == PadFamily::PlayStation5          ? hex("#d9dde4")
+                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CROSS    ? hex("#82aef0")
+                            : lab == SDL_GAMEPAD_BUTTON_LABEL_CIRCLE   ? hex("#ee7a72")
+                            : lab == SDL_GAMEPAD_BUTTON_LABEL_SQUARE   ? hex("#df90d0")
+                                                                       : hex("#4fcfa6");
                 col = col.alpha(k);
                 circle(cx, cy, rad, Color{30, 34, 44, 255}.alpha(k));
                 float a = rad * 0.45f, t = std::max(1.5f, rad * 0.16f);
@@ -753,10 +789,10 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
                                                                          : "Y";
                 Color col;
                 if (pad_type == SDL_GAMEPAD_TYPE_GAMECUBE)
-                    col = letter[0] == 'A' ? hx("#2fb38a") : letter[0] == 'B' ? hx("#d8443c") : Color{150, 156, 168, 255};
+                    col = letter[0] == 'A' ? hex("#2fb38a") : letter[0] == 'B' ? hex("#d8443c") : Color{150, 156, 168, 255};
                 else if (pad_family == PadFamily::Nintendo) col = Color{60, 64, 74, 255};
-                else col = letter[0] == 'A' ? hx("#5ec84b") : letter[0] == 'B' ? hx("#e5443b")
-                         : letter[0] == 'X' ? hx("#3d8eef") : hx("#f0c02c");
+                else col = letter[0] == 'A' ? hex("#5ec84b") : letter[0] == 'B' ? hex("#e5443b")
+                         : letter[0] == 'X' ? hex("#3d8eef") : hex("#f0c02c");
                 circle(cx, cy, rad, col.alpha(k));
                 if (pad_family == PadFamily::Nintendo) ring(cx, cy, rad * 0.9f, std::max(1.0f, h * 0.04f), Color{120, 126, 140, 255}.alpha(k));
                 sym_text(letter, cx, white);

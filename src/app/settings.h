@@ -46,7 +46,7 @@ struct Settings {
     bool pad_light = true;       // PlayStation light bar in the theme colour, red flash when the cannon is hit
     int lives = 3;               // 3..6
     bool bonus_at_1000 = false;  // false: extra life at 1500
-    int theme = 0;               // 0 Orbital, 1 Arcade, 2 Phosphore
+    int theme = 0;               // index in the theme list (theme.h), saved by id
     bool menu_left = false;      // side panel on the left of the game
     bool menu_autohide = false;  // side panel slides away while a game is played
     bool english = false;        // interface language

@@ -1,9 +1,12 @@
-// Menu look: themes, fonts and drawing primitives for the side panel.
+// Menu look: fonts and drawing primitives for the side panel, styled by
+// the current theme (theme.h).
 // Fonts are SIL OFL 1.1 (assets/fonts), embedded in the executable.
 #pragma once
 
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
+
+#include "theme.h"
 
 #include <algorithm>
 #include <array>
@@ -11,32 +14,6 @@
 #include <unordered_map>
 
 namespace ae {
-
-struct Color {
-    uint8_t r = 0, g = 0, b = 0, a = 255;
-    SDL_FColor f() const { return {r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f}; }
-    Color alpha(float k) const { return {r, g, b, uint8_t(std::min(255.0f, a * k))}; }
-};
-
-enum class FontFile { Orbitron, Rajdhani, Bebas, Teko, PressStart, Count };
-
-struct Theme {
-    const char* id;
-    const char* name;
-    Color backdrop_center, backdrop_mid, backdrop_edge, rays, halftone;
-    Color panel, panel_border;
-    Color button_top, button_bottom, button_border, button_text, hover_border;
-    Color focus_top, focus_bottom, focus_border, focus_text, focus_glow;
-    Color title, title_shadow, text, muted, accent, danger, success, bar_line, field_dim;
-    float skew;          // button slant, as a fraction of the height
-    float shadow_offset; // title and button drop shadow, in 1080p pixels
-    FontFile title_font, body_font, score_font;
-    float title_px, heading_px, body_px, small_px, score_px; // sizes at 1080p
-    bool upper;          // labels in capitals
-};
-
-constexpr int kThemeCount = 3;
-const Theme& theme(int index);
 
 enum class Font { Title, Heading, Body, Small, Score, Count };
 enum class Align { Left, Center, Right };
@@ -99,10 +76,20 @@ public:
     void ring(float cx, float cy, float radius, float t, Color c);
     void triangle(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Color col);
     void polygon(const SDL_FPoint* pts, int n, Color c); // convex
+    // A box slanted by skew (a fraction of its height) with its corners cut
+    // by cut pixels: filled with a vertical gradient, or outlined inside.
+    void shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut);
+    void shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut);
+    // A themed box (the theme's panel corners): fill, then a border of t
+    // pixels (none when t is 0).
+    void box(const SDL_FRect& r, Color fill, Color border, float t);
 
     // Composite widgets.
     void backdrop(float w, float h, double t, float flash);
     void panel_box(const SDL_FRect& r);
+    // A small themed box (scores, initials) and a dialog or toast frame.
+    void field_box(const SDL_FRect& r);
+    void dialog_box(const SDL_FRect& r);
     void logo(float x, float y, float w, double t);
     struct ButtonState {
         bool focused = false, hovered = false, enabled = true, adjustable = false;
@@ -119,6 +106,10 @@ public:
     std::string button_name(SDL_GamepadButton b) const;
 
 private:
+    // One function per decor style (theme.h); backdrop() and logo() pick one.
+    void backdrop_radial(float w, float h, double t);
+    void emblem_diamonds(float cx, float cy, float size, double t);
+
     TTF_Text* cached(Font f, const std::string& s, int wrap = 0);
     void clear_cache();
 
