@@ -8,6 +8,7 @@
 // played by a script and checked for determinism, score, credits, high score
 // restore and save state round trips.
 
+#include "core/launcher.h"
 #include "core/layout.h"
 #include "core/machine.h"
 #include "core/motion.h"
@@ -399,6 +400,57 @@ void test_rom(const std::string& path) {
     check(g.peek(0x21FF) == h.peek(0x21FF) + 2, "the lives switch adds ships");
 }
 
+// No credits for the player: the launcher inserts the coins and presses
+// start until a 1 or 2 player game runs, from the boot or the attract mode.
+void test_launcher_rom(const std::string& path) {
+    std::printf("launcher\n");
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    for (int players = 1; players <= 2; ++players) {
+        for (int at : {0, 1000}) {
+            ae::Machine m;
+            m.load_rom(r.program);
+            m.dips.coin_info = false;
+            ae::Launcher l;
+            int started = -1;
+            bool failed = false;
+            for (int f = 0; f < at + 2 * ae::Launcher::kTimeout && started < 0 && !failed; ++f) {
+                if (f == at) l.request(players);
+                ae::Inputs in;
+                ae::Launcher::Result res = l.drive(m, in);
+                if (res == ae::Launcher::Result::Started) started = f;
+                failed = res == ae::Launcher::Result::Failed;
+                m.inputs = in;
+                m.run_frame();
+            }
+            char what[96];
+            std::snprintf(what, sizeof what, "%d player game started from frame %d within a second", players, at);
+            check(started >= 0 && started - at < 60, what);
+            check(ae::Launcher::credits(m) == 0, "no credit is left over");
+            check((m.peek(0x20CE) != 0) == (players == 2), "the game has the asked number of players");
+            check(!l.busy(), "the launcher lets go once the game runs");
+            if (players == 2 && at == 1000) std::printf("  2 players from the attract mode: %d frames\n", started - at);
+        }
+    }
+    // The credit counter is blanked, the reserve ships next to it are kept.
+    ae::Machine m;
+    m.load_rom(r.program);
+    run(m, 0, 600);
+    std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> px{};
+    m.render_mono(px);
+    auto lit = [&](int x0, int x1) {
+        int n = 0;
+        for (int y = 240; y < 249; ++y)
+            for (int x = x0; x < x1; ++x) n += px[size_t(y * ae::Machine::kScreenWidth + x)] != 0;
+        return n;
+    };
+    check(lit(136, 208) > 0 && lit(0, 64) > 0, "the game prints the credits and the reserve ships");
+    int ships = lit(0, 64);
+    ae::Launcher::hide_credit_counter(px.data());
+    check(lit(136, 208) == 0, "the credit counter is hidden");
+    check(lit(0, 64) == ships, "the reserve ships stay");
+}
+
 // The scripted game, watched by the motion smoother.
 void test_motion_rom(const std::string& path) {
     std::printf("smooth motion (%s)\n", path.c_str());
@@ -594,6 +646,7 @@ int main(int argc, char** argv) {
     test_motion_synthetic();
     if (argc > 1) {
         test_rom(argv[1]);
+        test_launcher_rom(argv[1]);
         test_motion_rom(argv[1]);
         test_motion_few_invaders(argv[1]);
     }

@@ -12,6 +12,7 @@
 // It can also be given on the command line, dropped on the window or picked
 // from the menu; it is then copied into "roms" for the next launches.
 
+#include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
 #include "../core/persistence.h"
@@ -366,6 +367,9 @@ struct App {
     bool rom_verified = false;
     std::string rom_source;
     bool game_started = false;
+    ae::Launcher launcher;          // starts 1 or 2 player games without coins
+    int last_players = 1;           // for "Restart"
+    bool start1_was_held = false, start2_was_held = false;
     bool in_menu = false;
     bool paused = false;
     int saved_high_score = 0;
@@ -635,10 +639,30 @@ struct App {
         last_port3 = 0;
         game_started = true;
         paused = false;
+        launcher.cancel();
         close_menu();
     }
 
+    // There are no credits: picking 1 or 2 players starts the game at once.
+    // The machine is reset unless it is already in its attract mode, then
+    // the launcher inserts the coins and presses start for the player.
+    void launch(int players) {
+        last_players = players;
+        if (!game_started || game_running()) start_game();
+        launcher.request(players);
+        paused = false;
+        close_menu();
+    }
+    void launch_from_menu(int players) {
+        beep(UiSound::Select);
+        if (game_running())
+            ask(T("Abandonner la partie en cours ?", "Abandon the current game?"), [this, players] { launch(players); });
+        else
+            launch(players);
+    }
+
     void apply_settings_to_machine() {
+        machine.dips.coin_info = false; // no "1 player 1 coin" table: coins are not the player's business
         machine.dips.lives = settings.lives;
         machine.dips.bonus_at_1000 = settings.bonus_at_1000;
         audio.synth.volume = float(settings.volume) / 100.0f;
@@ -681,7 +705,7 @@ struct App {
     }
     // The RAM holds the reserve ships; the ship in play counts as one more.
     int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF) + 1; }
-    int credits() const { return bcd(machine.peek(0x20EB)); }
+    int player_count() const { return machine.peek(0x20CE) ? 2 : 1; }
 
     // ------------------------------------------------------------ pacing
 
@@ -703,9 +727,17 @@ struct App {
         const bool* k = SDL_GetKeyboardState(nullptr);
         auto held = [&](ae::Action a) { return key_down(a, k) || button_down(a); };
         ae::Inputs in;
-        in.coin = held(ae::Action::Coin);
-        in.start1 = held(ae::Action::Start1);
-        in.start2 = held(ae::Action::Start2);
+        // The start keys pick the number of players, from the attract mode;
+        // coins and the real start buttons are handled by the launcher.
+        const bool s1 = held(ae::Action::Start1), s2 = held(ae::Action::Start2);
+        if (!in_menu && game_started && !game_running() && !launcher.busy()) {
+            if (s1 && !start1_was_held) launch(1);
+            else if (s2 && !start2_was_held) launch(2);
+        }
+        start1_was_held = s1;
+        start2_was_held = s2;
+        if (launcher.drive(machine, in) == ae::Launcher::Result::Failed)
+            notify(T("La partie n'a pas pu démarrer", "The game could not be started"));
         bool left = held(ae::Action::Left);
         bool right = held(ae::Action::Right);
         bool fire = held(ae::Action::Fire);
@@ -730,6 +762,7 @@ struct App {
         machine.run_frame();
         perf.emulate += SDL_GetTicksNS() - t_emu;
         machine.render_mono(mono);
+        ae::Launcher::hide_credit_counter(mono.data());
         motion.update(machine, mono.data());
         audio.push(machine, pacer.emu_rate);
         for (const auto& e : machine.sound_events()) {
@@ -793,6 +826,7 @@ struct App {
     void upload_frame() {
         const uint64_t t_img = SDL_GetTicksNS();
         machine.render_mono(mono);
+        ae::Launcher::hide_credit_counter(mono.data());
         const bool smoothed_picture = ae::smooth_factor(settings.smoothing) > 1;
         const bool moving = settings.smooth_motion && game_started;
         const int k = moving ? ae::MotionSmoother::canvas_factor(settings.smoothing) : ae::smooth_factor(settings.smoothing);
@@ -1019,8 +1053,8 @@ struct App {
         case ae::Action::Right: return T("Droite", "Right");
         case ae::Action::Fire: return T("Tir", "Fire");
         case ae::Action::Coin: return T("Crédit", "Coin");
-        case ae::Action::Start1: return T("Start 1 joueur", "Start 1 player");
-        case ae::Action::Start2: return T("Start 2 joueurs", "Start 2 players");
+        case ae::Action::Start1: return T("Partie 1 joueur", "1 player game");
+        case ae::Action::Start2: return T("Partie 2 joueurs", "2 player game");
         default: return "?";
         }
     }
@@ -1046,13 +1080,16 @@ struct App {
         auto& m = pages[size_t(Page::Home)];
         m.title = T("Accueil", "Home");
         m.items = {
-            {[this] { return std::string(game_started ? T("Continuer", "Continue") : T("Jouer", "Play")); }, nullptr,
+            {fixed(T("Continuer", "Continue")), nullptr,
              [this] {
                  beep(UiSound::Select);
-                 if (game_started) close_menu();
-                 else start_game();
+                 close_menu();
              },
-             nullptr, [this] { return rom_loaded; }, nullptr},
+             nullptr, [this] { return rom_loaded && (game_running() || launcher.busy()); }, nullptr},
+            {fixed(T("1 joueur", "1 player")), nullptr, [this] { launch_from_menu(1); }, nullptr,
+             [this] { return rom_loaded; }, nullptr},
+            {fixed(T("2 joueurs", "2 players")), nullptr, [this] { launch_from_menu(2); }, nullptr,
+             [this] { return rom_loaded; }, nullptr},
             {fixed(T("Reprendre la dernière partie", "Resume last game")), nullptr,
              [this] {
                  if (load_state_from(autosave_path())) {
@@ -1066,8 +1103,8 @@ struct App {
              nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(autosave_path(), ec); }, nullptr},
             {fixed(T("Recommencer", "Restart")), nullptr,
              [this] { ask(T("Recommencer la partie depuis le début ?", "Restart the game from the beginning?"),
-                          [this] { start_game(); }); },
-             nullptr, [this] { return game_started; }, nullptr},
+                          [this] { launch(last_players); }); },
+             nullptr, [this] { return game_running(); }, nullptr},
             {fixed(T("Sauver l'état", "Save state")), nullptr,
              [this] {
                  bool ok = save_state_to(slot_path());
@@ -1410,7 +1447,9 @@ struct App {
         auto& c = pages[size_t(Page::Controls)];
         c.title = T("Contrôles", "Controls");
         c.items.clear();
+        // No coin key: credits are handled by the launcher.
         for (int a = 0; a < ae::kActionCount; ++a) {
+            if (ae::Action(a) == ae::Action::Coin) continue;
             c.items.push_back({[this, a] { return action_name(ae::Action(a)); },
                                [this, a] {
                                    return capture_key_for == a ? std::string(T("Appuie…", "Press…")) : std::string();
@@ -1426,6 +1465,7 @@ struct App {
                                }});
         }
         for (int a = 0; a < ae::kActionCount; ++a) {
+            if (ae::Action(a) == ae::Action::Coin) continue;
             c.items.push_back({[this, a] { return std::string(T("Manette : ", "Pad: ")) + action_name(ae::Action(a)); },
                                [this, a] {
                                    return capture_button_for == a ? std::string(T("Appuie…", "Press…"))
@@ -1760,7 +1800,7 @@ struct App {
         for (int i = 0; i < 5; ++i) ui.text(ae::Font::Small, x, y + lh * float(i), lines[i], th.text);
     }
 
-    // Score, high score, lives and credits in four boxes.
+    // Score, high score, lives and players in four boxes.
     float draw_info(float x, float y, float w) {
         const ae::Theme& th = ui.th();
         const float gap = ui.px(12);
@@ -1781,7 +1821,7 @@ struct App {
         box(x + bw + gap, y, T("Record", "High score"), buf);
         std::string lives = running_game ? std::to_string(current_lives()) : std::string("-");
         box(x, y + bh + gap, T("Vies", "Lives"), lives);
-        box(x + bw + gap, y + bh + gap, T("Crédits", "Credits"), game_started ? std::to_string(credits()) : "0");
+        box(x + bw + gap, y + bh + gap, T("Joueurs", "Players"), running_game ? std::to_string(player_count()) : "-");
         return 2 * bh + gap;
     }
 
@@ -1855,7 +1895,6 @@ struct App {
         if (p) rows.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}, ae::Glyph{ae::Glyph::Stick}}, T("Déplacer", "Move")});
         else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
         rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
-        rows.push_back({{act(ae::Action::Coin)}, T("Insérer un crédit", "Insert coin")});
         rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
         rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
         if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F6), key_glyph(SDL_SCANCODE_F7)}, T("Sauver / charger l'état", "Save / load state")});
