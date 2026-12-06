@@ -11,6 +11,12 @@ namespace ae {
 enum class Action { Left, Right, Fire, Coin, Start1, Start2, Count };
 constexpr int kActionCount = int(Action::Count);
 
+// Buttons of a plain joystick (one SDL does not know as a gamepad: arcade
+// stick, flight stick, old USB pad). Its buttons are only numbers, so each
+// role is bound to one; the stick or hat moves, in the game and the menus.
+enum class JoyRole { Fire, Start1, Start2, Back, Menu, Count };
+constexpr int kJoyRoleCount = int(JoyRole::Count);
+
 // Picture profile: Original and Enhanced fix the picture and animation settings
 // listed in apply_profile(); Manual leaves every one of them to the user.
 enum Profile { ProfileOriginal = 0, ProfileEnhanced = 1, ProfileManual = 2 };
@@ -54,6 +60,7 @@ struct Settings {
     std::string last_initials = "AAA"; // offered again at the next high score
     std::array<SDL_Scancode, kActionCount> keys{};
     std::array<SDL_GamepadButton, kActionCount> buttons{};
+    std::array<int, kJoyRoleCount> joy_buttons{}; // joystick button numbers, from 0
 
     Settings() { reset_controls(); }
     void reset_controls();

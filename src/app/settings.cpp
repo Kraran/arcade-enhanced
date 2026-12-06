@@ -10,6 +10,7 @@ namespace ae {
 namespace {
 
 const char* kActionKey[kActionCount] = {"left", "right", "fire", "coin", "start1", "start2"};
+const char* kJoyRoleKey[kJoyRoleCount] = {"fire", "start1", "start2", "back", "menu"};
 
 bool to_bool(const std::string& v) { return v == "1" || v == "true" || v == "yes"; }
 
@@ -20,6 +21,9 @@ void Settings::reset_controls() {
             SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2};
     buttons = {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,
                SDL_GAMEPAD_BUTTON_BACK,      SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_NORTH};
+    // Trigger and thumb button of most sticks, then the usual Select / Start
+    // places of generic USB pads (buttons 9 and 10, counted from 1).
+    joy_buttons = {0, 9, 8, 1, 9};
 }
 
 void Settings::apply_profile() {
@@ -121,6 +125,10 @@ bool Settings::load(const std::string& path) {
             if (b != SDL_GAMEPAD_BUTTON_INVALID) buttons[size_t(i)] = b;
         }
     }
+    for (int i = 0; i < kJoyRoleCount; ++i) {
+        if (auto v = get((std::string("joy.") + kJoyRoleKey[i]).c_str()); v && !v->empty())
+            joy_buttons[size_t(i)] = std::clamp(std::atoi(v->c_str()), 0, 127);
+    }
     return true;
 }
 
@@ -171,6 +179,7 @@ bool Settings::save(const std::string& path) const {
         const char* b = SDL_GetGamepadStringForButton(buttons[size_t(i)]);
         f << "pad." << kActionKey[i] << "=" << (b ? b : "") << "\n";
     }
+    for (int i = 0; i < kJoyRoleCount; ++i) f << "joy." << kJoyRoleKey[i] << "=" << joy_buttons[size_t(i)] << "\n";
     return bool(f);
 }
 

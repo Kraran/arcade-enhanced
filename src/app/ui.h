@@ -41,11 +41,13 @@ const Theme& theme(int index);
 enum class Font { Title, Heading, Body, Small, Score, Count };
 enum class Align { Left, Center, Right };
 
-// What a hint or a binding shows: a keyboard key or a gamepad button.
+// What a hint or a binding shows: a keyboard key, a gamepad button or a
+// joystick button (its number, counted from 1 as joystick panels do).
 struct Glyph {
-    enum Kind { None, Key, Button, DpadHorizontal, DpadVertical, Stick } kind = None;
+    enum Kind { None, Key, Button, DpadHorizontal, DpadVertical, Stick, JoyButton } kind = None;
     SDL_Scancode key = SDL_SCANCODE_UNKNOWN;
     SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID;
+    int joy_button = -1; // from 0
 };
 
 enum class PadFamily { Xbox, PlayStation, PlayStation5, Nintendo };

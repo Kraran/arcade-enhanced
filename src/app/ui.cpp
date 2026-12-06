@@ -554,6 +554,15 @@ float Ui::glyph_width(float h, const Glyph& g) {
     case Glyph::DpadHorizontal:
     case Glyph::DpadVertical:
     case Glyph::Stick: return h;
+    case Glyph::JoyButton: {
+        float tw = 0;
+        if (TTF_Text* t = cached(Font::Count, std::to_string(g.joy_button + 1))) {
+            int w = 0, hh = 0;
+            TTF_GetTextSize(t, &w, &hh);
+            tw = float(w);
+        }
+        return std::max(h, tw + h * 0.6f);
+    }
     default: return 0.0f;
     }
 }
@@ -695,6 +704,18 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
         circle(cx, cy, h / 2, Color{48, 54, 68, 255}.alpha(k));
         ring(cx, cy, h * 0.36f, std::max(1.5f, h * 0.08f), Color{200, 206, 216, 255}.alpha(k));
         sym_text("L", cx, Color{240, 240, 240, 255}.alpha(k));
+        break;
+    }
+    case Glyph::JoyButton: {
+        // Round arcade button with its number: red, the colour of a stick's fire button.
+        Color body = Color{196, 52, 46, 255}.alpha(k);
+        float rad = h / 2;
+        circle(x + rad, cy, rad, body);
+        circle(x + w - rad, cy, rad, body);
+        fill({x + rad, y, w - 2 * rad, h}, body);
+        ring(x + rad, cy, rad * 0.86f, std::max(1.0f, h * 0.05f), Color{255, 150, 140, 255}.alpha(k * 0.6f));
+        if (w > h) ring(x + w - rad, cy, rad * 0.86f, std::max(1.0f, h * 0.05f), Color{255, 150, 140, 255}.alpha(k * 0.6f));
+        sym_text(std::to_string(g.joy_button + 1), x + w / 2, Color{255, 255, 255, 255}.alpha(k));
         break;
     }
     default: break;
