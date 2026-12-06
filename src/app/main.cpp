@@ -7,7 +7,7 @@
 //   --perf-log: write the time spent per frame in each step, once a second
 //   --shot=FILE [--shot-after=SECONDS]: save a PNG of the window after a delay, then quit
 // Tests: AE_TEST_INPUT=FILE plays timed input lines (virtual gamepad and
-// joystick, keys, screenshots), see run_test_input().
+// joystick, plugged and unplugged, keys, screenshots), see run_test_input().
 // Command line options override the saved settings for this session only.
 //
 // The ROM is never bundled. The player puts it in the "roms" folder next to
@@ -3121,7 +3121,7 @@ struct App {
                 joy = nullptr;
                 last_input_joy = false;
                 capture_joy_for.reset();
-                notify(T("Joystick déconnecté", "Joystick disconnected"));
+                controller_lost(T("Joystick déconnecté", "Joystick disconnected"));
                 rebuild_pending = true;
             }
             break;
@@ -3152,8 +3152,10 @@ struct App {
                     light_pad = nullptr;
                     if (pad) update_pad_family();
                     else last_input_pad = false;
+                    controller_lost(T("Manette déconnectée", "Gamepad disconnected"));
+                } else {
+                    notify(T("Manette déconnectée", "Gamepad disconnected"));
                 }
-                notify(T("Manette déconnectée", "Gamepad disconnected"));
                 rebuild_pending = true;
                 break;
             }
@@ -3287,6 +3289,19 @@ struct App {
     void start_released() {
         if (start_pressed_at && !start_long_fired && start_press_pauses && !in_menu) toggle_pause();
         start_pressed_at = 0;
+    }
+    // The gamepad or joystick playing a game was unplugged, ran out of battery
+    // or went out of range: the game stops on the Pause menu. Plugging it back
+    // in does not resume it, the player picks Continue.
+    void controller_lost(const std::string& what) {
+        if (!game_in_progress() || in_menu) {
+            notify(what);
+            return;
+        }
+        SDL_Log("controller lost during a game: pause");
+        open_menu();
+        beep(UiSound::Select);
+        notify(what + T(" : partie en pause", ": game paused"));
     }
     void toggle_pause() {
         paused = !paused;
@@ -3512,6 +3527,13 @@ struct App {
             auto num = [&](size_t i) { return std::atoi(arg(i).c_str()); };
             const std::string& c = w[0];
             if (c == "pad") test_pad = plug_virtual(true, arg(1));
+            else if ((c == "pad-unplug" && test_pad) || (c == "joy-unplug" && test_joy)) {
+                SDL_Joystick*& j = c == "pad-unplug" ? test_pad : test_joy;
+                const SDL_JoystickID id = SDL_GetJoystickID(j);
+                SDL_CloseJoystick(j);
+                j = nullptr;
+                SDL_DetachVirtualJoystick(id);
+            }
             else if (c == "joy") test_joy = plug_virtual(false);
             else if (c == "pad-button" && test_pad)
                 SDL_SetJoystickVirtualButton(test_pad, SDL_GetGamepadButtonFromString(arg(1).c_str()), num(2) != 0);
