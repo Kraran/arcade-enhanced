@@ -87,6 +87,7 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("stats")) show_stats = std::clamp(std::atoi(v->c_str()), 0, 2);
     if (auto v = get("volume")) volume = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("muted")) muted = to_bool(*v);
+    if (auto v = get("stereo")) stereo = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("rumble")) rumble = std::clamp(std::atoi(v->c_str()), 0, 100);
     if (auto v = get("nintendo_confirm_a")) nintendo_confirm_a = to_bool(*v);
     if (auto v = get("pad_light")) pad_light = to_bool(*v);
@@ -161,6 +162,7 @@ bool Settings::save(const std::string& path) const {
     f << "stats=" << show_stats << "\n";
     f << "volume=" << volume << "\n";
     f << "muted=" << muted << "\n";
+    f << "stereo=" << stereo << "\n";
     f << "rumble=" << rumble << "\n";
     f << "nintendo_confirm_a=" << nintendo_confirm_a << "\n";
     f << "pad_light=" << pad_light << "\n";

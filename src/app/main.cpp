@@ -23,6 +23,7 @@
 #include "../core/rom.h"
 #include "../core/scale.h"
 #include "../core/sound.h"
+#include "../core/stereo.h"
 #include "settings.h"
 #include "artwork.h"
 #include "crt.h"
@@ -202,12 +203,12 @@ struct Audio {
     bool paused = false;
 
     void open() {
-        SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kAudioRate};
+        SDL_AudioSpec spec{SDL_AUDIO_F32, 2, kAudioRate}; // stereo: each effect placed where its source is
         stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
         if (!stream) SDL_Log("audio unavailable: %s", SDL_GetError());
         else SDL_ResumeAudioStreamDevice(stream);
     }
-    int queued_samples() const { return stream ? SDL_GetAudioStreamQueued(stream) / int(sizeof(float)) : 0; }
+    int queued_samples() const { return stream ? SDL_GetAudioStreamQueued(stream) / int(2 * sizeof(float)) : 0; }
 
     void push(const ae::Machine& m, double emu_rate) {
         if (!stream) return;
@@ -222,9 +223,10 @@ struct Audio {
         int n = int(acc);
         acc -= n;
         if (queued < target / 3) n += int(target / 2);
-        buf.resize(size_t(n));
+        buf.resize(size_t(2 * n));
+        synth.set_positions(ae::read_sound_positions(m));
         synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), n);
-        SDL_PutAudioStreamData(stream, buf.data(), n * int(sizeof(float)));
+        SDL_PutAudioStreamData(stream, buf.data(), n * int(2 * sizeof(float)));
     }
     void pause(bool p) {
         if (!stream || p == paused) return;
@@ -708,6 +710,7 @@ struct App {
         machine.dips.bonus_at_1000 = settings.bonus_at_1000;
         audio.synth.volume = float(settings.volume) / 100.0f;
         audio.synth.muted = settings.muted;
+        audio.synth.stereo = float(settings.stereo) / 100.0f;
     }
 
     // The table of best scores. The single record of earlier versions
@@ -1859,6 +1862,12 @@ struct App {
 
         auto& s = pages[size_t(Page::Sound)];
         s.title = T("Son", "Sound");
+        s.body = [this] {
+            return std::string(T("Stéréo : chaque bruit vient de la place de ce qui le fait (canon, tir, envahisseur, "
+                                 "soucoupe), la marche du centre du groupe d'envahisseurs. Mono : comme la borne.",
+                                 "Stereo: each sound comes from where its source is (cannon, shot, invader, saucer), "
+                                 "the march from the middle of the invaders. Mono: as the cabinet."));
+        };
         s.items = {
             {fixed("Volume"), [this] { return std::to_string(settings.volume) + " %"; }, nullptr,
              [this](int dir) { settings.volume = std::clamp(settings.volume + 5 * dir, 0, 100); }, nullptr, nullptr,
@@ -1867,6 +1876,11 @@ struct App {
             {fixed(T("Son", "Sound")),
              [this] { return std::string(settings.muted ? T("Coupé", "Muted") : T("Actif", "On")); }, nullptr,
              [this](int) { settings.muted = !settings.muted; }, nullptr, nullptr},
+            {fixed(T("Stéréo", "Stereo")),
+             [this] { return settings.stereo == 0 ? std::string(T("Mono", "Mono")) : std::to_string(settings.stereo) + " %"; },
+             nullptr, [this](int dir) { settings.stereo = std::clamp(settings.stereo + 10 * dir, 0, 100); }, nullptr,
+             nullptr, [this] { return float(settings.stereo) / 100.0f; },
+             [this](float f) { settings.stereo = std::clamp(int(std::lround(f * 10.0f)) * 10, 0, 100); }},
             back_item(),
         };
 

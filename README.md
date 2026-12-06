@@ -58,7 +58,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, menu masqué pendant la partie (il revient en touchant le bord de l'écran avec la souris), sons du menu |
 | Options > Affichage | Profil (Original, Enhanced ou Manuel), plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
-| Options > Son | Volume (réglette), son actif ou coupé |
+| Options > Son | Volume (réglette), son actif ou coupé, largeur stéréo (réglette, 100 % par défaut, 0 = mono comme la borne) |
 | Options > Vibration | Intensité des vibrations de la manette ou du joystick (réglette, 0 = coupées, 70 % par défaut), bouton Essayer. Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon (game over) ; aucune en mode démo. Barre lumineuse des manettes PlayStation : couleur du thème (clignote en rouge à la perte d'un canon) ou normale |
 | Options > Contrôles | Une touche et un bouton de manette par action (gâchettes L2/R2, ZL/ZR, LT/RT comprises), et un bouton de joystick par rôle quand un joystick est branché, réassignables ; « Valider (Nintendo) » : bouton A (à droite, comme sur la Switch) ou B (en bas) ; valeurs par défaut |
 | Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer les meilleurs scores |
@@ -157,6 +157,8 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 ## Son
 
 Les sons de la borne étaient produits par des circuits analogiques, pas par la ROM. Ils sont ici **synthétisés par le programme** (oscillateurs, bruit, enveloppes), sans aucun échantillon : soucoupe, tir, explosion du joueur, envahisseur touché, vie bonus, les 4 notes de la marche et soucoupe touchée. Le son est coupé en mode démo, comme sur la borne.
+
+**Stéréo positionnelle** : la borne est mono ; ici chaque bruit est placé à gauche ou à droite selon la position horizontale de ce qui le produit, lue dans la mémoire du jeu à chaque image. Le tir et la perte du canon viennent du canon, l'envahisseur touché de l'endroit où il explose, la soucoupe la suit pendant qu'elle traverse l'écran (et explose là où elle est touchée), et les 4 notes de la marche viennent du barycentre des envahisseurs encore vivants : quand il ne reste qu'un groupe à droite, la marche est à droite. Les deux extrêmes sont les bords du balayage des envahisseurs, les colonnes extérieures au plus loin de leur course (le canon et la soucoupe restent entre les deux). Un bruit reste là où il a commencé ; seul le bourdonnement de la soucoupe se déplace, en glissant pour ne pas cliquer. La vie bonus reste au centre. Panoramique à puissance constante : un bruit au centre a le même volume qu'en mono.
 
 La sortie audio vise environ 45 ms de latence. Le nombre d'échantillons suit la cadence réelle du jeu (corrigée de 1 % au plus), donc le son ne dérive jamais de l'image.
 

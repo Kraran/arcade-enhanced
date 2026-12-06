@@ -30,6 +30,7 @@ add_library(ae_core STATIC
     src/core/machine.cpp
     src/core/rom.cpp
     src/core/sound.cpp
+    src/core/stereo.cpp
     src/core/sha1.cpp
     src/core/scale.cpp
     src/core/persistence.cpp

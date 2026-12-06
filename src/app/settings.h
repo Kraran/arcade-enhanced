@@ -40,6 +40,7 @@ struct Settings {
     std::string renderer = "auto"; // SDL render driver: auto, opengl, direct3d11, direct3d12, vulkan
     int volume = 70;             // 0..100
     bool muted = false;
+    int stereo = 100;            // stereo width: 0 mono (as the board), 100 from far left to far right
     int rumble = 70;             // gamepad / joystick vibration strength: 0 (off) to 100
     bool nintendo_confirm_a = true; // Nintendo pads: A (right) selects and B (bottom) goes back, as on the Switch
     bool pad_light = true;       // PlayStation light bar in the theme colour, red flash when the cannon is hit
