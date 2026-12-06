@@ -14,6 +14,15 @@ constexpr int kActionCount = int(Action::Count);
 // Buttons of a plain joystick (one SDL does not know as a gamepad: arcade
 // stick, flight stick, old USB pad). Its buttons are only numbers, so each
 // role is bound to one; the stick or hat moves, in the game and the menus.
+// The analog triggers (L2/R2, ZL/ZR, LT/RT) can be bound like buttons: they
+// take the two values after SDL's own buttons, and count as pressed past half way.
+constexpr SDL_GamepadButton kPadLeftTrigger = SDL_GamepadButton(SDL_GAMEPAD_BUTTON_COUNT);
+constexpr SDL_GamepadButton kPadRightTrigger = SDL_GamepadButton(SDL_GAMEPAD_BUTTON_COUNT + 1);
+inline bool is_pad_trigger(SDL_GamepadButton b) { return b == kPadLeftTrigger || b == kPadRightTrigger; }
+// Names in the settings file: SDL's ("a", "dpleft"...), "lefttrigger", "righttrigger".
+const char* pad_button_string(SDL_GamepadButton b);
+SDL_GamepadButton pad_button_from_string(const std::string& s);
+
 enum class JoyRole { Fire, Start1, Start2, Back, Menu, Count };
 constexpr int kJoyRoleCount = int(JoyRole::Count);
 
@@ -32,6 +41,8 @@ struct Settings {
     int volume = 70;             // 0..100
     bool muted = false;
     int rumble = 70;             // gamepad / joystick vibration strength: 0 (off) to 100
+    bool nintendo_confirm_a = true; // Nintendo pads: A (right) selects and B (bottom) goes back, as on the Switch
+    bool pad_light = true;       // PlayStation light bar in the theme colour, red flash when the cannon is hit
     int lives = 3;               // 3..6
     bool bonus_at_1000 = false;  // false: extra life at 1500
     int theme = 0;               // 0 Orbital, 1 Arcade, 2 Phosphore

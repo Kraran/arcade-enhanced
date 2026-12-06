@@ -59,8 +59,8 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | Options > Affichage | Profil (Original, Enhanced ou Manuel), plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume (réglette), son actif ou coupé |
-| Options > Vibration | Intensité des vibrations de la manette ou du joystick (réglette, 0 = coupées, 70 % par défaut), bouton Essayer. Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon (game over) ; aucune en mode démo |
-| Options > Contrôles | Une touche et un bouton de manette par action, et un bouton de joystick par rôle quand un joystick est branché, réassignables, valeurs par défaut |
+| Options > Vibration | Intensité des vibrations de la manette ou du joystick (réglette, 0 = coupées, 70 % par défaut), bouton Essayer. Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon (game over) ; aucune en mode démo. Barre lumineuse des manettes PlayStation : couleur du thème (clignote en rouge à la perte d'un canon) ou normale |
+| Options > Contrôles | Une touche et un bouton de manette par action (gâchettes L2/R2, ZL/ZR, LT/RT comprises), et un bouton de joystick par rôle quand un joystick est branché, réassignables ; « Valider (Nintendo) » : bouton A (à droite, comme sur la Switch) ou B (en bas) ; valeurs par défaut |
 | Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer les meilleurs scores |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
@@ -93,6 +93,14 @@ Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 | Tir | Espace | A (bouton du bas) | bouton 1 |
 | Pause | P | Start (appui court) | bouton 10 (appui court) |
 | Menu | Échap | Start maintenu, Guide | bouton 2, ou bouton 10 maintenu |
+
+Les boutons « du bas », « du haut »… sont des places : Croix, Triangle sur PlayStation ; B, X sur Nintendo. Sur une manette Nintendo, valider et revenir dans les menus suivent la Switch par défaut : A (à droite) valide, B (en bas) revient (réglable dans Contrôles).
+
+### Manettes PlayStation et Nintendo
+
+Reconnues automatiquement : DualShock 4, DualSense, Switch Pro, Joy-Con (seul tenu à l'horizontale, ou la paire), manette GameCube, en plus des manettes Xbox. Les menus et la barre d'aide montrent les boutons de la manette utilisée en dernier, dessinés par le programme (pas d'image des fabricants) : symboles Croix / Rond / Carré / Triangle (en couleur pour la DualShock 4, gris clair pour la DualSense), lettres Nintendo grises, + / − / Home, L1 / R1, L / R, SL / SR, L2 / R2, ZL / ZR, Options, Share, Create, pavé tactile. Un Joy-Con seul n'a pas de lettre fixe par place : le glyphe montre la place du bouton.
+
+Plusieurs manettes peuvent rester branchées : la dernière qui a servi pilote le jeu, vibre et donne ses glyphes. Les vibrations marchent sur toutes (Bluetooth compris pour la DualShock 4 et la DualSense) ; les témoins de joueur s'allument sur « joueur 1 ».
 
 Le joystick, c'est un contrôleur que SDL ne reconnaît pas comme une manette : stick arcade, joystick de vol, vieille manette USB. Ses boutons n'ont que des numéros (comptés à partir de 1, comme dans le panneau « Contrôleurs de jeu » de Windows), d'où les rôles réassignables dans Contrôles : Tir / Valider, 1 joueur, 2 joueurs, Retour / Menu, Pause / Menu. Les numéros par défaut sont ceux des manettes USB génériques.
 
@@ -188,9 +196,9 @@ ae_headless invaders.zip --frames 2000 --play --shot 700:partie.ppm
 
 Ne publie pas ces captures : elles montrent les graphismes d'origine.
 
-Pour des captures du menu avec les glyphes de manette sans manette branchée : variable d'environnement `AE_PREVIEW_PAD=xbox`, `ps`, `ps5`, `nintendo` ou `joy`.
+Pour des captures du menu avec les glyphes de manette sans manette branchée : variable d'environnement `AE_PREVIEW_PAD=xbox`, `ps`, `ps5`, `nintendo`, `joycon`, `gamecube` ou `joy`.
 
-Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INPUT=fichier` joue des lignes « secondes commande » (manette et joystick virtuels de SDL, touches, molette, captures, état du menu dans le journal). La liste des commandes est en tête de `run_test_input()` dans `src/app/main.cpp`.
+Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INPUT=fichier` joue des lignes « secondes commande » (manette et joystick virtuels de SDL, modèles PS4, PS5, Switch Pro, Joy-Con, Xbox, touches, molette, captures, état du menu dans le journal). La liste des commandes est en tête de `run_test_input()` dans `src/app/main.cpp`.
 
 ## Arborescence
 

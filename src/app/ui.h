@@ -52,6 +52,9 @@ struct Glyph {
 
 enum class PadFamily { Xbox, PlayStation, PlayStation5, Nintendo };
 
+// The family whose button names and glyphs a gamepad of this type shows.
+PadFamily pad_family_of(SDL_GamepadType type);
+
 class Ui {
 public:
     bool init(SDL_Renderer* renderer);
@@ -64,7 +67,18 @@ public:
     float u() const { return scale_; } // 1.0 at 1080p
     float px(float v) const { return v * scale_; }
     bool french = true;
+    // The gamepad whose buttons the glyphs show (the last one used). The type
+    // tells a single Joy-Con, held sideways, from a Switch Pro pad.
+    void set_pad_type(SDL_GamepadType type) {
+        pad_type = type;
+        pad_family = pad_family_of(type);
+    }
+    SDL_GamepadType pad_type = SDL_GAMEPAD_TYPE_XBOXONE;
     PadFamily pad_family = PadFamily::Xbox;
+    bool single_joycon() const {
+        return pad_type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
+               pad_type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT;
+    }
 
     // Text. Returns the drawn width.
     float text(Font f, float x, float y, const std::string& s, Color c, Align a = Align::Left);

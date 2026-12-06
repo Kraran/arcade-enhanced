@@ -363,7 +363,10 @@ struct App {
     SDL_Texture* texture = nullptr;
     SDL_Texture* upscaled = nullptr; // sharp scaling: integer upscale, then smooth to the final size
     int upscaled_w = 0, upscaled_h = 0;
+    // Every gamepad plugged in is opened; the last one used drives the game,
+    // vibrates and gives its glyphs to the menus.
     SDL_Gamepad* pad = nullptr;
+    std::vector<SDL_Gamepad*> pads;
     SDL_Joystick* joy = nullptr; // a joystick SDL does not know as a gamepad
     ae::Machine machine;
     Audio audio;
@@ -746,6 +749,37 @@ struct App {
         if (pad) SDL_RumbleGamepad(pad, lo, hi, ms);
         if (joy) SDL_RumbleJoystick(joy, lo, hi, ms);
     }
+
+    // Light bar (DualShock 4, DualSense): the theme accent, red while the
+    // cannon explodes. Only sent when the colour changes.
+    double light_flash_until = 0.0;
+    uint32_t light_sent = 0xFFFFFFFF;
+    SDL_Gamepad* light_pad = nullptr;
+    bool has_light() const {
+        return pad && SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad), SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
+    }
+    void flash_light(double secs) { light_flash_until = seconds() + secs; }
+    void update_light() {
+        if (!has_light()) return;
+        uint8_t r, g, b;
+        const double now = seconds();
+        if (!settings.pad_light) {
+            r = 0; g = 0; b = 64; // SDL's own colour for player 1
+        } else if (now < light_flash_until) {
+            // Pulses four times a second, fading with the explosion.
+            const double left = light_flash_until - now;
+            const float pulse = 0.55f + 0.45f * float(std::cos(left * 25.0));
+            r = uint8_t(std::lround(std::round(pulse * 4.0f) / 4.0f * 255.0f)); g = 0; b = 0; // 5 levels: few reports
+        } else {
+            const ae::Color c = ui.th().accent;
+            r = c.r; g = c.g; b = c.b;
+        }
+        const uint32_t rgb = (uint32_t(r) << 16) | (uint32_t(g) << 8) | b;
+        if (rgb == light_sent && pad == light_pad) return;
+        light_sent = rgb;
+        light_pad = pad;
+        SDL_SetGamepadLED(pad, r, g, b);
+    }
     bool can_rumble() const {
         auto caps = [](SDL_PropertiesID p) {
             return SDL_GetBooleanProperty(p, SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, false);
@@ -999,10 +1033,10 @@ struct App {
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT: case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
             return; // poll_initials_pad(), with repeat
         case SDL_GAMEPAD_BUTTON_START: submit_initials(); return;
-        case SDL_GAMEPAD_BUTTON_SOUTH: initials_next(); return;
-        case SDL_GAMEPAD_BUTTON_EAST: initials_previous(); return;
         default: break;
         }
+        if (b == confirm_button()) { initials_next(); return; }
+        if (b == cancel_button()) { initials_previous(); return; }
         if (b == settings.buttons[size_t(ae::Action::Fire)]) initials_next();
     }
     void initials_joy_button(int b) {
@@ -1054,7 +1088,19 @@ struct App {
     // ------------------------------------------------------------ input
 
     bool key_down(ae::Action a, const bool* k) const { return k[settings.keys[size_t(a)]]; }
-    bool button_down(ae::Action a) const { return pad && SDL_GetGamepadButton(pad, settings.buttons[size_t(a)]); }
+    bool pad_pressed(SDL_GamepadButton b) const {
+        if (!pad) return false;
+        if (b == ae::kPadLeftTrigger) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000;
+        if (b == ae::kPadRightTrigger) return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000;
+        return SDL_GetGamepadButton(pad, b);
+    }
+    bool button_down(ae::Action a) const { return pad_pressed(settings.buttons[size_t(a)]); }
+
+    // Select and back on a gamepad: bottom and right buttons, swapped on a
+    // Nintendo pad when the user keeps the Switch habit (A selects, on the right).
+    bool nintendo_swap() const { return ui.pad_family == ae::PadFamily::Nintendo && settings.nintendo_confirm_a; }
+    SDL_GamepadButton confirm_button() const { return nintendo_swap() ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH; }
+    SDL_GamepadButton cancel_button() const { return nintendo_swap() ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST; }
 
     void read_inputs() {
         const bool* k = SDL_GetKeyboardState(nullptr);
@@ -1117,6 +1163,7 @@ struct App {
                                 (unsigned long long)machine.frame_count(), machine.peek(0x21FF), machine.peek(0x22FF),
                                 machine.peek(0x2067), player_count(), int(last));
                     rumble(last ? Rumble::GameOver : Rumble::Death);
+                    flash_light(last ? 1.6 : 0.8);
                 }
             }
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
@@ -1852,6 +1899,9 @@ struct App {
                  rumble(Rumble::Death);
              },
              nullptr, [this] { return settings.rumble > 0; }, nullptr},
+            {fixed(T("Barre lumineuse", "Light bar")),
+             [this] { return std::string(settings.pad_light ? T("Couleur du thème", "Theme colour") : T("Normale", "Standard")); },
+             nullptr, [this](int) { settings.pad_light = !settings.pad_light; }, nullptr, nullptr},
             back_item(),
         };
 
@@ -1894,6 +1944,14 @@ struct App {
                                    return g;
                                }});
         }
+        // Nintendo habit: A (right) selects in the menus, B (bottom) goes back.
+        c.items.push_back({fixed(T("Valider (Nintendo)", "Select (Nintendo)")),
+                           [this] {
+                               return std::string(settings.nintendo_confirm_a ? T("Bouton A", "A button")
+                                                                              : T("Bouton B", "B button"));
+                           },
+                           nullptr, [this](int) { settings.nintendo_confirm_a = !settings.nintendo_confirm_a; },
+                           nullptr, nullptr});
         // A plain joystick: its roles, shown while one is plugged in.
         for (int r = 0; joy && r < ae::kJoyRoleCount; ++r) {
             c.items.push_back({[this, r] { return std::string("Joystick : ") + joy_role_name(ae::JoyRole(r)); },
@@ -1921,6 +1979,8 @@ struct App {
         c.note = [this] {
             std::string n = pad ? std::string(T("Manette : ", "Gamepad: ")) + pad_name()
                                 : std::string(T("Pas de manette", "No gamepad"));
+            if (pad && !pad_kind().empty() && pad_name().find(pad_kind()) == std::string::npos) n += " (" + pad_kind() + ")";
+            if (pads.size() > 1) n += T(" · ", " · ") + std::to_string(pads.size()) + T(" manettes", " gamepads");
             if (joy) n += " · Joystick : " + joy_name();
             return n;
         };
@@ -2042,14 +2102,9 @@ struct App {
         }
     }
     void menu_button(SDL_GamepadButton b) {
-        switch (b) {
-        case SDL_GAMEPAD_BUTTON_SOUTH: menu_activate(); break;
-        case SDL_GAMEPAD_BUTTON_EAST: back(); break;
-        case SDL_GAMEPAD_BUTTON_START:
-            if (!confirm) close_menu();
-            break;
-        default: break;
-        }
+        if (b == confirm_button()) menu_activate();
+        else if (b == cancel_button()) back();
+        else if (b == SDL_GAMEPAD_BUTTON_START && !confirm) close_menu();
     }
     void menu_joy_button(int b) {
         if (joy_is(b, ae::JoyRole::Fire)) menu_activate();
@@ -2149,7 +2204,7 @@ struct App {
         g.joy_button = settings.joy_buttons[size_t(r)];
         return g;
     }
-    bool preview_pad = false; // AE_PREVIEW_PAD=xbox|ps|ps5|nintendo|joy: controller glyphs without one (screenshots)
+    bool preview_pad = false; // AE_PREVIEW_PAD=xbox|ps|ps5|nintendo|joycon|gamecube|joy: controller glyphs without one (screenshots)
     bool preview_joy = false;
     bool show_joy() const { return preview_joy || (joy && last_input_pad && last_input_joy); }
     bool show_pad() const { return !show_joy() && (preview_pad || (pad && last_input_pad)); }
@@ -2343,9 +2398,9 @@ struct App {
             if (p || j) {
                 // Most useful first: what does not fit is left out (the page explains the rest).
                 h.push_back({{dpad_v}, T("Lettre", "Letter")});
-                h.push_back({{C(SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_SOUTH, ae::JoyRole::Fire)}, T("Suivante", "Next")});
+                h.push_back({{C(SDL_SCANCODE_RETURN, confirm_button(), ae::JoyRole::Fire)}, T("Suivante", "Next")});
                 h.push_back({{C(SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_START, ae::JoyRole::Menu)}, T("Enregistrer", "Save")});
-                h.push_back({{C(SDL_SCANCODE_ESCAPE, SDL_GAMEPAD_BUTTON_EAST, ae::JoyRole::Back)}, T("Retour", "Back")});
+                h.push_back({{C(SDL_SCANCODE_ESCAPE, cancel_button(), ae::JoyRole::Back)}, T("Retour", "Back")});
             } else {
                 h.push_back({{K(SDL_SCANCODE_UP), K(SDL_SCANCODE_DOWN)}, T("Lettre", "Letter")});
                 h.push_back({{K(SDL_SCANCODE_RETURN)}, T("Enregistrer", "Save")});
@@ -2353,8 +2408,8 @@ struct App {
             }
             return h;
         }
-        const ae::Glyph select = C(SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_SOUTH, ae::JoyRole::Fire);
-        const ae::Glyph cancel = C(SDL_SCANCODE_ESCAPE, SDL_GAMEPAD_BUTTON_EAST, ae::JoyRole::Back);
+        const ae::Glyph select = C(SDL_SCANCODE_RETURN, confirm_button(), ae::JoyRole::Fire);
+        const ae::Glyph cancel = C(SDL_SCANCODE_ESCAPE, cancel_button(), ae::JoyRole::Back);
         if (confirm) {
             h.push_back({{select}, T("Valider", "Select")});
             h.push_back({{cancel}, T("Annuler", "Cancel")});
@@ -2905,18 +2960,21 @@ struct App {
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
             configure_pacing();
             break;
-        case SDL_EVENT_GAMEPAD_ADDED:
-            if (!pad) {
-                pad = SDL_OpenGamepad(ev.gdevice.which);
-                if (pad) {
-                    update_pad_family();
-                    last_input_pad = true;
-                    last_input_joy = false;
-                    notify(std::string(T("Manette : ", "Gamepad: ")) + pad_name());
-                    rebuild_pending = true;
-                }
+        case SDL_EVENT_GAMEPAD_ADDED: {
+            bool open = false;
+            for (SDL_Gamepad* p : pads) open = open || SDL_GetGamepadID(p) == ev.gdevice.which;
+            if (open) break;
+            if (SDL_Gamepad* p = SDL_OpenGamepad(ev.gdevice.which)) {
+                pads.push_back(p);
+                use_pad(ev.gdevice.which);
+                const std::string kind = pad_kind();
+                SDL_Log("gamepad: %s, type %d, rumble %d, light %d", pad_name().c_str(), int(SDL_GetGamepadType(p)),
+                        int(can_rumble()), int(has_light()));
+                notify(std::string(T("Manette : ", "Gamepad: ")) + (kind.empty() ? pad_name() : kind));
+                rebuild_pending = true;
             }
             break;
+        }
         // Every controller is a joystick too: only one that SDL does not map
         // as a gamepad is opened here (arcade stick, flight stick, old pad).
         case SDL_EVENT_JOYSTICK_ADDED:
@@ -2957,11 +3015,21 @@ struct App {
                 last_input_pad = last_input_joy = true;
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
-            if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) {
-                SDL_CloseGamepad(pad);
-                pad = nullptr;
-                last_input_pad = false;
+            for (size_t i = 0; i < pads.size(); ++i) {
+                if (SDL_GetGamepadID(pads[i]) != ev.gdevice.which) continue;
+                const bool active = pads[i] == pad;
+                SDL_CloseGamepad(pads[i]);
+                pads.erase(pads.begin() + std::ptrdiff_t(i));
+                if (active) {
+                    // Another pad still plugged in takes over.
+                    pad = pads.empty() ? nullptr : pads.back();
+                    light_pad = nullptr;
+                    if (pad) update_pad_family();
+                    else last_input_pad = false;
+                }
                 notify(T("Manette déconnectée", "Gamepad disconnected"));
+                rebuild_pending = true;
+                break;
             }
             break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
@@ -2983,8 +3051,7 @@ struct App {
             else if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
-            last_input_pad = true;
-            last_input_joy = false;
+            if (!use_pad(ev.gbutton.which)) break;
             auto b = SDL_GamepadButton(ev.gbutton.button);
             if (in_menu && capture_joy_for) break; // waiting for the joystick
             if (in_menu && capture_button_for) {
@@ -3006,12 +3073,21 @@ struct App {
             break;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
-            if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_START) start_released();
+            if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_START)
+                start_released();
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             if (std::abs(ev.gaxis.value) > 16000) {
-                last_input_pad = true;
-                last_input_joy = false;
+                use_pad(ev.gaxis.which);
+                // A trigger pulled while a pad binding waits: it becomes the binding.
+                const bool trigger = ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                                     ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                if (trigger && in_menu && capture_button_for) {
+                    settings.buttons[size_t(*capture_button_for)] =
+                        ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? ae::kPadLeftTrigger : ae::kPadRightTrigger;
+                    capture_button_for.reset();
+                    beep(UiSound::Select);
+                }
             }
             break;
         case SDL_EVENT_KEY_DOWN:
@@ -3094,15 +3170,40 @@ struct App {
 
     void update_pad_family() {
         if (!pad) return;
+        ui.set_pad_type(SDL_GetGamepadType(pad));
+        // Player 1 lights: DualSense player LEDs, Switch player lights.
+        SDL_SetGamepadPlayerIndex(pad, 0);
+    }
+    // Makes the gamepad that just sent something the active one.
+    SDL_Gamepad* use_pad(SDL_JoystickID id) {
+        for (SDL_Gamepad* p : pads) {
+            if (SDL_GetGamepadID(p) != id) continue;
+            if (p != pad) {
+                if (pad) SDL_RumbleGamepad(pad, 0, 0, 0);
+                pad = p;
+                update_pad_family();
+                light_sent = 0xFFFFFFFF;
+            }
+            last_input_pad = true;
+            last_input_joy = false;
+            return p;
+        }
+        return nullptr;
+    }
+    std::string pad_kind() const {
+        if (!pad) return "";
         switch (SDL_GetGamepadType(pad)) {
-        case SDL_GAMEPAD_TYPE_PS3:
-        case SDL_GAMEPAD_TYPE_PS4: ui.pad_family = ae::PadFamily::PlayStation; break;
-        case SDL_GAMEPAD_TYPE_PS5: ui.pad_family = ae::PadFamily::PlayStation5; break;
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: ui.pad_family = ae::PadFamily::Nintendo; break;
-        default: ui.pad_family = ae::PadFamily::Xbox; break;
+        case SDL_GAMEPAD_TYPE_PS3: return "PlayStation 3";
+        case SDL_GAMEPAD_TYPE_PS4: return "DualShock 4";
+        case SDL_GAMEPAD_TYPE_PS5: return "DualSense";
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: return "Switch Pro";
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT: return T("Joy-Con gauche", "Left Joy-Con");
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: return T("Joy-Con droit", "Right Joy-Con");
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return T("Paire de Joy-Con", "Joy-Con pair");
+        case SDL_GAMEPAD_TYPE_GAMECUBE: return "GameCube";
+        case SDL_GAMEPAD_TYPE_XBOX360: return "Xbox 360";
+        case SDL_GAMEPAD_TYPE_XBOXONE: return "Xbox";
+        default: return "";
         }
     }
 
@@ -3188,7 +3289,8 @@ struct App {
     // AE_TEST_INPUT=FILE: one command per line, "SECONDS COMMAND ARGS", run
     // when the app has been up that long. Plugs SDL virtual devices, so the
     // real gamepad and joystick paths run without the hardware:
-    //   pad | joy                      plug a virtual gamepad / plain joystick (2 axes, 1 hat, 12 buttons)
+    //   pad [MODEL] | joy              plug a virtual gamepad (MODEL: ps4, ps5, switch, joycon-left,
+    //                                  joycon-right, xbox) / plain joystick (2 axes, 1 hat, 12 buttons)
     //   pad-button NAME 0|1            NAME as SDL names it: a, b, start, dpup...
     //   pad-axis NAME VALUE            leftx, lefty...
     //   joy-button N 0|1 | joy-hat up|down|left|right|centered | joy-axis N VALUE
@@ -3220,9 +3322,16 @@ struct App {
         }
         SDL_Log("test input: %zu lines", test_lines.size());
     }
-    SDL_Joystick* plug_virtual(bool gamepad) {
+    SDL_Joystick* plug_virtual(bool gamepad, const std::string& model = "") {
         SDL_VirtualJoystickDesc d;
         SDL_INIT_INTERFACE(&d);
+        // A model gives the USB ids of a real pad, so SDL reports its type.
+        struct Model { const char* name; Uint16 vid, pid; const char* label; };
+        static const Model kModels[] = {
+            {"ps4", 0x054C, 0x09CC, "Virtual DualShock 4"},  {"ps5", 0x054C, 0x0CE6, "Virtual DualSense"},
+            {"switch", 0x057E, 0x2009, "Virtual Switch Pro"}, {"joycon-left", 0x057E, 0x2006, "Virtual Joy-Con L"},
+            {"joycon-right", 0x057E, 0x2007, "Virtual Joy-Con R"}, {"xbox", 0x045E, 0x0B12, "Virtual Xbox"},
+        };
         if (gamepad) {
             d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
             d.naxes = SDL_GAMEPAD_AXIS_COUNT;
@@ -3230,6 +3339,16 @@ struct App {
             d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
             d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
             d.name = "Virtual gamepad";
+            for (const Model& m : kModels) {
+                if (model != m.name) continue;
+                d.vendor_id = m.vid;
+                d.product_id = m.pid;
+                d.name = m.label;
+            }
+            d.SetLED = [](void*, Uint8 r, Uint8 g, Uint8 b) {
+                SDL_Log("VIRTUAL LED %u %u %u", unsigned(r), unsigned(g), unsigned(b));
+                return true;
+            };
         } else {
             d.type = SDL_JOYSTICK_TYPE_ARCADE_STICK;
             d.naxes = 2;
@@ -3263,7 +3382,7 @@ struct App {
             auto arg = [&](size_t i) { return i < w.size() ? w[i] : std::string(); };
             auto num = [&](size_t i) { return std::atoi(arg(i).c_str()); };
             const std::string& c = w[0];
-            if (c == "pad") test_pad = plug_virtual(true);
+            if (c == "pad") test_pad = plug_virtual(true, arg(1));
             else if (c == "joy") test_joy = plug_virtual(false);
             else if (c == "pad-button" && test_pad)
                 SDL_SetJoystickVirtualButton(test_pad, SDL_GetGamepadButtonFromString(arg(1).c_str()), num(2) != 0);
@@ -3297,6 +3416,9 @@ struct App {
                         settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
                         int(joy != nullptr), int(last_input_joy), int(machine.inputs.p1_left),
                         int(machine.inputs.p1_right), int(machine.inputs.p1_fire));
+                SDL_Log("PADS count=%zu active=%s type=%d family=%d confirm_btn=%d fire_btn=%s", pads.size(),
+                        pad ? pad_name().c_str() : "-", int(ui.pad_type), int(ui.pad_family), int(confirm_button()),
+                        ae::pad_button_string(settings.buttons[size_t(ae::Action::Fire)]));
                 for (const Hit& h : hits)
                     if (h.slide_x1 > h.slide_x0)
                         SDL_Log("SLIDER item=%d x0=%.0f x1=%.0f y=%.0f", h.item, h.slide_x0, h.slide_x1,
@@ -3382,8 +3504,12 @@ int main(int argc, char** argv) {
         std::string f = p;
         app.preview_pad = true;
         app.preview_joy = f == "joy";
-        app.ui.pad_family = f == "ps5" ? ae::PadFamily::PlayStation5 : f == "ps" ? ae::PadFamily::PlayStation
-                            : f == "nintendo" ? ae::PadFamily::Nintendo : ae::PadFamily::Xbox;
+        app.ui.set_pad_type(f == "ps5"         ? SDL_GAMEPAD_TYPE_PS5
+                            : f == "ps"        ? SDL_GAMEPAD_TYPE_PS4
+                            : f == "nintendo"  ? SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+                            : f == "joycon"    ? SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+                            : f == "gamecube"  ? SDL_GAMEPAD_TYPE_GAMECUBE
+                                               : SDL_GAMEPAD_TYPE_XBOXONE);
     }
 
     // ROM given on the command line, or found in the roms folder: start at once.
@@ -3401,6 +3527,7 @@ int main(int argc, char** argv) {
         app.after_events();
         app.poll_long_press();
         app.poll_directions();
+        app.update_light();
         app.run_test_input();
 
         const bool active = app.game_started && !app.paused && !app.in_menu;
@@ -3458,7 +3585,7 @@ int main(int argc, char** argv) {
 
     app.shutdown();
     app.ui.shutdown();
-    if (app.pad) SDL_CloseGamepad(app.pad);
+    for (SDL_Gamepad* p : app.pads) SDL_CloseGamepad(p);
     if (app.joy) SDL_CloseJoystick(app.joy);
     if (app.audio.stream) SDL_DestroyAudioStream(app.audio.stream);
     if (app.ui_sound.stream) SDL_DestroyAudioStream(app.ui_sound.stream);
