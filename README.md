@@ -59,7 +59,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | Options > Affichage | Profil (Original, Enhanced ou Manuel), plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume (réglette), son actif ou coupé |
-| Options > Vibration | Intensité des vibrations de la manette ou du joystick (réglette, 0 = coupées, 70 % par défaut), bouton Essayer. Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la fin de partie ; aucune en mode démo |
+| Options > Vibration | Intensité des vibrations de la manette ou du joystick (réglette, 0 = coupées, 70 % par défaut), bouton Essayer. Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon (game over) ; aucune en mode démo |
 | Options > Contrôles | Une touche et un bouton de manette par action, et un bouton de joystick par rôle quand un joystick est branché, réassignables, valeurs par défaut |
 | Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer les meilleurs scores |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
