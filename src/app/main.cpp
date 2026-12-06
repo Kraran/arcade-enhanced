@@ -732,12 +732,13 @@ struct App {
         float low = 1.0f, high = 1.0f;
         uint32_t ms = 500;
         switch (kind) {
-        case Rumble::Shot: low = 0.10f; high = 0.35f; ms = 70; break;     // light and short
-        case Rumble::Death: ms = 500; break;                              // very strong
-        case Rumble::GameOver: ms = 1400; break;                          // very strong, longer
+        case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short
+        case Rumble::Death: ms = 800; break;                              // very strong
+        case Rumble::GameOver: ms = 1600; break;                          // last cannon: very strong, longer
         case Rumble::Test: ms = 250; break;                               // the strength chosen
         }
-        const float k = float(std::clamp(settings.rumble, 0, 100)) / 100.0f;
+        // Square root: the middle of the slider already shakes firmly (50 % gives 71 %).
+        const float k = std::sqrt(float(std::clamp(settings.rumble, 0, 100)) / 100.0f);
         auto level = [k](float v) { return uint16_t(std::lround(std::clamp(v * k, 0.0f, 1.0f) * 65535.0f)); };
         const uint16_t lo = level(low), hi = level(high);
         if (!test_lines.empty()) SDL_Log("RUMBLE kind=%d low=%u high=%u ms=%u", int(kind), lo, hi, ms);
@@ -752,8 +753,17 @@ struct App {
         return (pad && caps(SDL_GetGamepadProperties(pad))) || (joy && caps(SDL_GetJoystickProperties(joy)));
     }
 
+    // The cannon just hit was the last one of the game: no reserve left for
+    // this player nor for the other one (a reserve counts the cannons still
+    // to come out, so a player whose count is 0 has finished).
+    bool last_cannon() const {
+        const uint8_t mine = machine.peek(second_player_turn() ? 0x22FF : 0x21FF);
+        const uint8_t other = machine.peek(second_player_turn() ? 0x21FF : 0x22FF);
+        return mine == 0 && (player_count() == 1 || other == 0);
+    }
+
     void on_game_over() {
-        rumble(Rumble::GameOver);
+        if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)machine.frame_count());
         pending_entries.clear();
         for (int p = 0; p < game_over.players(); ++p)
             pending_entries.push_back({p, game_over.players(), game_over.score(p)});
@@ -1100,7 +1110,14 @@ struct App {
             uint8_t rise = uint8_t(e.value & ~last_port3);
             if (game_running()) {
                 if (rise & 0x02) rumble(Rumble::Shot);
-                if (rise & 0x04) rumble(Rumble::Death);
+                if (rise & 0x04) {
+                    const bool last = last_cannon();
+                    if (!test_lines.empty())
+                        SDL_Log("DEATH f=%llu p1=%u p2=%u turn=%02x players=%d last=%d",
+                                (unsigned long long)machine.frame_count(), machine.peek(0x21FF), machine.peek(0x22FF),
+                                machine.peek(0x2067), player_count(), int(last));
+                    rumble(last ? Rumble::GameOver : Rumble::Death);
+                }
             }
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
@@ -1815,9 +1832,9 @@ struct App {
         };
         vib.body = [this] {
             return std::string(T("Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la "
-                                 "fin de partie.",
-                                 "Light when firing, very strong when a cannon is lost, very strong and longer at "
-                                 "game over."));
+                                 "perte du dernier canon de la partie.",
+                                 "Light when firing, very strong when a cannon is lost, very strong and longer when "
+                                 "the last cannon of the game is lost."));
         };
         vib.items = {
             {fixed(T("Intensité", "Strength")),
