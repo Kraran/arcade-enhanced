@@ -31,6 +31,7 @@ struct Settings {
     std::string renderer = "auto"; // SDL render driver: auto, opengl, direct3d11, direct3d12, vulkan
     int volume = 70;             // 0..100
     bool muted = false;
+    int rumble = 70;             // gamepad / joystick vibration strength: 0 (off) to 100
     int lives = 3;               // 3..6
     bool bonus_at_1000 = false;  // false: extra life at 1500
     int theme = 0;               // 0 Orbital, 1 Arcade, 2 Phosphore

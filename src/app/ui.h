@@ -90,9 +90,14 @@ public:
     void backdrop(float w, float h, double t, float flash);
     void panel_box(const SDL_FRect& r);
     void logo(float x, float y, float w, double t);
-    struct ButtonState { bool focused = false, hovered = false, enabled = true, adjustable = false; };
+    struct ButtonState {
+        bool focused = false, hovered = false, enabled = true, adjustable = false;
+        float slider = -1.0f; // 0..1: a slider bar is drawn before the value (negative: none)
+    };
     void button(const SDL_FRect& r, const std::string& text, const std::string& value, const Glyph& glyph,
                 ButtonState s, double t);
+    // Where a button's slider bar lies (the knob travels from x to x + w).
+    SDL_FRect slider_track(const SDL_FRect& button);
     // Draws a glyph vertically centred on cy, returns its width.
     float glyph(float x, float cy, float h, const Glyph& g, bool dim = false);
     float glyph_width(float h, const Glyph& g);
