@@ -449,6 +449,42 @@ void test_launcher_rom(const std::string& path) {
     ae::Launcher::hide_credit_counter(px.data());
     check(lit(136, 208) == 0, "the credit counter is hidden");
     check(lit(0, 64) == ships, "the reserve ships stay");
+
+    // "INSERT COIN" disappears from the attract mode, whole or half typed,
+    // "<1 OR 2 PLAYERS>" under it stays, and the demo's pictures are kept.
+    ae::Machine a;
+    a.load_rom(r.program);
+    a.dips.coin_info = false;
+    int text_frames = 0, frames_left = 0, players_kept = 0, demo_frames = 0, demo_changed = 0;
+    for (int f = 0; f < 6000; ++f) {
+        a.run_frame();
+        a.render_mono(px);
+        auto band = [&](int y0, int y1) {
+            int n = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = 0; x < ae::Machine::kScreenWidth; ++x) n += px[size_t(y * ae::Machine::kScreenWidth + x)] != 0;
+            return n;
+        };
+        const int text = band(112, 120), players = band(144, 152);
+        auto before = px;
+        ae::Launcher::hide_insert_coin(a, px.data());
+        if (text > 0 && band(112, 120) < text) {
+            ++text_frames;
+            frames_left += band(112, 120) > 8;
+            players_kept += band(144, 152) == players;
+        }
+        if (text > 0 && band(112, 120) == text) {
+            ++demo_frames;
+            demo_changed += before != px;
+        }
+    }
+    std::printf("  INSERT COIN hidden in %d frames, other pictures in that band %d\n", text_frames, demo_frames);
+    check(text_frames > 300, "INSERT COIN is shown in the attract mode, and hidden");
+    // Left over: the shots of the "CCOIN" animation, and its explosion on the extra C.
+    std::printf("  frames with more than a shot left in that band: %d\n", frames_left);
+    check(frames_left <= 10, "nothing of INSERT COIN is left, only the animation's shots");
+    check(players_kept == text_frames, "the line under it stays");
+    check(demo_frames > 0 && demo_changed == 0, "the demo's pictures in that band are untouched");
 }
 
 // The scripted game, watched by the motion smoother.

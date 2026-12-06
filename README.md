@@ -65,7 +65,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
 Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit pour revenir. Recommencer, Quitter pendant une partie et Effacer le record demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
 
-Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran est masqué et la table « 1 PLAYER 1 COIN » n'est plus affichée.
+Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran et « INSERT COIN » dans la démo sont masqués, et la table « 1 PLAYER 1 COIN » n'est plus affichée.
 
 Le meilleur score est conservé d'une session à l'autre (la borne d'origine l'oubliait à l'extinction). En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
 
