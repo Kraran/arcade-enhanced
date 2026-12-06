@@ -399,6 +399,7 @@ struct App {
     ae::Launcher launcher;          // starts 1 or 2 player games without coins
     int last_players = 1;           // for "Restart"
     bool start1_was_held = false, start2_was_held = false;
+    bool fire_blocked = false; // fire ignored until released (the press that closed the menu)
     bool in_menu = false;
     bool paused = false;
     // Best scores: the table, the end of a game, the initials being entered.
@@ -1138,6 +1139,10 @@ struct App {
         bool left = held(ae::Action::Left);
         bool right = held(ae::Action::Right);
         bool fire = held(ae::Action::Fire) || joy_held(ae::JoyRole::Fire);
+        if (fire_blocked) {
+            if (fire) fire = false;
+            else fire_blocked = false;
+        }
         if (pad) {
             int16_t ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
             left = left || ax < -12000;
@@ -1359,6 +1364,8 @@ struct App {
         audio.pause(false);
         // A start button still held from closing the menu does not start a game.
         start1_was_held = start2_was_held = true;
+        // Nor does the button that picked Continue fire a shot.
+        fire_blocked = true;
         save_settings();
     }
     void push_page(Page p) {
