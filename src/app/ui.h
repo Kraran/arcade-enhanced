@@ -85,6 +85,11 @@ public:
     void box(const SDL_FRect& r, Color fill, Color border, float t);
     // Same with an explicit frame style; bracket = corner bracket length.
     void framed(const SDL_FRect& r, Color fill, Color border, float t, Frame frame, float bracket);
+    // Paints c over what lies outside the theme's corner shape (cut pixels)
+    // in the corners of r: clips a picture to the theme's corners.
+    void mask_corners(const SDL_FRect& r, float cut, Color c);
+    // Outline of r in the theme's corner shape, or brackets, or nothing.
+    void frame_shape(const SDL_FRect& r, float cut, Color c, float t, Frame frame, float bracket);
     // Four corner brackets of len pixels, t thick.
     void brackets(const SDL_FRect& r, Color c, float t, float len);
     // A pixel sprite: rows of 'X' (lit) and '.', cell pixels per dot.
