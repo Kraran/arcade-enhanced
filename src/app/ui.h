@@ -105,6 +105,7 @@ public:
     struct ButtonState {
         bool focused = false, hovered = false, enabled = true, adjustable = false;
         float slider = -1.0f; // 0..1: a slider bar is drawn before the value (negative: none)
+        bool submenu = false; // opens a page: a chevron at the right end
     };
     void button(const SDL_FRect& r, const std::string& text, const std::string& value, const Glyph& glyph,
                 ButtonState s, double t);

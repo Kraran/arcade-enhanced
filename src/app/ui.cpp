@@ -925,6 +925,15 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
     float arrow = px(9);
     float cy = r.y + r.h / 2.0f;
     float vw = 0.0f;
+    if (s.submenu) {
+        // A chevron at the right end, the value before it.
+        const float c = px(7), w2 = std::max(1.5f, px(2.5f));
+        const SDL_FPoint a1[4] = {{right - c - w2, cy - c}, {right - c, cy - c}, {right, cy}, {right - w2, cy}};
+        const SDL_FPoint a2[4] = {{right - w2, cy}, {right, cy}, {right - c, cy + c}, {right - c - w2, cy + c}};
+        polygon(a1, 4, vc);
+        polygon(a2, 4, vc);
+        right -= c + w2 + px(14);
+    }
     if (s.slider >= 0.0f) {
         // Value on the right, a bar with a knob between the label and the value.
         text(Font::Body, right, ty, label(value), vc, Align::Right);
