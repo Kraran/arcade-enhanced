@@ -763,6 +763,7 @@ struct App {
         perf.emulate += SDL_GetTicksNS() - t_emu;
         machine.render_mono(mono);
         ae::Launcher::hide_credit_counter(mono.data());
+        ae::Launcher::hide_insert_coin(machine, mono.data());
         motion.update(machine, mono.data());
         audio.push(machine, pacer.emu_rate);
         for (const auto& e : machine.sound_events()) {
@@ -827,6 +828,7 @@ struct App {
         const uint64_t t_img = SDL_GetTicksNS();
         machine.render_mono(mono);
         ae::Launcher::hide_credit_counter(mono.data());
+        ae::Launcher::hide_insert_coin(machine, mono.data());
         const bool smoothed_picture = ae::smooth_factor(settings.smoothing) > 1;
         const bool moving = settings.smooth_motion && game_started;
         const int k = moving ? ae::MotionSmoother::canvas_factor(settings.smoothing) : ae::smooth_factor(settings.smoothing);

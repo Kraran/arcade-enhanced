@@ -36,6 +36,12 @@ public:
     // drawn there: the reserve ships are at the left, under the ground line.
     static void hide_credit_counter(uint8_t* picture);
 
+    // Blanks "INSERT COIN" (and its "INSERT CCOIN" variant) in the attract
+    // mode. Each letter cell is compared with the game's own font, read from
+    // the loaded ROM, so the demo's invaders passing there are never touched
+    // and the letters vanish as the game types them.
+    static void hide_insert_coin(const Machine& m, uint8_t* picture);
+
     // A switch is held for kHold frames, then released for kHold frames:
     // the game counts a coin on release and reads the start button once per
     // frame, so this is well within what it sees.
