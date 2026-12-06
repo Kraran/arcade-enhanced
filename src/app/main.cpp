@@ -2862,9 +2862,13 @@ struct App {
         const float x = P.x + inset, w = P.w - 2 * inset;
         float y = P.y + inset;
         const double t = seconds();
-        ui.logo(x, y, w, t);
-        y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(24);
-        y += draw_info(x, y, w) + ui.px(26);
+        // Sub-pages take the whole panel height: no logo, no score boxes.
+        const bool full_page = in_menu && !stack.empty() && (stack.size() > 1 || stack.back() == Page::Scores);
+        if (!full_page) {
+            ui.logo(x, y, w, t);
+            y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(24);
+            y += draw_info(x, y, w) + ui.px(26);
+        }
 
         const float hint_h = ui.px(58);
         const float hint_y = P.y + P.h - inset - hint_h + ui.px(14);
