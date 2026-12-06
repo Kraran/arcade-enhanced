@@ -1573,8 +1573,8 @@ struct App {
         auto& i = pages[size_t(Page::Interface)];
         i.title = T("Interface", "Interface");
         i.items = {
-            {fixed(T("Thème", "Theme")), [this] { return std::string(ae::theme(settings.theme).name); }, nullptr,
-             [this](int dir) { settings.theme = (settings.theme + dir + ae::kThemeCount) % ae::kThemeCount; },
+            {fixed(T("Thème", "Theme")), [this] { return std::string(ae::theme(settings.theme).name(!settings.english)); }, nullptr,
+             [this](int dir) { settings.theme = (settings.theme + dir + ae::theme_count()) % ae::theme_count(); },
              nullptr, nullptr},
             {fixed(T("Langue", "Language")), [this] { return std::string(settings.english ? "English" : "Français"); },
              nullptr,
@@ -2231,8 +2231,8 @@ struct App {
         const ae::Theme& th = ui.th();
         const SDL_FRect& g = layout.game;
         float b = ui.px(3);
-        ui.fill({g.x - ui.px(10), g.y - ui.px(10), g.w + ui.px(20), g.h + ui.px(20)}, th.field_dim);
-        ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border, std::max(1.0f, ui.px(2)));
+        ui.box({g.x - ui.px(10), g.y - ui.px(10), g.w + ui.px(20), g.h + ui.px(20)}, th.field_dim, th.field_dim, 0);
+        ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
             draw_game_texture();
@@ -2376,9 +2376,11 @@ struct App {
         const float bw = (w - gap) / 2, bh = ui.line_height(ae::Font::Small) + ui.line_height(ae::Font::Score) +
                                                ui.px(20);
         auto box = [&](float bx, float by, const char* label, const std::string& value) {
-            ui.fill({bx, by, bw, bh}, th.field_dim);
-            ui.outline({bx, by, bw, bh}, th.panel_border, std::max(1.0f, ui.px(1.5f)));
-            ui.fill({bx, by, ui.px(4), bh}, th.accent);
+            ui.field_box({bx, by, bw, bh});
+            if (th.shape.box_stripe) {
+                const float cut = std::min(ui.px(th.shape.panel_corner), bh / 2);
+                ui.fill({bx, by + cut, ui.px(4), bh - 2 * cut}, th.accent);
+            }
             ui.text(ae::Font::Small, bx + ui.px(16), by + ui.px(5), ui.label(label), th.muted);
             ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, th.text);
         };
@@ -2581,18 +2583,17 @@ struct App {
             SDL_FRect r{tx + float(i) * (tw + gap), y, tw, tht};
             const bool on = i == initials->cursor();
             if (on) {
-                ui.gradient(r, th.focus_top, th.focus_bottom);
+                ui.shape_fill(r, th.focus_top, th.focus_bottom, 0.0f, ui.px(th.shape.panel_corner));
                 ae::Color b = th.focus_border;
                 b.a = uint8_t(150 + 105 * glow);
-                ui.outline(r, b, std::max(2.0f, ui.px(3)));
+                ui.shape_outline(r, b, std::max(2.0f, ui.px(3)), 0.0f, ui.px(th.shape.panel_corner));
                 const float mx = r.x + r.w / 2;
                 ui.triangle({mx - arrow, r.y - ui.px(8)}, {mx + arrow, r.y - ui.px(8)}, {mx, r.y - ui.px(8) - arrow},
                             th.accent);
                 const float by = r.y + r.h + ui.px(8);
                 ui.triangle({mx - arrow, by}, {mx + arrow, by}, {mx, by + arrow}, th.accent);
             } else {
-                ui.fill(r, th.field_dim);
-                ui.outline(r, th.panel_border, std::max(1.0f, ui.px(1.5f)));
+                ui.field_box(r);
             }
             const std::string letter(1, initials->text()[size_t(i)]);
             const float lh = ui.line_height(ae::Font::Title);
@@ -2639,7 +2640,7 @@ struct App {
         const ae::Theme& th = ui.th();
         MenuPage& p = current_page();
         ui.text_shadowed(ae::Font::Heading, x, y, ui.label(p.title), th.title, th.title_shadow,
-                         ui.px(th.shadow_offset * 0.5f));
+                         ui.px(th.shape.shadow_offset * 0.5f));
         y += ui.line_height(ae::Font::Heading) + ui.px(6);
         if (p.note) {
             std::string n = p.note();
@@ -2710,8 +2711,7 @@ struct App {
         float bh = ui.px(56);
         float h = inset + qh + ui.px(20) + bh + inset;
         SDL_FRect box{x, y, w, h};
-        ui.fill(box, ae::Color{th.panel.r, th.panel.g, th.panel.b, 250});
-        ui.outline(box, th.accent, std::max(1.0f, ui.px(2)));
+        ui.dialog_box(box);
         ui.paragraph(ae::Font::Body, x + inset, y + inset, w - 2 * inset, confirm->question, th.text);
         float bw = (w - 2 * inset - ui.px(16)) / 2, by = y + inset + qh + ui.px(20);
         const double t = seconds();
@@ -2731,8 +2731,7 @@ struct App {
         float inset = ui.px(14);
         float th_ = ui.paragraph(ae::Font::Small, -10000, -10000, w - 2 * inset, osd, th.text);
         SDL_FRect r{x, y_bottom - th_ - 2 * inset, w, th_ + 2 * inset};
-        ui.fill(r, ae::Color{th.panel.r, th.panel.g, th.panel.b, 250});
-        ui.outline(r, th.accent, std::max(1.0f, ui.px(1.5f)));
+        ui.dialog_box(r);
         ui.paragraph(ae::Font::Small, x + inset, r.y + inset, w - 2 * inset, osd, th.text);
     }
 
@@ -2773,7 +2772,7 @@ struct App {
         }
         if (confirm) {
             ui.fill({P.x + ui.px(2), y - ui.px(8), P.w - ui.px(4), bottom - y + ui.px(8)},
-                    ae::Color{ui.th().panel.r, ui.th().panel.g, ui.th().panel.b, 215});
+                    ui.th().panel.with_alpha(215));
             draw_confirm(x, y + ui.px(60), w);
         }
         draw_toast(x, bottom, w);

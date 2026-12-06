@@ -102,7 +102,8 @@ if(AE_BUILD_APP)
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Rajdhani-SemiBold.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BebasNeue-Regular.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Teko-SemiBold.ttf
-        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/PressStart2P-Regular.ttf)
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/PressStart2P-Regular.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/VT323-Regular.ttf)
     add_executable(ae_embed tools/embed.cpp)
     set(AE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.cpp)
     add_custom_command(OUTPUT ${AE_EMBEDDED}
@@ -110,7 +111,7 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts")
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
