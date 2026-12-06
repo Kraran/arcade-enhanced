@@ -2230,9 +2230,21 @@ struct App {
         }
         const ae::Theme& th = ui.th();
         const SDL_FRect& g = layout.game;
-        float b = ui.px(3);
-        ui.box({g.x - ui.px(10), g.y - ui.px(10), g.w + ui.px(20), g.h + ui.px(20)}, th.field_dim, th.field_dim, 0);
-        ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
+        const float cut = bezel_corner();
+        if (cut <= 0.0f && th.shape.box_frame != ae::Frame::Brackets) {
+            float b = ui.px(3);
+            ui.fill({g.x - ui.px(10), g.y - ui.px(10), g.w + ui.px(20), g.h + ui.px(20)}, th.field_dim);
+            ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border,
+                       std::max(1.0f, ui.px(th.shape.border)));
+        } else {
+            // The frame takes the theme's corners, with room for the picture
+            // inside them.
+            const float m = std::max(ui.px(10), cut * 0.32f + ui.px(3));
+            const SDL_FRect f{g.x - m, g.y - m, g.w + 2 * m, g.h + 2 * m};
+            if (cut > 0.0f) ui.shape_fill(f, th.field_dim, th.field_dim, 0.0f, cut);
+            else ui.fill(f, th.field_dim);
+            draw_bezel_frame(f, cut);
+        }
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
             draw_game_texture();
@@ -2286,8 +2298,25 @@ struct App {
             ui.text_shadowed(ae::Font::Title, shown.x + shown.w / 2,
                              shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label("Pause"), th.title,
                              th.title_shadow, ui.px(3), ae::Align::Center);
+        // The bezel takes the theme's corners (outside them, the window is black).
+        const float cut = bezel_corner();
+        ui.mask_corners(region, cut, ae::Color{0, 0, 0, 255});
+        draw_bezel_frame(region, cut);
         if (settings.show_stats) draw_stats();
         layout.game = saved;
+    }
+
+    // Corner size of the game frame and the bezel: the theme's panel corners,
+    // a bit larger to read on the big picture.
+    float bezel_corner() const { return ui.px(ui.th().shape.panel_corner * 1.5f); }
+
+    // The theme's outline (line in its corner shape, or corner brackets).
+    void draw_bezel_frame(const SDL_FRect& r, float cut) {
+        const ae::Theme& th = ui.th();
+        const float t = std::max(1.0f, ui.px(th.shape.border));
+        const ae::Frame frame = th.shape.panel_frame;
+        if (frame == ae::Frame::Brackets) ui.frame_shape(r, cut, th.accent, t, frame, ui.px(34));
+        else if (cut > 0.0f) ui.frame_shape(r, cut, th.panel_border, t, ae::Frame::Line, 0.0f);
     }
 
     void draw_game_texture() {

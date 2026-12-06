@@ -374,6 +374,57 @@ void Ui::shape_outline(const SDL_FRect& r, Color c, float t, float skew, float c
     SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 }
 
+void Ui::mask_corners(const SDL_FRect& r, float cut, Color c) {
+    cut = std::min(cut, std::min(r.w, r.h) * 0.5f);
+    if (cut <= 0.0f) return;
+    const Corner style = theme_->shape.corner;
+    const float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    // Corner points, and the directions pointing into the box from each.
+    const SDL_FPoint corner[4] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+    const float dx[4] = {1, -1, -1, 1}, dy[4] = {1, 1, -1, -1};
+    if (style == Corner::Steps) {
+        SDL_FRect q[3];
+        step_rects(r, cut, q);
+        const float st = q[1].y - r.y;
+        for (int i = 0; i < 4; ++i) {
+            const float cx = corner[i].x, cy = corner[i].y;
+            auto rect = [&](float ox, float oy, float w, float h) {
+                fill({dx[i] > 0 ? cx + ox : cx - ox - w, dy[i] > 0 ? cy + oy : cy - oy - h, w, h}, c);
+            };
+            rect(0, 0, 2 * st, st);
+            rect(0, st, st, st);
+        }
+        return;
+    }
+    const SDL_FColor col = c.f();
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < 4; ++i) {
+        const SDL_FPoint p = corner[i];
+        std::vector<SDL_Vertex> v{vtx(p.x, p.y, col)};
+        if (style == Corner::Round) {
+            // Quarter circle centred cut pixels inside the corner.
+            const float ccx = p.x + dx[i] * cut, ccy = p.y + dy[i] * cut;
+            const int n = std::clamp(int(cut * 0.5f), 4, 16);
+            for (int k = 0; k <= n; ++k) {
+                const float a = 0.5f * kPi * float(k) / float(n);
+                v.push_back(vtx(ccx - dx[i] * cut * std::cos(a), ccy - dy[i] * cut * std::sin(a), col));
+            }
+        } else {
+            v.push_back(vtx(p.x + dx[i] * cut, p.y, col));
+            v.push_back(vtx(p.x, p.y + dy[i] * cut, col));
+        }
+        std::vector<int> idx;
+        for (int k = 1; k + 1 < int(v.size()); ++k) idx.insert(idx.end(), {0, k, k + 1});
+        SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+    }
+}
+
+void Ui::frame_shape(const SDL_FRect& r, float cut, Color c, float t, Frame frame, float bracket) {
+    if (t <= 0.0f || c.a == 0) return;
+    if (frame == Frame::Line) shape_outline(r, c, t, 0.0f, cut);
+    else if (frame == Frame::Brackets) brackets(r, c, t, bracket);
+}
+
 void Ui::brackets(const SDL_FRect& r, Color c, float t, float len) {
     len = std::min(len, std::min(r.w, r.h) * 0.5f);
     const float x1 = r.x + r.w, y1 = r.y + r.h;
