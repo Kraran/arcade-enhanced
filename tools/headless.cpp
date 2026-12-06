@@ -6,6 +6,7 @@
 #include "../src/core/machine.h"
 #include "../src/core/rom.h"
 #include "../src/core/sound.h"
+#include "../src/core/stereo.h"
 
 #include <algorithm>
 #include <chrono>
@@ -32,6 +33,7 @@ bool write_ppm(const std::string& path, const ae::Machine& m) {
     return true;
 }
 
+// `samples`: interleaved left, right.
 bool write_wav(const std::string& path, const std::vector<float>& samples, int rate) {
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return false;
@@ -39,7 +41,7 @@ bool write_wav(const std::string& path, const std::vector<float>& samples, int r
     auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
     uint32_t data = uint32_t(samples.size() * 2);
     std::fwrite("RIFF", 1, 4, f); u32(36 + data); std::fwrite("WAVEfmt ", 1, 8, f);
-    u32(16); u16(1); u16(1); u32(uint32_t(rate)); u32(uint32_t(rate * 2)); u16(2); u16(16);
+    u32(16); u16(1); u16(2); u32(uint32_t(rate)); u32(uint32_t(rate * 4)); u16(4); u16(16); // 16-bit stereo
     std::fwrite("data", 1, 4, f); u32(data);
     for (float x : samples) {
         int16_t v = int16_t(std::max(-1.0f, std::min(1.0f, x)) * 32767.0f);
@@ -114,7 +116,8 @@ int main(int argc, char** argv) {
             int n = int(sample_acc);
             sample_acc -= n;
             size_t at = audio.size();
-            audio.resize(at + size_t(n));
+            audio.resize(at + 2 * size_t(n));
+            synth.set_positions(ae::read_sound_positions(m));
             synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, audio.data() + at, n);
         }
         auto it = shots.find(f);
@@ -129,7 +132,7 @@ int main(int argc, char** argv) {
                 (unsigned long long)m.cpu().cycles);
     for (const auto& [k, c] : event_counts) std::printf("sound port %d bit %d: %d trigger(s)\n", k / 100, k % 100, c);
     if (!wav.empty())
-        std::printf("audio -> %s (%zu samples) %s\n", wav.c_str(), audio.size(),
+        std::printf("audio -> %s (%zu stereo frames) %s\n", wav.c_str(), audio.size() / 2,
                     write_wav(wav, audio, kRate) ? "" : "(write failed)");
     return 0;
 }

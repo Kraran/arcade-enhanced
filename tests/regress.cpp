@@ -18,6 +18,7 @@
 #include "core/scoreboard.h"
 #include "core/sha1.h"
 #include "core/sound.h"
+#include "core/stereo.h"
 
 #include <cmath>
 #include <cstdio>
@@ -144,12 +145,12 @@ void test_sound() {
     ae::Machine m;
     m.load_rom(p.rom);
     ae::SoundSynth s(48000);
-    std::vector<float> buf(806);
+    std::vector<float> buf(2 * 806);
     double energy = 0.0, peak = 0.0;
     bool finite = true;
     for (int f = 0; f < 60; ++f) {
         m.run_frame();
-        s.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), int(buf.size()));
+        s.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), int(buf.size() / 2));
         for (float x : buf) {
             finite = finite && std::isfinite(x);
             energy += double(x) * x;
@@ -163,10 +164,53 @@ void test_sound() {
     quiet.muted = true;
     m.load_rom(p.rom);
     m.run_frame();
-    quiet.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), int(buf.size()));
+    quiet.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), int(buf.size() / 2));
     double e2 = 0;
     for (float x : buf) e2 += double(x) * x;
     check(e2 == 0.0, "muted means silent");
+}
+
+// Left and right energy of the effects of the same program, placed at `where`.
+std::pair<double, double> stereo_energy(float where, float width) {
+    Program p;
+    // MVI A,2F; OUT 3 (amplifier, saucer, shot, deaths, not the extra life
+    // that has no place); MVI A,1F; OUT 5; HLT
+    p.b({0x3E, 0x2F, 0xD3, 0x03, 0x3E, 0x1F, 0xD3, 0x05, 0x76});
+    ae::Machine m;
+    m.load_rom(p.rom);
+    ae::SoundSynth s(48000);
+    s.stereo = width;
+    ae::SoundPositions pos;
+    pos.cannon = pos.shot = pos.invader = pos.saucer = pos.fleet = where;
+    std::vector<float> buf(2 * 806);
+    double l = 0.0, r = 0.0;
+    for (int f = 0; f < 30; ++f) {
+        m.run_frame();
+        s.set_positions(pos);
+        s.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), 806);
+        for (size_t i = 0; i < buf.size(); i += 2) {
+            l += double(buf[i]) * buf[i];
+            r += double(buf[i + 1]) * buf[i + 1];
+        }
+    }
+    return {l, r};
+}
+
+void test_stereo() {
+    std::printf("stereo\n");
+    auto [l0, r0] = stereo_energy(-1.0f, 1.0f);
+    check(l0 > 1.0 && r0 < l0 * 0.02, "a sound at the far left is heard on the left only");
+    auto [l1, r1] = stereo_energy(1.0f, 1.0f);
+    check(r1 > 1.0 && l1 < r1 * 0.02, "a sound at the far right is heard on the right only");
+    auto [lm, rm] = stereo_energy(0.0f, 1.0f);
+    check(std::fabs(lm - rm) < 1e-6 * lm, "a sound in the middle is as loud on both sides");
+    auto [ln, rn] = stereo_energy(-1.0f, 0.0f);
+    check(std::fabs(ln - rn) < 1e-6 * ln && std::fabs(ln - lm) < 0.05 * lm, "stereo width 0 is mono");
+    auto [lh, rh] = stereo_energy(-0.5f, 1.0f);
+    check(lh > rh * 2.0 && rh > lh * 0.05, "half way to the left leans left");
+    check(ae::stereo_position(44.0f) == -1.0f && ae::stereo_position(240.0f) == 1.0f &&
+              ae::stereo_position(142.0f) == 0.0f,
+          "the edges of the invaders' sweep are the far left and right");
 }
 
 void test_smoothing() {
@@ -715,6 +759,76 @@ void test_scoreboard() {
 }
 
 // A real game ends: the watch reports it once, with both players' scores.
+// Positions read while the scripted game plays: the shot leaves from the
+// cannon, an invader blows up where the shot was, the march is centred on the
+// invaders alive, and the sound follows.
+void test_stereo_rom(const std::string& path) {
+    std::printf("stereo positions (%s)\n", path.c_str());
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    ae::Machine m;
+    m.load_rom(r.program);
+    m.dips.coin_info = false;
+    ae::Launcher l;
+    l.request(1);
+    ae::SoundSynth synth(48000);
+    std::vector<float> buf(2 * 806);
+    uint8_t p3 = 0;
+    int shots = 0, shots_ok = 0, deaths = 0, deaths_ok = 0, fleet_frames = 0, fleet_ok = 0;
+    double left_l = 0, left_r = 0, right_l = 0, right_r = 0;
+    float last_shot = 0.0f;
+    for (int f = 0; f < 4000; ++f) {
+        ae::Inputs in;
+        l.drive(m, in);
+        if (f > 200) {
+            const int phase = (f / 400) % 2;
+            in.p1_left = phase == 0;
+            in.p1_right = phase == 1;
+            in.p1_fire = (f % 30) < 2;
+        }
+        m.inputs = in;
+        m.run_frame();
+        const ae::SoundPositions pos = ae::read_sound_positions(m);
+        synth.set_positions(pos);
+        synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), 806);
+        bool shot_now = false;
+        for (const auto& e : m.sound_events()) {
+            if (e.port != 3) continue;
+            const uint8_t rise = uint8_t(e.value & ~p3);
+            p3 = e.value;
+            if (rise & 0x02) {
+                ++shots;
+                shot_now = true;
+                last_shot = pos.shot;
+                shots_ok += std::fabs(pos.shot - ae::stereo_position(float(m.peek(0x201B) + 8))) < 0.02f;
+            }
+            if (rise & 0x08) {
+                ++deaths;
+                deaths_ok += std::fabs(pos.invader - last_shot) < 0.12f;
+            }
+        }
+        if (m.peek(0x20EF) && pos.fleet_count > 0 && m.peek(0x2082) <= 55) { // 0x2082 is set a moment after the start
+            ++fleet_frames;
+            const bool ok = std::abs(pos.fleet_count - int(m.peek(0x2082))) <= 1 && pos.fleet >= -1.0f && pos.fleet <= 1.0f;
+            fleet_ok += ok;
+        }
+        if (shot_now && std::fabs(pos.shot) > 0.6f) {
+            double el = 0, er = 0;
+            for (size_t i = 0; i < buf.size(); i += 2) {
+                el += double(buf[i]) * buf[i];
+                er += double(buf[i + 1]) * buf[i + 1];
+            }
+            (pos.shot < 0 ? left_l : right_l) += el;
+            (pos.shot < 0 ? left_r : right_r) += er;
+        }
+    }
+    std::printf("  %d shots, %d invaders hit, %d frames with a rack\n", shots, deaths, fleet_frames);
+    check(shots > 20 && shots_ok == shots, "each shot sounds from the cannon");
+    check(deaths > 5 && deaths_ok == deaths, "each invader blows up where the shot was");
+    check(fleet_frames > 1000 && fleet_ok == fleet_frames, "the march is centred on every invader alive");
+    check(left_l > 4.0 * left_r && right_r > 4.0 * right_l, "shots fired at the edges are heard on that side");
+}
+
 void test_game_over_rom(const std::string& path) {
     std::printf("end of a game\n");
     ae::RomLoadResult r = ae::load_invaders_rom(path);
@@ -764,6 +878,7 @@ int main(int argc, char** argv) {
     test_video_latch();
     test_save_state_synthetic();
     test_sound();
+    test_stereo();
     test_smoothing();
     test_persistence();
     test_layout();
@@ -775,6 +890,7 @@ int main(int argc, char** argv) {
         test_motion_rom(argv[1]);
         test_motion_few_invaders(argv[1]);
         test_game_over_rom(argv[1]);
+        test_stereo_rom(argv[1]);
     }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);

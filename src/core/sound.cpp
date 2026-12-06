@@ -22,6 +22,16 @@ void advance(double& phase, double freq, double sr) {
 
 // Lengths of the one-shot effects, in seconds.
 constexpr double kLength[] = {0.32, 1.30, 0.28, 0.90, 0.16, 0.16, 0.16, 0.16, 1.00};
+// Constant-power panning, scaled so that a sound in the middle is as loud as
+// in mono: pan -1 is all left, 1 all right.
+void pan_gains(float pan, float g[2]) {
+    const double a = (double(pan) + 1.0) * kTwoPi / 8.0; // 0 .. pi/2
+    g[0] = float(std::cos(a) * 1.4142135623730951);
+    g[1] = float(std::sin(a) * 1.4142135623730951);
+}
+// A change of place glides over about 5 ms: no click when the saucer moves.
+constexpr float kPanGlide = 1.0f / 240.0f;
+
 // Fleet march: four low notes, descending.
 constexpr double kFleetHz[4] = {65.4, 58.3, 51.9, 49.0}; // C2, A#1, G#1, G1
 
@@ -33,8 +43,10 @@ void SoundSynth::reset() {
     port3_ = port5_ = 0;
     for (auto& v : voices_) v = Voice{};
     ufo_phase_ = ufo_lfo_ = ufo_level_ = 0.0;
-    hp_x_ = hp_y_ = 0.0f;
+    for (int c = 0; c < 2; ++c) hp_x_[c] = hp_y_[c] = 0.0f;
     amp_ = 0.0f;
+    pos_ = SoundPositions{};
+    ufo_pan_ = 0.0f;
 }
 
 float SoundSynth::noise() {
@@ -45,16 +57,31 @@ float SoundSynth::noise() {
     return float(int32_t(noise_)) / 2147483648.0f;
 }
 
+float SoundSynth::position_of(int kind) const {
+    switch (kind) {
+    case Shot: return pos_.shot;
+    case PlayerDeath: return pos_.cannon;
+    case InvaderDeath: return pos_.invader;
+    case Fleet1: case Fleet2: case Fleet3: case Fleet4: return pos_.fleet;
+    case UfoHit: return pos_.saucer;
+    default: return 0.0f; // the extra life belongs to no one place
+    }
+}
+
 void SoundSynth::trigger(int kind) {
     Voice& v = voices_[size_t(kind)];
+    // An effect stays where it started, even if its source moves on.
+    const float pan = position_of(kind);
     if (v.kind == kind) {
         // Retrigger while still sounding: keep oscillator, filters and level
-        // continuous so the restart does not click.
+        // continuous so the restart does not click; the place glides too.
         v.t = 0.0;
+        v.pan_to = pan;
         return;
     }
     v = Voice{};
     v.kind = kind;
+    v.pan = v.pan_to = pan;
 }
 
 void SoundSynth::apply_event(const SoundEvent& e) {
@@ -135,6 +162,7 @@ float SoundSynth::voice_sample(Voice& v) {
 }
 
 void SoundSynth::render_frame(const std::vector<SoundEvent>& events, int cycles_per_frame, float* out, int count) {
+    const float width = std::clamp(stereo, 0.0f, 1.0f);
     size_t next = 0;
     for (int i = 0; i < count; ++i) {
         while (next < events.size() &&
@@ -144,30 +172,45 @@ void SoundSynth::render_frame(const std::vector<SoundEvent>& events, int cycles_
         if (i == count - 1)
             while (next < events.size()) apply_event(events[next++]);
 
-        double mix = 0.0;
+        double mix[2] = {0.0, 0.0};
         for (auto& v : voices_)
-            if (v.kind >= 0) mix += voice_sample(v);
+            if (v.kind >= 0) {
+                v.pan += (v.pan_to - v.pan) * kPanGlide;
+                const float s = voice_sample(v);
+                float g[2];
+                pan_gains(v.pan * width, g);
+                mix[0] += s * g[0];
+                mix[1] += s * g[1];
+            }
 
-        // Saucer: warbling tone held as long as its bit is set.
+        // Saucer: warbling tone held as long as its bit is set, heard where it flies.
         double ufo_target = (port3_ & 0x01) ? 1.0 : 0.0;
         ufo_level_ += (ufo_target - ufo_level_) * (1.0 - std::exp(-1.0 / (0.01 * sr_)));
         if (ufo_level_ > 1e-4) {
+            ufo_pan_ += (pos_.saucer - ufo_pan_) * kPanGlide;
             advance(ufo_lfo_, 6.0, sr_);
             advance(ufo_phase_, 420.0 + 340.0 * (0.5 + 0.5 * tri(ufo_lfo_)), sr_);
-            mix += 0.28 * tri(ufo_phase_) * ufo_level_;
+            const double s = 0.28 * tri(ufo_phase_) * ufo_level_;
+            float g[2];
+            pan_gains(ufo_pan_ * width, g);
+            mix[0] += s * g[0];
+            mix[1] += s * g[1];
+        } else {
+            ufo_pan_ = pos_.saucer; // the next saucer starts where it appears
         }
 
         // Port 3 bit 5 enables the amplifier (off in attract mode).
         float amp_target = (port3_ & 0x20) ? 1.0f : 0.0f;
         amp_ += (amp_target - amp_) * 0.002f;
 
-        float x = float(mix) * amp_;
-        // DC blocker, then soft clip.
-        float y = x - hp_x_ + 0.995f * hp_y_;
-        hp_x_ = x;
-        hp_y_ = y;
-        float v = muted ? 0.0f : std::tanh(y * volume * 1.2f);
-        out[i] = v;
+        for (int c = 0; c < 2; ++c) {
+            float x = float(mix[c]) * amp_;
+            // DC blocker, then soft clip.
+            float y = x - hp_x_[c] + 0.995f * hp_y_[c];
+            hp_x_[c] = x;
+            hp_y_[c] = y;
+            out[2 * i + c] = muted ? 0.0f : std::tanh(y * volume * 1.2f);
+        }
     }
 }
 
