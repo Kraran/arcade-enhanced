@@ -257,13 +257,26 @@ void Artwork::fill_sides(SDL_Renderer* r, const SDL_FRect& region, const Options
                       std::to_string(o.screen_size) + "|" + std::to_string(o.port & 0xFF);
     for (const auto& h : o.hidden) key += "|" + h;
     if (!sides_ || key != sides_key_) {
-        for (SDL_Texture** t : {&sides_, &blur1_, &blur2_})
+        // The big texture is kept while it is large enough (the region changes
+        // every frame while the menu slides in or out): only its content is redone.
+        float sw = 0, sh = 0;
+        if (sides_) SDL_GetTextureSize(sides_, &sw, &sh);
+        if (sides_ && (int(sw) < tw || int(sh) < th)) {
+            SDL_DestroyTexture(sides_);
+            sides_ = nullptr;
+        }
+        for (SDL_Texture** t : {&blur1_, &blur2_})
             if (*t) {
                 SDL_DestroyTexture(*t);
                 *t = nullptr;
             }
         sides_key_ = key;
-        sides_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, tw, th);
+        if (!sides_) {
+            int ow = 0, oh = 0;
+            SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
+            sides_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, std::max(tw, ow),
+                                       std::max(th, oh));
+        }
         if (!sides_) return;
         SDL_Texture* old = SDL_GetRenderTarget(r);
         SDL_SetRenderTarget(r, sides_);

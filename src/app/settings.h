@@ -29,6 +29,7 @@ struct Settings {
     bool bonus_at_1000 = false;  // false: extra life at 1500
     int theme = 0;               // 0 Orbital, 1 Arcade, 2 Phosphore
     bool menu_left = false;      // side panel on the left of the game
+    bool menu_autohide = false;  // side panel slides away while a game is played
     bool english = false;        // interface language
     bool ui_sounds = true;       // menu beeps
     bool integer_scale = false;  // false: largest size, sharp scaling

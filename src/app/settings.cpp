@@ -78,6 +78,7 @@ bool Settings::load(const std::string& path) {
         else theme = 0;
     }
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
+    if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
     if (auto v = get("language")) english = *v == "en";
     if (auto v = get("ui_sounds")) ui_sounds = to_bool(*v);
     if (auto v = get("integer_scale")) integer_scale = to_bool(*v);
@@ -141,6 +142,7 @@ bool Settings::save(const std::string& path) const {
     static const char* kThemes[] = {"orbital", "arcade", "phosphor"};
     f << "theme=" << kThemes[std::clamp(theme, 0, 2)] << "\n";
     f << "menu_left=" << menu_left << "\n";
+    f << "menu_autohide=" << menu_autohide << "\n";
     f << "language=" << (english ? "en" : "fr") << "\n";
     f << "ui_sounds=" << ui_sounds << "\n";
     f << "integer_scale=" << integer_scale << "\n";

@@ -407,6 +407,12 @@ struct App {
     std::vector<Hit> hits;
     uint64_t mouse_moved_at = 0;
     bool cursor_visible = true;
+    float mouse_x = -1.0f, mouse_y = -1.0f; // last pointer position, render coordinates (-1: outside)
+    // Auto-hidden side panel (menu_autohide), from 1 (out) to 0 (hidden past
+    // the window edge): where the panel is, and how much room the game leaves it.
+    float panel_slide = 1.0f, region_slide = 1.0f;
+    uint64_t panel_slide_at = 0;
+    bool panel_peek = false; // brought back by the pointer at the window edge
 
     // Display
     Layout layout;
@@ -1370,6 +1376,9 @@ struct App {
             {fixed(T("Position du menu", "Menu side")),
              [this] { return std::string(settings.menu_left ? T("À gauche", "Left") : T("À droite", "Right")); },
              nullptr, [this](int) { settings.menu_left = !settings.menu_left; }, nullptr, nullptr},
+            {fixed(T("Masquer le menu en partie", "Hide menu while playing")),
+             [this] { return on_off(settings.menu_autohide); }, nullptr,
+             [this](int) { settings.menu_autohide = !settings.menu_autohide; }, nullptr, nullptr},
             {fixed(T("Sons du menu", "Menu sounds")), [this] { return on_off(settings.ui_sounds); }, nullptr,
              [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
             back_item(),
@@ -1849,8 +1858,21 @@ struct App {
         SDL_FRect region;
         if (l.side) {
             float pw = std::min(ui.px(660), l.w * 0.46f);
-            l.panel = {settings.menu_left ? m : l.w - pw - m, m, pw, l.h - 2 * m};
+            SDL_FRect panel{settings.menu_left ? m : l.w - pw - m, m, pw, l.h - 2 * m};
             region = {settings.menu_left ? pw + 2 * m : m, m, l.w - pw - 3 * m, l.h - 2 * m};
+            // Auto-hide: the panel slides out past its edge and the game (or its
+            // artwork, then edge to edge) grows into the whole window.
+            step_panel_slide(l, panel);
+            const float kp = panel_ease(panel_slide), kr = panel_ease(region_slide);
+            const float hidden_x = settings.menu_left ? -pw - m : l.w + m;
+            panel.x = hidden_x + (panel.x - hidden_x) * kp;
+            if (kr < 1.0f) {
+                const float e = (game_started && artwork_active()) ? 0.0f : m;
+                const SDL_FRect full{e, e, l.w - 2 * e, l.h - 2 * e};
+                region = {full.x + (region.x - full.x) * kr, full.y + (region.y - full.y) * kr,
+                          full.w + (region.w - full.w) * kr, full.h + (region.h - full.h) * kr};
+            }
+            l.panel = panel;
         } else {
             float pw = std::min(l.w - 2 * m, ui.px(720));
             l.panel = {(l.w - pw) / 2, m, pw, l.h - 2 * m};
@@ -1864,6 +1886,41 @@ struct App {
         l.game = {std::floor(region.x + (region.w - gw) / 2), std::floor(region.y + (region.h - gh) / 2), gw, gh};
         layout = l;
     }
+
+    // Whether the side panel should be out, and whether the game makes room
+    // for it. Both, unless menu_autohide is on and a game is being played with
+    // nothing to show in the panel. Like a taskbar, the pointer touching the
+    // window edge on the panel's side brings the panel back over the game, and
+    // keeps it while it stays over the panel.
+    bool panel_needed() const {
+        if (!settings.menu_autohide || in_menu || paused || confirm || initials) return true;
+        return !(game_running() || launcher.busy());
+    }
+    // Only the edge opens it: a pointer left over the panel after clicking
+    // "1 player" does not keep it out.
+    bool panel_peeked(const Layout& l, const SDL_FRect& panel) {
+        const float edge = std::max(2.0f, ui.px(6));
+        const float m = panel.y; // the margin around the panel
+        if (mouse_x < 0.0f) panel_peek = false;
+        else if (settings.menu_left ? mouse_x <= edge : mouse_x >= l.w - edge) panel_peek = true;
+        else if (settings.menu_left ? mouse_x > panel.x + panel.w + m : mouse_x < panel.x - m) panel_peek = false;
+        return panel_peek;
+    }
+    // Moves both slides toward their wanted state, at the real time elapsed.
+    void step_panel_slide(const Layout& l, const SDL_FRect& panel) {
+        const uint64_t now = SDL_GetTicksNS();
+        const float dt = panel_slide_at ? std::min(0.1f, float(now - panel_slide_at) * 1e-9f) : 1.0f;
+        panel_slide_at = now;
+        constexpr float kSlideSeconds = 0.45f;
+        const float step = dt / kSlideSeconds;
+        auto move = [step](float& v, bool out) { v = out ? std::min(1.0f, v + step) : std::max(0.0f, v - step); };
+        const bool needed = panel_needed();
+        if (needed) panel_peek = false;
+        move(panel_slide, needed || panel_peeked(l, panel));
+        move(region_slide, needed);
+    }
+    static float panel_ease(float t) { return t * t * (3.0f - 2.0f * t); }
+    bool panel_hidden() const { return layout.side && panel_slide <= 0.0f; }
 
     // ------------------------------------------------------------ drawing
 
@@ -2378,6 +2435,10 @@ struct App {
             draw_toast(P.x, layout.h - ui.px(30), P.w);
             return;
         }
+        if (panel_hidden()) {
+            draw_toast((layout.w - P.w) / 2, layout.h - ui.px(30), P.w);
+            return;
+        }
         if (overlay) ui.fill({0, 0, layout.w, layout.h}, ae::Color{0, 0, 0, 120});
         ui.panel_box(P);
         const float inset = ui.px(34);
@@ -2484,6 +2545,8 @@ struct App {
     }
 
     void mouse_motion(float x, float y) {
+        mouse_x = x;
+        mouse_y = y;
         mouse_moved_at = SDL_GetTicksNS();
         last_input_pad = false;
         const Hit* h = hit_at(x, y);
@@ -2581,6 +2644,9 @@ struct App {
                 last_input_pad = false;
                 notify(T("Manette déconnectée", "Gamepad disconnected"));
             }
+            break;
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+            mouse_x = mouse_y = -1.0f;
             break;
         case SDL_EVENT_MOUSE_MOTION:
             SDL_ConvertEventToRenderCoordinates(renderer, &ev);
