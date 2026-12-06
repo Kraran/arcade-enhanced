@@ -2377,8 +2377,10 @@ struct App {
                                                ui.px(20);
         auto box = [&](float bx, float by, const char* label, const std::string& value) {
             ui.field_box({bx, by, bw, bh});
-            const float cut = std::min(ui.px(th.shape.panel_corner), bh / 2);
-            ui.fill({bx, by + cut, ui.px(4), bh - 2 * cut}, th.accent);
+            if (th.shape.box_stripe) {
+                const float cut = std::min(ui.px(th.shape.panel_corner), bh / 2);
+                ui.fill({bx, by + cut, ui.px(4), bh - 2 * cut}, th.accent);
+            }
             ui.text(ae::Font::Small, bx + ui.px(16), by + ui.px(5), ui.label(label), th.muted);
             ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, th.text);
         };

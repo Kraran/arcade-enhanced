@@ -102,7 +102,8 @@ if(AE_BUILD_APP)
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Rajdhani-SemiBold.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BebasNeue-Regular.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Teko-SemiBold.ttf
-        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/PressStart2P-Regular.ttf)
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/PressStart2P-Regular.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/VT323-Regular.ttf)
     add_executable(ae_embed tools/embed.cpp)
     set(AE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.cpp)
     add_custom_command(OUTPUT ${AE_EMBEDDED}

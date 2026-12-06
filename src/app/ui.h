@@ -83,6 +83,12 @@ public:
     // A themed box (the theme's panel corners): fill, then a border of t
     // pixels (none when t is 0).
     void box(const SDL_FRect& r, Color fill, Color border, float t);
+    // Same with an explicit frame style; bracket = corner bracket length.
+    void framed(const SDL_FRect& r, Color fill, Color border, float t, Frame frame, float bracket);
+    // Four corner brackets of len pixels, t thick.
+    void brackets(const SDL_FRect& r, Color c, float t, float len);
+    // A pixel sprite: rows of 'X' (lit) and '.', cell pixels per dot.
+    void pixels(const char* const* rows, int n, float x, float y, float cell, Color c);
 
     // Composite widgets.
     void backdrop(float w, float h, double t, float flash);
@@ -108,7 +114,15 @@ public:
 private:
     // One function per decor style (theme.h); backdrop() and logo() pick one.
     void backdrop_radial(float w, float h, double t);
+    void backdrop_debris(float w, float h, double t);
+    void backdrop_radar(float w, float h, double t);
+    void backdrop_night(float w, float h, double t);
+    void backdrop_tube(float w, float h, double t);
     void emblem_diamonds(float cx, float cy, float size, double t);
+    void emblem_pixels(float cx, float cy, float size, const char* const* rows, int n, Color c);
+    void emblem_crosshair(float cx, float cy, float size);
+    void emblem_moon(float cx, float cy, float size);
+    void glow_text(TTF_Text* t, float x, float y, Color c);
 
     TTF_Text* cached(Font f, const std::string& s, int wrap = 0);
     void clear_cache();

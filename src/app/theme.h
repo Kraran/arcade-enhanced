@@ -27,22 +27,41 @@ struct Color {
 Color hex(const char* s);
 
 // Fonts embedded in the executable (assets/fonts, SIL OFL 1.1).
-enum class FontFile { Orbitron, Rajdhani, Bebas, Teko, PressStart, Count };
+enum class FontFile { Orbitron, Rajdhani, Bebas, Teko, PressStart, VT323, Count };
 
 // Animated background behind the panel and the game.
 enum class Backdrop {
-    Radial, // radial glow, slowly turning rays, scrolling line screen
+    Radial,   // radial glow, slowly turning rays, scrolling line screen
+    Debris,   // pixel debris falling on a dark field, worn shelters on the ground
+    Radar,    // grid, range rings and a turning sweep
+    NightSky, // night gradient, twinkling stars, a moon, mountains on the horizon
+    Tube,     // dark tube glow, scan lines, a slow rolling bright band
 };
 
 // The small emblem before the name in the panel header.
 enum class Emblem {
-    Diamonds, // three nested diamonds, the outer one pulsing
+    Diamonds,  // three nested diamonds, the outer one pulsing
+    Shelter,   // a pixel shelter
+    Crosshair, // a gun sight
+    Moon,      // a crescent with a small invader
+    Invader,   // an original three-eyed pixel invader
 };
 
 // How the focused button stands out, on top of its focus colours.
 enum class FocusMark {
-    Glow, // a pulsing halo around the button
+    Glow,   // a pulsing halo around the button
+    Cannon, // a small cannon aims at the button and fires a beam
+    Cursor, // inverse video and a blinking block cursor
 };
+
+// Corner shape of boxes and buttons, sized by button_corner / panel_corner.
+enum class Corner { Cut, Round, Steps };
+
+// How a box is outlined: a full line, corner brackets only, or nothing.
+enum class Frame { Line, Brackets, None };
+
+// A button that is not focused: filled box, underline only, or bare text.
+enum class ButtonFill { Solid, Underline, None };
 
 struct ThemeShape {
     float skew = 0.0f;           // button slant, as a fraction of the height
@@ -52,6 +71,11 @@ struct ThemeShape {
     float box_border = 1.5f;     // border of the small boxes (score, initials)
     float glow = 5.0f;           // focus halo width
     float shadow_offset = 0.0f;  // title and button drop shadow (0: none)
+    Corner corner = Corner::Cut;
+    Frame panel_frame = Frame::Line; // the panel and dialogs
+    Frame box_frame = Frame::Line;   // score, initials and info boxes
+    ButtonFill idle = ButtonFill::Solid;
+    bool box_stripe = true;      // accent stripe on the left of the info boxes
 };
 
 struct ThemeType {
@@ -59,6 +83,7 @@ struct ThemeType {
     float title_px = 50, heading_px = 30, body_px = 33, small_px = 26, score_px = 46;
     bool upper = true;           // labels in capitals
     const char* subtitle = "E N H A N C E D"; // under "Arcade" in the header
+    float subtitle_gap = 0.0f;   // extra space above the subtitle
 };
 
 struct ThemeDecor {
@@ -68,6 +93,9 @@ struct ThemeDecor {
     int rays = 14;               // Radial: number of rays (0: none)
     float line_step = 7.0f;      // Radial: line screen pitch (0: none)
     float line_speed = 18.0f;    // Radial: line screen scroll, pixels per second
+    Color emblem2{0, 0, 0, 0};   // second emblem colour (alpha 0: the accent)
+    Color text_glow{0, 0, 0, 0}; // halo around text (alpha 0: none)
+    bool panel_scanlines = false; // scan lines across the panel
 };
 
 struct Theme {

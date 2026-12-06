@@ -25,7 +25,7 @@ namespace {
 std::vector<Theme> make_themes() {
     std::vector<Theme> list;
 
-    // Orbital: cyan on night blue, straight buttons.
+    // Orbital: cyan on night blue, straight buttons. The default (first).
     list.push_back(Theme{
         .id = "orbital", .name_fr = "Orbital", .name_en = "Orbital",
         .backdrop_center = hex("#0f2a44"), .backdrop_mid = hex("#0a1626"), .backdrop_edge = hex("#03070d"),
@@ -44,43 +44,87 @@ std::vector<Theme> make_themes() {
         .decor = {},
     });
 
-    // Arcade: yellow and red on violet, slanted buttons.
+    // Bunker: the shelters the shots eat away, pixel-stepped corners.
     list.push_back(Theme{
-        .id = "arcade", .name_fr = "Arcade", .name_en = "Arcade",
-        .backdrop_center = hex("#4a1257"), .backdrop_mid = hex("#2a0b3a"), .backdrop_edge = hex("#0b0418"),
-        .rays = hex("#ff782826"), .halftone = hex("#ffb43c30"),
-        .panel = hex("#1e082ceb"), .panel_border = hex("#7a2a8a"),
-        .button_top = hex("#3a1050"), .button_bottom = hex("#22072f"), .button_border = hex("#7a2a8a"),
-        .button_text = hex("#f2d7ff"), .hover_border = hex("#c25ad6"),
-        .focus_top = hex("#fff36a"), .focus_bottom = hex("#ff9d14"), .focus_border = hex("#d81e2c"),
-        .focus_text = hex("#120614"), .focus_glow = hex("#ffc8264d"),
-        .title = hex("#ffd21f"), .title_shadow = hex("#d81e2c"), .text = hex("#fff4d6"), .muted = hex("#b79ac7"),
-        .accent = hex("#ffd21f"), .danger = hex("#ff5a1f"), .success = hex("#7be368"), .bar_line = hex("#d81e2c"),
-        .field_dim = hex("#0b04188c"),
-        .shape = {.skew = 0.21f, .shadow_offset = 4.0f},
-        .type = {.title_font = FontFile::Bebas, .body_font = FontFile::Teko, .score_font = FontFile::PressStart,
-                 .title_px = 84, .heading_px = 44, .body_px = 40, .small_px = 31, .score_px = 30},
-        .decor = {},
+        .id = "bunker", .name_fr = "Bunker", .name_en = "Bunker",
+        .backdrop_center = hex("#1d2a12"), .backdrop_mid = hex("#10170a"), .backdrop_edge = hex("#090c06"),
+        .rays = hex("#86d64e70"), .halftone = hex("#86d64e8c"),
+        .panel = hex("#121b0ceb"), .panel_border = hex("#2f4420"),
+        .button_top = hex("#1f2d14"), .button_bottom = hex("#172210"), .button_border = hex("#2f4420"),
+        .button_text = hex("#dff2cc"), .hover_border = hex("#86d64e"),
+        .focus_top = hex("#9be35e"), .focus_bottom = hex("#74c23e"), .focus_border = hex("#c8f0a8"),
+        .focus_text = hex("#0b1206"), .focus_glow = hex("#86d64e40"),
+        .title = hex("#dff2cc"), .title_shadow = hex("#2f4420"), .text = hex("#dff2cc"), .muted = hex("#7f9a6a"),
+        .accent = hex("#86d64e"), .danger = hex("#ff7a3d"), .success = hex("#86d64e"), .bar_line = hex("#2f4420"),
+        .field_dim = hex("#0c1208d9"),
+        .shape = {.button_corner = 12, .panel_corner = 12, .border = 2, .box_border = 2, .glow = 0,
+                  .corner = Corner::Steps, .box_stripe = false},
+        .type = {.title_font = FontFile::PressStart, .body_font = FontFile::Teko, .score_font = FontFile::PressStart,
+                 .title_px = 32, .heading_px = 18, .body_px = 36, .small_px = 28, .score_px = 22,
+                 .subtitle = "ENHANCED", .subtitle_gap = 8},
+        .decor = {.backdrop = Backdrop::Debris, .emblem = Emblem::Shelter},
     });
 
-    // Phosphore: green monochrome, high contrast.
+    // Canon: the cannon's gun sight, an amber radar screen.
     list.push_back(Theme{
-        .id = "phosphor", .name_fr = "Phosphore", .name_en = "Phosphor",
-        .backdrop_center = hex("#06200b"), .backdrop_mid = hex("#031207"), .backdrop_edge = hex("#010601"),
-        .rays = hex("#5dff7a10"), .halftone = hex("#5dff7a26"),
-        .panel = hex("#020a03f0"), .panel_border = hex("#2b7a38"),
-        .button_top = hex("#03140a"), .button_bottom = hex("#020a03"), .button_border = hex("#2b7a38"),
-        .button_text = hex("#9dffb0"), .hover_border = hex("#5dff7a"),
-        .focus_top = hex("#7dff95"), .focus_bottom = hex("#3ddc5c"), .focus_border = hex("#c8ffd2"),
-        .focus_text = hex("#001a05"), .focus_glow = hex("#5dff7a55"),
-        .title = hex("#5dff7a"), .title_shadow = hex("#1d6b2a"), .text = hex("#c8ffd2"), .muted = hex("#5fae6c"),
-        .accent = hex("#5dff7a"), .danger = hex("#ffd24a"), .success = hex("#5dff7a"), .bar_line = hex("#2b7a38"),
-        .field_dim = hex("#0106018c"),
-        .shape = {},
-        .type = {.title_font = FontFile::PressStart, .body_font = FontFile::PressStart,
-                 .score_font = FontFile::PressStart, .title_px = 38, .heading_px = 22, .body_px = 20,
-                 .small_px = 16, .score_px = 30, .upper = false, .subtitle = "enhanced"},
-        .decor = {},
+        .id = "cannon", .name_fr = "Canon", .name_en = "Cannon",
+        .backdrop_center = hex("#1a1206"), .backdrop_mid = hex("#0f0a04"), .backdrop_edge = hex("#0c0803"),
+        .rays = hex("#ffb02038"), .halftone = hex("#ffb0201c"),
+        .panel = hex("#0c0803d9"), .panel_border = hex("#ffb020"),
+        .button_top = hex("#00000000"), .button_bottom = hex("#00000000"), .button_border = hex("#ffb02033"),
+        .button_text = hex("#ffecc8"), .hover_border = hex("#ffb020"),
+        .focus_top = hex("#ffb02038"), .focus_bottom = hex("#ffb0201a"), .focus_border = hex("#ffb020"),
+        .focus_text = hex("#ffb020"), .focus_glow = hex("#ffb02060"),
+        .title = hex("#ffecc8"), .title_shadow = hex("#00000000"), .text = hex("#ffecc8"), .muted = hex("#a88550"),
+        .accent = hex("#ffb020"), .danger = hex("#ff5a3a"), .success = hex("#9be35e"), .bar_line = hex("#ffb0204d"),
+        .field_dim = hex("#0c080399"),
+        .shape = {.border = 2, .box_border = 1.5f, .glow = 0, .panel_frame = Frame::Brackets,
+                  .box_frame = Frame::Brackets, .idle = ButtonFill::Underline, .box_stripe = false},
+        .type = {.title_font = FontFile::Orbitron, .body_font = FontFile::Rajdhani, .score_font = FontFile::Orbitron,
+                 .title_px = 44, .heading_px = 24, .body_px = 31, .small_px = 25, .score_px = 30},
+        .decor = {.backdrop = Backdrop::Radar, .emblem = Emblem::Crosshair, .focus = FocusMark::Cannon},
+    });
+
+    // Nuit lunaire: the night the invaders come from, rounded glass panel.
+    list.push_back(Theme{
+        .id = "moon", .name_fr = "Nuit lunaire", .name_en = "Moonlit night",
+        .backdrop_center = hex("#3a1550"), .backdrop_mid = hex("#22104a"), .backdrop_edge = hex("#0a0826"),
+        .rays = hex("#ffffffdd"), .halftone = hex("#120826"),
+        .panel = hex("#140c30e6"), .panel_border = hex("#8fd3ff4d"),
+        .button_top = hex("#ffffff12"), .button_bottom = hex("#ffffff08"), .button_border = hex("#8fd3ff40"),
+        .button_text = hex("#f3eaff"), .hover_border = hex("#8fd3ff"),
+        .focus_top = hex("#ff5ad6"), .focus_bottom = hex("#b45cff"), .focus_border = hex("#ffc2f0"),
+        .focus_text = hex("#ffffff"), .focus_glow = hex("#ff5ad660"),
+        .title = hex("#f3eaff"), .title_shadow = hex("#5a2a8a"), .text = hex("#f3eaff"), .muted = hex("#a99cc8"),
+        .accent = hex("#ff5ad6"), .danger = hex("#ff8a5c"), .success = hex("#7be3c0"), .bar_line = hex("#8fd3ff40"),
+        .field_dim = hex("#0a061e8c"),
+        .shape = {.button_corner = 14, .panel_corner = 18, .border = 1.5f, .box_border = 1.5f, .glow = 6,
+                  .corner = Corner::Round, .box_stripe = false},
+        .type = {.title_font = FontFile::Bebas, .body_font = FontFile::Rajdhani, .score_font = FontFile::Bebas,
+                 .title_px = 80, .heading_px = 34, .body_px = 32, .small_px = 25, .score_px = 40, .upper = false},
+        .decor = {.backdrop = Backdrop::NightSky, .emblem = Emblem::Moon, .emblem2 = hex("#8fd3ff")},
+    });
+
+    // Tube: the monitor itself, blue-white phosphor and scan lines.
+    list.push_back(Theme{
+        .id = "tube", .name_fr = "Tube", .name_en = "Tube",
+        .backdrop_center = hex("#0d1a26"), .backdrop_mid = hex("#061019"), .backdrop_edge = hex("#02060a"),
+        .rays = hex("#9fd4ff10"), .halftone = hex("#00000080"),
+        .panel = hex("#03080df5"), .panel_border = hex("#1d3448"),
+        .button_top = hex("#00000000"), .button_bottom = hex("#00000000"), .button_border = hex("#00000000"),
+        .button_text = hex("#d8eeff"), .hover_border = hex("#9fd4ff"),
+        .focus_top = hex("#9fd4ff"), .focus_bottom = hex("#86c6f8"), .focus_border = hex("#9fd4ff"),
+        .focus_text = hex("#02101c"), .focus_glow = hex("#9fd4ff50"),
+        .title = hex("#d8eeff"), .title_shadow = hex("#00000000"), .text = hex("#d8eeff"), .muted = hex("#5f88aa"),
+        .accent = hex("#9fd4ff"), .danger = hex("#ffb070"), .success = hex("#9fffc8"), .bar_line = hex("#1d3448"),
+        .field_dim = hex("#00000000"),
+        .shape = {.panel_corner = 40, .border = 3, .glow = 0, .corner = Corner::Round, .box_frame = Frame::None,
+                  .idle = ButtonFill::None, .box_stripe = false},
+        .type = {.title_font = FontFile::VT323, .body_font = FontFile::VT323, .score_font = FontFile::VT323,
+                 .title_px = 72, .heading_px = 34, .body_px = 38, .small_px = 30, .score_px = 40,
+                 .subtitle = "ENHANCED"},
+        .decor = {.backdrop = Backdrop::Tube, .emblem = Emblem::Invader, .focus = FocusMark::Cursor,
+                  .text_glow = hex("#9fd4ff55"), .panel_scanlines = true},
     });
 
     return list;

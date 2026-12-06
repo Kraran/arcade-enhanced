@@ -55,7 +55,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | Page | Contenu |
 | --- | --- |
 | Accueil | Continuer, 1 joueur, 2 joueurs, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Meilleurs scores, Options, ROM, À propos, Quitter |
-| Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, menu masqué pendant la partie (il revient en touchant le bord de l'écran avec la souris), sons du menu |
+| Options > Interface | Thème (Orbital, Bunker, Canon, Nuit lunaire, Tube), langue (français, anglais), menu à droite ou à gauche, menu masqué pendant la partie (il revient en touchant le bord de l'écran avec la souris), sons du menu |
 | Options > Affichage | Profil (Original, Enhanced ou Manuel), plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume (réglette), son actif ou coupé, largeur stéréo (réglette, 100 % par défaut, 0 = mono comme la borne) |
@@ -218,4 +218,4 @@ tests/      tests du CPU et de non-régression
 
 ## Droits
 
-La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko et Press Start 2P sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.
+La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P et VT323 sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.
