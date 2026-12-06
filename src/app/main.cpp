@@ -16,6 +16,7 @@
 #include "../core/machine.h"
 #include "../core/motion.h"
 #include "../core/persistence.h"
+#include "../core/scoreboard.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
 #include "../core/sound.h"
@@ -62,6 +63,7 @@ struct CmdLine {
     bool vsync = true;
     std::string shot;         // --shot=FILE: save a PNG of the window, then quit (tests)
     double shot_after = 45.0; // --shot-after=SECONDS
+    std::string load_state;   // --load-state=FILE: start from a saved state (tests)
 };
 
 CmdLine parse_cmdline(int argc, char** argv) {
@@ -82,6 +84,7 @@ CmdLine parse_cmdline(int argc, char** argv) {
         else if (a == "--perf-log") o.perf_log = true;
         else if (const char* f = value("--shot=")) o.shot = f;
         else if (const char* t = value("--shot-after=")) o.shot_after = std::atof(t);
+        else if (const char* ls = value("--load-state=")) o.load_state = ls;
         else if (a.rfind("--", 0) != 0) o.rom = a;
     }
     return o;
@@ -312,7 +315,7 @@ struct MenuPage {
     std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Home, Options, Interface, Display, Crt, Artwork, Sound, Controls, Cabinet, Rom, About, Count };
+enum class Page { Home, Options, Interface, Display, Crt, Artwork, Sound, Controls, Cabinet, Rom, About, Scores, Initials, Count };
 
 struct Confirm {
     std::string question;
@@ -334,6 +337,7 @@ struct Hit {
     float minus_x0 = 0, minus_x1 = 0; // click there to decrease the value
 };
 constexpr int kHitConfirmYes = -10, kHitConfirmNo = -11, kHitOpenMenu = -12;
+constexpr int kHitInitialsSave = -20, kHitInitialsSkip = -21, kHitInitialsLetter = -30; // -30, -31, -32: the letters
 
 // Game state read from the work RAM, shown in the side panel.
 int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
@@ -372,7 +376,20 @@ struct App {
     bool start1_was_held = false, start2_was_held = false;
     bool in_menu = false;
     bool paused = false;
-    int saved_high_score = 0;
+    // Best scores: the table, the end of a game, the initials being entered.
+    ae::Scoreboard scoreboard;
+    ae::GameOverWatch game_over;
+    struct PendingEntry {
+        int player = 0, players = 1, score = 0;
+    };
+    std::vector<PendingEntry> pending_entries; // players still to ask, after the current one
+    PendingEntry entry;                        // whose initials are being entered
+    std::optional<ae::InitialsInput> initials; // set while the initials page is up
+    uint64_t initials_opened_at = 0;
+    std::vector<int> fresh_ranks;              // lines just entered, highlighted in the table
+    int pad_dir_prev = 0;                      // gamepad direction on the initials page (see poll_initials_pad)
+    bool pad_dir_latched = false;
+    uint64_t pad_dir_repeat_at = 0;
     uint8_t last_port3 = 0;
 
     // Menu
@@ -441,7 +458,8 @@ struct App {
         SDL_Log("save: %s", path_str(save_dir).c_str());
     }
     fs::path settings_path() const { return save_dir / "settings.ini"; }
-    fs::path hiscore_path() const { return save_dir / "hiscore.txt"; }
+    fs::path hiscore_path() const { return save_dir / "hiscore.txt"; } // before the table: read once
+    fs::path scores_path() const { return save_dir / "scores.txt"; }
     fs::path autosave_path() const { return save_dir / "autosave.state"; }
     fs::path slot_path() const { return save_dir / "slot1.state"; }
 
@@ -640,6 +658,8 @@ struct App {
         game_started = true;
         paused = false;
         launcher.cancel();
+        game_over.reset(machine);
+        fresh_ranks.clear();
         close_menu();
     }
 
@@ -669,15 +689,202 @@ struct App {
         audio.synth.muted = settings.muted;
     }
 
-    void load_high_score() {
+    // The table of best scores. The single record of earlier versions
+    // becomes its first line, with "---" for initials.
+    void load_scores() {
+        if (scoreboard.load(path_str(scores_path()))) return;
         std::ifstream f(hiscore_path());
         int v = 0;
-        if (f >> v) saved_high_score = std::clamp(v, 0, 9999);
+        if (f >> v && v > 0) {
+            scoreboard.insert("---", std::clamp(v, 0, 9999));
+            save_scores();
+        }
     }
-    void store_high_score(int v) {
-        saved_high_score = v;
-        std::ofstream f(hiscore_path(), std::ios::trunc);
-        f << v << "\n";
+    void save_scores() {
+        if (!scoreboard.save(path_str(scores_path())))
+            notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
+    }
+    int best_score() const { return scoreboard.best(); }
+
+    // At the end of a game, each player whose score enters the table types
+    // three initials, player 1 first; then the table is shown.
+    void on_game_over() {
+        pending_entries.clear();
+        for (int p = 0; p < game_over.players(); ++p)
+            pending_entries.push_back({p, game_over.players(), game_over.score(p)});
+        fresh_ranks.clear();
+        next_entry();
+    }
+    // Opens the initials page for the next player who qualifies, if any.
+    bool next_entry() {
+        while (!pending_entries.empty()) {
+            PendingEntry e = pending_entries.front();
+            pending_entries.erase(pending_entries.begin());
+            if (!scoreboard.qualifies(e.score)) continue;
+            entry = e;
+            initials.emplace(settings.last_initials);
+            initials_opened_at = SDL_GetTicksNS();
+            pad_dir_prev = pad_direction();
+            pad_dir_latched = pad_dir_prev != 0; // a direction already held waits for its release
+            if (!in_menu) {
+                in_menu = true;
+                audio.pause(true);
+            }
+            confirm.reset();
+            capture_key_for.reset();
+            capture_button_for.reset();
+            stack = {Page::Initials};
+            beep(UiSound::Select);
+            return true;
+        }
+        return false;
+    }
+    bool initials_active() const {
+        return in_menu && initials && !confirm && !stack.empty() && stack.back() == Page::Initials;
+    }
+    // The first moments of the page ignore the buttons: a shot fired as the
+    // game ended must not pick a letter.
+    bool initials_ready() const { return SDL_GetTicksNS() - initials_opened_at > 400'000'000ull; }
+
+    void submit_initials() {
+        if (!initials) return;
+        const std::string text = initials->text();
+        const int rank = scoreboard.insert(text, entry.score);
+        if (rank >= 0) {
+            for (int& r : fresh_ranks)
+                if (r >= rank) ++r;
+            std::erase_if(fresh_ranks, [](int r) { return r >= ae::Scoreboard::kSize; });
+            fresh_ranks.push_back(rank);
+            save_scores();
+        }
+        settings.last_initials = text;
+        save_settings();
+        initials.reset();
+        beep(UiSound::Select);
+        if (next_entry()) return;
+        show_scores_after_game();
+    }
+    void skip_initials() {
+        initials.reset();
+        beep(UiSound::Back);
+        if (next_entry()) return;
+        if (!fresh_ranks.empty()) show_scores_after_game();
+        else close_menu();
+    }
+    void show_scores_after_game() {
+        stack = {Page::Scores}; // "Back" returns to the game
+        pages[size_t(Page::Scores)].cursor = 0;
+    }
+
+    static std::string place_fr(int rank) { return rank == 0 ? "1re" : std::to_string(rank + 1) + "e"; }
+    static std::string place_en(int rank) {
+        const int n = rank + 1;
+        const char* suffix = n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th";
+        return std::to_string(n) + suffix;
+    }
+    std::string initials_note() const {
+        if (!initials) return {};
+        const int rank = scoreboard.rank_for(entry.score);
+        std::string s;
+        if (entry.players == 2) s += entry.player == 0 ? T("Joueur 1 · ", "Player 1 · ") : T("Joueur 2 · ", "Player 2 · ");
+        s += std::to_string(entry.score) + " points · ";
+        s += settings.english ? place_en(rank) + " place" : place_fr(rank) + " place";
+        return s;
+    }
+
+    // Gamepad direction on the initials page: 1 up, 2 down, 3 left, 4 right,
+    // from the d-pad or the left stick. Vertical wins on a diagonal.
+    int pad_direction() const {
+        if (!pad) return 0;
+        const int16_t ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+        const int16_t ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+        const bool up = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || ay < -20000;
+        const bool down = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || ay > 20000;
+        const bool left = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || ax < -20000;
+        const bool right = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || ax > 20000;
+        if (up != down) return up ? 1 : 2;
+        if (left != right) return left ? 3 : 4;
+        return 0;
+    }
+    void initials_step(int dir) {
+        if (!initials) return;
+        switch (dir) {
+        case 1: initials->change_letter(-1); break;
+        case 2: initials->change_letter(1); break;
+        case 3: initials->move(-1); break;
+        case 4: initials->move(1); break;
+        default: return;
+        }
+        beep(UiSound::Move);
+    }
+    // A held direction repeats after 0.35 s, then every 0.08 s.
+    void poll_initials_pad() {
+        if (!initials_active()) return;
+        const int dir = pad_direction();
+        const uint64_t now = SDL_GetTicksNS();
+        if (dir != pad_dir_prev) {
+            pad_dir_prev = dir;
+            pad_dir_latched = false;
+            if (dir) {
+                last_input_pad = true;
+                initials_step(dir);
+                pad_dir_repeat_at = now + 350'000'000ull;
+            }
+        } else if (dir && !pad_dir_latched && now >= pad_dir_repeat_at) {
+            initials_step(dir);
+            pad_dir_repeat_at = now + 80'000'000ull;
+        }
+    }
+    // Confirm: next letter, saved on the last one. Back: previous letter,
+    // skipped from the first one.
+    void initials_next() {
+        if (!initials) return;
+        if (initials->next()) submit_initials();
+        else beep(UiSound::Move);
+    }
+    void initials_previous() {
+        if (!initials) return;
+        if (initials->previous()) skip_initials();
+        else beep(UiSound::Back);
+    }
+    void initials_key(const SDL_KeyboardEvent& k) {
+        if (!initials_ready()) return;
+        const SDL_Keycode key = k.key;
+        const bool plain = !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI));
+        if (key >= SDLK_A && key <= SDLK_Z && plain) {
+            if (k.repeat) return;
+            initials->type(char('A' + (key - SDLK_A)));
+            beep(UiSound::Move);
+            return;
+        }
+        switch (key) {
+        case SDLK_UP: initials_step(1); return;
+        case SDLK_DOWN: initials_step(2); return;
+        case SDLK_LEFT: initials_step(3); return;
+        case SDLK_RIGHT: initials_step(4); return;
+        case SDLK_BACKSPACE: initials->erase(); beep(UiSound::Back); return;
+        case SDLK_RETURN: case SDLK_KP_ENTER: if (!k.repeat) submit_initials(); return;
+        case SDLK_ESCAPE: if (!k.repeat) skip_initials(); return;
+        default: break;
+        }
+        // The game's own keys work too, for an arcade stick wired as a keyboard.
+        if (k.repeat) return;
+        if (k.scancode == settings.keys[size_t(ae::Action::Fire)]) initials_next();
+        else if (k.scancode == settings.keys[size_t(ae::Action::Left)]) initials_step(3);
+        else if (k.scancode == settings.keys[size_t(ae::Action::Right)]) initials_step(4);
+    }
+    void initials_button(SDL_GamepadButton b) {
+        if (!initials_ready()) return;
+        switch (b) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+            return; // poll_initials_pad(), with repeat
+        case SDL_GAMEPAD_BUTTON_START: submit_initials(); return;
+        case SDL_GAMEPAD_BUTTON_SOUTH: initials_next(); return;
+        case SDL_GAMEPAD_BUTTON_EAST: initials_previous(); return;
+        default: break;
+        }
+        if (b == settings.buttons[size_t(ae::Action::Fire)]) initials_next();
     }
 
     bool save_state_to(const fs::path& p) {
@@ -692,7 +899,8 @@ struct App {
         audio.synth.reset();
         last_port3 = machine.sound_port3();
         game_started = true;
-        if (machine.high_score() < saved_high_score) machine.set_high_score(saved_high_score);
+        if (machine.high_score() < best_score()) machine.set_high_score(best_score());
+        game_over.reset(machine);
         return true;
     }
 
@@ -757,7 +965,7 @@ struct App {
         read_inputs();
         // The game clears its high score while booting: restore ours just after.
         bool restore_hs = machine.frame_count() == 2;
-        if (restore_hs && saved_high_score > 0) machine.set_high_score(saved_high_score);
+        if (restore_hs && best_score() > 0) machine.set_high_score(best_score());
         const uint64_t t_emu = SDL_GetTicksNS();
         machine.run_frame();
         perf.emulate += SDL_GetTicksNS() - t_emu;
@@ -773,10 +981,7 @@ struct App {
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
-        if (machine.frame_count() > 2) {
-            int hs = machine.high_score();
-            if (hs > saved_high_score) store_high_score(hs);
-        }
+        if (game_over.update(machine)) on_game_over();
         // Between two frames (a display faster than the game), the picture is
         // composed at every refresh instead.
         if (!interpolating()) upload_frame();
@@ -1126,6 +1331,7 @@ struct App {
                  }
              },
              nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(slot_path(), ec); }, nullptr},
+            sub("Meilleurs scores", "Best scores", Page::Scores),
             sub("Options", "Options", Page::Options),
             sub("ROM", "ROM", Page::Rom),
             sub("À propos", "About", Page::About),
@@ -1506,18 +1712,32 @@ struct App {
             {fixed(T("Vie bonus à", "Extra life at")),
              [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); }, nullptr,
              [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr},
-            {fixed(T("Effacer le record", "Clear high score")), nullptr,
+            {fixed(T("Effacer les meilleurs scores", "Clear the best scores")), nullptr,
              [this] {
-                 ask(T("Effacer le meilleur score ?", "Clear the high score?"), [this] {
-                     store_high_score(0);
+                 ask(T("Effacer les dix meilleurs scores ?", "Clear the ten best scores?"), [this] {
+                     scoreboard.clear();
+                     fresh_ranks.clear();
+                     save_scores();
+                     std::error_code ec;
+                     fs::remove(hiscore_path(), ec);
                      if (rom_loaded) machine.set_high_score(0);
-                     notify(T("Record effacé", "High score cleared"));
+                     notify(T("Meilleurs scores effacés", "Best scores cleared"));
                  });
              },
              nullptr, nullptr, nullptr},
             back_item(),
         };
         k.note = [this] { return std::string(T("Effet à la prochaine partie", "Applies to the next game")); };
+
+        auto& sc = pages[size_t(Page::Scores)];
+        sc.title = T("Meilleurs scores", "Best scores");
+        sc.items = {back_item()};
+        sc.note = nullptr;
+
+        auto& in = pages[size_t(Page::Initials)];
+        in.title = T("Meilleur score !", "High score!");
+        in.items.clear();
+        in.note = [this] { return initials_note(); };
 
         auto& r = pages[size_t(Page::Rom)];
         r.title = "ROM";
@@ -1819,7 +2039,7 @@ struct App {
         char buf[16];
         SDL_snprintf(buf, sizeof buf, "%04d", game_started ? current_score() : 0);
         box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : "Score", buf);
-        SDL_snprintf(buf, sizeof buf, "%04d", std::max(saved_high_score, game_started ? machine.high_score() : 0));
+        SDL_snprintf(buf, sizeof buf, "%04d", std::max(best_score(), game_started ? machine.high_score() : 0));
         box(x + bw + gap, y, T("Record", "High score"), buf);
         std::string lives = running_game ? std::to_string(current_lives()) : std::string("-");
         box(x, y + bh + gap, T("Vies", "Lives"), lives);
@@ -1837,6 +2057,20 @@ struct App {
         bool p = show_pad();
         auto K = [this](SDL_Scancode s) { return key_glyph(s); };
         auto B = [this](SDL_GamepadButton b) { return pad_glyph(b); };
+        if (initials_active()) {
+            if (p) {
+                // Most useful first: what does not fit is left out (the page explains the rest).
+                h.push_back({{ae::Glyph{ae::Glyph::DpadVertical}}, T("Lettre", "Letter")});
+                h.push_back({{B(SDL_GAMEPAD_BUTTON_SOUTH)}, T("Suivante", "Next")});
+                h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, T("Enregistrer", "Save")});
+                h.push_back({{B(SDL_GAMEPAD_BUTTON_EAST)}, T("Retour", "Back")});
+            } else {
+                h.push_back({{K(SDL_SCANCODE_UP), K(SDL_SCANCODE_DOWN)}, T("Lettre", "Letter")});
+                h.push_back({{K(SDL_SCANCODE_RETURN)}, T("Enregistrer", "Save")});
+                h.push_back({{K(SDL_SCANCODE_ESCAPE)}, T("Passer", "Skip")});
+            }
+            return h;
+        }
         if (confirm) {
             h.push_back({{p ? B(SDL_GAMEPAD_BUTTON_SOUTH) : K(SDL_SCANCODE_RETURN)}, T("Valider", "Select")});
             h.push_back({{p ? B(SDL_GAMEPAD_BUTTON_EAST) : K(SDL_SCANCODE_ESCAPE)}, T("Annuler", "Cancel")});
@@ -1929,6 +2163,116 @@ struct App {
 
     int hover_item = -100;
 
+    // The ten best scores, from y; returns the height used.
+    float draw_score_table(float x, float y, float w, float avail) {
+        const ae::Theme& th = ui.th();
+        ae::Font f = ae::Font::Body;
+        float row = ui.line_height(f) + ui.px(4);
+        const float head = ui.line_height(ae::Font::Small) + ui.px(6);
+        if (head + row * ae::Scoreboard::kSize > avail) {
+            f = ae::Font::Small;
+            row = std::max(ui.line_height(f), (avail - head) / float(ae::Scoreboard::kSize));
+        }
+        const float lh = ui.line_height(f);
+        const float c_rank = x + ui.px(26), c_name = x + w * 0.32f, c_score = x + w - ui.px(10);
+        ui.text(ae::Font::Small, c_rank, y, ui.label(T("Rang", "Rank")), th.muted);
+        ui.text(ae::Font::Small, c_name, y, ui.label(T("Initiales", "Initials")), th.muted);
+        ui.text(ae::Font::Small, c_score, y, ui.label("Score"), th.muted, ae::Align::Right);
+        y += head;
+        const auto& e = scoreboard.entries();
+        const float pulse = 0.5f + 0.5f * float(std::sin(seconds() * 5.0));
+        for (int i = 0; i < ae::Scoreboard::kSize; ++i) {
+            const float ry = y + row * float(i), ty = ry + (row - lh) / 2;
+            const bool has = i < int(e.size());
+            const bool fresh = has && std::find(fresh_ranks.begin(), fresh_ranks.end(), i) != fresh_ranks.end();
+            if (fresh) {
+                ae::Color bar = th.accent;
+                bar.a = uint8_t(40 + 60 * pulse);
+                ui.fill({x, ry, w, row}, bar);
+                const float a = row * 0.22f, cy = ry + row / 2;
+                ui.triangle({x + ui.px(6), cy - a}, {x + ui.px(6), cy + a}, {x + ui.px(6) + a * 1.4f, cy}, th.accent);
+            } else if (i % 2 == 0) {
+                ae::Color band = th.field_dim;
+                band.a = uint8_t(band.a / 2);
+                ui.fill({x, ry, w, row}, band);
+            }
+            const ae::Color c = !has ? th.muted : (fresh || i == 0) ? th.accent : th.text;
+            char rank[8];
+            SDL_snprintf(rank, sizeof rank, "%02d", i + 1);
+            ui.text(f, c_rank, ty, rank, c);
+            ui.text(f, c_name, ty, has ? e[size_t(i)].initials : "- - -", c);
+            char sc[16];
+            if (has) SDL_snprintf(sc, sizeof sc, "%04d", e[size_t(i)].score);
+            else SDL_snprintf(sc, sizeof sc, "----");
+            ui.text(f, c_score, ty, sc, c, ae::Align::Right);
+        }
+        return head + row * float(ae::Scoreboard::kSize);
+    }
+
+    // The three letters, as big tiles, with Save and Skip under them.
+    void draw_initials(float x, float y, float w, float bottom) {
+        if (!initials) return;
+        const ae::Theme& th = ui.th();
+        const double t = seconds();
+        const float gap = ui.px(22);
+        const float tw = std::min(ui.px(124), (w - 2 * gap) / 3), tht = tw * 1.3f;
+        const float arrow = ui.px(14);
+        float tx = x + (w - 3 * tw - 2 * gap) / 2;
+        y += arrow + ui.px(10);
+        const float glow = 0.5f + 0.5f * float(std::sin(t * 6.0));
+        for (int i = 0; i < 3; ++i) {
+            SDL_FRect r{tx + float(i) * (tw + gap), y, tw, tht};
+            const bool on = i == initials->cursor();
+            if (on) {
+                ui.gradient(r, th.focus_top, th.focus_bottom);
+                ae::Color b = th.focus_border;
+                b.a = uint8_t(150 + 105 * glow);
+                ui.outline(r, b, std::max(2.0f, ui.px(3)));
+                const float mx = r.x + r.w / 2;
+                ui.triangle({mx - arrow, r.y - ui.px(8)}, {mx + arrow, r.y - ui.px(8)}, {mx, r.y - ui.px(8) - arrow},
+                            th.accent);
+                const float by = r.y + r.h + ui.px(8);
+                ui.triangle({mx - arrow, by}, {mx + arrow, by}, {mx, by + arrow}, th.accent);
+            } else {
+                ui.fill(r, th.field_dim);
+                ui.outline(r, th.panel_border, std::max(1.0f, ui.px(1.5f)));
+            }
+            const std::string letter(1, initials->text()[size_t(i)]);
+            const float lh = ui.line_height(ae::Font::Title);
+            ui.text(ae::Font::Title, r.x + r.w / 2, r.y + (r.h - lh) / 2, letter, on ? th.focus_text : th.text,
+                    ae::Align::Center);
+            hits.push_back({r, kHitInitialsLetter - i});
+        }
+        y += tht + arrow + ui.px(26);
+        const std::string help = show_pad()
+            ? T("Haut et bas changent la lettre, gauche et droite la place. A passe à la lettre suivante et "
+                "enregistre sur la dernière, B revient en arrière.",
+                "Up and down change the letter, left and right the place. A moves on and saves on the last "
+                "letter, B goes back.")
+            : T("Tape tes initiales, ou choisis chaque lettre avec haut et bas, la place avec gauche et droite. "
+                "Entrée enregistre.",
+                "Type your initials, or pick each letter with up and down, the place with left and right. "
+                "Enter saves.");
+        y += ui.paragraph(ae::Font::Small, x, y, w, help, th.muted) + ui.px(20);
+        const float bh = ui.px(56);
+        if (y + bh > bottom) return;
+        const float bw = (w - ui.px(16)) / 2;
+        for (int i = 0; i < 2; ++i) {
+            SDL_FRect r{x + float(i) * (bw + ui.px(16)), y, bw, bh};
+            const int code = i == 0 ? kHitInitialsSave : kHitInitialsSkip;
+            ae::Ui::ButtonState st;
+            st.hovered = hover_item == code;
+            ui.button(r, i == 0 ? T("Enregistrer", "Save") : T("Passer", "Skip"), "", ae::Glyph{}, st, t);
+            hits.push_back({r, code});
+        }
+    }
+
+    // In the attract mode, the panel shows the controls and the best scores in turn.
+    bool attract_scores_turn() const {
+        return !scoreboard.entries().empty() && game_started && !game_running() && !launcher.busy() &&
+               std::fmod(seconds(), 20.0) >= 10.0;
+    }
+
     void draw_menu_page(float x, float y, float w, float bottom) {
         const ae::Theme& th = ui.th();
         MenuPage& p = current_page();
@@ -1946,6 +2290,14 @@ struct App {
         if (p.body && (stack.back() != Page::Rom || !rom_loaded)) {
             const std::string b = p.body();
             if (!b.empty()) y += ui.paragraph(ae::Font::Small, x, y, w, b, th.text) + ui.px(16);
+        }
+        if (stack.back() == Page::Initials) {
+            draw_initials(x, y, w, bottom);
+            return;
+        }
+        if (stack.back() == Page::Scores) {
+            const float button = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
+            y += draw_score_table(x, y, w, bottom - y - button - ui.px(20)) + ui.px(20);
         }
 
         const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
@@ -2017,6 +2369,8 @@ struct App {
         ui.paragraph(ae::Font::Small, x + inset, r.y + inset, w - 2 * inset, osd, th.text);
     }
 
+    ae::Color th_title() const { return ui.th().title; }
+
     void draw_panel() {
         const SDL_FRect& P = layout.panel;
         const bool overlay = !layout.side;
@@ -2037,8 +2391,15 @@ struct App {
         const float hint_h = ui.px(58);
         const float hint_y = P.y + P.h - inset - hint_h + ui.px(14);
         const float bottom = hint_y - ui.px(14);
-        if (in_menu) draw_menu_page(x, y, w, bottom);
-        else draw_controls_help(x, y, w, bottom);
+        if (in_menu) {
+            draw_menu_page(x, y, w, bottom);
+        } else if (attract_scores_turn()) {
+            ui.text(ae::Font::Heading, x, y, ui.label(T("Meilleurs scores", "Best scores")), th_title());
+            const float top = y + ui.line_height(ae::Font::Heading) + ui.px(10);
+            draw_score_table(x, top, w, bottom - top);
+        } else {
+            draw_controls_help(x, y, w, bottom);
+        }
         if (confirm) {
             ui.fill({P.x + ui.px(2), y - ui.px(8), P.w - ui.px(4), bottom - y + ui.px(8)},
                     ae::Color{ui.th().panel.r, ui.th().panel.g, ui.th().panel.b, 215});
@@ -2143,7 +2504,8 @@ struct App {
     void mouse_click(float x, float y, int button) {
         last_input_pad = false;
         if (button == SDL_BUTTON_RIGHT) {
-            if (in_menu) back();
+            if (initials_active()) skip_initials();
+            else if (in_menu) back();
             return;
         }
         if (button != SDL_BUTTON_LEFT) return;
@@ -2153,6 +2515,15 @@ struct App {
         if (hit.item == kHitOpenMenu) {
             open_menu();
             beep(UiSound::Select);
+            return;
+        }
+        if (initials_active()) {
+            if (hit.item == kHitInitialsSave) submit_initials();
+            else if (hit.item == kHitInitialsSkip) skip_initials();
+            else if (hit.item <= kHitInitialsLetter && hit.item > kHitInitialsLetter - 3) {
+                initials->set_cursor(kHitInitialsLetter - hit.item);
+                beep(UiSound::Move);
+            }
             return;
         }
         if (confirm) {
@@ -2220,7 +2591,8 @@ struct App {
             mouse_click(ev.button.x, ev.button.y, ev.button.button);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
+            if (initials_active() && ev.wheel.y != 0.0f) initials_step(ev.wheel.y > 0 ? 1 : 2);
+            else if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
             last_input_pad = true;
@@ -2237,6 +2609,7 @@ struct App {
                 quit_requested();
                 break;
             }
+            if (initials_active()) { initials_button(b); break; }
             if (in_menu) { menu_button(b); break; }
             if (b == SDL_GAMEPAD_BUTTON_GUIDE) open_menu();
             if (b == SDL_GAMEPAD_BUTTON_START) {
@@ -2250,7 +2623,7 @@ struct App {
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             if (std::abs(ev.gaxis.value) > 16000) last_input_pad = true;
-            if (in_menu && ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
+            if (in_menu && !initials_active() && ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
                 float y = float(ev.gaxis.value) / 32767.0f;
                 if (y < -0.6f && stick_y_prev >= -0.6f) menu_move(-1);
                 if (y > 0.6f && stick_y_prev <= 0.6f) menu_move(1);
@@ -2281,6 +2654,7 @@ struct App {
                 }
                 break;
             }
+            if (initials_active()) { initials_key(ev.key); break; }
             if (in_menu) { menu_key(ev.key.key); break; }
             if (ev.key.repeat) break;
             game_key(ev.key.key);
@@ -2400,7 +2774,7 @@ int main(int argc, char** argv) {
     if (app.cmd.volume) app.settings.volume = *app.cmd.volume;
     app.settings.apply_profile();
     if (app.cmd.motion) app.settings.smooth_motion = *app.cmd.motion;
-    app.load_high_score();
+    app.load_scores();
     app.file_dialog_event = SDL_RegisterEvents(1);
 
     // A 16:9 window sized from the screen, like the game's side-panel layout expects.
@@ -2458,6 +2832,8 @@ int main(int argc, char** argv) {
     // ROM given on the command line, or found in the roms folder: start at once.
     std::string rom = app.cmd.rom.empty() ? app.find_rom() : app.cmd.rom;
     if (rom.empty() || !app.load_rom(rom, true)) app.open_menu(Page::Rom);
+    else if (!app.cmd.load_state.empty() && !app.load_state_from(app.cmd.load_state))
+        SDL_Log("cannot load the state %s", app.cmd.load_state.c_str());
 
     uint64_t next_deadline = SDL_GetTicksNS();
     uint64_t refresh_index = 0, emulated = 0, last_draw = 0;
@@ -2467,6 +2843,7 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&ev)) app.handle_event(ev);
         app.after_events();
         app.poll_long_press();
+        app.poll_initials_pad();
 
         const bool active = app.game_started && !app.paused && !app.in_menu;
         if (app.pacer.locked) {

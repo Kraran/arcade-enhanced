@@ -50,6 +50,7 @@ struct Settings {
     int crt_glow = 4;
     int crt_curve = 3;
     int crt_vignette = 4;
+    std::string last_initials = "AAA"; // offered again at the next high score
     std::array<SDL_Scancode, kActionCount> keys{};
     std::array<SDL_GamepadButton, kActionCount> buttons{};
 

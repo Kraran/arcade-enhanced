@@ -106,6 +106,10 @@ bool Settings::load(const std::string& path) {
     level("crt_glow", crt_glow);
     level("crt_curve", crt_curve);
     level("crt_vignette", crt_vignette);
+    if (auto v = get("last_initials")) {
+        if (v->size() == 3 && std::all_of(v->begin(), v->end(), [](char c) { return c >= 'A' && c <= 'Z'; }))
+            last_initials = *v;
+    }
     for (int i = 0; i < kActionCount; ++i) {
         if (auto v = get((std::string("key.") + kActionKey[i]).c_str())) {
             SDL_Scancode sc = SDL_GetScancodeFromName(v->c_str());
@@ -159,6 +163,7 @@ bool Settings::save(const std::string& path) const {
     f << "crt_glow=" << crt_glow << "\n";
     f << "crt_curve=" << crt_curve << "\n";
     f << "crt_vignette=" << crt_vignette << "\n";
+    f << "last_initials=" << last_initials << "\n";
     for (int i = 0; i < kActionCount; ++i) {
         f << "key." << kActionKey[i] << "=" << SDL_GetScancodeName(keys[size_t(i)]) << "\n";
         const char* b = SDL_GetGamepadStringForButton(buttons[size_t(i)]);

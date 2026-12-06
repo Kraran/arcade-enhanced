@@ -33,7 +33,7 @@ cmake --build build -j
 Au premier lancement, le programme crée deux dossiers à côté de l'exécutable :
 
 - `roms` : mets-y `invaders.zip` (ou les 4 puces). **Si la ROM y est, le jeu démarre directement.**
-- `save` : réglages (`settings.ini`), meilleur score (`hiscore.txt`) et sauvegardes d'état.
+- `save` : réglages (`settings.ini`), dix meilleurs scores (`scores.txt`) et sauvegardes d'état.
 
 Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le dossier `roms` ou relancer la recherche. Une ROM ouverte ailleurs (menu, glisser-déposer, ligne de commande) est copiée dans `roms` pour les prochains lancements.
 
@@ -44,7 +44,7 @@ La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si l
 La fenêtre s'ouvre en 16:9. Le jeu est affiché à gauche dans un cadre, à la plus grande taille possible, et un panneau à droite montre :
 
 - le logo, le score, le record, les vies et le nombre de joueurs (lus dans la mémoire du jeu) ;
-- en jeu, les commandes avec les touches ou les boutons de la manette, selon le dernier périphérique utilisé ;
+- en jeu, les commandes avec les touches ou les boutons de la manette, selon le dernier périphérique utilisé ; en démonstration, les commandes et les meilleurs scores en alternance ;
 - quand le menu est ouvert, les pages du menu, le jeu restant visible et figé derrière un voile ;
 - en bas, une barre d'aide avec les glyphes clavier ou manette (Xbox, PlayStation ou Nintendo).
 
@@ -54,20 +54,30 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
 | Page | Contenu |
 | --- | --- |
-| Accueil | Continuer, 1 joueur, 2 joueurs, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Options, ROM, À propos, Quitter |
+| Accueil | Continuer, 1 joueur, 2 joueurs, Reprendre la dernière partie, Recommencer, Sauver et charger l'état, Meilleurs scores, Options, ROM, À propos, Quitter |
 | Options > Interface | Thème (Orbital, Arcade, Phosphore), langue (français, anglais), menu à droite ou à gauche, sons du menu |
 | Options > Affichage | Profil (Original, Enhanced ou Manuel), plein écran, effet CRT, taille du jeu (maximale avec mise à l'échelle nette, ou pixels entiers), lissage des pixels, rémanence, couleurs (six palettes), fond animé, synchro écran ou 59,54 Hz, frame delay, infos à l'écran |
 | Options > Affichage > Effet CRT | Activé ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume, son actif ou coupé |
 | Options > Contrôles | Une touche et un bouton de manette par action, réassignables, valeurs par défaut |
-| Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer le record |
+| Options > Borne | Nombre de vies (3 à 6), vie bonus à 1000 ou 1500 points, effacer les meilleurs scores |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
-Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit pour revenir. Recommencer, Quitter pendant une partie et Effacer le record demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
+Navigation : flèches ou croix, Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit pour revenir. Recommencer, Quitter pendant une partie et Effacer les meilleurs scores demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
 
 Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran et « INSERT COIN » dans la démo sont masqués, et la table « 1 PLAYER 1 COIN » n'est plus affichée.
 
-Le meilleur score est conservé d'une session à l'autre (la borne d'origine l'oubliait à l'extinction). En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
+Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'origine oubliait son record à l'extinction) ; le premier est le HI-SCORE du jeu. Le record unique des versions précédentes devient la première ligne, avec « --- » pour initiales.
+
+### Saisie des initiales
+
+En fin de partie, un score qui entre dans le tableau ouvre la saisie de trois lettres (à deux joueurs, le joueur 1 puis le joueur 2). Les dernières initiales saisies sont proposées.
+
+- **Clavier** : tape les lettres directement, ou choisis la lettre avec haut / bas et la place avec gauche / droite. Retour arrière revient d'une lettre, Entrée enregistre, Échap passe la saisie. Les touches de jeu marchent aussi (tir = lettre suivante).
+- **Manette** : haut / bas à la croix ou au stick change la lettre, gauche / droite la place (maintenir répète). A passe à la lettre suivante et enregistre sur la dernière, B revient à la précédente et, sur la première, passe la saisie. Start enregistre.
+- **Souris** : clic sur une case pour la choisir, molette pour changer la lettre, boutons Enregistrer et Passer.
+
+Le tableau s'affiche ensuite avec le nouveau score en surbrillance. À égalité, les scores déjà inscrits gardent leur place. En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
 
 ## Touches
 
@@ -149,7 +159,7 @@ produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans d
 
 ## Tests
 
-`ae_regress` vérifie la machine sans aucune donnée protégée (registre à décalage, interruptions, mémoire vidéo, sauvegardes d'état, synthèse sonore). Avec ta ROM, il joue aussi une partie automatique et contrôle le déterminisme, le score, les crédits, la relecture d'une sauvegarde d'état, la restauration du record et le réglage des vies. Il vérifie aussi les mouvements fluides sur 9 000 images : les sprites sont retrouvés, ils glissent sans sauter, n'ont jamais plus d'un pas de retard et l'image redevient celle du jeu au bout de chaque glissement :
+`ae_regress` vérifie la machine sans aucune donnée protégée (registre à décalage, interruptions, mémoire vidéo, sauvegardes d'état, synthèse sonore). Avec ta ROM, il joue aussi une partie automatique et contrôle le déterminisme, le score, les crédits, la relecture d'une sauvegarde d'état, la restauration du record, le réglage des vies, le classement des meilleurs scores, la saisie des initiales et la détection de la fin de partie à 1 et 2 joueurs. Il vérifie aussi les mouvements fluides sur 9 000 images : les sprites sont retrouvés, ils glissent sans sauter, n'ont jamais plus d'un pas de retard et l'image redevient celle du jeu au bout de chaque glissement :
 
 ```
 ae_regress                     # sans ROM, ~1 s

@@ -15,6 +15,7 @@
 #include "core/rom.h"
 #include "core/persistence.h"
 #include "core/scale.h"
+#include "core/scoreboard.h"
 #include "core/sha1.h"
 #include "core/sound.h"
 
@@ -670,6 +671,93 @@ void test_motion_few_invaders(const std::string& path) {
 
 } // namespace
 
+// ------------------------------------------------------------ best scores
+
+void test_scoreboard() {
+    std::printf("best scores\n");
+    ae::Scoreboard b;
+    check(b.qualifies(10) && !b.qualifies(0), "an empty table takes any score above 0");
+    check(b.insert("AAA", 500) == 0 && b.insert("BBB", 900) == 0 && b.insert("CCC", 500) == 2,
+          "scores are ranked, a tie goes after the scores already there");
+    check(b.entries()[1].initials == "AAA" && b.entries()[2].initials == "CCC", "equal scores keep their order");
+    for (int i = 0; i < 10; ++i) b.insert("DDD", 100 + i);
+    check(int(b.entries().size()) == ae::Scoreboard::kSize, "the table keeps ten lines");
+    check(b.entries().back().score == 103, "the lowest scores drop out");
+    check(!b.qualifies(103) && b.qualifies(104) && b.rank_for(104) == 9, "a tie with the last line does not enter");
+    check(b.best() == 900, "the best score is the first line");
+    ae::Scoreboard c;
+    c.parse(b.serialize() + "bad line\nab 12\nXYZ 0\n");
+    check(c.serialize() == b.serialize(), "the text form reads back, bad lines skipped");
+    c.parse("--- 1230\nKRA 50\n");
+    check(c.entries().size() == 2 && c.entries()[0].initials == "---", "an old record is kept as ---");
+
+    ae::InitialsInput in;
+    check(in.text() == "AAA" && in.cursor() == 0, "initials start at AAA");
+    in.change_letter(-1);
+    check(in.text() == "ZAA", "up from A wraps to Z");
+    in.change_letter(1);
+    in.change_letter(1);
+    check(in.text() == "BAA", "down gives the next letter");
+    in.move(-1);
+    check(in.cursor() == 2, "left from the first letter wraps to the last");
+    in.move(1);
+    in.type('k');
+    in.type('r');
+    in.type('a');
+    in.type('x');
+    check(in.text() == "KRX" && in.cursor() == 2, "typed letters fill in, the last one is replaced");
+    in.erase();
+    check(in.cursor() == 1, "backspace goes back one letter");
+    check(!in.next() && in.next(), "confirm moves on, then saves on the last letter");
+    check(!in.previous() && !in.previous() && in.previous(), "back goes back, then skips from the first letter");
+    check(ae::InitialsInput("FFC").text() == "FFC" && ae::InitialsInput("---").text() == "AAA",
+          "the last initials are offered again");
+}
+
+// A real game ends: the watch reports it once, with both players' scores.
+void test_game_over_rom(const std::string& path) {
+    std::printf("end of a game\n");
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    for (int players = 1; players <= 2; ++players) {
+        ae::Machine m;
+        m.load_rom(r.program);
+        m.dips.coin_info = false;
+        ae::Launcher l;
+        ae::GameOverWatch w;
+        w.reset(m);
+        int ends = 0, at = -1;
+        for (int f = 0; f < 60 * 60 * 8 && ends == 0; ++f) {
+            if (f == 10) l.request(players);
+            ae::Inputs in;
+            l.drive(m, in);
+            if (f > 600) {
+                in.p1_fire = in.p2_fire = (f % 40) < 3;
+                const bool phase = (f / 90) % 2;
+                in.p1_left = in.p2_left = !phase;
+                in.p1_right = in.p2_right = phase;
+            }
+            m.inputs = in;
+            m.run_frame();
+            if (w.update(m)) {
+                ++ends;
+                at = f;
+            }
+        }
+        std::printf("  %d player(s): game over at frame %d, scores %d / %d\n", players, at, w.score(0), w.score(1));
+        check(ends == 1, "the end of the game is seen");
+        check(w.players() == players, "the number of players is read");
+        check(w.score(0) > 0 && (players == 1 ? w.score(1) == 0 : w.score(1) > 0), "the final scores are read");
+        check(w.score(0) == bcd(m.peek(0x20F9)) * 100 + bcd(m.peek(0x20F8)), "player 1's score matches the RAM");
+        for (int f = 0; f < 600; ++f) {
+            m.inputs = {};
+            m.run_frame();
+            if (w.update(m)) ++ends;
+        }
+        check(ends == 1, "the attract mode that follows is not another end");
+    }
+}
+
 int main(int argc, char** argv) {
     test_shift_register();
     test_interrupts();
@@ -680,11 +768,13 @@ int main(int argc, char** argv) {
     test_persistence();
     test_layout();
     test_motion_synthetic();
+    test_scoreboard();
     if (argc > 1) {
         test_rom(argv[1]);
         test_launcher_rom(argv[1]);
         test_motion_rom(argv[1]);
         test_motion_few_invaders(argv[1]);
+        test_game_over_rom(argv[1]);
     }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);
