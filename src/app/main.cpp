@@ -311,8 +311,18 @@ struct MenuItem {
     std::function<ae::Glyph()> glyph;     // optional: a key or button shown on the right
     std::function<float()> slider;        // optional: drawn as a slider, position 0..1
     std::function<void(float)> slide;     // sets the value from a slider position (mouse drag)
-    bool is_enabled() const { return !enabled || enabled(); }
+    bool header = false;                  // a group title: drawn small, never focused or clicked
+    bool submenu = false;                 // opens a page (drawn with a chevron)
+    bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
+
+// A group title inside a page (Keyboard, Gamepad...).
+inline MenuItem group_header(std::string title) {
+    MenuItem m;
+    m.label = [t = std::move(title)] { return t; };
+    m.header = true;
+    return m;
+}
 
 struct MenuPage {
     std::string title;
@@ -323,7 +333,9 @@ struct MenuPage {
     std::function<std::string()> body;    // optional paragraph above the items
 };
 
-enum class Page { Home, Options, Interface, Display, Crt, Artwork, Sound, Rumble, Controls, Cabinet, Rom, About, Scores, Initials, Count };
+// Home is the main menu (no game in progress), Pause the menu opened during a game.
+enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Advanced, Rom, About,
+                  Scores, Initials, Count };
 
 struct Confirm {
     std::string question;
@@ -405,6 +417,7 @@ struct App {
     uint64_t pad_dir_repeat_at = 0;
     uint8_t last_port3 = 0;
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
+    int vibration_item = -1;                   // the vibration slider in the Controls page
     float slider_drag_x0 = 0, slider_drag_x1 = 0;
 
     // Menu
@@ -648,6 +661,7 @@ struct App {
         motion.reset();
         audio.synth.reset();
         rom_loaded = true;
+        rebuild_pending = true; // the home menu drops "Load a ROM"
         rom_verified = r.verified;
         rom_source = path;
         copy_into_roms(path);
@@ -866,7 +880,7 @@ struct App {
     }
     void show_scores_after_game() {
         stack = {Page::Scores}; // "Back" returns to the game
-        pages[size_t(Page::Scores)].cursor = 0;
+        pages[size_t(Page::Scores)].cursor = int(pages[size_t(Page::Scores)].items.size()) - 1;
     }
 
     static std::string place_fr(int rank) { return rank == 0 ? "1re" : std::to_string(rank + 1) + "e"; }
@@ -1319,11 +1333,14 @@ struct App {
 
     // ------------------------------------------------------------ menu
 
+    // A game is being played (or being started): the menu opens on Pause.
+    bool game_in_progress() const { return rom_loaded && (game_running() || launcher.busy()); }
+    Page root_page() const { return game_in_progress() ? Page::Pause : Page::Home; }
     void open_menu(Page p = Page::Home) {
         in_menu = true;
         confirm.reset();
-        stack = {Page::Home};
-        if (p != Page::Home) stack.push_back(p);
+        stack = {root_page()};
+        if (p != Page::Home && p != stack.front()) stack.push_back(p);
         auto& page = pages[size_t(stack.back())];
         page.cursor = first_enabled(page, 0, 1);
         page.scroll = 0;
@@ -1348,6 +1365,7 @@ struct App {
         stack.push_back(p);
         auto& page = pages[size_t(p)];
         page.cursor = first_enabled(page, 0, 1);
+        if (p == Page::Scores) page.cursor = int(page.items.size()) - 1; // "Back", not "Clear"
         page.scroll = 0;
         beep(UiSound::Select);
     }
@@ -1436,17 +1454,59 @@ struct App {
     }
 
     std::string on_off(bool v) const { return v ? T("Oui", "On") : T("Non", "Off"); }
+    // A 0..10 level: "Non" at 0.
+    std::string level_text(int v) const { return v == 0 ? std::string(T("Non", "Off")) : std::to_string(v) + " / 10"; }
     std::string profile_name(int p) const {
         return p == ae::ProfileOriginal ? T("Original", "Original")
                : p == ae::ProfileEnhanced ? T("Enhanced", "Enhanced")
-                                          : T("Manuel", "Manual");
+                                          : T("Personnalisé", "Custom");
     }
-    // Manual starts from the values of the profile it leaves.
+    // Custom (ProfileManual) starts from the values of the profile it leaves.
     void set_profile(int p) {
         settings.profile = p;
         settings.apply_profile();
         if (rom_loaded) upload_frame();
-        rebuild_pending = true; // the Display page folds or unfolds
+    }
+    // One of the settings a profile decides was changed by hand: the profile
+    // becomes Custom unless the values still are the profile's.
+    void profile_touched() {
+        if (rom_loaded) upload_frame();
+        if (settings.profile == ae::ProfileManual) return;
+        ae::Settings ref = settings;
+        ref.apply_profile();
+        if (ref.smoothing != settings.smoothing || ref.smooth_motion != settings.smooth_motion ||
+            ref.invader_poses != settings.invader_poses || ref.invader_explosions != settings.invader_explosions ||
+            ref.persistence != settings.persistence)
+            settings.profile = ae::ProfileManual;
+    }
+    MenuItem load_state_item() {
+        return {fixed(T("Charger l'état", "Load state")), nullptr,
+                [this] {
+                    if (load_state_from(slot_path())) {
+                        notify(T("État chargé", "State loaded"));
+                        beep(UiSound::Select);
+                        close_menu();
+                    } else {
+                        notify(T("Pas d'état sauvé", "No saved state"));
+                        beep(UiSound::Error);
+                    }
+                },
+                nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(slot_path(), ec); }, nullptr};
+    }
+    // Leaves the game for the home menu; "Resume last game" brings it back.
+    void abandon_game() {
+        save_state_to(autosave_path());
+        machine.reset();
+        motion.reset();
+        audio.synth.reset();
+        last_port3 = 0;
+        launcher.cancel();
+        game_over.reset(machine);
+        pending_entries.clear();
+        stack = {Page::Home};
+        auto& page = pages[size_t(Page::Home)];
+        page.cursor = first_enabled(page, 0, 1);
+        page.scroll = 0;
     }
     static std::function<std::string()> fixed(std::string s) {
         return [s = std::move(s)] { return s; };
@@ -1496,18 +1556,20 @@ struct App {
             return MenuItem{fixed(T("Retour", "Back")), nullptr, [this] { back(); }, nullptr, nullptr, nullptr};
         };
         auto sub = [this](const char* fr, const char* en, Page p) {
-            return MenuItem{fixed(T(fr, en)), nullptr, [this, p] { push_page(p); }, nullptr, nullptr, nullptr};
+            MenuItem m{fixed(T(fr, en)), nullptr, [this, p] { push_page(p); }, nullptr, nullptr, nullptr};
+            m.submenu = true;
+            return m;
         };
 
+        // Main menu, when no game is in progress.
         auto& m = pages[size_t(Page::Home)];
         m.title = T("Accueil", "Home");
-        m.items = {
-            {fixed(T("Continuer", "Continue")), nullptr,
-             [this] {
-                 beep(UiSound::Select);
-                 close_menu();
-             },
-             nullptr, [this] { return rom_loaded && (game_running() || launcher.busy()); }, nullptr},
+        m.items.clear();
+        if (!rom_loaded) {
+            MenuItem rom_item = sub("Charger une ROM", "Load a ROM", Page::Rom);
+            m.items.push_back(rom_item);
+        }
+        m.items.insert(m.items.end(), {
             {fixed(T("1 joueur", "1 player")), nullptr, [this] { launch_from_menu(1); }, nullptr,
              [this] { return rom_loaded; }, nullptr},
             {fixed(T("2 joueurs", "2 players")), nullptr, [this] { launch_from_menu(2); }, nullptr,
@@ -1523,100 +1585,94 @@ struct App {
                  }
              },
              nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(autosave_path(), ec); }, nullptr},
-            {fixed(T("Recommencer", "Restart")), nullptr,
+            load_state_item(),
+            sub("Meilleurs scores", "Best scores", Page::Scores),
+            sub("Options", "Options", Page::Options),
+            {fixed(T("Quitter", "Quit")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
+        });
+        m.note = [this] {
+            if (!rom_loaded) return std::string(T("Aucune ROM chargée", "No ROM loaded"));
+            return std::string();
+        };
+
+        // Pause menu, opened during a game.
+        auto& pa = pages[size_t(Page::Pause)];
+        pa.title = T("Pause", "Pause");
+        pa.items = {
+            {fixed(T("Continuer", "Continue")), nullptr,
+             [this] {
+                 beep(UiSound::Select);
+                 close_menu();
+             },
+             nullptr, nullptr, nullptr},
+            {fixed(T("Recommencer…", "Restart…")), nullptr,
              [this] { ask(T("Recommencer la partie depuis le début ?", "Restart the game from the beginning?"),
                           [this] { launch(last_players); }); },
-             nullptr, [this] { return game_running(); }, nullptr},
+             nullptr, nullptr, nullptr},
             {fixed(T("Sauver l'état", "Save state")), nullptr,
              [this] {
                  bool ok = save_state_to(slot_path());
                  notify(ok ? T("État sauvé", "State saved") : T("Échec de la sauvegarde", "Save failed"));
                  beep(ok ? UiSound::Select : UiSound::Error);
              },
-             nullptr, [this] { return game_started; }, nullptr},
-            {fixed(T("Charger l'état", "Load state")), nullptr,
-             [this] {
-                 if (load_state_from(slot_path())) {
-                     notify(T("État chargé", "State loaded"));
-                     beep(UiSound::Select);
-                     close_menu();
-                 } else {
-                     notify(T("Pas d'état sauvé", "No saved state"));
-                     beep(UiSound::Error);
-                 }
-             },
-             nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(slot_path(), ec); }, nullptr},
-            sub("Meilleurs scores", "Best scores", Page::Scores),
+             nullptr, nullptr, nullptr},
+            load_state_item(),
             sub("Options", "Options", Page::Options),
-            sub("ROM", "ROM", Page::Rom),
-            sub("À propos", "About", Page::About),
-            {fixed(T("Quitter", "Quit")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
+            {fixed(T("Abandonner la partie…", "Abandon the game…")), nullptr,
+             [this] {
+                 ask(T("Abandonner la partie ? Tu pourras la reprendre depuis l'accueil.",
+                       "Abandon the game? You can resume it from the home menu."),
+                     [this] { abandon_game(); });
+             },
+             nullptr, nullptr, nullptr},
+            {fixed(T("Quitter…", "Quit…")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
         };
-        m.note = [this] {
-            if (!rom_loaded) return std::string(T("Aucune ROM : voir la page ROM", "No ROM: see the ROM page"));
-            if (paused || game_started) return std::string(T("Jeu en pause", "Game paused"));
-            return std::string();
-        };
+        pa.note = nullptr;
 
         auto& o = pages[size_t(Page::Options)];
         o.title = T("Options", "Options");
         o.items = {
-            sub("Interface", "Interface", Page::Interface),
-            sub("Affichage", "Display", Page::Display),
+            sub("Jeu", "Game", Page::Game),
+            sub("Image", "Picture", Page::Picture),
             sub("Son", "Sound", Page::Sound),
-            sub("Vibration", "Vibration", Page::Rumble),
-            sub("Contrôles", "Controls", Page::Controls),
-            sub("Borne", "Cabinet", Page::Cabinet),
+            sub("Commandes", "Controls", Page::Controls),
+            sub("Interface", "Interface", Page::Interface),
+            sub("Avancé", "Advanced", Page::Advanced),
+            sub("À propos", "About", Page::About),
             back_item(),
         };
 
-        auto& i = pages[size_t(Page::Interface)];
-        i.title = T("Interface", "Interface");
-        i.items = {
-            {fixed(T("Thème", "Theme")), [this] { return std::string(ae::theme(settings.theme).name(!settings.english)); }, nullptr,
-             [this](int dir) { settings.theme = (settings.theme + dir + ae::theme_count()) % ae::theme_count(); },
-             nullptr, nullptr},
-            {fixed(T("Langue", "Language")), [this] { return std::string(settings.english ? "English" : "Français"); },
-             nullptr,
-             [this](int) {
-                 settings.english = !settings.english;
-                 rebuild_pending = true;
-             },
-             nullptr, nullptr},
-            {fixed(T("Position du menu", "Menu side")),
-             [this] { return std::string(settings.menu_left ? T("À gauche", "Left") : T("À droite", "Right")); },
-             nullptr, [this](int) { settings.menu_left = !settings.menu_left; }, nullptr, nullptr},
-            {fixed(T("Masquer le menu en partie", "Hide menu while playing")),
-             [this] { return on_off(settings.menu_autohide); }, nullptr,
-             [this](int) { settings.menu_autohide = !settings.menu_autohide; }, nullptr, nullptr},
-            {fixed(T("Sons du menu", "Menu sounds")), [this] { return on_off(settings.ui_sounds); }, nullptr,
-             [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
-            back_item(),
-        };
-
-        auto& d = pages[size_t(Page::Display)];
-        d.title = T("Affichage", "Display");
-        // Original and Enhanced decide the picture and animation settings and hide them with
-        // the technical ones; Manual unfolds the whole page for fine tuning.
-        const bool manual = settings.profile == ae::ProfileManual;
-        d.items = {
+        // Game: the profile with the five settings it decides, then the cabinet's rules.
+        auto& g = pages[size_t(Page::Game)];
+        g.title = T("Jeu", "Game");
+        g.items = {
+            group_header(T("Version du jeu", "Game version")),
             {fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
              [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr},
-            {fixed(T("Plein écran", "Fullscreen")), [this] { return on_off(settings.fullscreen); }, nullptr,
+            {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
+             nullptr,
              [this](int) {
-                 settings.fullscreen = !settings.fullscreen;
-                 SDL_SetWindowFullscreen(window, settings.fullscreen);
+                 settings.smooth_motion = !settings.smooth_motion;
+                 profile_touched();
              },
              nullptr, nullptr},
-        };
-        if (manual) d.items.insert(d.items.end(), {
-            {fixed(T("Taille du jeu", "Game size")),
-             [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
-                                                                : T("Maximale", "Fill")); },
-             nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
+            {fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
+             nullptr,
+             [this](int) {
+                 settings.invader_poses = !settings.invader_poses;
+                 profile_touched();
+             },
+             [this] { return settings.smooth_motion; }, nullptr},
+            {fixed(T("Explosions animées", "Animated explosions")),
+             [this] { return on_off(settings.invader_explosions); }, nullptr,
+             [this](int) {
+                 settings.invader_explosions = !settings.invader_explosions;
+                 profile_touched();
+             },
+             [this] { return settings.smooth_motion; }, nullptr},
             {fixed(T("Lissage des pixels", "Pixel smoothing")),
              [this] {
-                 static const char* const fr[] = {"Inactif", "Scale2x", "Scale3x", "Scale4x"};
+                 static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
                  static const char* const en[] = {"Off", "Scale2x", "Scale3x", "Scale4x"};
                  const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
                  return std::string((settings.english ? en : fr)[level]);
@@ -1624,58 +1680,71 @@ struct App {
              nullptr,
              [this](int dir) {
                  settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
-                 if (rom_loaded) upload_frame();
+                 profile_touched();
              },
              nullptr, nullptr},
-            {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
-             nullptr,
-             [this](int) {
-                 settings.smooth_motion = !settings.smooth_motion;
-                 if (rom_loaded) upload_frame();
+            {fixed(T("Rémanence", "Afterglow")),
+             [this] { return level_text(settings.persistence); }, nullptr,
+             [this](int dir) {
+                 settings.persistence = std::clamp(settings.persistence + dir, 0, 10);
+                 profile_touched();
              },
              nullptr, nullptr},
-            {fixed(T("Poses intermédiaires", "In-between poses")),
-             [this] {
-                 return std::string(settings.invader_poses ? T("Actives", "On") : T("D'origine", "Original"));
-             },
-             nullptr,
+            group_header(T("Règles de la borne", "Cabinet rules")),
+            {fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.lives); }, nullptr,
+             [this](int dir) { settings.lives = std::clamp(settings.lives + dir, 3, 6); }, nullptr, nullptr},
+            {fixed(T("Vie bonus à", "Extra life at")),
+             [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); }, nullptr,
+             [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr},
+            back_item(),
+        };
+        g.body = [this]() -> std::string {
+            if (settings.profile == ae::ProfileOriginal)
+                return T("Original : comme sur la borne, déplacements par à-coups, poses et explosions d'origine, "
+                         "sans rémanence.",
+                         "Original: as on the cabinet, step-by-step moves, original poses and explosions, no "
+                         "afterglow.");
+            if (settings.profile == ae::ProfileEnhanced)
+                return T("Enhanced : toutes les améliorations sur des pixels nets. Change une ligne pour passer en "
+                         "Personnalisé.",
+                         "Enhanced: every improvement on crisp pixels. Change a line to switch to Custom.");
+            return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
+                     "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
+        };
+        g.note = [this] { return std::string(T("Règles : effet à la prochaine partie", "Rules: from the next game")); };
+
+        auto& d = pages[size_t(Page::Picture)];
+        d.title = T("Image", "Picture");
+        d.items = {
+            {fixed(T("Plein écran", "Fullscreen")), [this] { return on_off(settings.fullscreen); }, nullptr,
              [this](int) {
-                 settings.invader_poses = !settings.invader_poses;
-                 if (rom_loaded) upload_frame();
+                 settings.fullscreen = !settings.fullscreen;
+                 SDL_SetWindowFullscreen(window, settings.fullscreen);
              },
-             [this] { return settings.smooth_motion; }, nullptr},
-            {fixed(T("Explosions", "Explosions")),
-             [this] { return std::string(settings.invader_explosions ? T("Animées", "Animated") : T("D'origine", "Original")); },
-             nullptr,
-             [this](int) {
-                 settings.invader_explosions = !settings.invader_explosions;
-                 if (rom_loaded) upload_frame();
-             },
-             [this] { return settings.smooth_motion; }, nullptr},
-            {fixed(T("Rémanence", "Persistence")),
-             [this] {
-                 int v = settings.persistence;
-                 return v == 0 ? std::string(T("Aucune", "Off")) : std::to_string(v) + " / 10";
-             },
-             nullptr, [this](int dir) { settings.persistence = std::clamp(settings.persistence + dir, 0, 10); },
              nullptr, nullptr},
-        });
-        d.items.insert(d.items.end(), {
-            {fixed("Artwork"),
-             [this] {
-                 if (!artwork.loaded()) return std::string(T("Introuvable", "Not found"));
-                 return artwork_active() ? pretty(settings.artwork_view) : std::string(T("Inactif", "Off"));
-             },
-             [this] { push_page(Page::Artwork); }, nullptr, nullptr, nullptr},
-            {fixed(T("Effet CRT", "CRT look")),
-             [this] { return std::string(settings.crt ? T("Actif", "On") : T("Inactif", "Off")); },
-             [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
+            {fixed(T("Mise à l'échelle", "Scaling")),
+             [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
+                                                                : T("Maximale", "Fill")); },
+             nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
             {fixed(T("Couleurs", "Colours")), [this] { return palette_name(settings.palette); }, nullptr,
              [this](int dir) { cycle_palette(dir); },
              nullptr, nullptr},
-        });
-        if (manual) d.items.insert(d.items.end(), {
-            {fixed(T("Synchro", "Sync")),
+            {fixed(T("Effet CRT", "CRT look")), [this] { return on_off(settings.crt); },
+             [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
+            {fixed(T("Habillage", "Artwork")),
+             [this] {
+                 if (!artwork.loaded()) return std::string(T("Introuvable", "Not found"));
+                 return artwork_active() ? pretty(settings.artwork_view) : std::string(T("Non", "Off"));
+             },
+             [this] { push_page(Page::Artwork); }, nullptr, nullptr, nullptr},
+            back_item(),
+        };
+        d.items[3].submenu = d.items[4].submenu = true;
+
+        auto& adv = pages[size_t(Page::Advanced)];
+        adv.title = T("Avancé", "Advanced");
+        adv.items = {
+            {fixed(T("Synchronisation", "Sync")),
              [this] { return std::string(settings.exact_sync ? T("59,54 Hz exacts", "Exact 59.54 Hz")
                                                              : T("Écran", "Display")); },
              nullptr,
@@ -1684,7 +1753,8 @@ struct App {
                  configure_pacing();
              },
              nullptr, nullptr},
-            {fixed("Frame delay"), [this] { return std::to_string(settings.frame_delay_ms) + " ms"; }, nullptr,
+            {fixed(T("Délai d'image", "Frame delay")), [this] { return std::to_string(settings.frame_delay_ms) + " ms"; },
+             nullptr,
              [this](int dir) { settings.frame_delay_ms = std::clamp(settings.frame_delay_ms + 2 * dir, 0, 12); },
              [this] { return pacer.locked; }, nullptr},
             {fixed(T("Moteur de rendu", "Renderer")),
@@ -1705,8 +1775,6 @@ struct App {
                  notify(T("Pris en compte au prochain lancement", "Applies at the next launch"));
              },
              nullptr, nullptr},
-        });
-        d.items.insert(d.items.end(), {
             {fixed(T("Infos à l'écran", "On-screen info")),
              [this] {
                  return std::string(settings.show_stats == 0   ? T("Non", "Off")
@@ -1715,38 +1783,21 @@ struct App {
              },
              nullptr, [this](int dir) { settings.show_stats = (settings.show_stats + (dir < 0 ? 2 : 1)) % 3; }, nullptr,
              nullptr},
+            sub("ROM", "ROM", Page::Rom),
             back_item(),
-        });
-        d.body = [this]() -> std::string {
-            if (settings.profile == ae::ProfileOriginal)
-                return T("Comme sur la borne : pixels carrés, déplacements par à-coups, poses et explosions "
-                         "d'origine, sans rémanence. Choisis Manuel pour tout régler.",
-                         "As on the cabinet: square pixels, step-by-step moves, original poses and explosions, "
-                         "no afterglow. Pick Manual to tune everything.");
-            if (settings.profile == ae::ProfileEnhanced)
-                return T("Toutes les améliorations sur des pixels nets : mouvements fluides, poses intermédiaires, "
-                         "explosions animées, légère rémanence. Choisis Manuel pour tout régler.",
-                         "Every improvement on crisp pixels: smooth motion, in-between poses, animated "
-                         "explosions, light afterglow. Pick Manual to tune everything.");
-            return {};
         };
-        d.note = [this] {
-            if (settings.profile != ae::ProfileManual) return std::string();
+        adv.note = [this] {
             char buf[96];
             SDL_snprintf(buf, sizeof buf, T("Écran %.2f Hz, %s", "Display %.2f Hz, %s"), double(pacer.refresh),
                          pacer.locked ? T("jeu calé sur l'écran", "game locked to display")
                                       : T("minuterie 59,54 Hz", "59.54 Hz timer"));
             return std::string(buf);
         };
-
         auto& crt_page = pages[size_t(Page::Crt)];
         crt_page.title = T("Effet CRT", "CRT look");
         auto level_item = [this](const char* fr, const char* en, int ae::Settings::*field) {
             return MenuItem{fixed(T(fr, en)),
-                            [this, field] {
-                                int v = settings.*field;
-                                return v == 0 ? std::string(T("Aucun", "Off")) : std::to_string(v) + " / 10";
-                            },
+                            [this, field] { return level_text(settings.*field); },
                             nullptr,
                             [this, field](int dir) { settings.*field = std::clamp(settings.*field + dir, 0, 10); },
                             [this] { return settings.crt; }, nullptr};
@@ -1777,9 +1828,9 @@ struct App {
         };
 
         auto& art = pages[size_t(Page::Artwork)];
-        art.title = "Artwork";
+        art.title = T("Habillage", "Artwork");
         art.items = {
-            {fixed("Artwork"), [this] { return on_off(settings.artwork); }, nullptr,
+            {fixed(T("Habillage", "Artwork")), [this] { return on_off(settings.artwork); }, nullptr,
              [this](int) {
                  settings.artwork = !settings.artwork;
                  if (rom_loaded) upload_frame();
@@ -1799,7 +1850,7 @@ struct App {
              [this] { return std::string(settings.artwork_zoom ? T("Écran", "Screen") : T("Vue entière", "Whole view")); },
              nullptr, [this](int) { settings.artwork_zoom = !settings.artwork_zoom; },
              [this] { return artwork_active(); }, nullptr},
-            {fixed(T("Taille du jeu", "Game size")),
+            {fixed(T("Taille de l'écran", "Screen size")),
              [this] { return std::to_string(settings.artwork_screen_size) + " %"; }, nullptr,
              [this](int dir) {
                  settings.artwork_screen_size = std::clamp(settings.artwork_screen_size + 2 * dir, 60, 100);
@@ -1873,55 +1924,23 @@ struct App {
              [this](int dir) { settings.volume = std::clamp(settings.volume + 5 * dir, 0, 100); }, nullptr, nullptr,
              [this] { return float(settings.volume) / 100.0f; },
              [this](float f) { settings.volume = std::clamp(int(std::lround(f * 20.0f)) * 5, 0, 100); }},
-            {fixed(T("Son", "Sound")),
-             [this] { return std::string(settings.muted ? T("Coupé", "Muted") : T("Actif", "On")); }, nullptr,
+            {fixed(T("Muet", "Mute")), [this] { return on_off(settings.muted); }, nullptr,
              [this](int) { settings.muted = !settings.muted; }, nullptr, nullptr},
             {fixed(T("Stéréo", "Stereo")),
              [this] { return settings.stereo == 0 ? std::string(T("Mono", "Mono")) : std::to_string(settings.stereo) + " %"; },
              nullptr, [this](int dir) { settings.stereo = std::clamp(settings.stereo + 10 * dir, 0, 100); }, nullptr,
              nullptr, [this] { return float(settings.stereo) / 100.0f; },
              [this](float f) { settings.stereo = std::clamp(int(std::lround(f * 10.0f)) * 10, 0, 100); }},
+            {fixed(T("Sons du menu", "Menu sounds")), [this] { return on_off(settings.ui_sounds); }, nullptr,
+             [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
             back_item(),
         };
 
-        auto& vib = pages[size_t(Page::Rumble)];
-        vib.title = T("Vibration", "Vibration");
-        vib.note = [this] {
-            if (!pad && !joy) return std::string(T("Aucune manette branchée", "No gamepad plugged in"));
-            if (!can_rumble()) return std::string(T("Cette manette ne vibre pas", "This controller cannot vibrate"));
-            return std::string(pad ? T("Manette : ", "Gamepad: ") + pad_name() : "Joystick : " + joy_name());
-        };
-        vib.body = [this] {
-            return std::string(T("Légère au tir, très forte à la perte d'un canon, très forte et plus longue à la "
-                                 "perte du dernier canon de la partie.",
-                                 "Light when firing, very strong when a cannon is lost, very strong and longer when "
-                                 "the last cannon of the game is lost."));
-        };
-        vib.items = {
-            {fixed(T("Intensité", "Strength")),
-             [this] { return settings.rumble == 0 ? std::string(T("Off", "Off")) : std::to_string(settings.rumble) + " %"; },
-             nullptr,
-             [this](int dir) {
-                 settings.rumble = std::clamp(settings.rumble + 5 * dir, 0, 100);
-                 rumble(Rumble::Test);
-             },
-             nullptr, nullptr, [this] { return float(settings.rumble) / 100.0f; },
-             [this](float f) { settings.rumble = std::clamp(int(std::lround(f * 20.0f)) * 5, 0, 100); }},
-            {fixed(T("Essayer", "Try it")), nullptr,
-             [this] {
-                 beep(UiSound::Select);
-                 rumble(Rumble::Death);
-             },
-             nullptr, [this] { return settings.rumble > 0; }, nullptr},
-            {fixed(T("Barre lumineuse", "Light bar")),
-             [this] { return std::string(settings.pad_light ? T("Couleur du thème", "Theme colour") : T("Normale", "Standard")); },
-             nullptr, [this](int) { settings.pad_light = !settings.pad_light; }, nullptr, nullptr},
-            back_item(),
-        };
-
+        // Controls: keyboard, gamepad (with its vibration and light bar), joystick.
         auto& c = pages[size_t(Page::Controls)];
-        c.title = T("Contrôles", "Controls");
+        c.title = T("Commandes", "Controls");
         c.items.clear();
+        c.items.push_back(group_header(T("Clavier", "Keyboard")));
         // No coin key: credits are handled by the launcher.
         for (int a = 0; a < ae::kActionCount; ++a) {
             if (ae::Action(a) == ae::Action::Coin) continue;
@@ -1939,9 +1958,10 @@ struct App {
                                    return ae::Glyph{ae::Glyph::Key, settings.keys[size_t(a)]};
                                }});
         }
+        c.items.push_back(group_header(T("Manette", "Gamepad")));
         for (int a = 0; a < ae::kActionCount; ++a) {
             if (ae::Action(a) == ae::Action::Coin) continue;
-            c.items.push_back({[this, a] { return std::string(T("Manette : ", "Pad: ")) + action_name(ae::Action(a)); },
+            c.items.push_back({[this, a] { return action_name(ae::Action(a)); },
                                [this, a] {
                                    return capture_button_for == a ? std::string(T("Appuie…", "Press…"))
                                                                   : std::string();
@@ -1966,9 +1986,33 @@ struct App {
                            },
                            nullptr, [this](int) { settings.nintendo_confirm_a = !settings.nintendo_confirm_a; },
                            nullptr, nullptr});
+        vibration_item = int(c.items.size());
+        c.items.push_back(
+            {fixed(T("Vibration", "Vibration")),
+             [this] { return settings.rumble == 0 ? std::string(T("Non", "Off")) : std::to_string(settings.rumble) + " %"; },
+             nullptr,
+             [this](int dir) {
+                 settings.rumble = std::clamp(settings.rumble + 5 * dir, 0, 100);
+                 rumble(Rumble::Test);
+             },
+             nullptr, nullptr, [this] { return float(settings.rumble) / 100.0f; },
+             [this](float f) { settings.rumble = std::clamp(int(std::lround(f * 20.0f)) * 5, 0, 100); }});
+        c.items.push_back({fixed(T("Essayer la vibration", "Try the vibration")), nullptr,
+                           [this] {
+                               beep(UiSound::Select);
+                               rumble(Rumble::Death);
+                           },
+                           nullptr, [this] { return settings.rumble > 0 && can_rumble(); }, nullptr});
+        c.items.push_back({fixed(T("Barre lumineuse", "Light bar")),
+                           [this] {
+                               return std::string(settings.pad_light ? T("Couleur du thème", "Theme colour")
+                                                                     : T("Normale", "Standard"));
+                           },
+                           nullptr, [this](int) { settings.pad_light = !settings.pad_light; }, nullptr, nullptr});
         // A plain joystick: its roles, shown while one is plugged in.
+        if (joy) c.items.push_back(group_header("Joystick"));
         for (int r = 0; joy && r < ae::kJoyRoleCount; ++r) {
-            c.items.push_back({[this, r] { return std::string("Joystick : ") + joy_role_name(ae::JoyRole(r)); },
+            c.items.push_back({[this, r] { return joy_role_name(ae::JoyRole(r)); },
                                [this, r] {
                                    return capture_joy_for == r ? std::string(T("Appuie…", "Press…")) : std::string();
                                },
@@ -1985,7 +2029,7 @@ struct App {
         c.items.push_back({fixed(T("Valeurs par défaut", "Defaults")), nullptr,
                            [this] {
                                settings.reset_controls();
-                               notify(T("Contrôles par défaut", "Default controls"));
+                               notify(T("Commandes par défaut", "Default controls"));
                                beep(UiSound::Select);
                            },
                            nullptr, nullptr, nullptr});
@@ -1996,18 +2040,36 @@ struct App {
             if (pad && !pad_kind().empty() && pad_name().find(pad_kind()) == std::string::npos) n += " (" + pad_kind() + ")";
             if (pads.size() > 1) n += T(" · ", " · ") + std::to_string(pads.size()) + T(" manettes", " gamepads");
             if (joy) n += " · Joystick : " + joy_name();
+            if ((pad || joy) && !can_rumble()) n += T(" · ne vibre pas", " · cannot vibrate");
             return n;
         };
 
-        auto& k = pages[size_t(Page::Cabinet)];
-        k.title = T("Borne", "Cabinet");
-        k.items = {
-            {fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.lives); }, nullptr,
-             [this](int dir) { settings.lives = std::clamp(settings.lives + dir, 3, 6); }, nullptr, nullptr},
-            {fixed(T("Vie bonus à", "Extra life at")),
-             [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); }, nullptr,
-             [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr},
-            {fixed(T("Effacer les meilleurs scores", "Clear the best scores")), nullptr,
+        auto& i = pages[size_t(Page::Interface)];
+        i.title = T("Interface", "Interface");
+        i.items = {
+            {fixed(T("Langue", "Language")), [this] { return std::string(settings.english ? "English" : "Français"); },
+             nullptr,
+             [this](int) {
+                 settings.english = !settings.english;
+                 rebuild_pending = true;
+             },
+             nullptr, nullptr},
+            {fixed(T("Thème", "Theme")), [this] { return std::string(ae::theme(settings.theme).name(!settings.english)); }, nullptr,
+             [this](int dir) { settings.theme = (settings.theme + dir + ae::theme_count()) % ae::theme_count(); },
+             nullptr, nullptr},
+            {fixed(T("Position du menu", "Menu side")),
+             [this] { return std::string(settings.menu_left ? T("À gauche", "Left") : T("À droite", "Right")); },
+             nullptr, [this](int) { settings.menu_left = !settings.menu_left; }, nullptr, nullptr},
+            {fixed(T("Masquer le menu en partie", "Hide menu while playing")),
+             [this] { return on_off(settings.menu_autohide); }, nullptr,
+             [this](int) { settings.menu_autohide = !settings.menu_autohide; }, nullptr, nullptr},
+            back_item(),
+        };
+
+        auto& sc = pages[size_t(Page::Scores)];
+        sc.title = T("Meilleurs scores", "Best scores");
+        sc.items = {
+            {fixed(T("Effacer les scores…", "Clear the scores…")), nullptr,
              [this] {
                  ask(T("Effacer les dix meilleurs scores ?", "Clear the ten best scores?"), [this] {
                      scoreboard.clear();
@@ -2019,14 +2081,9 @@ struct App {
                      notify(T("Meilleurs scores effacés", "Best scores cleared"));
                  });
              },
-             nullptr, nullptr, nullptr},
+             nullptr, [this] { return !scoreboard.entries().empty(); }, nullptr},
             back_item(),
         };
-        k.note = [this] { return std::string(T("Effet à la prochaine partie", "Applies to the next game")); };
-
-        auto& sc = pages[size_t(Page::Scores)];
-        sc.title = T("Meilleurs scores", "Best scores");
-        sc.items = {back_item()};
         sc.note = nullptr;
 
         auto& in = pages[size_t(Page::Initials)];
@@ -2694,14 +2751,35 @@ struct App {
 
         const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
         const float gap = ui.px(10);
-        int visible = std::max(1, int((bottom - y + gap) / (bh + gap)));
+        const float hh = ui.line_height(ae::Font::Small) + ui.px(8); // group title row
         int n = int(p.items.size());
+        auto row_h = [&](int i) { return p.items[size_t(i)].header ? hh : bh; };
+        // How many rows from first fit above bottom.
+        auto fit_from = [&](int first) {
+            float used = 0;
+            int k = first;
+            while (k < n && used + row_h(k) <= bottom - y + ui.px(1)) used += row_h(k++) + gap;
+            return std::max(1, k - first);
+        };
         if (p.cursor < p.scroll) p.scroll = p.cursor;
-        if (p.cursor >= p.scroll + visible) p.scroll = p.cursor - visible + 1;
-        p.scroll = std::clamp(p.scroll, 0, std::max(0, n - visible));
+        // Keep the group title above the focused line in view.
+        if (p.scroll == p.cursor && p.scroll > 0 && p.items[size_t(p.scroll - 1)].header) --p.scroll;
+        while (p.scroll < n - 1 && p.cursor >= p.scroll + fit_from(p.scroll)) ++p.scroll;
+        // Fill the panel when scrolled too far down.
+        while (p.scroll > 0 && fit_from(p.scroll - 1) >= n - (p.scroll - 1) && p.cursor >= p.scroll - 1) --p.scroll;
+        int visible = fit_from(p.scroll);
+        // A group title is never the last line shown, away from its lines.
+        while (visible > 1 && p.items[size_t(p.scroll + visible - 1)].header) --visible;
         const double t = seconds();
         for (int i = p.scroll; i < std::min(n, p.scroll + visible); ++i) {
             const MenuItem& it = p.items[size_t(i)];
+            if (it.header) {
+                const float ty = y + hh - ui.line_height(ae::Font::Small) - ui.px(4);
+                ui.text(ae::Font::Small, x + ui.px(4), ty, ui.label(it.label()), th.muted);
+                ui.fill({x, y + hh - ui.px(2), w, std::max(1.0f, ui.px(1.5f))}, th.panel_border);
+                y += hh + gap;
+                continue;
+            }
             SDL_FRect r{x, y, w, bh};
             ae::Ui::ButtonState st;
             st.focused = i == p.cursor && !confirm;
@@ -2709,6 +2787,7 @@ struct App {
             st.enabled = it.is_enabled();
             st.adjustable = bool(it.adjust);
             if (it.slider) st.slider = it.slider();
+            st.submenu = it.submenu;
             ae::Glyph g = it.glyph ? it.glyph() : ae::Glyph{};
             std::string value = it.value ? it.value() : std::string();
             ui.button(r, it.label(), value, g, st, t);
@@ -2974,7 +3053,8 @@ struct App {
     }
     void mouse_release(int button) {
         if (button != SDL_BUTTON_LEFT || !slider_drag) return;
-        const bool vibration = in_menu && !stack.empty() && stack.back() == Page::Rumble;
+        const bool vibration = in_menu && !stack.empty() && stack.back() == Page::Controls &&
+                               *slider_drag == vibration_item;
         slider_drag.reset();
         beep(UiSound::Toggle);
         if (vibration) rumble(Rumble::Test); // feel the strength just chosen
@@ -3315,8 +3395,11 @@ struct App {
         std::array<int, size_t(Page::Count)> cursors{};
         for (size_t i = 0; i < pages.size(); ++i) cursors[i] = pages[i].cursor;
         build_menus();
-        for (size_t i = 0; i < pages.size(); ++i)
-            pages[i].cursor = std::clamp(cursors[i], 0, std::max(0, int(pages[i].items.size()) - 1));
+        for (size_t i = 0; i < pages.size(); ++i) {
+            MenuPage& pg = pages[i];
+            pg.cursor = std::clamp(cursors[i], 0, std::max(0, int(pg.items.size()) - 1));
+            if (!pg.items.empty() && pg.items[size_t(pg.cursor)].header) pg.cursor = first_enabled(pg, pg.cursor, 1);
+        }
     }
 
     void save_shot(const std::string& file) {
@@ -3470,7 +3553,8 @@ struct App {
     }
 
     void shutdown() {
-        if (game_started) save_state_to(autosave_path());
+        // Only a game being played: an abandoned game stays the one to resume.
+        if (game_in_progress()) save_state_to(autosave_path());
         save_settings();
     }
 };
