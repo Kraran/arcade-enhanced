@@ -841,8 +841,16 @@ struct App {
 
     // ------------------------------------------------------------ game
 
+    // The power-on tests some boards show (Pac-Man's memory test and grid,
+    // about 5 s) run unseen and unheard, at full speed.
+    void skip_boot() {
+        board->inputs = {};
+        for (int f = 0; f < 60 * 30 && board->booting(); ++f) board->run_frame();
+    }
+
     void start_game() {
         board->reset();
+        skip_boot();
         motion.reset();
         rewind.clear();
         rewind_used = false;
@@ -2310,6 +2318,7 @@ struct App {
     void abandon_game() {
         save_state_to(autosave_path());
         board->reset();
+        skip_boot();
         motion.reset();
         rewind.clear();
         audio.synth.reset();
