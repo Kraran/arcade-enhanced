@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "assets.h"
+#include "lang.h"
 #include "settings.h"
 
 #include <cmath>
@@ -24,16 +25,33 @@ const char* font_file(FontFile f) {
     }
 }
 
-TTF_Font* open_font(FontFile f, float px) {
-    const assets::Blob* b = assets::find(font_file(f));
+TTF_Font* open_blob(const char* name, float px) {
+    const assets::Blob* b = assets::find(name);
     if (!b) {
-        SDL_Log("font missing: %s", font_file(f));
+        SDL_Log("font missing: %s", name);
         return nullptr;
     }
     SDL_IOStream* io = SDL_IOFromConstMem(b->data, b->size);
     TTF_Font* font = TTF_OpenFontIO(io, true, std::max(6.0f, std::round(px)));
-    if (!font) SDL_Log("font %s: %s", font_file(f), SDL_GetError());
+    if (!font) SDL_Log("font %s: %s", name, SDL_GetError());
     return font;
+}
+
+// A font in the same spirit for the letters a theme font lacks (Cyrillic,
+// some Polish and Turkish letters), scaled to the same capital height.
+struct Fallback {
+    const char* name;
+    float scale;
+};
+Fallback fallback_of(FontFile f) {
+    switch (f) {
+    case FontFile::Orbitron: return {"RussoOne-Regular", 1.03f};
+    case FontFile::Bebas: return {"RussoOne-Regular", 1.0f};
+    case FontFile::Rajdhani: return {"Exo2-SemiBold", 0.93f};
+    case FontFile::Teko: return {"Oswald-Medium", 0.79f};
+    case FontFile::VT323: return {"PressStart2P-Regular", 0.52f};
+    default: return {nullptr, 1.0f};
+    }
 }
 
 // Appends one code point as UTF-8.
@@ -50,7 +68,10 @@ void put_utf8(std::string& out, uint32_t cp) {
     }
 }
 
-std::string upper_utf8(const std::string& s) {
+// Capitals for the scripts the interface languages use: Latin-1, Latin
+// Extended-A (Polish, Turkish, Czech...) and Cyrillic. Turkish has its own
+// dotted capital I.
+std::string upper_utf8(const std::string& s, bool turkish) {
     std::string out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size();) {
@@ -63,10 +84,15 @@ std::string upper_utf8(const std::string& s) {
             cp = ((c & 0x0Fu) << 12) | ((s[i + 1] & 0x3Fu) << 6) | (s[i + 2] & 0x3Fu);
             len = 3;
         } else { out += s.substr(i); break; }
-        if (cp >= 'a' && cp <= 'z') cp -= 0x20;
+        if (cp == 'i' && turkish) cp = 0x130;
+        else if (cp >= 'a' && cp <= 'z') cp -= 0x20;
         else if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) cp -= 0x20;
         else if (cp == 0xFF) cp = 0x178;
-        else if (cp == 0x153) cp = 0x152;
+        else if (cp == 0x131) cp = 'I'; // dotless i
+        else if ((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) cp &= ~1u;
+        else if ((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) cp -= (cp & 1u) ? 0 : 1;
+        else if (cp >= 0x430 && cp <= 0x44F) cp -= 0x20;
+        else if (cp >= 0x450 && cp <= 0x45F) cp -= 0x50;
         put_utf8(out, cp);
         i += len;
     }
@@ -92,8 +118,7 @@ bool Ui::init(SDL_Renderer* renderer) {
 
 void Ui::shutdown() {
     clear_cache();
-    for (auto*& f : fonts_) if (f) { TTF_CloseFont(f); f = nullptr; }
-    for (auto*& f : symbol_) if (f) { TTF_CloseFont(f); f = nullptr; }
+    close_fonts();
     if (engine_) TTF_DestroyRendererTextEngine(engine_);
     engine_ = nullptr;
     TTF_Quit();
@@ -106,8 +131,7 @@ void Ui::configure(int theme_index, float scale) {
     scale_ = scale;
     theme_ = &theme(theme_index);
     clear_cache();
-    for (auto*& f : fonts_) if (f) { TTF_CloseFont(f); f = nullptr; }
-    for (auto*& f : symbol_) if (f) { TTF_CloseFont(f); f = nullptr; }
+    close_fonts();
     const ThemeType& t = theme_->type;
     fonts_[size_t(Font::Title)] = open_font(t.title_font, t.title_px * scale);
     fonts_[size_t(Font::Heading)] = open_font(t.title_font, t.heading_px * scale);
@@ -115,6 +139,25 @@ void Ui::configure(int theme_index, float scale) {
     fonts_[size_t(Font::Small)] = open_font(t.body_font, t.small_px * scale);
     fonts_[size_t(Font::Score)] = open_font(t.score_font, t.score_px * scale);
     symbol_[0] = open_font(FontFile::Rajdhani, 25 * scale);
+}
+
+TTF_Font* Ui::open_font(FontFile f, float px) {
+    TTF_Font* font = open_blob(font_file(f), px);
+    const Fallback fb = fallback_of(f);
+    if (font && fb.name) {
+        if (TTF_Font* extra = open_blob(fb.name, px * fb.scale)) {
+            TTF_AddFallbackFont(font, extra);
+            fallbacks_.push_back(extra);
+        }
+    }
+    return font;
+}
+
+void Ui::close_fonts() {
+    for (auto*& f : fonts_) if (f) { TTF_CloseFont(f); f = nullptr; }
+    for (auto*& f : symbol_) if (f) { TTF_CloseFont(f); f = nullptr; }
+    for (TTF_Font* f : fallbacks_) TTF_CloseFont(f);
+    fallbacks_.clear();
 }
 
 void Ui::clear_cache() {
@@ -195,7 +238,11 @@ float Ui::paragraph(Font f, float x, float y, float width, const std::string& s,
     return float(h);
 }
 
-std::string Ui::label(const std::string& s) const { return theme_->type.upper ? upper_utf8(s) : s; }
+std::string Ui::label(const std::string& s) const {
+    return theme_->type.upper ? upper_utf8(s, language == kTurkish) : s;
+}
+
+const char* Ui::T(const char* fr, const char* en) const { return translate(language, fr, en); }
 
 // ---------------------------------------------------------------- shapes
 
@@ -915,6 +962,11 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
         if (s.focused) text(Font::Body, tx, ty, ">", tc);
         tx += pw;
     }
+    const float fh = std::round(std::min(r.h * 0.46f, lh * 0.8f)), fw = std::round(fh * 1.5f);
+    if (!s.flag.empty()) {
+        flag({std::round(tx), std::round(r.y + (r.h - fh) / 2), fw, fh}, s.flag);
+        tx += fw + px(14);
+    }
     const float lw = text(Font::Body, tx, ty, label(txt), tc);
     if (mark == FocusMark::Cursor && s.focused && std::fmod(t, 1.0) < 0.55)
         fill({tx + lw + px(6), ty + lh * 0.16f, lh * 0.42f, lh * 0.66f}, tc);
@@ -933,6 +985,13 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
         polygon(a1, 4, vc);
         polygon(a2, 4, vc);
         right -= c + w2 + px(14);
+    }
+    if (s.checked) {
+        // The current choice: a dot in a ring.
+        const float rr = px(8);
+        circle(right - rr, cy, rr, s.focused ? th.focus_text : th.accent);
+        circle(right - rr, cy, px(3.5f), s.focused ? th.focus_bottom : th.button_bottom);
+        right -= 2 * rr + px(12);
     }
     if (s.slider >= 0.0f) {
         // Value on the right, a bar with a knob between the label and the value.
@@ -956,6 +1015,11 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
     } else if (!value.empty()) {
         vw = measure(Font::Body, label(value)).x;
         text(Font::Body, right - (s.adjustable ? arrow * 2.4f : 0.0f), ty, label(value), vc, Align::Right);
+        if (!s.value_flag.empty()) {
+            const float fx = right - (s.adjustable ? arrow * 2.4f : 0.0f) - vw - px(12) - fw;
+            flag({std::round(fx), std::round(r.y + (r.h - fh) / 2), fw, fh}, s.value_flag);
+            vw += fw + px(12);
+        }
     }
     if (s.adjustable && s.focused && vw > 0.0f) {
         float xr = right;
@@ -973,20 +1037,115 @@ SDL_FRect Ui::slider_track(const SDL_FRect& r) {
     return {x0, r.y, x1 - x0, r.h};
 }
 
+// ---------------------------------------------------------------- flags
+
+// Small flags drawn with shapes, one per language (no image), as in Swarm
+// Attack. English uses the United Kingdom flag.
+void Ui::flag(const SDL_FRect& r, const std::string& id) {
+    const Color white{255, 255, 255, 255};
+    auto vertical = [&](std::initializer_list<Color> cs) {
+        const float w = r.w / float(cs.size());
+        int i = 0;
+        for (Color c : cs) fill({r.x + w * float(i++), r.y, w + 0.5f, r.h}, c);
+    };
+    auto horizontal = [&](std::initializer_list<Color> cs) {
+        const float h = r.h / float(cs.size());
+        int i = 0;
+        for (Color c : cs) fill({r.x, r.y + h * float(i++), r.w, h + 0.5f}, c);
+    };
+    // Scandinavian cross, an inner cross when inner is opaque.
+    auto nordic = [&](Color field, Color cross, Color inner) {
+        fill(r, field);
+        const float unit = r.h / 8.0f;
+        const float x = r.x + r.w * 0.36f, cy = r.y + r.h / 2;
+        fill({x - unit * 1.2f, r.y, unit * 2.4f, r.h}, cross);
+        fill({r.x, cy - unit * 1.2f, r.w, unit * 2.4f}, cross);
+        if (inner.a > 0) {
+            fill({x - unit * 0.6f, r.y, unit * 1.2f, r.h}, inner);
+            fill({r.x, cy - unit * 0.6f, r.w, unit * 1.2f}, inner);
+        }
+    };
+    // A thick straight line (a quad), for the Union Jack's diagonals.
+    auto band = [&](SDL_FPoint a, SDL_FPoint b, float width, Color c) {
+        const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
+        const float nx = -dy / len * width / 2, ny = dx / len * width / 2;
+        const SDL_FPoint q[4] = {{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
+        polygon(q, 4, c);
+    };
+
+    if (id == "fr") vertical({hex("#0055a4"), white, hex("#ef4135")});
+    else if (id == "it") vertical({hex("#009246"), white, hex("#ce2b37")});
+    else if (id == "de") horizontal({hex("#000000"), hex("#dd0000"), hex("#ffce00")});
+    else if (id == "nl") horizontal({hex("#ae1c28"), white, hex("#21468b")});
+    else if (id == "ru") horizontal({white, hex("#0039a6"), hex("#d52b1e")});
+    else if (id == "pl") horizontal({white, hex("#dc143c")});
+    else if (id == "es") horizontal({hex("#aa151b"), hex("#f1bf00"), hex("#f1bf00"), hex("#aa151b")});
+    else if (id == "pt") {
+        fill(r, hex("#da291c"));
+        fill({r.x, r.y, r.w * 0.4f, r.h}, hex("#046a38"));
+        const float cx = r.x + r.w * 0.4f, cy = r.y + r.h / 2;
+        circle(cx, cy, r.h * 0.24f, hex("#ffe000"));
+        circle(cx, cy, r.h * 0.15f, hex("#da291c"));
+        fill({cx - r.h * 0.07f, cy - r.h * 0.09f, r.h * 0.14f, r.h * 0.18f}, white);
+    } else if (id == "da") nordic(hex("#c8102e"), white, Color{0, 0, 0, 0});
+    else if (id == "no") nordic(hex("#ba0c2f"), white, hex("#00205b"));
+    else if (id == "sv") nordic(hex("#006aa7"), hex("#fecc00"), Color{0, 0, 0, 0});
+    else if (id == "tr") {
+        const Color red = hex("#e30a17");
+        fill(r, red);
+        const float h = r.h, cx = r.x + r.w * 0.36f, cy = r.y + h / 2;
+        circle(cx, cy, h * 0.25f, white);
+        circle(cx + h * 0.0625f, cy, h * 0.2f, red);
+        // Five-pointed star, as a fan around its centre.
+        const float sx = cx + h * 0.29f;
+        SDL_FPoint pts[10];
+        for (int i = 0; i < 10; ++i) {
+            const float rad = h * (i % 2 == 0 ? 0.12f : 0.05f);
+            const float ang = kPi + float(i) * 2 * kPi / 10;
+            pts[i] = {sx + std::cos(ang) * rad, cy + std::sin(ang) * rad};
+        }
+        for (int i = 0; i < 10; ++i) triangle({sx, cy}, pts[i], pts[(i + 1) % 10], white);
+    } else if (id == "en") {
+        const Color blue = hex("#012169"), red = hex("#c8102e");
+        fill(r, blue);
+        // The diagonals overrun the corners: clip them to the flag.
+        SDL_Rect old{};
+        const bool clipped = SDL_RenderClipEnabled(r_);
+        if (clipped) SDL_GetRenderClipRect(r_, &old);
+        const SDL_Rect clip{int(std::floor(r.x)), int(std::floor(r.y)), int(std::ceil(r.w)), int(std::ceil(r.h))};
+        SDL_SetRenderClipRect(r_, &clip);
+        const SDL_FPoint a{r.x, r.y}, b{r.x + r.w, r.y + r.h}, c{r.x, r.y + r.h}, d{r.x + r.w, r.y};
+        const float diag = r.h * 0.2f;
+        band(a, b, diag, white);
+        band(c, d, diag, white);
+        band(a, b, diag * 0.4f, red);
+        band(c, d, diag * 0.4f, red);
+        SDL_SetRenderClipRect(r_, clipped ? &old : nullptr);
+        const float unit = r.h / 30.0f, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        fill({cx - unit * 5, r.y, unit * 10, r.h}, white);
+        fill({r.x, cy - unit * 5, r.w, unit * 10}, white);
+        fill({cx - unit * 3, r.y, unit * 6, r.h}, red);
+        fill({r.x, cy - unit * 3, r.w, unit * 6}, red);
+    } else {
+        fill(r, hex("#7d93a8"));
+    }
+    outline(r, Color{0, 0, 0, 115}, std::max(1.0f, px(1)));
+}
+
 // ---------------------------------------------------------------- glyphs
 
 std::string Ui::key_name(SDL_Scancode sc) const {
     switch (sc) {
-    case SDL_SCANCODE_SPACE: return french ? "Espace" : "Space";
-    case SDL_SCANCODE_RETURN: return french ? "Entrée" : "Enter";
-    case SDL_SCANCODE_KP_ENTER: return french ? "Entrée" : "Enter";
-    case SDL_SCANCODE_ESCAPE: return french ? "Échap" : "Esc";
-    case SDL_SCANCODE_BACKSPACE: return french ? "Retour" : "Backspace";
+    case SDL_SCANCODE_SPACE: return T("Espace", "Space");
+    case SDL_SCANCODE_RETURN: return T("Entrée", "Enter");
+    case SDL_SCANCODE_KP_ENTER: return T("Entrée", "Enter");
+    case SDL_SCANCODE_ESCAPE: return T("Échap", "Esc");
+    case SDL_SCANCODE_BACKSPACE: return T("Retour", "Backspace");
     case SDL_SCANCODE_TAB: return "Tab";
-    case SDL_SCANCODE_LSHIFT: return french ? "Maj" : "Shift";
-    case SDL_SCANCODE_RSHIFT: return french ? "Maj d" : "R Shift";
+    case SDL_SCANCODE_LSHIFT: return T("Maj", "Shift");
+    case SDL_SCANCODE_RSHIFT: return T("Maj d", "R Shift");
     case SDL_SCANCODE_LCTRL: return "Ctrl";
-    case SDL_SCANCODE_RCTRL: return french ? "Ctrl d" : "R Ctrl";
+    case SDL_SCANCODE_RCTRL: return T("Ctrl d", "R Ctrl");
     case SDL_SCANCODE_LALT: return "Alt";
     case SDL_SCANCODE_RALT: return "Alt Gr";
     default: break;
@@ -1019,16 +1178,16 @@ std::string Ui::button_name(SDL_GamepadButton b) const {
     if (b == kPadRightTrigger) return ps ? "R2" : nin ? "ZR" : "RT";
     switch (b) {
     case SDL_GAMEPAD_BUTTON_START: return ps ? "Options" : nin ? (left_jc ? "−" : "+") : "Menu";
-    case SDL_GAMEPAD_BUTTON_BACK: return ps5 ? "Create" : ps ? "Share" : nin ? "−" : (french ? "Vue" : "View");
+    case SDL_GAMEPAD_BUTTON_BACK: return ps5 ? "Create" : ps ? "Share" : nin ? "−" : T("Vue", "View");
     case SDL_GAMEPAD_BUTTON_GUIDE: return ps ? "PS" : nin ? (left_jc ? "Capture" : "Home") : "Xbox";
     // A single Joy-Con held sideways: its rail buttons are the shoulders.
     case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return single_joycon() ? "SL" : ps ? "L1" : nin ? "L" : "LB";
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return single_joycon() ? "SR" : ps ? "R1" : nin ? "R" : "RB";
     case SDL_GAMEPAD_BUTTON_LEFT_STICK: return ps ? "L3" : "LS";
     case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return ps ? "R3" : "RS";
-    case SDL_GAMEPAD_BUTTON_TOUCHPAD: return french ? "Pavé" : "Touch pad";
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD: return T("Pavé", "Touch pad");
     case SDL_GAMEPAD_BUTTON_MISC1:
-        return ps5 ? (french ? "Micro" : "Mic") : nin ? "Capture" : (french ? "Partage" : "Share");
+        return ps5 ? T("Micro", "Mic") : nin ? "Capture" : T("Partage", "Share");
     // Joy-Con rails (pair or single), back paddles elsewhere.
     case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return nin ? (pair ? "SR d" : "SR") : "P1";
     case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return nin ? (pair ? "SL g" : "SL") : "P3";

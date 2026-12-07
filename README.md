@@ -66,7 +66,7 @@ F1 au clavier, hotkey + bouton du bas ou de droite, Start maintenu ou le bouton 
 | Options > Image > Effet CRT | Oui ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume (réglette), muet, largeur stéréo (réglette, 100 % par défaut, 0 = mono comme la borne), sons du menu |
 | Options > Commandes | Clavier : une touche par action. Manette : un bouton par action (gâchettes L2/R2, ZL/ZR, LT/RT comprises), « Valider (Nintendo) » : bouton A (à droite, comme sur la Switch) ou B (en bas), vibration (réglette, 0 = non, 70 % par défaut ; légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon, aucune en mode démo), Essayer la vibration, barre lumineuse PlayStation (couleur du thème, clignote en rouge à la perte d'un canon, ou normale). Joystick (quand il est branché) : un bouton par rôle. Valeurs par défaut |
-| Options > Interface | Langue (français, anglais), thème (Orbital, Bunker, Canon, Nuit lunaire, Tube), menu à droite ou à gauche, menu masqué pendant la partie (il revient en touchant le bord de l'écran avec la souris) |
+| Options > Interface | Langue (13 langues avec leur drapeau, comme Swarm Attack : English, Français, Español, Português, Deutsch, Italiano, Dansk, Nederlands, Norsk, Polski, Русский, Svenska, Türkçe), thème (Orbital, Bunker, Canon, Nuit lunaire, Tube), menu à droite ou à gauche, menu masqué pendant la partie (il revient en touchant le bord de l'écran avec la souris) |
 | Options > Avancé | Synchronisation (écran ou 59,54 Hz), délai d'image (frame delay), moteur de rendu, infos à l'écran, ROM |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
@@ -223,6 +223,10 @@ Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INP
 
 Un thème est une simple fiche de données dans `src/app/theme.cpp` : couleurs, polices et tailles, formes (inclinaison et coins coupés des boutons, coins du panneau et des cadres, épaisseur des bordures, halo du bouton actif, ombre) et décor (fond animé, emblème de l'en-tête, marque du bouton actif). Le menu ne lit que cette fiche, il n'y a donc rien d'autre à modifier, sauf pour un nouveau style de décor (`Backdrop`, `Emblem`, `FocusMark` dans `src/app/theme.h`, une fonction de dessin chacun dans `src/app/ui.cpp`). Le thème est enregistré par son identifiant (`theme=orbital` dans `save/settings.ini`) : ne renomme jamais l'identifiant d'un thème existant.
 
+### Traductions
+
+Le texte français est la source : chaque texte s'écrit `T("français", "English")` dans le code. Les 11 autres langues sont dans `tools/i18n/rows_*.py` (une ligne par texte : français, anglais, puis es, pt, de, it, da, nl, no, pl, ru, sv, tr). Après un ajout, lance `python tools/i18n/gen_lang_text.py --check` : il vérifie que chaque `T(...)` du code a sa ligne et régénère `src/app/lang_text.cpp`. Un texte sans traduction s'affiche en anglais. La langue est enregistrée par son code (`language=de`).
+
 ## Arborescence
 
 ```
@@ -235,4 +239,4 @@ tests/      tests du CPU et de non-régression
 
 ## Droits
 
-La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P et VT323 sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.
+La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2 et Oswald (ces trois dernières pour le cyrillique, le polonais et le turc) sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.

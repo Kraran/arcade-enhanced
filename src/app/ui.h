@@ -12,6 +12,7 @@
 #include <array>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace ae {
 
@@ -43,7 +44,8 @@ public:
     const Theme& th() const { return *theme_; }
     float u() const { return scale_; } // 1.0 at 1080p
     float px(float v) const { return v * scale_; }
-    bool french = true;
+    int language = 1; // index in kLanguages (lang.h)
+    const char* T(const char* fr, const char* en) const;
     // The gamepad whose buttons the glyphs show (the last one used). The type
     // tells a single Joy-Con, held sideways, from a Switch Pro pad.
     void set_pad_type(SDL_GamepadType type) {
@@ -76,6 +78,7 @@ public:
     void ring(float cx, float cy, float radius, float t, Color c);
     void triangle(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Color col);
     void polygon(const SDL_FPoint* pts, int n, Color c); // convex
+    void flag(const SDL_FRect& r, const std::string& language_id); // a language's flag
     // A box slanted by skew (a fraction of its height) with its corners cut
     // by cut pixels: filled with a vertical gradient, or outlined inside.
     void shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut);
@@ -106,6 +109,9 @@ public:
         bool focused = false, hovered = false, enabled = true, adjustable = false;
         float slider = -1.0f; // 0..1: a slider bar is drawn before the value (negative: none)
         bool submenu = false; // opens a page: a chevron at the right end
+        std::string flag;       // language id: its flag before the label
+        std::string value_flag; // language id: its flag before the value
+        bool checked = false;   // the current choice: a dot at the right end
     };
     void button(const SDL_FRect& r, const std::string& text, const std::string& value, const Glyph& glyph,
                 ButtonState s, double t);
@@ -140,6 +146,9 @@ private:
     float scale_ = 0.0f;
     std::array<TTF_Font*, size_t(Font::Count)> fonts_{};
     std::array<TTF_Font*, 1> symbol_{}; // Rajdhani, for key caps in every theme
+    std::vector<TTF_Font*> fallbacks_;  // opened with the fonts above, closed after them
+    TTF_Font* open_font(FontFile f, float px);
+    void close_fonts();
     std::unordered_map<std::string, TTF_Text*> cache_;
 };
 

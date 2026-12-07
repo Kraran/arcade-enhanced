@@ -20,6 +20,7 @@
 #include "core/sha1.h"
 #include "core/sound.h"
 #include "core/stereo.h"
+#include "app/lang.h"
 
 #include <cmath>
 #include <cstdio>
@@ -389,6 +390,22 @@ void run(ae::Machine& m, uint64_t from, uint64_t to) {
         scripted(f, m.inputs);
         m.run_frame();
     }
+}
+
+// Interface languages: every line translated, lookups by French and English.
+void test_languages() {
+    check(ae::kLanguageCount == 13, "13 languages, as in Swarm Attack");
+    check(ae::translation_count() > 200 && ae::translation_gaps() == 0, "every line translated in every language");
+    check(std::strcmp(ae::translate(ae::kFrench, "Retour", "Back"), "Retour") == 0, "French is the source text");
+    check(std::strcmp(ae::translate(ae::kEnglish, "Retour", "Back"), "Back") == 0, "English is written in the code");
+    check(std::strcmp(ae::translate(ae::language_index("de"), "Retour", "Back"), "Zurück") == 0, "German Back");
+    check(std::strcmp(ae::translate(ae::language_index("de"), "Retour", "Backspace"), "Rücktaste") == 0,
+          "same French word, other English meaning");
+    check(std::strcmp(ae::translate(ae::language_index("ru"), "Pas dans la table", "Not in the table"),
+                      "Not in the table") == 0, "missing line falls back to English");
+    check(ae::language_index("xx") == ae::kFrench && ae::language_index("tr") == ae::kTurkish, "language ids");
+    check(ae::place_text(ae::kEnglish, 1) == "2nd place" && ae::place_text(ae::kFrench, 0) == "1re place" &&
+          ae::place_text(ae::language_index("sv"), 2) == "3:e plats", "places in the top 10");
 }
 
 void test_rewind_synthetic() {
@@ -1006,6 +1023,7 @@ int main(int argc, char** argv) {
     test_motion_synthetic();
     test_scoreboard();
     test_rewind_synthetic();
+    test_languages();
     if (argc > 1) {
         test_rom(argv[1]);
         test_launcher_rom(argv[1]);
