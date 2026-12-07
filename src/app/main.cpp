@@ -34,10 +34,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -45,6 +48,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -368,7 +372,7 @@ int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 struct App {
     ae::Settings settings;
     CmdLine cmd;
-    fs::path base_dir, roms_dir, save_dir, artwork_dir;
+    fs::path base_dir, roms_dir, save_dir, artwork_dir, captures_dir;
     ae::Artwork artwork;
     std::string artwork_status; // shown in the artwork page
 
@@ -481,6 +485,7 @@ struct App {
         roms_dir = base_dir / "roms";
         save_dir = base_dir / "save";
         artwork_dir = base_dir / "artwork";
+        captures_dir = base_dir / "captures"; // made on the first F12
         std::error_code ec;
         fs::create_directories(roms_dir, ec);
         fs::create_directories(artwork_dir, ec);
@@ -2586,6 +2591,7 @@ struct App {
         rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
         rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
         if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F6), key_glyph(SDL_SCANCODE_F7)}, T("Sauver / charger l'état", "Save / load state")});
+        if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F12)}, T("Capture d'écran", "Screenshot")});
         // Labels line up after the widest group of glyphs.
         float column = 0.0f;
         for (const auto& [glyphs, label] : rows) {
@@ -2901,6 +2907,7 @@ struct App {
     void draw() {
         if (rom_loaded && game_started && interpolating()) upload_frame();
         const uint64_t t_render = SDL_GetTicksNS();
+        if (capture_pending) osd_until = 0; // no old message in the capture
         compute_layout();
         ui.french = !settings.english;
         hits.clear();
@@ -2919,6 +2926,11 @@ struct App {
             save_shot(test_shot);
             test_shot.clear();
         }
+        if (capture_pending) {
+            capture_pending = false;
+            take_capture();
+        }
+        if (capture_failed.exchange(false)) notify(T("Échec de la capture d'écran", "Screenshot failed"));
         const uint64_t t_present = SDL_GetTicksNS();
         perf.render += t_present - t_render;
         SDL_RenderPresent(renderer);
@@ -3246,6 +3258,10 @@ struct App {
                 capture_joy_for.reset();
                 break;
             }
+            if (ev.key.key == SDLK_F12) {
+                if (!ev.key.repeat) capture_pending = true;
+                break;
+            }
             if (ev.key.key == SDLK_F11 || (ev.key.key == SDLK_RETURN && (ev.key.mod & SDL_KMOD_ALT))) {
                 if (!ev.key.repeat) {
                     settings.fullscreen = !settings.fullscreen;
@@ -3438,6 +3454,69 @@ struct App {
         }
     }
 
+    // ------------------------------------------------------------ F12 capture
+    //
+    // F12 saves the picture on screen, as shown (menu, bezel, CRT look
+    // included), in "captures" next to the program, named after the local
+    // date and time. The pixels are read here; the PNG is written by a
+    // worker thread so that the game does not stutter.
+    bool capture_pending = false;
+    std::atomic<bool> capture_failed{false};
+    std::vector<std::thread> capture_workers;
+
+    fs::path next_capture_path() const {
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t t = std::chrono::system_clock::to_time_t(now);
+        std::tm tm{};
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        char stamp[64];
+        std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &tm);
+        const std::string base = std::string("ArcadeEnhanced_") + stamp;
+        std::error_code ec;
+        fs::path p = captures_dir / (base + ".png");
+        for (int n = 2; fs::exists(p, ec) && n < 1000; ++n)
+            p = captures_dir / (base + "_" + std::to_string(n) + ".png");
+        return p;
+    }
+
+    void take_capture() {
+        std::error_code ec;
+        fs::create_directories(captures_dir, ec);
+        if (!fs::is_directory(captures_dir, ec)) {
+            SDL_Log("capture: cannot create %s", path_str(captures_dir).c_str());
+            notify(T("Échec de la capture d'écran", "Screenshot failed"));
+            return;
+        }
+        SDL_Surface* px = SDL_RenderReadPixels(renderer, nullptr);
+        if (!px) {
+            SDL_Log("capture: %s", SDL_GetError());
+            notify(T("Échec de la capture d'écran", "Screenshot failed"));
+            return;
+        }
+        const fs::path file = next_capture_path();
+        // A placeholder, so that two quick presses never pick the same name.
+        { std::ofstream reserve(file, std::ios::binary); }
+        capture_workers.emplace_back([this, px, name = path_str(file)] {
+            if (!SDL_SavePNG(px, name.c_str())) {
+                SDL_Log("capture: %s", SDL_GetError());
+                capture_failed = true;
+            }
+            SDL_DestroySurface(px);
+        });
+        SDL_Log("capture: %s", path_str(file).c_str());
+        notify(std::string(T("Capture enregistrée : ", "Screenshot saved: ")) + "captures/" + path_str(file.filename()));
+    }
+
+    void finish_captures() {
+        for (std::thread& w : capture_workers)
+            if (w.joinable()) w.join();
+        capture_workers.clear();
+    }
+
     // ------------------------------------------------------------ test input
     //
     // AE_TEST_INPUT=FILE: one command per line, "SECONDS COMMAND ARGS", run
@@ -3452,6 +3531,7 @@ struct App {
     //   wheel UP|DOWN | rclick         mouse wheel step / right button
     //   mouse-down|mouse-move|mouse-up X Y  left button, render coordinates (sliders)
     //   shot FILE | state | quit       PNG of the next picture / log the menu state / stop
+    //   (key F12 takes a real capture, in "captures" next to the program)
     struct TestLine {
         double at = 0;
         std::vector<std::string> words;
@@ -3755,6 +3835,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    app.finish_captures();
     app.shutdown();
     app.ui.shutdown();
     for (SDL_Gamepad* p : app.pads) SDL_CloseGamepad(p);
