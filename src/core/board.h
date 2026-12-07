@@ -1,0 +1,82 @@
+// One emulated arcade board, seen from the application: every game driver
+// (core/games.h lists them) implements this interface, so the menu, the
+// scores, the save states, the rewind and the launcher work the same way
+// for each game. What only one game has (the smooth motion of the invaders,
+// their colour overlays...) stays in that game's own class.
+#pragma once
+
+#include "core/rom.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ae {
+
+// Logical inputs, independent from keyboard or gamepad. A game reads the
+// ones its cabinet has (no up and down on a left / right only cabinet).
+struct Inputs {
+    bool coin = false;
+    bool start1 = false;
+    bool start2 = false;
+    bool p1_left = false, p1_right = false, p1_fire = false;
+    bool p2_left = false, p2_right = false, p2_fire = false;
+    bool p1_up = false, p1_down = false;
+    bool p2_up = false, p2_down = false;
+    bool tilt = false;
+};
+
+// Fixed facts about a game, the same for every copy of its board.
+struct GameInfo {
+    const char* id;      // MAME set name: roms/<id>.zip, save/<id>/, artwork/<id>.zip
+    const char* title;   // shown on the game selection screen
+    const char* maker;   // the company that made the original
+    int year;
+    int width, height;   // the picture, upright, in game pixels
+    double refresh_hz;   // frames per second of the original board
+    bool four_way;       // joystick in four directions (up and down used), else left / right only
+    int max_score;       // the scores the game can show, for the side panel and the table
+};
+
+class Board {
+public:
+    virtual ~Board() = default;
+
+    Inputs inputs; // read at each frame
+
+    virtual const GameInfo& info() const = 0;
+
+    // Loads the player's ROM set (a .zip, or a folder of loose chips).
+    virtual RomLoadResult load_roms(const std::string& path) = 0;
+    virtual void reset() = 0;
+    virtual void run_frame() = 0;
+    virtual uint64_t frame_count() const = 0;
+
+    // Full machine state (RAM, CPU, video, sound). ROM is not included.
+    virtual std::vector<uint8_t> save_state() const = 0;
+    virtual bool load_state(const std::vector<uint8_t>& data) = 0;
+
+    // The last frame, upright, info().width x info().height XRGB8888 pixels.
+    virtual void render_rgb(uint32_t* out) const = 0;
+    // The sound of the last frame: `frames` stereo samples at `rate` Hz,
+    // interleaved, added to `out`. Boards whose sound the application
+    // synthesizes itself (see Machine) leave it silent.
+    virtual void mix_sound(float* out, int frames, int rate) {
+        (void)out;
+        (void)frames;
+        (void)rate;
+    }
+
+    // What the game keeps in its work RAM, for the side panel, the scores
+    // and the launcher.
+    virtual bool game_running() const = 0;     // a game is played (not the attract mode)
+    virtual int credits() const = 0;
+    virtual int players() const = 0;           // 1 or 2, in the current game
+    virtual int current_player() const = 0;    // 0 or 1
+    virtual int score(int player) const = 0;
+    virtual int lives() const = 0;             // of the player up, the one in play included
+    virtual int high_score() const = 0;
+    virtual void set_high_score(int score) = 0;
+};
+
+} // namespace ae

@@ -15,6 +15,7 @@
 // It can also be given on the command line, dropped on the window or picked
 // from the menu; it is then copied into "roms" for the next launches.
 
+#include "../core/games.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
@@ -57,6 +58,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// The Space Invaders picture, kept as one byte per pixel for its own
+// colouring, smoothing and motion (other games are drawn in colour by their board).
 constexpr int W = ae::Machine::kScreenWidth;
 constexpr int H = ae::Machine::kScreenHeight;
 constexpr int kDefaultScale = 3;
@@ -147,18 +150,20 @@ uint32_t palette_color(int palette, int x, int y) {
 struct Pacer {
     bool locked = false;
     int refreshes_per_frame = 1;
+    double game_hz = ae::Machine::kRefreshHz; // the original board's frame rate
     double emu_rate = ae::Machine::kRefreshHz;
     float refresh = 0.0f;
 
-    void configure(float display_hz, bool vsync, bool exact) {
+    void configure(float display_hz, bool vsync, bool exact, double board_hz) {
         refresh = display_hz;
+        game_hz = board_hz;
         locked = false;
         refreshes_per_frame = 1;
-        emu_rate = ae::Machine::kRefreshHz;
+        emu_rate = game_hz;
         if (!exact && vsync && display_hz > 0.0f) {
-            int n = std::max(1, int(std::lround(display_hz / ae::Machine::kRefreshHz)));
+            int n = std::max(1, int(std::lround(display_hz / game_hz)));
             double r = double(display_hz) / n;
-            if (std::fabs(r / ae::Machine::kRefreshHz - 1.0) < 0.02) {
+            if (std::fabs(r / game_hz - 1.0) < 0.02) {
                 locked = true;
                 refreshes_per_frame = n;
                 emu_rate = r;
@@ -216,7 +221,21 @@ struct Audio {
     }
     int queued_samples() const { return stream ? SDL_GetAudioStreamQueued(stream) / int(2 * sizeof(float)) : 0; }
 
-    void push(const ae::Machine& m, double emu_rate) {
+    // One frame of sound: Space Invaders' is synthesized here from its sound
+    // ports, every other board makes its own (Board::mix_sound).
+    void render(ae::Board& b, const ae::Machine* inv, int n) {
+        buf.resize(size_t(2 * n));
+        if (inv) {
+            synth.set_positions(ae::read_sound_positions(*inv));
+            synth.render_frame(inv->sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), n);
+            return;
+        }
+        std::fill(buf.begin(), buf.end(), 0.0f);
+        b.mix_sound(buf.data(), n, kAudioRate);
+        const float g = synth.muted ? 0.0f : synth.volume;
+        for (float& s : buf) s *= g;
+    }
+    void push(ae::Board& b, const ae::Machine* inv, double emu_rate) {
         if (!stream) return;
         const double target = kAudioRate * kAudioTargetSec;
         int queued = queued_samples();
@@ -229,18 +248,13 @@ struct Audio {
         int n = int(acc);
         acc -= n;
         if (queued < target / 3) n += int(target / 2);
-        buf.resize(size_t(2 * n));
-        synth.set_positions(ae::read_sound_positions(m));
-        synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), n);
+        render(b, inv, n);
         SDL_PutAudioStreamData(stream, buf.data(), n * int(2 * sizeof(float)));
     }
     // A frame played but not heard (fast forward): the synthesizer follows
     // the game, nothing is queued.
-    void skip(const ae::Machine& m, double emu_rate) {
-        const int n = std::max(1, int(kAudioRate / emu_rate));
-        buf.resize(size_t(2 * n));
-        synth.set_positions(ae::read_sound_positions(m));
-        synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), n);
+    void skip(ae::Board& b, const ae::Machine* inv, double emu_rate) {
+        render(b, inv, std::max(1, int(kAudioRate / emu_rate)));
     }
     void cut() {
         if (stream) SDL_ClearAudioStream(stream);
@@ -410,7 +424,16 @@ struct App {
     SDL_Gamepad* pad = nullptr;
     std::vector<SDL_Gamepad*> pads;
     SDL_Joystick* joy = nullptr; // a joystick SDL does not know as a gamepad
+    // The game played. Space Invaders' board is always there; another game's
+    // board is made when that game is picked on the selection screen.
     ae::Machine machine;
+    ae::Board* board = &machine;
+    std::unique_ptr<ae::Board> other_board;
+    const ae::GameEntry* game = ae::find_game("invaders");
+    bool invaders() const { return board == &machine; }
+    const ae::GameInfo& info() const { return board->info(); }
+    int pic_w() const { return info().width; }  // the picture, upright, in game pixels
+    int pic_h() const { return info().height; }
     Audio audio;
     UiSound ui_sound;
     ae::Ui ui;
@@ -494,6 +517,8 @@ struct App {
     std::vector<uint32_t> row_colours;
     bool upload_all = true;         // the texture needs the whole picture
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
+    std::vector<uint32_t> frame_rgb; // another game's picture, as its board draws it
+    std::vector<uint32_t> trail;     // its afterglow
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
     int colour_map_palette = -1;
     int texture_factor = 1;         // the game texture is (W x H) times this
@@ -537,13 +562,34 @@ struct App {
         SDL_Log("save: %s", path_str(save_dir).c_str());
     }
     fs::path settings_path() const { return save_dir / "settings.ini"; }
-    fs::path hiscore_path() const { return save_dir / "hiscore.txt"; } // before the table: read once
-    fs::path scores_path() const { return save_dir / "scores.txt"; }
-    fs::path autosave_path() const { return save_dir / "autosave.state"; }
+    // Each game keeps its scores and states in its own folder, save/<game>.
+    fs::path game_dir() const { return save_dir / info().id; }
+    fs::path hiscore_path() const { return game_dir() / "hiscore.txt"; } // before the table: read once
+    fs::path scores_path() const { return game_dir() / "scores.txt"; }
+    fs::path autosave_path() const { return game_dir() / "autosave.state"; }
     // Save state slots 1 to 9 (slot 1 keeps the name of the single slot of
     // the first versions).
     fs::path slot_path() const {
-        return save_dir / ("slot" + std::to_string(std::clamp(settings.state_slot, 1, 9)) + ".state");
+        return game_dir() / ("slot" + std::to_string(std::clamp(settings.state_slot, 1, 9)) + ".state");
+    }
+    // Versions before the game choice kept Space Invaders' files right in
+    // "save": they move to save/invaders once (a file already there wins).
+    void migrate_save_files() {
+        std::error_code ec;
+        const fs::path dst = save_dir / "invaders";
+        fs::create_directories(dst, ec);
+        std::vector<std::string> names = {"scores.txt", "hiscore.txt", "autosave.state"};
+        for (int i = 1; i <= 9; ++i) names.push_back("slot" + std::to_string(i) + ".state");
+        for (const std::string& n : names) {
+            const fs::path from = save_dir / n, to = dst / n;
+            if (!fs::exists(from, ec) || fs::exists(to, ec)) continue;
+            fs::rename(from, to, ec);
+            if (ec) { // another drive, a locked file: copy instead
+                ec.clear();
+                fs::copy_file(from, to, ec);
+            }
+            SDL_Log("save: %s moved to %s", n.c_str(), path_str(dst).c_str());
+        }
     }
     bool slot_used() const { std::error_code ec; return fs::exists(slot_path(), ec); }
     std::string slot_suffix() const {
@@ -586,10 +632,11 @@ struct App {
 
     // ------------------------------------------------------------ artwork
 
-    // MAME artwork is supplied by the player, like the ROM: "invaders.zip" (or
-    // an "invaders" folder) in the artwork folder next to the program, or in
-    // an artwork folder up to three levels above it.
+    // MAME artwork is supplied by the player, like the ROM: "<game>.zip" (or
+    // a "<game>" folder, invaders.zip for Space Invaders) in the artwork
+    // folder next to the program, or in an artwork folder up to three levels above it.
     std::string find_artwork() const {
+        const std::string id = info().id;
         // SDL_GetBasePath() ends with a separator: drop it, or the first
         // parent_path() would only remove that separator.
         fs::path dir = base_dir;
@@ -597,7 +644,7 @@ struct App {
         std::error_code ec;
         for (int up = 0; up < 4 && !dir.empty(); ++up) {
             fs::path a = up == 0 ? artwork_dir : dir / "artwork";
-            for (const fs::path& c : {a / "invaders.zip", a / "invaders"})
+            for (const fs::path& c : {a / (id + ".zip"), a / id})
                 if (fs::exists(c, ec)) return path_str(c);
             fs::path parent = dir.parent_path();
             if (parent == dir) break;
@@ -678,6 +725,7 @@ struct App {
 
     // Port 2 as the cabinet's DIP switches set it (drives artwork element states).
     uint32_t dip_port() const {
+        if (!invaders()) return 0;
         return uint32_t((std::clamp(settings.lives, 3, 6) - 3) & 0x03) | (settings.bonus_at_1000 ? 0x08u : 0u);
     }
 
@@ -689,7 +737,7 @@ struct App {
     // A dropped artwork is copied into the artwork folder for next time.
     void install_artwork(const std::string& path) {
         std::error_code ec;
-        fs::path src(path), dst = artwork_dir / "invaders.zip";
+        fs::path src(path), dst = artwork_dir / (std::string(info().id) + ".zip");
         if (!fs::is_directory(src, ec) && !fs::equivalent(src, dst, ec)) {
             fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
             if (!ec) src = dst;
@@ -699,28 +747,63 @@ struct App {
         notify(artwork_status);
     }
 
-    // Looks for the ROM in the roms folder (any zip or the loose chips), then
-    // next to the executable and in the current folder.
-    std::string find_rom() {
-        std::vector<fs::path> candidates = {roms_dir / "invaders.zip"};
+    // Looks for a game's ROM set in the roms folder (its MAME names, then any
+    // other zip for the first game), then next to the executable and in the
+    // current folder. Space Invaders' loose chips may also lie in roms itself.
+    std::string find_rom(const ae::GameEntry& g) const {
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(roms_dir, ec))
-            if (e.is_regular_file() && e.path().extension() == ".zip" && e.path().filename() != "invaders.zip")
-                candidates.push_back(e.path());
-        candidates.push_back(roms_dir / "invaders");
-        candidates.push_back(roms_dir);
-        candidates.push_back(base_dir / "invaders.zip");
-        candidates.push_back(fs::current_path(ec) / "invaders.zip");
-        for (const auto& c : candidates) {
-            if (!fs::exists(c, ec)) continue;
-            ae::RomLoadResult r = ae::load_invaders_rom(path_str(c));
-            if (r.ok) return path_str(c);
+        const bool first = &g == &ae::game_catalogue().front();
+        std::string p = ae::find_game_rom(g, {roms_dir}, first);
+        if (p.empty() && first) {
+            ae::Machine probe;
+            if (probe.load_roms(path_str(roms_dir)).ok) p = path_str(roms_dir);
         }
-        return {};
+        if (p.empty()) p = ae::find_game_rom(g, {base_dir, fs::current_path(ec)}, false);
+        return p;
+    }
+    std::string find_rom() const { return find_rom(*game); }
+    // The ROM file name a game is looked for under, for the messages.
+    std::string rom_file_name() const { return game->rom_names.front() + ".zip"; }
+
+    // Makes the board of a game (nothing to do when it is already the one).
+    void select_board(const ae::GameEntry& g) {
+        if (&g == game && rom_loaded) return;
+        if (game_in_progress()) save_state_to(autosave_path());
+        game = &g;
+        if (g.info == &ae::Machine::kInfo) {
+            board = &machine;
+            other_board.reset();
+        } else {
+            other_board = g.make();
+            board = other_board.get();
+        }
+        rom_loaded = rom_verified = false;
+        game_started = false;
+        launcher.cancel();
+        settings.select_game(g.info->id);
+        settings.last_game = g.info->id;
+        scoreboard.set_max_score(g.info->max_score);
+        load_scores();
+        upscaled_w = upscaled_h = 0; // the picture size may change
+        if (upscaled) {
+            SDL_DestroyTexture(upscaled);
+            upscaled = nullptr;
+        }
+        if (texture) {
+            SDL_DestroyTexture(texture);
+            texture = nullptr;
+        }
+        pixels.clear();
+        colour_map_palette = -1;
+        if (renderer) {
+            load_artwork(find_artwork());
+            configure_pacing();
+        }
+        rebuild_pending = true;
     }
 
     bool load_rom(const std::string& path, bool start) {
-        ae::RomLoadResult r = ae::load_invaders_rom(path);
+        ae::RomLoadResult r = board->load_roms(path);
         for (const auto& m : r.messages) SDL_Log("rom: %s", m.c_str());
         if (!r.ok) {
             notify(r.messages.empty() ? std::string(T("ROM invalide", "Invalid ROM"))
@@ -728,7 +811,6 @@ struct App {
             beep(UiSound::Error);
             return false;
         }
-        machine.load_rom(r.program);
         motion.reset();
         rewind.clear();
         audio.synth.reset();
@@ -748,7 +830,7 @@ struct App {
         std::error_code ec;
         fs::path src(path);
         if (!fs::is_regular_file(src, ec)) return;
-        fs::path dst = roms_dir / "invaders.zip";
+        fs::path dst = roms_dir / rom_file_name();
         if (fs::exists(dst, ec)) return;
         if (fs::equivalent(src.parent_path(), roms_dir, ec)) return;
         if (fs::copy_file(src, dst, ec)) {
@@ -760,7 +842,7 @@ struct App {
     // ------------------------------------------------------------ game
 
     void start_game() {
-        machine.reset();
+        board->reset();
         motion.reset();
         rewind.clear();
         rewind_used = false;
@@ -769,7 +851,7 @@ struct App {
         game_started = true;
         paused = false;
         launcher.cancel();
-        game_over.reset(machine);
+        game_over.reset(*board);
         fresh_ranks.clear();
         close_menu();
     }
@@ -805,6 +887,7 @@ struct App {
     // The table of best scores. The single record of earlier versions
     // becomes its first line, with "---" for initials.
     void load_scores() {
+        scoreboard.clear();
         if (scoreboard.load(path_str(scores_path()))) return;
         std::ifstream f(hiscore_path());
         int v = 0;
@@ -814,6 +897,8 @@ struct App {
         }
     }
     void save_scores() {
+        std::error_code ec;
+        fs::create_directories(game_dir(), ec);
         if (!scoreboard.save(path_str(scores_path())))
             notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
     }
@@ -883,20 +968,19 @@ struct App {
     // this player nor for the other one (a reserve counts the cannons still
     // to come out, so a player whose count is 0 has finished).
     bool last_cannon() const {
-        const uint8_t mine = machine.peek(second_player_turn() ? 0x22FF : 0x21FF);
-        const uint8_t other = machine.peek(second_player_turn() ? 0x21FF : 0x22FF);
-        return mine == 0 && (player_count() == 1 || other == 0);
+        const int me = machine.current_player();
+        return machine.reserve(me) == 0 && (machine.players() == 1 || machine.reserve(1 - me) == 0);
     }
 
     void on_game_over() {
-        if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)machine.frame_count());
+        if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)board->frame_count());
         rewind.clear(); // the scores are taken: no going back into this game
         pending_entries.clear();
         if (rewind_used) {
             // A rewound game does not enter the best scores (fast forward gives no edge: it counts).
             if (!test_lines.empty()) SDL_Log("GAMEOVER rewound: scores not recorded");
             notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
-            if (machine.high_score() > best_score()) machine.set_high_score(best_score());
+            if (board->high_score() > best_score()) board->set_high_score(best_score());
             fresh_ranks.clear();
             return;
         }
@@ -1046,12 +1130,16 @@ struct App {
     // direction repeats after 0.35 s, then every 0.08 s. One held as a menu
     // opens (moving the cannon, say) waits for its release.
     bool directions_active() const {
-        if (initials_active()) return true;
+        if (initials_active() || (selecting && !about)) return true;
         return in_menu && !capture_key_for && !capture_button_for && !capture_joy_for;
     }
     void direction_step(int dir) {
         if (initials_active()) {
             initials_step(dir);
+            return;
+        }
+        if (selecting && !about) {
+            selector_move(dir == 1 ? -1 : dir == 2 ? 1 : 0, dir == 3 ? -1 : dir == 4 ? 1 : 0);
             return;
         }
         switch (dir) {
@@ -1143,32 +1231,37 @@ struct App {
 
     bool save_state_to(const fs::path& p) {
         if (!game_started) return false;
-        return write_file(p, machine.save_state());
+        std::error_code ec;
+        fs::create_directories(p.parent_path(), ec);
+        return write_file(p, board->save_state());
     }
     bool load_state_from(const fs::path& p) {
         if (!rom_loaded) return false;
         auto data = read_file(p);
-        if (!data || !machine.load_state(*data)) return false;
+        if (!data || !board->load_state(*data)) return false;
         motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
         game_started = true;
-        if (machine.high_score() < best_score()) machine.set_high_score(best_score());
-        game_over.reset(machine);
+        if (board->high_score() < best_score()) board->set_high_score(best_score());
+        game_over.reset(*board);
         return true;
     }
 
     // Values the side panel shows, read from the game's work RAM.
-    bool game_running() const { return game_started && machine.peek(0x20EF) != 0; }
-    bool second_player_turn() const { return machine.peek(0x2067) == 0x22; }
-    int current_score() const {
-        uint16_t a = second_player_turn() ? 0x20FC : 0x20F8;
-        return bcd(machine.peek(uint16_t(a + 1))) * 100 + bcd(machine.peek(a));
+    bool game_running() const { return game_started && board->game_running(); }
+    bool second_player_turn() const { return board->current_player() == 1; }
+    int current_score() const { return board->score(board->current_player()); }
+    int current_lives() const { return board->lives(); }
+    int player_count() const { return board->players(); }
+    // A score as the game shows it: Space Invaders' four digits, or the plain number.
+    std::string score_text(int v) const {
+        char buf[16];
+        if (info().max_score <= 9999) SDL_snprintf(buf, sizeof buf, "%04d", v);
+        else SDL_snprintf(buf, sizeof buf, "%02d", v);
+        return buf;
     }
-    // The RAM holds the reserve ships; the ship in play counts as one more.
-    int current_lives() const { return machine.peek(second_player_turn() ? 0x22FF : 0x21FF) + 1; }
-    int player_count() const { return machine.peek(0x20CE) ? 2 : 1; }
 
     // ------------------------------------------------------------ pacing
 
@@ -1176,9 +1269,9 @@ struct App {
         float hz = 0.0f;
         if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)))
             hz = mode->refresh_rate;
-        pacer.configure(hz, vsync, settings.exact_sync);
+        pacer.configure(hz, vsync, settings.exact_sync, info().refresh_hz);
         SDL_Log("display %.2f Hz, vsync %s, %s", hz, vsync ? "on" : "off",
-                pacer.locked ? "locked to display" : "timer at 59.54 Hz");
+                pacer.locked ? "locked to display" : "timer at the board's rate");
     }
 
     // ------------------------------------------------------------ input
@@ -1216,7 +1309,7 @@ struct App {
         // loads a state) does not start a game.
         start1_was_held = s1 || (hotkey && button_down(ae::Action::Start1));
         start2_was_held = s2 || (hotkey && button_down(ae::Action::Start2));
-        if (launcher.drive(machine, in) == ae::Launcher::Result::Failed)
+        if (launcher.drive(*board, in) == ae::Launcher::Result::Failed)
             notify(T("La partie n'a pas pu démarrer", "The game could not be started"));
         bool left = held(ae::Action::Left);
         bool right = held(ae::Action::Right);
@@ -1238,7 +1331,7 @@ struct App {
         in.p1_left = in.p2_left = left;
         in.p1_right = in.p2_right = right;
         in.p1_fire = in.p2_fire = fire;
-        machine.inputs = in;
+        board->inputs = in;
     }
 
     // ------------------------------------------------------------ rewind, fast forward
@@ -1275,7 +1368,7 @@ struct App {
         }
     }
     bool time_control_allowed() const {
-        return game_running() && !launcher.busy() && !in_menu && !paused && !initials_active() && !confirm;
+        return game_running() && !launcher.busy() && !in_menu && !selecting && !paused && !initials_active() && !confirm;
     }
     // Called once per loop: what the held keys and buttons ask for.
     void update_time_mode() {
@@ -1312,11 +1405,11 @@ struct App {
             audio.cut();
             audio.synth.reset();
             last_port3 = machine.sound_port3();
-            game_over.reset(machine);
+            game_over.reset(*board);
             motion.reset();
         }
         if (!test_lines.empty())
-            SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)machine.frame_count(),
+            SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
                     rewind.depth(), rewind.bytes() / 1024);
         time_mode = want;
     }
@@ -1328,7 +1421,7 @@ struct App {
             rewind_at_start = true;
             return;
         }
-        if (!machine.load_state(*st)) {
+        if (!board->load_state(*st)) {
             rewind.clear();
             return;
         }
@@ -1337,13 +1430,13 @@ struct App {
             notify(T("Retour arrière : cette partie ne comptera pas dans les records",
                      "Rewind: this game will not count for the best scores"));
         }
-        machine.render_mono(mono);
-        ae::Launcher::hide_credit_counter(mono.data());
-        ae::Launcher::hide_insert_coin(machine, mono.data());
-        // Going backwards, the gliding has no sense: every frame is shown as it was.
-        motion.reset();
-        motion.update(machine, mono.data());
-        last_port3 = machine.sound_port3();
+        if (invaders()) {
+            take_mono();
+            // Going backwards, the gliding has no sense: every frame is shown as it was.
+            motion.reset();
+            motion.update(machine, mono.data());
+            last_port3 = machine.sound_port3();
+        }
         if (!interpolating()) upload_frame();
         ++stat_frames;
     }
@@ -1364,19 +1457,49 @@ struct App {
     bool play_frame(bool shown) {
         apply_settings_to_machine();
         read_inputs();
-        // The game clears its high score while booting: restore ours just after.
-        bool restore_hs = machine.frame_count() == 2;
-        if (restore_hs && best_score() > 0) machine.set_high_score(best_score());
+        // The game clears its high score while booting: restore ours just
+        // after (Space Invaders: at its second frame; other games keep it
+        // up to date at every frame, the game only ever raising it).
+        bool restore_hs = !invaders() || board->frame_count() == 2;
+        if (restore_hs && best_score() > board->high_score() && !rewind_used) board->set_high_score(best_score());
         const uint64_t t_emu = SDL_GetTicksNS();
-        machine.run_frame();
+        board->run_frame();
         perf.emulate += SDL_GetTicksNS() - t_emu;
+        const ae::Machine* inv = invaders() ? &machine : nullptr;
+        if (inv) {
+            take_mono();
+            motion.update(machine, mono.data());
+        }
+        if (game_running() && !launcher.busy()) rewind.push(board->save_state());
+        if (shown) audio.push(*board, inv, pacer.emu_rate);
+        else audio.skip(*board, inv, pacer.emu_rate);
+        if (inv) on_sound_events();
+        if (rewind_used && board->high_score() > best_score()) board->set_high_score(best_score());
+        if (game_over.update(*board)) {
+            time_mode = TimeMode::Normal;
+            on_game_over();
+            if (!interpolating()) upload_frame();
+            ++stat_frames;
+            return false;
+        }
+        if (!shown) return true;
+        // Between two frames (a display faster than the game), the picture is
+        // composed at every refresh instead.
+        if (!interpolating()) upload_frame();
+        ++stat_frames;
+        return true;
+    }
+
+    // Space Invaders' picture, without the credit counter and "INSERT COIN".
+    void take_mono() {
         machine.render_mono(mono);
         ae::Launcher::hide_credit_counter(mono.data());
         ae::Launcher::hide_insert_coin(machine, mono.data());
-        motion.update(machine, mono.data());
-        if (game_running() && !launcher.busy()) rewind.push(machine.save_state());
-        if (shown) audio.push(machine, pacer.emu_rate);
-        else audio.skip(machine, pacer.emu_rate);
+    }
+
+    // Space Invaders' sound port 3: vibration and light bar on the shots and
+    // explosions, a flash for an extra life.
+    void on_sound_events() {
         for (const auto& e : machine.sound_events()) {
             if (e.port != 3) continue;
             uint8_t rise = uint8_t(e.value & ~last_port3);
@@ -1395,27 +1518,14 @@ struct App {
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
-        if (rewind_used && machine.high_score() > best_score()) machine.set_high_score(best_score());
-        if (game_over.update(machine)) {
-            time_mode = TimeMode::Normal;
-            on_game_over();
-            if (!interpolating()) upload_frame();
-            ++stat_frames;
-            return false;
-        }
-        if (!shown) return true;
-        // Between two frames (a display faster than the game), the picture is
-        // composed at every refresh instead.
-        if (!interpolating()) upload_frame();
-        ++stat_frames;
-        return true;
     }
 
     // The picture is placed between the last two emulated frames: timer
     // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
-    bool interpolating() const { return settings.smooth_motion && !pacer.locked && vsync; }
+    // Only Space Invaders' motion knows where its sprites go between frames.
+    bool interpolating() const { return invaders() && settings.smooth_motion && !pacer.locked && vsync; }
     double display_time() const {
-        const double f = double(machine.frame_count());
+        const double f = double(board->frame_count());
         return interpolating() ? f - 1.0 + frame_alpha : f;
     }
 
@@ -1427,7 +1537,8 @@ struct App {
             texture = nullptr;
         }
         if (!texture) {
-            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * k, H * k);
+            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, pic_w() * k,
+                                        pic_h() * k);
             upload_all = true; // a new texture gets the whole picture
         }
         texture_factor = k;
@@ -1452,11 +1563,41 @@ struct App {
         if (rom_loaded) upload_frame();
     }
 
-    void upload_frame() {
+    // Another game than Space Invaders: its board draws in colour, the
+    // afterglow is the only touch added.
+    void upload_colour_frame() {
         const uint64_t t_img = SDL_GetTicksNS();
-        machine.render_mono(mono);
-        ae::Launcher::hide_credit_counter(mono.data());
-        ae::Launcher::hide_insert_coin(machine, mono.data());
+        if (!ensure_game_texture(1, false)) return;
+        const size_t n = size_t(pic_w()) * size_t(pic_h());
+        frame_rgb.resize(n);
+        board->render_rgb(frame_rgb.data());
+        if (pixels.size() != n) {
+            pixels.assign(n, 0);
+            upload_all = true;
+        }
+        const int glow = settings.persistence;
+        if (glow > 0) {
+            ae::apply_persistence(frame_rgb.data(), n, glow, trail);
+            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
+        } else {
+            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
+        }
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+    }
+
+    void upload_frame() {
+        if (!invaders()) {
+            upload_colour_frame();
+            return;
+        }
+        const uint64_t t_img = SDL_GetTicksNS();
+        take_mono();
         const bool smoothed_picture = ae::smooth_factor(settings.smoothing) > 1;
         const bool moving = settings.smooth_motion && game_started;
         const int k = moving ? ae::MotionSmoother::canvas_factor(settings.smoothing) : ae::smooth_factor(settings.smoothing);
@@ -1547,6 +1688,342 @@ struct App {
         const uint64_t t_end = SDL_GetTicksNS();
         perf.img_upload += t_end - t_trail;
         perf.image += t_end - t_img;
+    }
+
+    // ------------------------------------------------------------ game selection
+    //
+    // The screen that opens at launch (Franck's choice): one card per game
+    // of the catalogue, drawn by the program in the theme's colours (no
+    // original art), then three buttons. A game whose ROM set is found starts
+    // in its attract mode; the others say what is missing.
+
+    bool selecting = false;
+    int sel_cursor = 0;                 // a card, then kSelOpen, kSelFolder, kSelQuit after them
+    std::vector<std::string> sel_roms;  // each game's ROM set, empty when not found
+    int sel_card_count() const { return int(ae::game_catalogue().size()); }
+    int sel_count() const { return sel_card_count() + 3; }
+    bool sel_on_card() const { return sel_cursor < sel_card_count(); }
+    static constexpr int kHitCard = -200;   // -200, -201...: the cards
+    static constexpr int kHitSelButton = -300; // -300, -301, -302: the buttons
+
+    void scan_games() {
+        sel_roms.clear();
+        for (const ae::GameEntry& g : ae::game_catalogue()) sel_roms.push_back(find_rom(g));
+    }
+    int catalogue_index(const ae::GameEntry* g) const {
+        const auto& c = ae::game_catalogue();
+        for (size_t i = 0; i < c.size(); ++i)
+            if (&c[i] == g) return int(i);
+        return 0;
+    }
+    void open_selector() {
+        if (game_in_progress()) save_state_to(autosave_path());
+        scan_games();
+        selecting = true;
+        in_menu = false;
+        stack.clear();
+        confirm.reset();
+        about.reset();
+        paused = false;
+        audio.pause(true);
+        const ae::GameEntry* last = ae::find_game(settings.last_game);
+        sel_cursor = catalogue_index(last ? last : game);
+        pad_dir_prev = controller_direction();
+        pad_dir_latched = pad_dir_prev != 0;
+    }
+    // From the menu: a game in progress is kept for "Resume last game".
+    void change_game_from_menu() {
+        beep(UiSound::Select);
+        if (game_running())
+            ask(T("Changer de jeu ? La partie en cours sera gardée pour « Reprendre ».",
+                  "Change game? The current game is kept for \"Resume\"."),
+                [this] {
+                    abandon_game();
+                    open_selector();
+                });
+        else
+            open_selector();
+    }
+    // Back: to the game behind the screen, or quit when there is none.
+    void selector_back() {
+        if (confirm) {
+            confirm.reset();
+            beep(UiSound::Back);
+            return;
+        }
+        if (rom_loaded && game_started) {
+            selecting = false;
+            beep(UiSound::Back);
+            open_menu();
+            return;
+        }
+        quit_requested();
+    }
+    void selector_move(int vertical, int horizontal) {
+        if (confirm) {
+            if (horizontal) confirm->choice = horizontal < 0 ? 0 : 1;
+            else confirm->choice = 1 - confirm->choice;
+            beep(UiSound::Move);
+            return;
+        }
+        const int cards = sel_card_count();
+        int c = sel_cursor;
+        if (vertical > 0 && c < cards) c = cards;               // down to the buttons
+        else if (vertical < 0 && c >= cards) c = std::min(cards - 1, std::max(0, last_card)); // back up
+        else if (horizontal != 0) {
+            if (c < cards) c = std::clamp(c + horizontal, 0, cards - 1);
+            else c = std::clamp(c + horizontal, cards, cards + 2);
+        }
+        if (c < cards) last_card = c;
+        if (c == sel_cursor) return;
+        sel_cursor = c;
+        beep(UiSound::Move);
+    }
+    int last_card = 0;
+    void selector_activate() {
+        if (confirm) {
+            menu_activate();
+            return;
+        }
+        const int cards = sel_card_count();
+        if (sel_cursor >= cards) {
+            switch (sel_cursor - cards) {
+            case 0: beep(UiSound::Select); open_file_dialog(); break;
+            case 1: open_roms_folder(); break;
+            default: quit_requested(); break;
+            }
+            return;
+        }
+        choose_game(sel_cursor);
+    }
+    void open_roms_folder() {
+        beep(UiSound::Select);
+        std::string url = "file:///" + path_str(roms_dir);
+        if (!SDL_OpenURL(url.c_str())) notify(T("Impossible d'ouvrir le dossier", "Cannot open the folder"));
+    }
+    std::string missing_rom_text(const ae::GameEntry& g) const {
+        char buf[160];
+        SDL_snprintf(buf, sizeof buf, T("Mets %s dans le dossier roms", "Put %s in the roms folder"),
+                     (g.rom_names.front() + ".zip").c_str());
+        return buf;
+    }
+    void choose_game(int i) {
+        const ae::GameEntry& g = ae::game_catalogue()[size_t(i)];
+        if (!g.available()) {
+            char buf[160];
+            SDL_snprintf(buf, sizeof buf, T("%s : bientôt dans Arcade Enhanced", "%s: coming soon to Arcade Enhanced"),
+                         g.info->title);
+            notify(buf);
+            beep(UiSound::Error);
+            return;
+        }
+        const std::string rom = i < int(sel_roms.size()) ? sel_roms[size_t(i)] : std::string();
+        if (rom.empty()) {
+            notify(missing_rom_text(g));
+            beep(UiSound::Error);
+            return;
+        }
+        beep(UiSound::Select);
+        const bool same = &g == game && rom_loaded;
+        select_board(g);
+        selecting = false;
+        if (same) {
+            if (!game_started) start_game();
+            audio.pause(false);
+            return;
+        }
+        if (!load_rom(rom, true)) {
+            selecting = true;
+            return;
+        }
+        save_settings();
+    }
+    // A ROM given on the command line, dropped or picked in a file dialog:
+    // the game it belongs to is found from its name, else from its content.
+    bool open_rom_file(const std::string& path) {
+        const ae::GameEntry* g = ae::game_for_rom_name(path);
+        if (!g || !g->available()) {
+            g = nullptr;
+            for (const ae::GameEntry& e : ae::game_catalogue()) {
+                if (!e.available()) continue;
+                if (e.make()->load_roms(path).ok) {
+                    g = &e;
+                    break;
+                }
+            }
+        }
+        if (!g) {
+            notify(T("ROM invalide", "Invalid ROM"));
+            beep(UiSound::Error);
+            return false;
+        }
+        if (game_in_progress()) save_state_to(autosave_path());
+        rom_loaded = false;
+        select_board(*g);
+        if (!load_rom(path, true)) return false;
+        selecting = false;
+        save_settings();
+        return true;
+    }
+
+    void selector_key(const SDL_KeyboardEvent& k) {
+        if (k.scancode == SDL_SCANCODE_X) { if (!k.repeat) selector_activate(); return; }
+        if (k.scancode == SDL_SCANCODE_W) { if (!k.repeat) selector_back(); return; }
+        switch (k.key) {
+        case SDLK_UP: selector_move(-1, 0); break;
+        case SDLK_DOWN: selector_move(1, 0); break;
+        case SDLK_LEFT: selector_move(0, -1); break;
+        case SDLK_RIGHT: selector_move(0, 1); break;
+        case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!k.repeat) selector_activate(); break;
+        case SDLK_ESCAPE: case SDLK_BACKSPACE: if (!k.repeat) selector_back(); break;
+        default: break;
+        }
+    }
+    void selector_button(SDL_GamepadButton b) {
+        if (b == confirm_button() || b == SDL_GAMEPAD_BUTTON_START) selector_activate();
+        else if (b == cancel_button()) selector_back();
+    }
+    void selector_joy_button(int b) {
+        if (joy_is(b, ae::JoyRole::Fire) || joy_is(b, ae::JoyRole::Menu)) selector_activate();
+        else if (joy_is(b, ae::JoyRole::Back)) selector_back();
+    }
+
+    // An original emblem per game, drawn in the theme's accent: shapes that
+    // recall how the game plays, never its characters.
+    void draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, double t) {
+        const ae::Theme& th = ui.th();
+        const ae::Color c = lit ? th.accent : th.accent.alpha(0.7f);
+        const ae::Color dim = th.muted.alpha(0.6f);
+        const float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        const float u = std::min(r.w, r.h) / 10.0f;
+        if (std::string_view(g.id) == "invaders") {
+            // A formation of blocks stepping sideways, a base and a shot.
+            const float step = lit ? float(std::fmod(t * 1.5, 2.0) < 1.0 ? -0.25 : 0.25) * u : 0.0f;
+            for (int row = 0; row < 3; ++row)
+                for (int col = 0; col < 5; ++col) {
+                    const float s = u * (row == 0 ? 0.55f : 0.75f);
+                    const float x = cx + (float(col) - 2.0f) * u * 1.25f + step - s / 2;
+                    const float y = r.y + u * (1.4f + float(row) * 1.15f);
+                    ui.fill({x, y, s, s * 0.7f}, row == 0 ? c : c.alpha(0.85f));
+                }
+            ui.fill({cx - u * 0.7f, r.y + r.h - u * 1.6f, u * 1.4f, u * 0.5f}, c);
+            ui.fill({cx - u * 0.15f, r.y + r.h - u * 2.0f, u * 0.3f, u * 0.4f}, c);
+            if (lit) {
+                const float sy = r.y + r.h - u * 2.4f - float(std::fmod(t * 3.0, 1.0)) * u * 3.0f;
+                ui.fill({cx - u * 0.06f, sy, u * 0.12f, u * 0.5f}, th.title);
+            }
+            for (int k = 0; k < 3; ++k)
+                ui.fill({cx + (float(k) - 1.0f) * u * 2.6f - u * 0.6f, r.y + r.h - u * 3.0f, u * 1.2f, u * 0.6f}, dim);
+            return;
+        }
+        if (std::string_view(g.id) == "pacman") {
+            // A corner of a maze with its rows of dots and a big one.
+            const float lw = std::max(2.0f, u * 0.22f);
+            const float x0 = r.x + u * 1.0f, x1 = r.x + r.w - u * 1.0f, y0 = r.y + u * 1.0f, y1 = r.y + r.h - u * 1.0f;
+            ui.fill({x0, y0, x1 - x0, lw}, dim);
+            ui.fill({x0, y1 - lw, x1 - x0, lw}, dim);
+            ui.fill({x0, y0, lw, y1 - y0}, dim);
+            ui.fill({x1 - lw, y0, lw, y1 - y0}, dim);
+            ui.fill({cx - u * 1.6f, cy - u * 0.9f, u * 3.2f, lw}, dim);
+            ui.fill({cx - u * 1.6f, cy + u * 0.9f, u * 3.2f, lw}, dim);
+            const int eaten = lit ? int(std::fmod(t * 4.0, 8.0)) : -1;
+            for (int k = 0; k < 7; ++k) {
+                if (k <= eaten) continue;
+                const float dx = x0 + u * 1.0f + float(k) * (x1 - x0 - u * 2.0f) / 6.0f;
+                ui.circle(dx, y0 + u * 1.0f, u * 0.16f, c);
+                ui.circle(dx, y1 - u * 1.0f, u * 0.16f, c);
+            }
+            const float pulse = lit ? 0.75f + 0.25f * float(std::sin(t * 6.0)) : 0.85f;
+            ui.circle(x0 + u * 1.0f, cy, u * 0.42f * pulse, c);
+            ui.circle(x1 - u * 1.0f, cy, u * 0.42f * pulse, c);
+            return;
+        }
+        ui.ring(cx, cy, u * 2.5f, std::max(2.0f, u * 0.2f), c);
+    }
+
+    void draw_selector() {
+        const ae::Theme& th = ui.th();
+        const double t = seconds();
+        const float W_ = layout.w, H_ = layout.h;
+        const float m = ui.px(56);
+        ui.logo(m, m * 0.7f, ui.px(600), t);
+        float y = m * 0.7f + ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(30);
+        ui.text_shadowed(ae::Font::Heading, m, y, ui.label(T("Choisis un jeu", "Pick a game")), th.title,
+                         th.title_shadow, ui.px(th.shape.shadow_offset * 0.5f));
+        y += ui.line_height(ae::Font::Heading) + ui.px(24);
+
+        const auto& games = ae::game_catalogue();
+        const int n = int(games.size());
+        const float hint_h = ui.px(58), bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
+        const float bottom = H_ - m * 0.5f - hint_h - ui.px(20) - bh - ui.px(30);
+        const float gap = ui.px(36);
+        const float avail_w = W_ - 2 * m;
+        float cw = std::min(ui.px(440), (avail_w - gap * float(n - 1)) / float(n));
+        float ch = std::min(bottom - y, cw * 1.22f);
+        cw = std::min(cw, ch / 1.2f);
+        const float total = float(n) * cw + float(n - 1) * gap;
+        float cx = (W_ - total) / 2;
+        for (int i = 0; i < n; ++i, cx += cw + gap) {
+            const ae::GameEntry& g = games[size_t(i)];
+            const SDL_FRect r{cx, y, cw, ch};
+            const bool focus = sel_cursor == i && !confirm, hover = hover_item == kHitCard - i;
+            const bool ready = g.available() && i < int(sel_roms.size()) && !sel_roms[size_t(i)].empty();
+            const float cut = ui.px(th.shape.panel_corner);
+            if (focus) {
+                if (th.decor.focus == ae::FocusMark::Glow && th.shape.glow > 0.0f) {
+                    const float glow = ui.px(th.shape.glow) * (0.8f + 0.2f * float(std::sin(t * 4.0)));
+                    ui.shape_outline({r.x - glow, r.y - glow, r.w + 2 * glow, r.h + 2 * glow}, th.focus_glow, glow, 0.0f,
+                                     cut > 0.0f ? cut + glow * 0.41f : 0.0f);
+                }
+                ui.shape_fill(r, th.focus_top.alpha(0.55f), th.focus_bottom.alpha(0.55f), 0.0f, cut);
+                ui.box(r, ae::Color{0, 0, 0, 0}, th.focus_border, std::max(2.0f, ui.px(3)));
+            } else {
+                ui.box(r, th.panel, hover ? th.hover_border : th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
+            }
+            const float pad = ui.px(26);
+            const SDL_FRect em{r.x + pad, r.y + pad, r.w - 2 * pad, r.h * 0.5f};
+            ui.fill(em, ae::Color{0, 0, 0, 120});
+            draw_game_emblem(*g.info, em, focus || hover, t);
+            float ty = em.y + em.h + ui.px(18);
+            const ae::Color tc = focus ? th.focus_text : th.title;
+            const std::string title = ui.label(g.info->title);
+            const ae::Font tf = ui.measure(ae::Font::Title, title).x <= r.w - 2 * pad ? ae::Font::Title : ae::Font::Heading;
+            ui.text(tf, r.x + r.w / 2, ty, title, tc, ae::Align::Center);
+            ty += ui.line_height(tf) + ui.px(4);
+            ui.text(ae::Font::Body, r.x + r.w / 2, ty, std::string(g.info->maker) + " · " + std::to_string(g.info->year),
+                    focus ? th.focus_text.alpha(0.8f) : th.muted, ae::Align::Center);
+            ty += ui.line_height(ae::Font::Body) + ui.px(10);
+            std::string status;
+            ae::Color sc = focus ? th.focus_text.alpha(0.8f) : th.muted;
+            if (!g.available()) status = T("Bientôt", "Coming soon");
+            else if (ready) { status = T("Prêt à jouer", "Ready to play"); sc = th.success; }
+            else { status = std::string(T("ROM manquante : ", "Missing ROM: ")) + g.rom_names.front() + ".zip"; sc = th.danger; }
+            ui.text(ae::Font::Small, r.x + r.w / 2, ty, ui.label(status), sc, ae::Align::Center);
+            hits.push_back({r, kHitCard - i});
+        }
+
+        // The buttons, under the cards.
+        const char* labels[3] = {T("Ouvrir une ROM", "Open a ROM"), T("Dossier roms", "roms folder"), T("Quitter", "Quit")};
+        const float bw = std::min(ui.px(340), (avail_w - 2 * ui.px(20)) / 3);
+        float bx = (W_ - 3 * bw - 2 * ui.px(20)) / 2;
+        const float by = y + ch + ui.px(30);
+        for (int k = 0; k < 3; ++k, bx += bw + ui.px(20)) {
+            const SDL_FRect br{bx, by, bw, bh};
+            ae::Ui::ButtonState st;
+            st.focused = sel_cursor == n + k && !confirm;
+            st.hovered = hover_item == kHitSelButton - k;
+            ui.button(br, labels[k], "", ae::Glyph{}, st, t);
+            hits.push_back({br, kHitSelButton - k});
+        }
+
+        const float hx = m, hw = W_ - 2 * m, hy = H_ - m * 0.5f - hint_h;
+        if (confirm) {
+            const float dw = std::min(ui.px(700), W_ - 2 * m);
+            ui.fill({0, 0, W_, H_}, th.backdrop_edge.with_alpha(160));
+            draw_confirm((W_ - dw) / 2, H_ * 0.35f, dw);
+        }
+        draw_toast((W_ - std::min(ui.px(760), hw)) / 2, hy - ui.px(10), std::min(ui.px(760), hw));
+        draw_hint_bar(hx, hy, hw, hint_h);
     }
 
     // ------------------------------------------------------------ menu
@@ -1818,13 +2295,13 @@ struct App {
     // Leaves the game for the home menu; "Resume last game" brings it back.
     void abandon_game() {
         save_state_to(autosave_path());
-        machine.reset();
+        board->reset();
         motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
         launcher.cancel();
-        game_over.reset(machine);
+        game_over.reset(*board);
         pending_entries.clear();
         stack = {Page::Home};
         auto& page = pages[size_t(Page::Home)];
@@ -1924,6 +2401,8 @@ struct App {
             load_state_item(),
             slot_item(),
             sub("Meilleurs scores", "Best scores", Page::Scores),
+            {fixed(T("Changer de jeu", "Change game")), nullptr, [this] { change_game_from_menu(); }, nullptr, nullptr,
+             nullptr},
             sub("Options", "Options", Page::Options),
             {fixed(T("Quitter", "Quit")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
         });
@@ -1950,6 +2429,8 @@ struct App {
             load_state_item(),
             slot_item(),
             sub("Options", "Options", Page::Options),
+            {fixed(T("Changer de jeu…", "Change game…")), nullptr, [this] { change_game_from_menu(); }, nullptr, nullptr,
+             nullptr},
             {fixed(T("Abandonner la partie…", "Abandon the game…")), nullptr,
              [this] {
                  ask(T("Abandonner la partie ? Tu pourras la reprendre depuis l'accueil.",
@@ -2064,6 +2545,15 @@ struct App {
                      "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
         };
         g.note = [this] { return std::string(T("Règles : effet à la prochaine partie", "Rules: from the next game")); };
+        if (!invaders()) {
+            // The profile, the motion and the cabinet rules are Space Invaders'
+            // own: another game keeps the afterglow and the time controls.
+            std::vector<MenuItem> keep;
+            for (size_t k : {size_t(6), size_t(7), size_t(8), size_t(9), size_t(13)}) keep.push_back(g.items[k]);
+            g.items = std::move(keep);
+            g.body = nullptr;
+            g.note = nullptr;
+        }
 
         auto& d = pages[size_t(Page::Picture)];
         d.title = T("Image", "Picture");
@@ -2092,6 +2582,7 @@ struct App {
             back_item(),
         };
         d.items[3].submenu = d.items[4].submenu = true;
+        if (!invaders()) d.items.erase(d.items.begin() + 2); // the colours are the game's own
 
         auto& adv = pages[size_t(Page::Advanced)];
         adv.title = T("Avancé", "Advanced");
@@ -2258,10 +2749,10 @@ struct App {
         art.note = [this] { return artwork_status; };
         art.body = [this] {
             if (artwork.loaded()) return std::string();
-            return std::string(T("Mets un artwork MAME (invaders.zip avec son fichier .lay) dans le dossier artwork, ou "
-                                 "glisse-le sur la fenêtre.",
-                                 "Put a MAME artwork (invaders.zip with its .lay file) in the artwork folder, or drop "
-                                 "it on the window."));
+            return std::string(T("Mets un artwork MAME (le zip du jeu avec son fichier .lay, invaders.zip...) dans le "
+                                 "dossier artwork, ou glisse-le sur la fenêtre.",
+                                 "Put a MAME artwork (the game's zip with its .lay file, invaders.zip...) in the "
+                                 "artwork folder, or drop it on the window."));
         };
 
         auto& s = pages[size_t(Page::Sound)];
@@ -2288,6 +2779,10 @@ struct App {
              [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
             back_item(),
         };
+        if (!invaders()) { // positional stereo is Space Invaders' only
+            s.items.erase(s.items.begin() + 2);
+            s.body = nullptr;
+        }
 
         // Controls: keyboard, gamepad (with its vibration and light bar), joystick.
         auto& c = pages[size_t(Page::Controls)];
@@ -2443,7 +2938,7 @@ struct App {
                      save_scores();
                      std::error_code ec;
                      fs::remove(hiscore_path(), ec);
-                     if (rom_loaded) machine.set_high_score(0);
+                     if (rom_loaded) board->set_high_score(0);
                      notify(T("Meilleurs scores effacés", "Best scores cleared"));
                  });
              },
@@ -2475,7 +2970,7 @@ struct App {
                      notify(T("Aucune ROM trouvée", "No ROM found"));
                      beep(UiSound::Error);
                  } else {
-                     load_rom(p, true);
+                     open_rom_file(p);
                  }
              },
              nullptr, nullptr, nullptr},
@@ -2487,10 +2982,11 @@ struct App {
                                             : T("ROM chargée, version non vérifiée", "ROM loaded, unknown version"));
         };
         r.body = [this] {
-            return std::string(T("Place invaders.zip dans le dossier roms, à côté du programme : le jeu démarre "
-                                 "alors tout seul. Tu peux aussi glisser le fichier sur la fenêtre.",
-                                 "Put invaders.zip in the roms folder next to the program and the game starts by "
-                                 "itself. You can also drop the file on the window."));
+            return std::string(T("Place les ROM (pacman.zip, invaders.zip...) dans le dossier roms, à côté du "
+                                 "programme : l'écran de choix des jeux les trouve. Tu peux aussi glisser un fichier "
+                                 "sur la fenêtre.",
+                                 "Put the ROMs (pacman.zip, invaders.zip...) in the roms folder next to the program: "
+                                 "the game selection screen finds them. You can also drop a file on the window."));
         };
     }
 
@@ -2577,10 +3073,11 @@ struct App {
             region = {0, 0, l.w, l.h};
         }
         l.region = region;
-        float fit = std::min(region.w / float(W), region.h / float(H));
+        const float pw = float(pic_w()), ph = float(pic_h());
+        float fit = std::min(region.w / pw, region.h / ph);
         float scale = fit;
         if (settings.integer_scale && fit >= 1.0f) scale = std::floor(fit);
-        float gw = std::floor(float(W) * scale), gh = std::floor(float(H) * scale);
+        float gw = std::floor(pw * scale), gh = std::floor(ph * scale);
         l.game = {std::floor(region.x + (region.w - gw) / 2), std::floor(region.y + (region.h - gh) / 2), gw, gh};
         layout = l;
     }
@@ -2679,8 +3176,8 @@ struct App {
             SDL_FPoint d2[4] = {{cx, cy - s2}, {cx + s2, cy}, {cx, cy + s2}, {cx - s2, cy}};
             ui.polygon(d2, 4, th.accent.alpha(0.7f));
             std::string msg = rom_loaded ? T("Prêt", "Ready")
-                                         : T("Glisse invaders.zip ici, ou mets-le dans le dossier roms.",
-                                             "Drop invaders.zip here, or put it in the roms folder.");
+                                         : T("Glisse une ROM ici, ou mets-la dans le dossier roms.",
+                                             "Drop a ROM here, or put it in the roms folder.");
             ui.paragraph(ae::Font::Small, g.x + g.w * 0.1f, cy + s * 1.6f, g.w * 0.8f, msg, th.muted);
         }
         if (settings.show_stats) draw_stats();
@@ -2746,12 +3243,12 @@ struct App {
             p.curve = settings.crt_curve;
             p.vignette = settings.crt_vignette;
             p.additive = game_added();
-            crt.draw(renderer, texture, W, H, g, p);
+            crt.draw(renderer, texture, pic_w(), pic_h(), g, p);
             return;
         }
         const SDL_BlendMode over = game_added() ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
         SDL_SetTextureBlendMode(texture, over);
-        const int tw = W * texture_factor, th = H * texture_factor;
+        const int tw = pic_w() * texture_factor, th = pic_h() * texture_factor;
         float scale = g.w / float(tw);
         bool integer = std::fabs(scale - std::round(scale)) < 0.01f;
         if (integer || scale < 1.0f) {
@@ -2831,11 +3328,10 @@ struct App {
             ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, th.text);
         };
         bool running_game = game_running();
-        char buf[16];
-        SDL_snprintf(buf, sizeof buf, "%04d", game_started ? current_score() : 0);
-        box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : T("Score", "Score"), buf);
-        SDL_snprintf(buf, sizeof buf, "%04d", std::max(best_score(), game_started ? machine.high_score() : 0));
-        box(x + bw + gap, y, T("Record", "High score"), buf);
+        box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : T("Score", "Score"),
+            score_text(game_started ? current_score() : 0));
+        box(x + bw + gap, y, T("Record", "High score"),
+            score_text(std::max(best_score(), game_started ? board->high_score() : 0)));
         std::string lives = running_game ? std::to_string(current_lives()) : std::string("-");
         box(x, y + bh + gap, T("Vies", "Lives"), lives);
         box(x + bw + gap, y + bh + gap, T("Joueurs", "Players"), running_game ? std::to_string(player_count()) : "-");
@@ -2877,6 +3373,18 @@ struct App {
         }
         const ae::Glyph select = C(SDL_SCANCODE_RETURN, confirm_button(), ae::JoyRole::Fire);
         const ae::Glyph cancel = C(SDL_SCANCODE_ESCAPE, cancel_button(), ae::JoyRole::Back);
+        if (selecting && !about) {
+            if (confirm) {
+                h.push_back({{select}, T("Valider", "Select")});
+                h.push_back({{cancel}, T("Annuler", "Cancel")});
+                return h;
+            }
+            if (p || j) h.push_back({{dpad_h, dpad_v}, T("Choisir", "Move")});
+            else h.push_back({{K(SDL_SCANCODE_LEFT), K(SDL_SCANCODE_RIGHT)}, T("Choisir", "Move")});
+            h.push_back({{select}, T("Jouer", "Play")});
+            h.push_back({{cancel}, rom_loaded && game_started ? T("Retour", "Back") : T("Quitter", "Quit")});
+            return h;
+        }
         if (about) {
             if (p || j) h.push_back({{dpad_v, dpad_h}, T("Choisir", "Move")});
             else h.push_back({{K(SDL_SCANCODE_UP), K(SDL_SCANCODE_DOWN)}, T("Choisir", "Move")});
@@ -3066,10 +3574,7 @@ struct App {
             SDL_snprintf(rank, sizeof rank, "%02d", i + 1);
             ui.text(f, c_rank, ty, rank, c);
             ui.text(f, c_name, ty, has ? e[size_t(i)].initials : "- - -", c);
-            char sc[16];
-            if (has) SDL_snprintf(sc, sizeof sc, "%04d", e[size_t(i)].score);
-            else SDL_snprintf(sc, sizeof sc, "----");
-            ui.text(f, c_score, ty, sc, c, ae::Align::Right);
+            ui.text(f, c_score, ty, has ? score_text(e[size_t(i)].score) : std::string("----"), c, ae::Align::Right);
         }
         return head + row * float(ae::Scoreboard::kSize);
     }
@@ -3302,17 +3807,17 @@ struct App {
         auto measure_par = [&](const std::string& s, float width) {
             return ui.paragraph(ae::Font::Small, -10000, -10000, width, s, th.text);
         };
-        const std::string desc = T("Version PC native d'un jeu d'arcade 8080 de 1978 : émulateur, sons synthétisés, "
-                                   "synchro écran et menus écrits pour le projet.",
-                                   "Native PC version of a 1978 8080 arcade game: emulator, synthesized sound, "
-                                   "display sync and menus written for the project.");
+        const std::string desc = T("Versions PC natives des plus grands jeux d'arcade : émulateurs, sons, synchro "
+                                   "écran et menus écrits pour le projet.",
+                                   "Native PC versions of the greatest arcade games: emulators, sound, display sync "
+                                   "and menus written for the project.");
         const std::string note = T("Créé pour retrouver le plaisir de l’arcade.",
                                    "Created to bring back the joy of arcade games.");
         const std::string legal =
-            std::string(T("La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit et "
-                          "ne sont pas fournis.",
-                          "The ROM, name and artwork of the original game belong to their owners and are not "
-                          "included.")) +
+            std::string(T("Les ROM, noms et graphismes des jeux d'origine appartiennent à leurs ayants droit ; "
+                          "les ROM et graphismes ne sont pas fournis.",
+                          "The ROMs, names and artwork of the original games belong to their owners; the ROMs and "
+                          "artwork are not included.")) +
             " " + T("Polices : ", "Fonts: ") +
             "Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2, Oswald "
             "(SIL Open Font License 1.1).";
@@ -3475,7 +3980,12 @@ struct App {
             // Clicking the logo opens About, as in Swarm Attack.
             hits.push_back({{x, y, w * 0.8f, ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading)},
                             kHitLogo});
-            y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(24);
+            y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(14);
+            // The game played, as on the selection screen.
+            ui.text(ae::Font::Small, x, y, ui.label(std::string(info().title) + " · " + info().maker + " " +
+                                                    std::to_string(info().year)),
+                    ui.th().muted);
+            y += ui.line_height(ae::Font::Small) + ui.px(12);
             y += draw_info(x, y, w) + ui.px(26);
         }
 
@@ -3501,7 +4011,7 @@ struct App {
     }
 
     void draw() {
-        if (rom_loaded && game_started && interpolating()) upload_frame();
+        if (rom_loaded && game_started && interpolating() && !selecting) upload_frame();
         const uint64_t t_render = SDL_GetTicksNS();
         if (capture_pending) osd_until = 0; // no old message in the capture
         compute_layout();
@@ -3510,10 +4020,15 @@ struct App {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         flash = std::max(0.0f, flash - 0.025f);
-        // With an artwork, the bezel is the backdrop: the rest stays black.
-        if (!(game_started && artwork_active())) ui.backdrop(layout.w, layout.h, seconds(), flash);
-        draw_game_area();
-        draw_panel();
+        if (selecting) {
+            ui.backdrop(layout.w, layout.h, seconds(), 0.0f);
+            draw_selector();
+        } else {
+            // With an artwork, the bezel is the backdrop: the rest stays black.
+            if (!(game_started && artwork_active())) ui.backdrop(layout.w, layout.h, seconds(), flash);
+            draw_game_area();
+            draw_panel();
+        }
         if (about) draw_about();
         if (!cmd.shot.empty() && seconds() >= cmd.shot_after) {
             save_shot(cmd.shot);
@@ -3542,7 +4057,7 @@ struct App {
         ++perf.draws;
         update_hover();
 
-        bool want_cursor = in_menu || !game_started || paused || now - mouse_moved_at < 2'000'000'000ull;
+        bool want_cursor = in_menu || selecting || !game_started || paused || now - mouse_moved_at < 2'000'000'000ull;
         if (want_cursor != cursor_visible) {
             cursor_visible = want_cursor;
             if (want_cursor) SDL_ShowCursor();
@@ -3620,6 +4135,15 @@ struct App {
         if (confirm && (item == kHitConfirmYes || item == kHitConfirmNo)) {
             confirm->choice = item == kHitConfirmYes ? 0 : 1;
             beep(UiSound::Move);
+        } else if (selecting && !confirm) {
+            int c = -1;
+            if (item <= kHitCard && item > kHitCard - sel_card_count()) c = kHitCard - item;
+            else if (item <= kHitSelButton && item > kHitSelButton - 3) c = sel_card_count() + (kHitSelButton - item);
+            if (c >= 0 && c != sel_cursor) {
+                sel_cursor = c;
+                if (c < sel_card_count()) last_card = c;
+                beep(UiSound::Move);
+            }
         } else if (!confirm && in_menu && item >= 0) {
             auto& p = current_page();
             if (item < int(p.items.size()) && p.items[size_t(item)].is_enabled() && p.cursor != item) {
@@ -3657,7 +4181,22 @@ struct App {
             return;
         }
         if (hit.item == kHitLogo) {
-            if (!confirm) open_about();
+            if (!confirm && !selecting) open_about();
+            return;
+        }
+        if (selecting) {
+            if (confirm) {
+                if (hit.item == kHitConfirmYes || hit.item == kHitConfirmNo) {
+                    confirm->choice = hit.item == kHitConfirmYes ? 0 : 1;
+                    menu_activate();
+                }
+                return;
+            }
+            if (hit.item <= kHitCard && hit.item > kHitCard - sel_card_count()) sel_cursor = kHitCard - hit.item;
+            else if (hit.item <= kHitSelButton && hit.item > kHitSelButton - 3)
+                sel_cursor = sel_card_count() + (kHitSelButton - hit.item);
+            else return;
+            selector_activate();
             return;
         }
         if (initials_active()) {
@@ -3722,7 +4261,7 @@ struct App {
         if (ev.type == file_dialog_event) {
             char* path = static_cast<char*>(ev.user.data1);
             if (path) {
-                load_rom(path, true);
+                open_rom_file(path);
                 SDL_free(path);
             }
             return;
@@ -3733,7 +4272,7 @@ struct App {
             if (ev.drop.data) {
                 ae::ArtworkFiles probe;
                 if (probe.open(ev.drop.data)) install_artwork(ev.drop.data);
-                else load_rom(ev.drop.data, true);
+                else open_rom_file(ev.drop.data);
             }
             break;
         case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
@@ -3829,7 +4368,8 @@ struct App {
             mouse_release(ev.button.button);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            if (initials_active() && ev.wheel.y != 0.0f) initials_step(ev.wheel.y > 0 ? 1 : 2);
+            if (selecting && !about && ev.wheel.y != 0.0f) selector_move(0, ev.wheel.y > 0 ? -1 : 1);
+            else if (initials_active() && ev.wheel.y != 0.0f) initials_step(ev.wheel.y > 0 ? 1 : 2);
             else if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
@@ -3849,6 +4389,8 @@ struct App {
                 quit_requested();
                 break;
             }
+            if (selecting && about) { menu_button(b); break; }
+            if (selecting) { selector_button(b); break; }
             if (initials_active()) { initials_button(b); break; }
             if (in_menu) { menu_button(b); break; }
             // Select and Guide are the hotkey; Guide alone, when released,
@@ -3870,7 +4412,7 @@ struct App {
             if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_START)
                 start_released();
             if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) {
-                const bool open = guide_armed && !guide_combo && !in_menu && !initials_active();
+                const bool open = guide_armed && !guide_combo && !in_menu && !selecting && !initials_active();
                 guide_armed = false;
                 guide_combo = false;
                 if (open) open_menu();
@@ -3916,6 +4458,8 @@ struct App {
                 if (!ev.key.repeat) toggle_fullscreen();
                 break;
             }
+            if (selecting && about) { menu_key(ev.key); break; }
+            if (selecting) { selector_key(ev.key); break; }
             if (initials_active()) { initials_key(ev.key); break; }
             if (in_menu) { menu_key(ev.key); break; }
             if (ev.key.repeat && ev.key.key != SDLK_K) break;
@@ -3935,6 +4479,11 @@ struct App {
             return;
         }
         if (in_menu && capture_button_for) return; // waiting for the gamepad
+        if (selecting) {
+            if (about) menu_joy_button(b);
+            else selector_joy_button(b);
+            return;
+        }
         if (initials_active()) {
             initials_joy_button(b);
             return;
@@ -4099,7 +4648,7 @@ struct App {
 
     // Start held on the gamepad opens the menu.
     void poll_long_press() {
-        if (in_menu || !start_pressed_at || start_long_fired) return;
+        if (in_menu || selecting || !start_pressed_at || start_long_fired) return;
         if (SDL_GetTicksNS() - start_pressed_at >= kLongPressNs) {
             start_long_fired = true;
             open_menu();
@@ -4339,8 +4888,8 @@ struct App {
                         seconds(), about ? *about : -1, int(in_menu), page, page >= 0 ? pages[size_t(page)].cursor : -1, int(bool(confirm)),
                         int(paused), int(game_running()), initials ? initials->text().c_str() : "-", settings.volume, settings.rumble,
                         settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
-                        int(joy != nullptr), int(last_input_joy), int(machine.inputs.p1_left),
-                        int(machine.inputs.p1_right), int(machine.inputs.p1_fire));
+                        int(joy != nullptr), int(last_input_joy), int(board->inputs.p1_left),
+                        int(board->inputs.p1_right), int(board->inputs.p1_fire));
                 SDL_Log("PADS count=%zu active=%s type=%d family=%d confirm_btn=%d fire_btn=%s", pads.size(),
                         pad ? pad_name().c_str() : "-", int(ui.pad_type), int(ui.pad_family), int(confirm_button()),
                         ae::pad_button_string(settings.buttons[size_t(ae::Action::Fire)]));
@@ -4369,6 +4918,7 @@ int main(int argc, char** argv) {
     App app;
     app.cmd = parse_cmdline(argc, argv);
     app.setup_paths();
+    app.migrate_save_files();
     app.settings.load(path_str(app.settings_path()));
     if (app.cmd.exact_sync) app.settings.exact_sync = *app.cmd.exact_sync;
     if (app.cmd.mono) app.settings.palette = *app.cmd.mono ? 1 : 0;
@@ -4377,7 +4927,6 @@ int main(int argc, char** argv) {
     if (app.cmd.volume) app.settings.volume = *app.cmd.volume;
     app.settings.apply_profile();
     if (app.cmd.motion) app.settings.smooth_motion = *app.cmd.motion;
-    app.load_scores();
     app.file_dialog_event = SDL_RegisterEvents(1);
 
     // A 16:9 window sized from the screen, like the game's side-panel layout expects.
@@ -4411,8 +4960,7 @@ int main(int argc, char** argv) {
     if (const char* name = SDL_GetRendererName(app.renderer)) app.renderer_name = name;
     SDL_Log("renderer: %s", app.renderer_name.c_str());
     SDL_SetWindowMinimumSize(app.window, 640, 400);
-    app.ensure_game_texture(ae::smooth_factor(app.settings.smoothing), ae::smooth_factor(app.settings.smoothing) > 1);
-    app.load_artwork(app.find_artwork());
+
     if (app.settings.fullscreen) SDL_SetWindowFullscreen(app.window, true);
     if (!app.ui.init(app.renderer)) {
         std::fprintf(stderr, "fonts: %s\n", SDL_GetError());
@@ -4438,9 +4986,12 @@ int main(int argc, char** argv) {
                                                : SDL_GAMEPAD_TYPE_XBOXONE);
     }
 
-    // ROM given on the command line, or found in the roms folder: start at once.
-    std::string rom = app.cmd.rom.empty() ? app.find_rom() : app.cmd.rom;
-    if (rom.empty() || !app.load_rom(rom, true)) app.open_menu(Page::Rom);
+    // The last game picked is the one behind the selection screen.
+    const ae::GameEntry* last = ae::find_game(app.settings.last_game);
+    app.select_board(last && last->available() ? *last : ae::game_catalogue().front());
+    // A ROM given on the command line starts at once; otherwise the game
+    // selection screen opens.
+    if (app.cmd.rom.empty() || !app.open_rom_file(app.cmd.rom)) app.open_selector();
     else if (!app.cmd.load_state.empty() && !app.load_state_from(app.cmd.load_state))
         SDL_Log("cannot load the state %s", app.cmd.load_state.c_str());
 
@@ -4457,7 +5008,7 @@ int main(int argc, char** argv) {
         app.run_test_input();
         app.update_time_mode();
 
-        const bool active = app.game_started && !app.paused && !app.in_menu;
+        const bool active = app.game_started && !app.paused && !app.in_menu && !app.selecting;
         if (app.pacer.locked) {
             // One game frame per refresh (or per 2 / 4). When the driver
             // skips a refresh, the frames it would have shown are emulated

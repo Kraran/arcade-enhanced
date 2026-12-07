@@ -14,22 +14,21 @@ class Launcher {
 public:
     enum class Result { Idle, Busy, Started, Failed };
 
-    // Work RAM of the game read by the launcher.
-    static constexpr uint16_t kGameMode = 0x20EF; // 0: attract mode, 1: game running
-    static constexpr uint16_t kCredits = 0x20EB;  // BCD
-
     void request(int players);
     void cancel() { players_ = 0; }
     bool busy() const { return players_ != 0; }
     int players() const { return players_; }
 
-    // Call once per frame, before Machine::run_frame(). Sets the coin and
+    // Call once per frame, before Board::run_frame(). Sets the coin and
     // start inputs while a launch is under way and leaves them released
     // otherwise. Started and Failed are returned once, then Idle again.
-    Result drive(const Machine& m, Inputs& in);
+    // Works with every game: the board tells its credits and whether a game runs.
+    Result drive(const Board& b, Inputs& in);
 
-    static bool game_running(const Machine& m) { return m.peek(kGameMode) != 0; }
-    static int credits(const Machine& m);
+    static bool game_running(const Board& b) { return b.game_running(); }
+    static int credits(const Board& b) { return b.credits(); }
+
+    // Space Invaders only, below.
 
     // Blanks the "CREDIT 00" counter that the game prints at the bottom
     // right, in a picture from Machine::render_mono(). Nothing else is ever

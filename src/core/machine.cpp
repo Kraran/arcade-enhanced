@@ -6,6 +6,10 @@
 
 namespace ae {
 
+const GameInfo Machine::kInfo = {
+    "invaders", "Space Invaders", "Taito", 1978, kScreenWidth, kScreenHeight, kRefreshHz, false, 9999,
+};
+
 Machine::Machine()
     : cpu_(I8080::Bus{
           [this](uint16_t a) { return read(a); },
@@ -115,6 +119,29 @@ void Machine::run_frame() {
     }
     cycle_debt_ = frame_cycle_ - kCyclesPerFrame;
     ++frames_;
+}
+
+RomLoadResult Machine::load_roms(const std::string& path) {
+    RomLoadResult r = load_invaders_rom(path);
+    if (r.ok) load_rom(r.program);
+    return r;
+}
+
+int Machine::credits() const {
+    const uint8_t v = peek(kCredits);
+    return (v >> 4) * 10 + (v & 0x0F);
+}
+
+int Machine::score(int player) const {
+    const uint16_t a = player ? kScore2 : kScore1;
+    auto bcd = [](uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); };
+    return bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(a));
+}
+
+void Machine::render_rgb(uint32_t* out) const {
+    std::array<uint8_t, kScreenWidth * kScreenHeight> mono;
+    render_mono(mono);
+    for (size_t i = 0; i < mono.size(); ++i) out[i] = mono[i] ? 0xFFFFFFu : 0u;
 }
 
 void Machine::render_mono(std::array<uint8_t, kScreenWidth * kScreenHeight>& out) const {

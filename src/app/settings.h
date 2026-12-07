@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <map>
 #include <string>
 
 namespace ae {
@@ -74,6 +75,7 @@ struct Settings {
     int crt_curve = 3;
     int crt_vignette = 4;
     std::string last_initials = "AAA"; // offered again at the next high score
+    std::string last_game;             // the game picked last on the selection screen (its MAME set name)
     std::array<SDL_Scancode, kActionCount> keys{};
     std::array<SDL_GamepadButton, kActionCount> buttons{};
     std::array<int, kJoyRoleCount> joy_buttons{}; // joystick button numbers, from 0
@@ -85,6 +87,22 @@ struct Settings {
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;
+
+    // Settings kept for each game: its artwork and how it is framed, its
+    // save state slot. The fields above hold the current game's; the others
+    // wait in `games`. In the file, Space Invaders' keep their names of
+    // before the game choice and the other games' get their set name in
+    // front ("pacman.artwork_view=...").
+    static const std::array<const char*, 8> kGameKeys;
+    // Leaves the current game's values in `games` and takes those of `id`
+    // (defaults for a game never played).
+    void select_game(const std::string& id);
+    std::string active_game = "invaders";
+    std::map<std::string, std::map<std::string, std::string>> games;
+
+private:
+    std::map<std::string, std::string> game_values() const;
+    void set_game_value(const std::string& key, const std::string& v);
 };
 
 } // namespace ae

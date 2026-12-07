@@ -7,14 +7,10 @@
 
 namespace ae {
 
-namespace {
-constexpr int kMaxScore = 9999; // four digits on the game's screen
-}
-
 bool Scoreboard::qualifies(int score) const { return rank_for(score) >= 0; }
 
 int Scoreboard::rank_for(int score) const {
-    if (score <= 0 || score > kMaxScore) return -1;
+    if (score <= 0 || score > max_score_) return -1;
     int rank = 0;
     while (rank < int(entries_.size()) && entries_[size_t(rank)].score >= score) ++rank;
     return rank < kSize ? rank : -1;
@@ -110,15 +106,13 @@ bool InitialsInput::previous() {
 
 // ------------------------------------------------------------ end of a game
 
-bool GameOverWatch::update(const Machine& m) {
-    const bool running = m.peek(kGameMode) != 0;
+bool GameOverWatch::update(const Board& b) {
+    const bool running = b.game_running();
     const bool ended = running_ && !running;
     running_ = running;
     if (!ended) return false;
-    auto bcd = [](uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); };
-    auto score = [&](uint16_t a) { return bcd(m.peek(uint16_t(a + 1))) * 100 + bcd(m.peek(a)); };
-    players_ = m.peek(kTwoPlayers) ? 2 : 1;
-    scores_ = {score(kScore1), players_ == 2 ? score(kScore2) : 0};
+    players_ = b.players();
+    scores_ = {b.score(0), players_ == 2 ? b.score(1) : 0};
     return true;
 }
 

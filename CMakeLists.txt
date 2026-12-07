@@ -28,6 +28,7 @@ FetchContent_MakeAvailable(miniz)
 add_library(ae_core STATIC
     src/core/i8080.cpp
     src/core/machine.cpp
+    src/core/games.cpp
     src/core/rom.cpp
     src/core/sound.cpp
     src/core/stereo.cpp
