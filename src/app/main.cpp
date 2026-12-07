@@ -1549,7 +1549,7 @@ struct App {
     }
 
     void quit_requested() {
-        if (game_started)
+        if (game_in_progress())
             ask(T("Quitter ? La partie en cours sera gardée pour « Reprendre ».",
                   "Quit? The current game is kept for \"Resume\"."),
                 [this] { running = false; });
@@ -2959,8 +2959,11 @@ struct App {
     // ------------------------------------------------------------ events
 
     const Hit* hit_at(float x, float y) const {
-        for (const Hit& h : hits)
+        // Last drawn first: a dialog lies over the menu lines under it.
+        for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
+            const Hit& h = *it;
             if (x >= h.rect.x && x < h.rect.x + h.rect.w && y >= h.rect.y && y < h.rect.y + h.rect.h) return &h;
+        }
         return nullptr;
     }
 
@@ -3563,6 +3566,16 @@ struct App {
             else if (c == "mouse-down") mouse_click(float(num(1)), float(num(2)), SDL_BUTTON_LEFT);
             else if (c == "mouse-move") mouse_motion(float(num(1)), float(num(2)));
             else if (c == "mouse-up") mouse_release(SDL_BUTTON_LEFT);
+            else if (c == "click") { // click the middle of the last drawn area of this item or code
+                const int code = int(num(1));
+                for (auto h = hits.rbegin(); h != hits.rend(); ++h)
+                    if (h->item == code) {
+                        const float cx = h->rect.x + h->rect.w * 0.3f, cy = h->rect.y + h->rect.h / 2;
+                        SDL_Log("CLICK %d at %.0f %.0f", code, cx, cy);
+                        mouse_click(cx, cy, SDL_BUTTON_LEFT);
+                        break;
+                    }
+            }
             else if (c == "shot") test_shot = arg(1);
             else if (c == "quit") running = false;
             else if (c == "state") {
