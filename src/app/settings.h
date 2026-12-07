@@ -9,7 +9,9 @@
 
 namespace ae {
 
-enum class Action { Left, Right, Fire, Coin, Start1, Start2, Count };
+// Up and Down come last, so that older settings files keep their order;
+// only the games with a 4-way stick use them.
+enum class Action { Left, Right, Fire, Coin, Start1, Start2, Up, Down, Count };
 constexpr int kActionCount = int(Action::Count);
 
 // Buttons of a plain joystick (one SDL does not know as a gamepad: arcade

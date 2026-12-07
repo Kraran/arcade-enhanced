@@ -1311,23 +1311,37 @@ struct App {
         start2_was_held = s2 || (hotkey && button_down(ae::Action::Start2));
         if (launcher.drive(*board, in) == ae::Launcher::Result::Failed)
             notify(T("La partie n'a pas pu démarrer", "The game could not be started"));
+        const bool four_way = info().four_way;
         bool left = held(ae::Action::Left);
         bool right = held(ae::Action::Right);
-        bool fire = held(ae::Action::Fire) || joy_held(ae::JoyRole::Fire);
+        bool up = four_way && held(ae::Action::Up);
+        bool down = four_way && held(ae::Action::Down);
+        bool fire = info().buttons > 0 && (held(ae::Action::Fire) || joy_held(ae::JoyRole::Fire));
         if (fire_blocked) {
             if (fire) fire = false;
             else fire_blocked = false;
         }
         if (pad && !hotkey) {
-            int16_t ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
-            left = left || ax < -12000;
-            right = right || ax > 12000;
+            const int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+            const int ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+            // On a 4-way game the analogue stick at an angle gives its main direction only.
+            if (four_way && std::abs(ay) > std::abs(ax)) {
+                up = up || ay < -12000;
+                down = down || ay > 12000;
+            } else {
+                left = left || ax < -12000;
+                right = right || ax > 12000;
+            }
         }
         if (joy) {
             const JoyDirs d = joy_dirs();
             left = left || d.left;
             right = right || d.right;
+            up = up || (four_way && d.up);
+            down = down || (four_way && d.down);
         }
+        in.p1_up = in.p2_up = up;
+        in.p1_down = in.p2_down = down;
         in.p1_left = in.p2_left = left;
         in.p1_right = in.p2_right = right;
         in.p1_fire = in.p2_fire = fire;
@@ -1460,7 +1474,7 @@ struct App {
         // The game clears its high score while booting: restore ours just
         // after (Space Invaders: at its second frame; other games keep it
         // up to date at every frame, the game only ever raising it).
-        bool restore_hs = !invaders() || board->frame_count() == 2;
+        bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
         if (restore_hs && best_score() > board->high_score() && !rewind_used) board->set_high_score(best_score());
         const uint64_t t_emu = SDL_GetTicksNS();
         board->run_frame();
@@ -2329,6 +2343,18 @@ struct App {
         const char* n = joy ? SDL_GetJoystickName(joy) : nullptr;
         return n ? n : "?";
     }
+    // The actions the game's cabinet has, in the order of the Controls page.
+    // The coin is never listed: credits are handled by the launcher.
+    std::vector<int> game_actions() const {
+        using A = ae::Action;
+        std::vector<A> v = {A::Left, A::Right};
+        if (info().four_way) v.insert(v.end(), {A::Up, A::Down});
+        if (info().buttons > 0) v.push_back(A::Fire);
+        v.insert(v.end(), {A::Start1, A::Start2});
+        std::vector<int> out;
+        for (A a : v) out.push_back(int(a));
+        return out;
+    }
     std::string action_name(ae::Action a) const {
         switch (a) {
         case ae::Action::Left: return T("Gauche", "Left");
@@ -2337,6 +2363,8 @@ struct App {
         case ae::Action::Coin: return T("Crédit", "Coin");
         case ae::Action::Start1: return T("Partie 1 joueur", "1 player game");
         case ae::Action::Start2: return T("Partie 2 joueurs", "2 player game");
+        case ae::Action::Up: return T("Haut", "Up");
+        case ae::Action::Down: return T("Bas", "Down");
         default: return "?";
         }
     }
@@ -2790,8 +2818,7 @@ struct App {
         c.items.clear();
         c.items.push_back(group_header(T("Clavier", "Keyboard")));
         // No coin key: credits are handled by the launcher.
-        for (int a = 0; a < ae::kActionCount; ++a) {
-            if (ae::Action(a) == ae::Action::Coin) continue;
+        for (int a : game_actions()) {
             c.items.push_back({[this, a] { return action_name(ae::Action(a)); },
                                [this, a] {
                                    return capture_key_for == a ? std::string(T("Appuie…", "Press…")) : std::string();
@@ -2807,8 +2834,7 @@ struct App {
                                }});
         }
         c.items.push_back(group_header(T("Manette", "Gamepad")));
-        for (int a = 0; a < ae::kActionCount; ++a) {
-            if (ae::Action(a) == ae::Action::Coin) continue;
+        for (int a : game_actions()) {
             c.items.push_back({[this, a] { return action_name(ae::Action(a)); },
                                [this, a] {
                                    return capture_button_for == a ? std::string(T("Appuie…", "Press…"))
@@ -3481,9 +3507,12 @@ struct App {
             return p ? pad_glyph(settings.buttons[size_t(a)]) : key_glyph(settings.keys[size_t(a)]);
         };
         std::vector<std::pair<std::vector<ae::Glyph>, std::string>> rows;
-        if (p) rows.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}, ae::Glyph{ae::Glyph::Stick}}, T("Déplacer", "Move")});
+        const bool four = info().four_way;
+        if (p && four) rows.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}, ae::Glyph{ae::Glyph::DpadVertical}, ae::Glyph{ae::Glyph::Stick}}, T("Déplacer", "Move")});
+        else if (p) rows.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}, ae::Glyph{ae::Glyph::Stick}}, T("Déplacer", "Move")});
+        else if (four) rows.push_back({{act(ae::Action::Left), act(ae::Action::Right), act(ae::Action::Up), act(ae::Action::Down)}, T("Déplacer", "Move")});
         else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
-        rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
+        if (info().buttons > 0) rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
         rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
         rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
         // The shortcuts, RetroBat's: hotkey (Select) + a button on a gamepad.

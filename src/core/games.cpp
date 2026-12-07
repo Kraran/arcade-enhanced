@@ -1,6 +1,7 @@
 #include "core/games.h"
 
 #include "core/machine.h"
+#include "core/pacman.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,13 +12,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// Drivers still to write are listed with their facts, so the selection
-// screen can show them as coming.
-const GameInfo kPacManInfo = {
-    "pacman", "Pac-Man", "Namco", 1980, 224, 288, 60.606060, true, 999990,
-};
-
 std::unique_ptr<Board> make_invaders() { return std::make_unique<Machine>(); }
+std::unique_ptr<Board> make_pacman() { return std::make_unique<PacMan>(); }
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -29,7 +25,7 @@ std::string lower(std::string s) {
 const std::vector<GameEntry>& game_catalogue() {
     static const std::vector<GameEntry> games = {
         {&Machine::kInfo, {"invaders"}, &make_invaders},
-        {&kPacManInfo, {"pacman", "puckman"}, nullptr},
+        {&PacMan::kInfo, {"pacman", "puckman"}, &make_pacman},
     };
     return games;
 }
