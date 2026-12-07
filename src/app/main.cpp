@@ -524,7 +524,34 @@ struct App {
     fs::path hiscore_path() const { return save_dir / "hiscore.txt"; } // before the table: read once
     fs::path scores_path() const { return save_dir / "scores.txt"; }
     fs::path autosave_path() const { return save_dir / "autosave.state"; }
-    fs::path slot_path() const { return save_dir / "slot1.state"; }
+    // Save state slots 1 to 9 (slot 1 keeps the name of the single slot of
+    // the first versions).
+    fs::path slot_path() const {
+        return save_dir / ("slot" + std::to_string(std::clamp(settings.state_slot, 1, 9)) + ".state");
+    }
+    bool slot_used() const { std::error_code ec; return fs::exists(slot_path(), ec); }
+    std::string slot_suffix() const {
+        return std::string(T(" (emplacement ", " (slot ")) + std::to_string(settings.state_slot) + ")";
+    }
+    bool save_state_now() {
+        const bool ok = rom_loaded && save_state_to(slot_path());
+        notify(ok ? T("État sauvé", "State saved") + slot_suffix() : std::string(T("Échec de la sauvegarde", "Save failed")));
+        beep(ok ? UiSound::Select : UiSound::Error);
+        return ok;
+    }
+    bool load_state_now() {
+        const bool ok = rom_loaded && load_state_from(slot_path());
+        notify(ok ? T("État chargé", "State loaded") + slot_suffix()
+                  : T("Pas d'état sauvé", "No saved state") + slot_suffix());
+        beep(ok ? UiSound::Select : UiSound::Error);
+        return ok;
+    }
+    void change_slot(int dir) {
+        settings.state_slot = (settings.state_slot - 1 + dir + 9) % 9 + 1;
+        notify(std::string(T("Emplacement ", "Slot ")) + std::to_string(settings.state_slot) +
+               (slot_used() ? "" : T(" (vide)", " (empty)")));
+        beep(UiSound::Move);
+    }
 
     void save_settings() { settings.save(path_str(settings_path())); }
 
@@ -532,6 +559,7 @@ struct App {
 
     void notify(const std::string& text) {
         osd = text;
+        if (!test_lines.empty()) SDL_Log("NOTIFY %s", text.c_str());
         osd_until = SDL_GetTicksNS() + 2'500'000'000ull;
     }
     void beep(UiSound::Kind k) {
@@ -1163,7 +1191,7 @@ struct App {
     void read_inputs() {
         const bool* k = SDL_GetKeyboardState(nullptr);
         // While the hotkey is held, the pad drives rewind and fast forward, not the cannon.
-        const bool hotkey = pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE);
+        const bool hotkey = hotkey_held();
         auto held = [&](ae::Action a) { return key_down(a, k) || (!hotkey && button_down(a)); };
         ae::Inputs in;
         // The start keys pick the number of players, from the attract mode;
@@ -1174,8 +1202,10 @@ struct App {
             if (s1 && !start1_was_held) launch(1);
             else if (s2 && !start2_was_held) launch(2);
         }
-        start1_was_held = s1;
-        start2_was_held = s2;
+        // A start button still held when the hotkey is let go (hotkey + Y
+        // loads a state) does not start a game.
+        start1_was_held = s1 || (hotkey && button_down(ae::Action::Start1));
+        start2_was_held = s2 || (hotkey && button_down(ae::Action::Start2));
         if (launcher.drive(machine, in) == ae::Launcher::Result::Failed)
             notify(T("La partie n'a pas pu démarrer", "The game could not be started"));
         bool left = held(ae::Action::Left);
@@ -1203,7 +1233,37 @@ struct App {
 
     // ------------------------------------------------------------ rewind, fast forward
 
-    bool hotkey_held() const { return pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE); }
+    // The hotkey, as in RetroBat: Select (unless a game action is bound to
+    // it), and Guide as well.
+    bool select_is_hotkey() const {
+        for (int i = 0; i < ae::kActionCount; ++i)
+            if (ae::Action(i) != ae::Action::Coin && settings.buttons[size_t(i)] == SDL_GAMEPAD_BUTTON_BACK) return false;
+        return true;
+    }
+    bool is_hotkey_button(SDL_GamepadButton b) const {
+        return b == SDL_GAMEPAD_BUTTON_GUIDE || (b == SDL_GAMEPAD_BUTTON_BACK && select_is_hotkey());
+    }
+    bool hotkey_held() const {
+        return pad && (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE) ||
+                       (select_is_hotkey() && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)));
+    }
+    // Hotkey + a button during play (RetroBat's hotkeys). Left and right,
+    // rewind and fast forward, are read by update_time_mode().
+    void hotkey_button(SDL_GamepadButton b) {
+        switch (b) {
+        case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_EAST:
+            open_menu();
+            beep(UiSound::Select);
+            break;
+        case SDL_GAMEPAD_BUTTON_WEST: save_state_now(); break;
+        case SDL_GAMEPAD_BUTTON_NORTH: load_state_now(); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: change_slot(1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: change_slot(-1); break;
+        case SDL_GAMEPAD_BUTTON_LEFT_STICK: if (game_started) toggle_pause(); break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: capture_pending = true; break;
+        default: break;
+        }
+    }
     bool time_control_allowed() const {
         return game_running() && !launcher.busy() && !in_menu && !paused && !initials_active() && !confirm;
     }
@@ -1212,8 +1272,9 @@ struct App {
         rewind.set_capacity(size_t(settings.rewind_seconds) * 60);
         bool back = false, fast = false;
         const bool* k = SDL_GetKeyboardState(nullptr);
-        back = k[SDL_SCANCODE_BACKSPACE];
-        fast = k[SDL_SCANCODE_TAB];
+        // Backspace rewinds, L (RetroBat) or Tab fast forwards, while held.
+        back = k[SDL_SCANCODE_BACKSPACE] && !key_bound(SDL_SCANCODE_BACKSPACE);
+        fast = (k[SDL_SCANCODE_L] && !key_bound(SDL_SCANCODE_L)) || (k[SDL_SCANCODE_TAB] && !key_bound(SDL_SCANCODE_TAB));
         if (hotkey_held()) {
             const bool l = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
                            SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) < -16000;
@@ -1565,6 +1626,19 @@ struct App {
         if (c != p.cursor) beep(UiSound::Move);
         p.cursor = c;
     }
+    // L1 / R1, Page Up / Down: five rows at once, stopping at the ends.
+    void menu_jump(int dir) {
+        if (confirm) return;
+        auto& p = current_page();
+        int c = p.cursor;
+        for (int moved = 0, i = p.cursor + dir; i >= 0 && i < int(p.items.size()) && moved < 5; i += dir)
+            if (p.items[size_t(i)].is_enabled()) {
+                c = i;
+                ++moved;
+            }
+        if (c != p.cursor) beep(UiSound::Move);
+        p.cursor = c;
+    }
     void menu_adjust(int dir) {
         if (confirm) {
             confirm->choice = dir < 0 ? 0 : 1;
@@ -1631,16 +1705,16 @@ struct App {
     MenuItem load_state_item() {
         return {fixed(T("Charger l'état", "Load state")), nullptr,
                 [this] {
-                    if (load_state_from(slot_path())) {
-                        notify(T("État chargé", "State loaded"));
-                        beep(UiSound::Select);
-                        close_menu();
-                    } else {
-                        notify(T("Pas d'état sauvé", "No saved state"));
-                        beep(UiSound::Error);
-                    }
+                    if (load_state_now()) close_menu();
                 },
-                nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(slot_path(), ec); }, nullptr};
+                nullptr, [this] { return rom_loaded && slot_used(); }, nullptr};
+    }
+    MenuItem slot_item() {
+        return {fixed(T("Emplacement", "Slot")),
+                [this] { return std::to_string(settings.state_slot) + (slot_used() ? "" : T(" (vide)", " (empty)")); },
+                nullptr,
+                [this](int dir) { settings.state_slot = (settings.state_slot - 1 + dir + 9) % 9 + 1; },
+                [this] { return rom_loaded; }, nullptr};
     }
     // Leaves the game for the home menu; "Resume last game" brings it back.
     void abandon_game() {
@@ -1736,6 +1810,7 @@ struct App {
              },
              nullptr, [this] { std::error_code ec; return rom_loaded && fs::exists(autosave_path(), ec); }, nullptr},
             load_state_item(),
+            slot_item(),
             sub("Meilleurs scores", "Best scores", Page::Scores),
             sub("Options", "Options", Page::Options),
             {fixed(T("Quitter", "Quit")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
@@ -1759,14 +1834,9 @@ struct App {
              [this] { ask(T("Recommencer la partie depuis le début ?", "Restart the game from the beginning?"),
                           [this] { launch(last_players); }); },
              nullptr, nullptr, nullptr},
-            {fixed(T("Sauver l'état", "Save state")), nullptr,
-             [this] {
-                 bool ok = save_state_to(slot_path());
-                 notify(ok ? T("État sauvé", "State saved") : T("Échec de la sauvegarde", "Save failed"));
-                 beep(ok ? UiSound::Select : UiSound::Error);
-             },
-             nullptr, nullptr, nullptr},
+            {fixed(T("Sauver l'état", "Save state")), nullptr, [this] { save_state_now(); }, nullptr, nullptr, nullptr},
             load_state_item(),
+            slot_item(),
             sub("Options", "Options", Page::Options),
             {fixed(T("Abandonner la partie…", "Abandon the game…")), nullptr,
              [this] {
@@ -2331,12 +2401,18 @@ struct App {
 
     // Keyboard, gamepad and joystick buttons while the menu is open. The
     // gamepad and joystick directions are read by poll_directions().
-    void menu_key(SDL_Keycode key) {
-        switch (key) {
+    // As in RetroBat: X selects and Z (W on a QWERTY keyboard, the same key
+    // place) goes back, besides Enter and Escape; Page Up / Down jump.
+    void menu_key(const SDL_KeyboardEvent& k) {
+        if (k.scancode == SDL_SCANCODE_X) { if (!k.repeat) menu_activate(); return; }
+        if (k.scancode == SDL_SCANCODE_W) { if (!k.repeat) back(); return; }
+        switch (k.key) {
         case SDLK_UP: menu_move(-1); break;
         case SDLK_DOWN: menu_move(1); break;
         case SDLK_LEFT: menu_adjust(-1); break;
         case SDLK_RIGHT: menu_adjust(1); break;
+        case SDLK_PAGEUP: menu_jump(-1); break;
+        case SDLK_PAGEDOWN: menu_jump(1); break;
         case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: menu_activate(); break;
         case SDLK_ESCAPE: case SDLK_BACKSPACE: back(); break;
         default: break;
@@ -2345,6 +2421,8 @@ struct App {
     void menu_button(SDL_GamepadButton b) {
         if (b == confirm_button()) menu_activate();
         else if (b == cancel_button()) back();
+        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) menu_jump(-1);
+        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) menu_jump(1);
         else if (b == SDL_GAMEPAD_BUTTON_START && !confirm) close_menu();
     }
     void menu_joy_button(int b) {
@@ -2654,6 +2732,11 @@ struct App {
         return 2 * bh + gap;
     }
 
+    // The hotkey drawn in the help: Select, unless a game action took it.
+    SDL_GamepadButton hotkey_glyph_button() const {
+        return select_is_hotkey() ? SDL_GAMEPAD_BUTTON_BACK : SDL_GAMEPAD_BUTTON_GUIDE;
+    }
+
     struct HintItem {
         std::vector<ae::Glyph> glyphs;
         std::string text;
@@ -2706,12 +2789,15 @@ struct App {
             h.push_back({{J(ae::JoyRole::Back)}, "Menu"});
             h.push_back({{J(ae::JoyRole::Menu)}, paused ? T("Reprendre", "Resume") : "Pause"});
         } else if (p) {
+            const ae::Glyph hk = B(hotkey_glyph_button());
             h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, paused ? T("Reprendre", "Resume") : "Pause"});
-            h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, T("Menu (maintenu)", "Menu (hold)")});
+            h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_SOUTH)}, "Menu"});
+            h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_START)}, T("Quitter", "Quit")});
         } else {
-            h.push_back({{K(SDL_SCANCODE_ESCAPE)}, "Menu"});
+            h.push_back({{K(SDL_SCANCODE_F1)}, "Menu"});
             h.push_back({{K(SDL_SCANCODE_P)}, paused ? T("Reprendre", "Resume") : "Pause"});
-            h.push_back({{K(SDL_SCANCODE_F11)}, T("Plein écran", "Fullscreen")});
+            h.push_back({{K(SDL_SCANCODE_ESCAPE)}, T("Quitter", "Quit")});
+            h.push_back({{K(SDL_SCANCODE_F)}, T("Plein écran", "Fullscreen")});
         }
         return h;
     }
@@ -2777,14 +2863,27 @@ struct App {
         rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
         rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
         rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
+        // The shortcuts, RetroBat's: hotkey (Select) + a button on a gamepad.
+        const ae::Glyph hk = pad_glyph(hotkey_glyph_button());
+        auto P = [this](SDL_GamepadButton b) { return pad_glyph(b); };
+        auto K = [this](SDL_Scancode sc) { return key_glyph(sc); };
         if (settings.rewind_seconds > 0) {
-            if (p) rows.push_back({{pad_glyph(SDL_GAMEPAD_BUTTON_GUIDE), pad_glyph(SDL_GAMEPAD_BUTTON_DPAD_LEFT)}, T("Retour arrière", "Rewind")});
-            else rows.push_back({{key_glyph(SDL_SCANCODE_BACKSPACE)}, T("Retour arrière", "Rewind")});
+            if (p) rows.push_back({{hk, P(SDL_GAMEPAD_BUTTON_DPAD_LEFT)}, T("Retour arrière", "Rewind")});
+            else rows.push_back({{K(SDL_SCANCODE_BACKSPACE)}, T("Retour arrière", "Rewind")});
         }
-        if (p) rows.push_back({{pad_glyph(SDL_GAMEPAD_BUTTON_GUIDE), pad_glyph(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)}, T("Avance rapide", "Fast forward")});
-        else rows.push_back({{key_glyph(SDL_SCANCODE_TAB)}, T("Avance rapide", "Fast forward")});
-        if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F6), key_glyph(SDL_SCANCODE_F7)}, T("Sauver / charger l'état", "Save / load state")});
-        if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F12)}, T("Capture d'écran", "Screenshot")});
+        if (p) rows.push_back({{hk, P(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)}, T("Avance rapide", "Fast forward")});
+        else rows.push_back({{K(SDL_SCANCODE_L)}, T("Avance rapide", "Fast forward")});
+        if (p) {
+            rows.push_back({{hk, P(SDL_GAMEPAD_BUTTON_WEST), P(SDL_GAMEPAD_BUTTON_NORTH)}, T("Sauver / charger l'état", "Save / load state")});
+            rows.push_back({{hk, ae::Glyph{ae::Glyph::DpadVertical}}, T("Emplacement", "Slot")});
+            rows.push_back({{hk, P(SDL_GAMEPAD_BUTTON_RIGHT_STICK)}, T("Capture d'écran", "Screenshot")});
+            rows.push_back({{hk, P(SDL_GAMEPAD_BUTTON_START)}, T("Quitter", "Quit")});
+        } else {
+            rows.push_back({{K(SDL_SCANCODE_F2), K(SDL_SCANCODE_F4)}, T("Sauver / charger l'état", "Save / load state")});
+            rows.push_back({{K(SDL_SCANCODE_F6), K(SDL_SCANCODE_F7)}, T("Emplacement", "Slot")});
+            rows.push_back({{K(SDL_SCANCODE_F8)}, T("Capture d'écran", "Screenshot")});
+            rows.push_back({{K(SDL_SCANCODE_ESCAPE)}, T("Quitter", "Quit")});
+        }
         // Labels line up after the widest group of glyphs.
         float column = 0.0f;
         for (const auto& [glyphs, label] : rows) {
@@ -3403,8 +3502,8 @@ struct App {
                 beep(UiSound::Select);
                 break;
             }
-            // Guide + Start: quit from anywhere.
-            if (b == SDL_GAMEPAD_BUTTON_START && pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE)) {
+            // Hotkey + Start: quit from anywhere.
+            if (b == SDL_GAMEPAD_BUTTON_START && hotkey_held()) {
                 guide_combo = true;
                 if (!in_menu) open_menu();
                 quit_requested();
@@ -3412,15 +3511,16 @@ struct App {
             }
             if (initials_active()) { initials_button(b); break; }
             if (in_menu) { menu_button(b); break; }
-            // Guide is also the hotkey (rewind, fast forward): the menu opens
-            // when it is released alone.
-            if (b == SDL_GAMEPAD_BUTTON_GUIDE) {
-                guide_armed = true;
+            // Select and Guide are the hotkey; Guide alone, when released,
+            // opens the menu.
+            if (is_hotkey_button(b)) {
+                guide_armed = b == SDL_GAMEPAD_BUTTON_GUIDE;
                 guide_combo = false;
                 break;
             }
             if (hotkey_held()) {
-                guide_combo = true; // Guide + another button: a shortcut, not the menu
+                guide_combo = true; // hotkey + another button: a shortcut, not the menu
+                hotkey_button(b);
                 break;
             }
             if (b == SDL_GAMEPAD_BUTTON_START) start_pressed();
@@ -3468,21 +3568,18 @@ struct App {
                 capture_joy_for.reset();
                 break;
             }
-            if (ev.key.key == SDLK_F12) {
+            if (ev.key.key == SDLK_F12 || ev.key.key == SDLK_F8) {
                 if (!ev.key.repeat) capture_pending = true;
                 break;
             }
             if (ev.key.key == SDLK_F11 || (ev.key.key == SDLK_RETURN && (ev.key.mod & SDL_KMOD_ALT))) {
-                if (!ev.key.repeat) {
-                    settings.fullscreen = !settings.fullscreen;
-                    SDL_SetWindowFullscreen(window, settings.fullscreen);
-                }
+                if (!ev.key.repeat) toggle_fullscreen();
                 break;
             }
             if (initials_active()) { initials_key(ev.key); break; }
-            if (in_menu) { menu_key(ev.key.key); break; }
-            if (ev.key.repeat) break;
-            game_key(ev.key.key);
+            if (in_menu) { menu_key(ev.key); break; }
+            if (ev.key.repeat && ev.key.key != SDLK_K) break;
+            game_key(ev.key);
             break;
         default: break;
         }
@@ -3584,40 +3681,54 @@ struct App {
         }
     }
 
-    void game_key(SDL_Keycode key) {
-        switch (key) {
+    // A key bound to a game action (Controls page) is never also a shortcut.
+    bool key_bound(SDL_Scancode sc) const {
+        for (int i = 0; i < ae::kActionCount; ++i)
+            if (ae::Action(i) != ae::Action::Coin && settings.keys[size_t(i)] == sc) return true;
+        return false;
+    }
+    // Shortcuts during play, laid out as RetroBat's keyboard hotkeys.
+    void game_key(const SDL_KeyboardEvent& k) {
+        if (key_bound(k.scancode)) return;
+        const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
+        switch (k.key) {
         case SDLK_ESCAPE:
+            // Quit, as in RetroBat; a game in progress asks first.
+            if (game_in_progress()) {
+                open_menu();
+                beep(UiSound::Select);
+            }
+            quit_requested();
+            break;
+        case SDLK_F1:
             open_menu();
             beep(UiSound::Select);
             break;
         case SDLK_P: toggle_pause(); break;
-        case SDLK_F1: settings.show_stats = (settings.show_stats + 1) % 3; break;
-        case SDLK_F2:
-            cycle_palette(1);
+        case SDLK_K: frame_advance(); break;
+        case SDLK_F3: settings.show_stats = (settings.show_stats + 1) % 3; break;
+        case SDLK_H: start_game(); break;
+        case SDLK_M:
+            if (shift) {
+                settings.crt = !settings.crt;
+                notify(std::string(T("Effet CRT : ", "CRT look: ")) + (settings.crt ? T("actif", "on") : T("inactif", "off")));
+                break;
+            }
+            [[fallthrough]];
+        case SDLK_N:
+            cycle_palette(k.key == SDLK_M ? 1 : -1);
             notify(std::string(T("Couleurs : ", "Colours: ")) + palette_name(settings.palette));
             break;
-        case SDLK_F3: start_game(); break;
-        case SDLK_F8:
-            settings.crt = !settings.crt;
-            notify(std::string(T("Effet CRT : ", "CRT look: ")) + (settings.crt ? T("actif", "on") : T("inactif", "off")));
-            break;
-        case SDLK_F4:
-            settings.exact_sync = !settings.exact_sync;
-            configure_pacing();
-            notify(settings.exact_sync ? T("Synchro exacte 59,54 Hz", "Exact sync 59.54 Hz")
-                                       : T("Synchro écran", "Display sync"));
-            break;
+        case SDLK_F: toggle_fullscreen(); break;
         case SDLK_F5:
             settings.frame_delay_ms = (settings.frame_delay_ms + 2) % 10;
             notify("Frame delay " + std::to_string(settings.frame_delay_ms) + " ms");
             break;
-        case SDLK_F6:
-            notify(save_state_to(slot_path()) ? T("État sauvé", "State saved") : T("Échec de la sauvegarde", "Save failed"));
-            break;
-        case SDLK_F7:
-            notify(load_state_from(slot_path()) ? T("État chargé", "State loaded") : T("Pas d'état sauvé", "No saved state"));
-            break;
-        case SDLK_M:
+        case SDLK_F2: save_state_now(); break;
+        case SDLK_F4: load_state_now(); break;
+        case SDLK_F6: change_slot(-1); break;
+        case SDLK_F7: change_slot(1); break;
+        case SDLK_O:
             settings.muted = !settings.muted;
             notify(settings.muted ? T("Son coupé", "Sound off") : T("Son actif", "Sound on"));
             break;
@@ -3631,6 +3742,19 @@ struct App {
             break;
         default: break;
         }
+    }
+    // K: pauses, then each press plays one more frame.
+    void frame_advance() {
+        if (!game_started) return;
+        if (!paused) {
+            toggle_pause();
+            return;
+        }
+        emulate_frame();
+    }
+    void toggle_fullscreen() {
+        settings.fullscreen = !settings.fullscreen;
+        SDL_SetWindowFullscreen(window, settings.fullscreen);
     }
 
     // Start held on the gamepad opens the menu.

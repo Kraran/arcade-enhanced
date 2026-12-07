@@ -103,6 +103,7 @@ bool Settings::load(const std::string& path) {
         const int n = std::atoi(v->c_str());
         fast_forward = n == 2 || n == 3 || n == 4 || n == 8 ? n : 3;
     }
+    if (auto v = get("state_slot")) state_slot = std::clamp(std::atoi(v->c_str()), 1, 9);
     if (auto v = get("theme")) theme = theme_index(*v);
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
     if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
@@ -176,6 +177,7 @@ bool Settings::save(const std::string& path) const {
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
     f << "rewind_seconds=" << rewind_seconds << "\n";
     f << "fast_forward=" << fast_forward << "\n";
+    f << "state_slot=" << state_slot << "\n";
     f << "theme=" << ae::theme(theme).id << "\n";
     f << "menu_left=" << menu_left << "\n";
     f << "menu_autohide=" << menu_autohide << "\n";

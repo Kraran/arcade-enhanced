@@ -37,9 +37,9 @@ Au premier lancement, le programme crée deux dossiers à côté de l'exécutabl
 
 Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le dossier `roms` ou relancer la recherche. Une ROM ouverte ailleurs (menu, glisser-déposer, ligne de commande) est copiée dans `roms` pour les prochains lancements.
 
-F12 enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.
+F8 ou F12 (hotkey + R3 à la manette) enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.
 
-Retour arrière et avance rapide, comme dans RetroArch / RetroBat : en partie, Guide + croix gauche (ou la touche Retour arrière) remonte le temps tant qu'il est maintenu, image par image, sans le son ; relâcher reprend la partie à l'image affichée. Guide + croix droite (ou Tab) accélère le jeu tant qu'il est maintenu. Guide relâché seul ouvre toujours le menu ; Guide + Start propose toujours de quitter. Réglages dans Options > Jeu : durée gardée (Non, 10, 20, 30 ou 60 s, 30 par défaut) et vitesse (x2, x3, x4 ou x8, x3 par défaut). Les états sont gardés en mémoire sous forme de différences : 30 s tiennent dans moins de 1 Mo. Une partie où le retour arrière a servi n'entre pas dans les records (pas de saisie d'initiales, le HI-SCORE ne bouge pas) ; l'avance rapide, elle, ne change rien aux records. Le retour arrière ne remonte pas avant le début de la partie, ni au-delà d'une fin de partie (les scores sont déjà enregistrés), et ne marche pas en pause, dans les menus ou pendant la saisie des initiales.
+Retour arrière et avance rapide, comme dans RetroArch / RetroBat : en partie, hotkey + croix gauche (ou la touche Retour arrière) remonte le temps tant qu'il est maintenu, image par image, sans le son ; relâcher reprend la partie à l'image affichée. hotkey + croix droite (ou L, ou Tab) accélère le jeu tant qu'il est maintenu. La hotkey est Select, comme dans RetroBat, et Guide marche aussi ; Guide relâché seul ouvre toujours le menu, hotkey + Start propose toujours de quitter. Réglages dans Options > Jeu : durée gardée (Non, 10, 20, 30 ou 60 s, 30 par défaut) et vitesse (x2, x3, x4 ou x8, x3 par défaut). Les états sont gardés en mémoire sous forme de différences : 30 s tiennent dans moins de 1 Mo. Une partie où le retour arrière a servi n'entre pas dans les records (pas de saisie d'initiales, le HI-SCORE ne bouge pas) ; l'avance rapide, elle, ne change rien aux records. Le retour arrière ne remonte pas avant le début de la partie, ni au-delà d'une fin de partie (les scores sont déjà enregistrés), et ne marche pas en pause, dans les menus ou pendant la saisie des initiales.
 
 La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si les noms de fichiers sont reconnus, avec l'avertissement « ROM non verifiee ».
 
@@ -54,7 +54,7 @@ La fenêtre s'ouvre en 16:9. Le jeu est affiché à gauche dans un cadre, à la 
 
 Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
-Échap au clavier, Start maintenu ou le bouton Guide à la manette, le bouton Retour ou Pause / Menu maintenu au joystick, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Guide + Start propose de quitter. Fermer le menu reprend toujours la partie, même mise en pause avec P.
+F1 au clavier, hotkey + bouton du bas ou de droite, Start maintenu ou le bouton Guide à la manette, le bouton Retour ou Pause / Menu maintenu au joystick, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Échap, ou hotkey + Start, quitte (avec confirmation si une partie est en cours). Fermer le menu reprend toujours la partie, même mise en pause avec P.
 
 | Page | Contenu |
 | --- | --- |
@@ -70,7 +70,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 | Options > Avancé | Synchronisation (écran ou 59,54 Hz), délai d'image (frame delay), moteur de rendu, infos à l'écran, ROM |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
-Navigation : flèches, croix ou stick (maintenir répète), Entrée ou A pour valider, gauche / droite pour changer une valeur, Échap ou B pour revenir ; au joystick, le manche ou le chapeau, le bouton de tir pour valider et le bouton Retour pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit ou bouton « précédent » de la souris pour revenir. Recommencer, Quitter pendant une partie et Effacer les meilleurs scores demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
+Navigation, calée sur RetroBat : flèches, croix ou stick (maintenir répète), Entrée, X ou A pour valider, gauche / droite pour changer une valeur, Échap, Z (W en QWERTY) ou B pour revenir, Page préc. / Page suiv. ou L1 / R1 pour sauter de 5 lignes ; au joystick, le manche ou le chapeau, le bouton de tir pour valider et le bouton Retour pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit ou bouton « précédent » de la souris pour revenir. Recommencer, Quitter pendant une partie et Effacer les meilleurs scores demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
 
 Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran et « INSERT COIN » dans la démo sont masqués, et la table « 1 PLAYER 1 COIN » n'est plus affichée.
 
@@ -98,9 +98,10 @@ Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 | Gauche / droite | Flèches | Croix (le stick gauche marche toujours) | manche ou chapeau |
 | Tir | Espace | A (bouton du bas) | bouton 1 |
 | Pause | P | Start (appui court) | bouton 10 (appui court) |
-| Menu | Échap | Start maintenu, Guide (relâché seul) | bouton 2, ou bouton 10 maintenu |
-| Retour arrière (maintenu) | Retour arrière (⌫) | Guide + croix gauche | |
-| Avance rapide (maintenue) | Tab | Guide + croix droite | |
+| Menu | F1 | Select + A, Select + B, Start maintenu, Guide (relâché seul) | bouton 2, ou bouton 10 maintenu |
+| Quitter | Échap | Select + Start | |
+| Retour arrière (maintenu) | Retour arrière (⌫) | Select + croix gauche | |
+| Avance rapide (maintenue) | L (ou Tab) | Select + croix droite | |
 
 Les boutons « du bas », « du haut »… sont des places : Croix, Triangle sur PlayStation ; B, X sur Nintendo. Sur une manette Nintendo, valider et revenir dans les menus suivent la Switch par défaut : A (à droite) valide, B (en bas) revient (réglable dans Contrôles).
 
@@ -112,21 +113,28 @@ Plusieurs manettes peuvent rester branchées : la dernière qui a servi pilote l
 
 Le joystick, c'est un contrôleur que SDL ne reconnaît pas comme une manette : stick arcade, joystick de vol, vieille manette USB. Ses boutons n'ont que des numéros (comptés à partir de 1, comme dans le panneau « Contrôleurs de jeu » de Windows), d'où les rôles réassignables dans Contrôles : Tir / Valider, 1 joueur, 2 joueurs, Retour / Menu, Pause / Menu. Les numéros par défaut sont ceux des manettes USB génériques.
 
-Raccourcis en jeu :
+Raccourcis en jeu, calés sur les hotkeys de RetroBat. À la manette, la hotkey est Select (− sur Nintendo, Share / Create sur PlayStation, Vue sur Xbox), à maintenir avant l'autre bouton ; Guide fait aussi hotkey. Si une action de jeu est assignée à Select dans Contrôles, seul Guide reste hotkey.
 
-| Action | Touche |
-| --- | --- |
-| Pause | P |
-| Sauver / charger l'état | F6 / F7 |
-| Volume + / - , couper | + / - , M |
-| Infos à l'écran (Non / Simple / Détails) | F1 |
-| Palette suivante | F2 |
-| Effet CRT actif / inactif | F8 |
-| Recommencer | F3 |
-| Synchro écran / exacte | F4 |
-| Frame delay 0 à 8 ms | F5 |
-| Plein écran | F11 ou Alt+Entrée |
-| Capture d'écran | F12 |
+| Action | Clavier | Manette |
+| --- | --- | --- |
+| Quitter | Échap | Select + Start |
+| Menu | F1 | Select + A ou B |
+| Pause | P | Select + L3, ou Start (appui court) |
+| Image par image (met en pause, puis une image par appui) | K | |
+| Sauver / charger l'état | F2 / F4 | Select + X / Y |
+| Emplacement précédent / suivant (1 à 9) | F6 / F7 | Select + croix bas / haut |
+| Retour arrière (maintenu) | Retour arrière (⌫) | Select + croix gauche |
+| Avance rapide (maintenue) | L ou Tab | Select + croix droite |
+| Capture d'écran | F8 ou F12 | Select + R3 |
+| Palette suivante / précédente | M / N | |
+| Effet CRT actif / inactif | Maj+M | |
+| Couper le son, volume + / - | O, + / - | |
+| Infos à l'écran (Non / Simple / Détails) | F3 | |
+| Recommencer | H | |
+| Frame delay 0 à 8 ms | F5 | |
+| Plein écran | F, F11 ou Alt+Entrée | |
+
+Les raccourcis clavier ne s'appliquent pas à une touche assignée à une action de jeu dans Contrôles. La synchro écran / exacte n'a plus de raccourci (Options > Avancé).
 
 ## Options de lancement
 
@@ -152,16 +160,16 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 - **Lissage des pixels** (Options > Jeu) : les algorithmes Scale2x, Scale3x et Scale4x (Scale2x appliqué deux fois) arrondissent les diagonales des sprites et du texte sans flou. Il se combine avec l'effet CRT.
 - **Mouvements fluides** (Options > Jeu, actif par défaut) : sur la borne, les envahisseurs avancent de 2 pixels d'un coup, un par image, si bien que chacun ne bouge qu'une fois toutes les 55 images environ ; les tirs ennemis tombent de 4 pixels toutes les 3 images et la soucoupe avance de 2 pixels toutes les 3 images. Avec cette option, ces sprites glissent en continu entre deux pas, sur une grille 4 fois plus fine que les pixels du jeu. Le programme les retrouve dans l'image en comparant avec les dessins du jeu (lus dans ta ROM au lancement), près des positions que le jeu garde en mémoire, les retire de l'image et les redessine à leur position glissée. Le jeu lui-même n'est pas modifié : collisions, score et rythme restent ceux de la borne. Un sprite affiché a au plus un pas de retard sur sa vraie position (2 pixels sur le côté, la descente de 8 pixels se fait en 8 images), et l'image redevient exactement celle du jeu à la fin de chaque glissement. Ce qui n'est pas reconnu avec certitude (sprite en partie caché, explosion) reste tel quel. **Poses intermédiaires** (Options > Jeu, « Oui » par défaut) : chaque envahisseur alterne entre deux poses à chaque pas, et les tirs ennemis (vrilles) changent d'image à chaque pas de 4 pixels. Pendant leur glissement, ils passent maintenant par des poses intermédiaires : chaque pixel allumé de l'ancienne pose se déplace vers un pixel de la nouvelle (les trajets les plus courts au total, calculés une fois par paire de poses), et la pose reste alignée sur les pixels du jeu pour rester du pixel art net. Les vrilles tournent ainsi en continu, et glissent à vitesse constante dès leur départ. « Non » garde le changement de pose instantané. **Explosions animées** (Options > Jeu, « Oui » par défaut) : l'envahisseur touché se transforme en explosion en quelques images, pixel par pixel, en glissant jusqu'à l'endroit où le jeu l'a touché. L'explosion reste affichée tant que le jeu la montre, puis éclate en débris : chaque pixel s'éloigne du centre à sa propre vitesse, tombe un peu et s'éteint à son propre moment, en une demi-seconde. Le canon du joueur touché se transforme de même en explosion ; ses deux images d'explosion, qui alternent toutes les 5 images, se fondent l'une dans l'autre au lieu de clignoter, des étincelles jaillissent et retombent, puis l'explosion éclate en débris. La soucoupe touchée se transforme en explosion, qui éclate en débris, et son score apparaît pixel par pixel. Quand un tir explose (en haut de l'écran, sur un bunker, au sol ou contre un autre tir), il se transforme en éclat, qui éclate à son tour en petits débris. Les morceaux de bunker arrachés par un impact ne disparaissent plus d'un coup : ils sautent un peu, retombent et s'éteignent, et les débris s'arrêtent sur la ligne du sol. Les débris sont dessinés sur la grille fine. Le jeu n'en sait rien : ils ne touchent rien. Sur un écran qui n'est pas un multiple de 59,54 Hz (75, 144, 165 Hz), chaque rafraîchissement est dessiné et l'image est placée entre les deux dernières images émulées, canon et tir du joueur compris : le mouvement reste régulier sans VRR.
 - **Rémanence** (Options > Jeu, de 0 à 10) : comme sur un écran à phosphore, un pixel qui s'éteint s'estompe sur quelques images. Les tirs et les déplacements laissent de courtes traînées.
-- **Couleurs** (Options > Image, ou F2) : bandes colorées façon calque, noir et blanc, phosphore vert, phosphore ambre, arc-en-ciel vertical ou néon (dégradé cyan vers magenta).
+- **Couleurs** (Options > Image, ou M / N) : bandes colorées façon calque, noir et blanc, phosphore vert, phosphore ambre, arc-en-ciel vertical ou néon (dégradé cyan vers magenta).
 - **Artwork façon MAME** (Options > Image > Habillage) : si tu as un artwork MAME pour ce jeu (le fichier `invaders.zip` avec son `.lay` et ses images), mets-le dans le dossier `artwork` à côté du programme, ou glisse-le sur la fenêtre. Il est aussi trouvé dans un dossier `artwork` jusqu'à trois niveaux au-dessus. La page Habillage choisit la vue du fichier `.lay`, le cadrage (sur l'écran avec le décor autour et un peu de cadre en haut et en bas, réglable, ou la vue entière), la taille du jeu dans l'ouverture du cadre (88 % par défaut, le jeu reste centré dans la partie visible de l'écran) et affiche ou masque chaque collection (calque, fond, cadre, panneau de commande). Comme dans MAME, les éléments sont dessinés dans l'ordre du fichier, avec les modes de mélange normal, additif et multiplicatif. Avec un artwork, le fond animé du menu disparaît : c'est le cadre qui sert de fond. Sur un écran plus large que l'artwork (ultra wide), l'option « Prolonger sur les côtés » complète les côtés : en mode Flou (par défaut), les couleurs du bord du cadre, adoucies et étirées jusqu'au bord de l'écran ; en mode Miroir, le bord du cadre reflété plusieurs fois. Dans les deux cas, c'est assombri vers l'extérieur. C'est calculé à l'affichage depuis ton artwork, rien n'est enregistré. Les cartes qui dépendent des DIP switches (vie bonus, nombre de vies) suivent les réglages de la borne. Quand l'artwork a son propre calque de couleur, les bandes de couleur du programme sont remplacées par du blanc pour ne pas colorer deux fois, sauf la ligne du sol, qui reste entièrement verte. Non pris en charge : `param`, `repeat`, disques, textes, LED et rotations de 90°.
 - Chaque ligne de la mémoire vidéo est lue au moment où le faisceau y passe, comme sur la borne : pas de sprite à moitié redessiné.
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Avec les mouvements fluides, chaque rafraîchissement est dessiné et placé entre deux images du jeu. Sans eux, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
-- **Mode exact (F4 ou `--sync=exact`)** : minuterie à 59,54 Hz et une présentation par image. Parfait avec G-Sync / FreeSync, une image doublée toutes les 2,2 s sur un écran fixe à 60 Hz.
-- **Effet CRT** (F8 pour l'activer, réglages dans Options > Image > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
+- **Mode exact (`--sync=exact`)** : minuterie à 59,54 Hz et une présentation par image. Parfait avec G-Sync / FreeSync, une image doublée toutes les 2,2 s sur un écran fixe à 60 Hz.
+- **Effet CRT** (Maj+M pour l'activer, réglages dans Options > Image > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
 - Les entrées sont lues juste avant chaque image émulée. Le frame delay (F5) rapproche ce moment du vsync suivant ; s'il provoque des saccades, reviens à 0.
-- Le choix de la synchro est rappelé dans la console au lancement, et F1 l'affiche en jeu.
-- **Infos à l'écran** (F1, ou Options > Avancé) : affichées tout à gauche de la fenêtre, en trois réglages. *Non* les cache, *Simple* montre seulement les images par seconde (fps), *Détails* montre tout : en plus de la synchro, le temps moyen par image passé à émuler, à préparer l'image, à dessiner et à attendre le vsync, le nombre d'images affichées par seconde, celles qui ont raté un rafraîchissement et le plus grand écart entre deux images. Quand le jeu tourne à moins de 59 images/s, c'est là qu'on voit quelle étape coûte trop.
+- Le choix de la synchro est rappelé dans la console au lancement, et F3 l'affiche en jeu.
+- **Infos à l'écran** (F3, ou Options > Avancé) : affichées tout à gauche de la fenêtre, en trois réglages. *Non* les cache, *Simple* montre seulement les images par seconde (fps), *Détails* montre tout : en plus de la synchro, le temps moyen par image passé à émuler, à préparer l'image, à dessiner et à attendre le vsync, le nombre d'images affichées par seconde, celles qui ont raté un rafraîchissement et le plus grand écart entre deux images. Quand le jeu tourne à moins de 59 images/s, c'est là qu'on voit quelle étape coûte trop.
 
 ## Son
 
