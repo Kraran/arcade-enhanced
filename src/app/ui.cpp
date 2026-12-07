@@ -423,6 +423,23 @@ void Ui::shape_outline(const SDL_FRect& r, Color c, float t, float skew, float c
     SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 }
 
+void Ui::round_fill(const SDL_FRect& r, float radius, Color c) {
+    radius = std::clamp(radius, 0.0f, std::min(r.w, r.h) * 0.5f);
+    if (radius <= 0.0f) {
+        fill(r, c);
+        return;
+    }
+    const Points p = shape_points(r, 0.0f, radius, Corner::Round);
+    const SDL_FColor col = c.f();
+    std::vector<SDL_Vertex> v;
+    v.reserve(p.size());
+    for (const SDL_FPoint& q : p) v.push_back(vtx(q.x, q.y, col));
+    std::vector<int> idx;
+    for (int i = 1; i + 1 < int(p.size()); ++i) idx.insert(idx.end(), {0, i, i + 1});
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+}
+
 void Ui::mask_corners(const SDL_FRect& r, float cut, Color c) {
     cut = std::min(cut, std::min(r.w, r.h) * 0.5f);
     if (cut <= 0.0f) return;

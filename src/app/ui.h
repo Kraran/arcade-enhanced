@@ -91,6 +91,8 @@ public:
     // Paints c over what lies outside the theme's corner shape (cut pixels)
     // in the corners of r: clips a picture to the theme's corners.
     void mask_corners(const SDL_FRect& r, float cut, Color c);
+    // A rectangle with round corners of the given radius, whatever the theme.
+    void round_fill(const SDL_FRect& r, float radius, Color c);
     // Outline of r in the theme's corner shape, or brackets, or nothing.
     void frame_shape(const SDL_FRect& r, float cut, Color c, float t, Frame frame, float bracket);
     // Four corner brackets of len pixels, t thick.

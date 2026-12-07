@@ -51,6 +51,8 @@ Pilote `src/core/pacman.cpp` : Z80 à 3,072 MHz (cœur `src/core/z80.cpp`, valid
 
 Au lancement, les tests de démarrage de la carte (mémoire, grille, environ 5 s) tournent en accéléré sans être montrés : le jeu s'ouvre directement sur son mode démonstration.
 
+Sans artwork, le jeu est posé sur un écran simulé : une vitre noire un peu plus large et plus haute que l'image, aux coins arrondis, avec un rebord et un léger assombrissement vers les bords, dans le cadre du thème. Avec un artwork (Space Invaders), c'est l'artwork qui sert d'écran, comme avant.
+
 Commandes : stick à 4 directions (Haut, Bas, Gauche, Droite, réglables dans Commandes ; la dernière direction appuyée l'emporte, comme sur la borne), pas de bouton de tir. 3 vies, vie bonus à 10 000 points, comme les réglages d'usine. Le texte « CREDIT » en bas de l'écran est masqué : les crédits sont gérés par le lanceur.
 
 Avec la ROM, `cmake -DAE_PACMAN_ROM=<chemin de pacman.zip>` ajoute `regress_pacman` à ctest : démarrage (tests de mémoire), lanceur 1 et 2 joueurs sans crédit restant, son, perte d'une vie, fin de partie, record affiché et « CREDIT » masqué. Le meilleur score sauvegardé est réécrit dans la RAM du jeu et affiché sous HIGH SCORE (le jeu ne l'affiche lui-même que quand un score le dépasse).
