@@ -52,7 +52,7 @@ struct Settings {
     int theme = 0;               // index in the theme list (theme.h), saved by id
     bool menu_left = false;      // side panel on the left of the game
     bool menu_autohide = false;  // side panel slides away while a game is played
-    bool english = false;        // interface language
+    int language = 1;            // interface language: index in ae::kLanguages (1 = French)
     bool ui_sounds = true;       // menu beeps
     bool integer_scale = false;  // false: largest size, sharp scaling
     int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x

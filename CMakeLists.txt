@@ -54,7 +54,7 @@ if(AE_BUILD_TOOLS)
     add_executable(ae_cpu_tests tests/cpu_tests.cpp)
     target_link_libraries(ae_cpu_tests PRIVATE ae_core)
 
-    add_executable(ae_regress tests/regress.cpp)
+    add_executable(ae_regress tests/regress.cpp src/app/lang.cpp src/app/lang_text.cpp)
     target_link_libraries(ae_regress PRIVATE ae_core)
 
     enable_testing()
@@ -104,7 +104,11 @@ if(AE_BUILD_APP)
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BebasNeue-Regular.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Teko-SemiBold.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/PressStart2P-Regular.ttf
-        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/VT323-Regular.ttf)
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/VT323-Regular.ttf
+        # Fallbacks in the same spirit for Cyrillic, Polish and Turkish letters.
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/RussoOne-Regular.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Exo2-SemiBold.ttf
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Oswald-Medium.ttf)
     add_executable(ae_embed tools/embed.cpp)
     set(AE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.cpp)
     add_custom_command(OUTPUT ${AE_EMBEDDED}
@@ -112,7 +116,7 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts")
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)

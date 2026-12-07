@@ -28,6 +28,7 @@
 #include "settings.h"
 #include "artwork.h"
 #include "crt.h"
+#include "lang.h"
 #include "ui.h"
 
 #include <SDL3/SDL.h>
@@ -329,6 +330,9 @@ struct MenuItem {
     std::function<void(float)> slide;     // sets the value from a slider position (mouse drag)
     bool header = false;                  // a group title: drawn small, never focused or clicked
     bool submenu = false;                 // opens a page (drawn with a chevron)
+    std::string flag;                     // language id: a flag before the label
+    std::function<std::string()> value_flag; // language id: a flag before the value
+    std::function<bool()> checked;        // the current choice among the page's lines
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -347,11 +351,12 @@ struct MenuPage {
     int scroll = 0;
     std::function<std::string()> note;    // optional line under the title
     std::function<std::string()> body;    // optional paragraph above the items
+    int columns = 1;                      // 2: a grid, the last line (Back) across the width
 };
 
 // Home is the main menu (no game in progress), Pause the menu opened during a game.
-enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Advanced, Rom, About,
-                  Scores, Initials, Count };
+enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Language, Advanced,
+                  Rom, About, Scores, Initials, Count };
 
 struct Confirm {
     std::string question;
@@ -495,7 +500,7 @@ struct App {
     uint64_t t0 = SDL_GetTicksNS();
     float flash = 0.0f;
 
-    const char* T(const char* fr, const char* en) const { return settings.english ? en : fr; }
+    const char* T(const char* fr, const char* en) const { return ae::translate(settings.language, fr, en); }
     double seconds() const { return double(SDL_GetTicksNS() - t0) / 1e9; }
 
     // ------------------------------------------------------------ paths
@@ -951,19 +956,13 @@ struct App {
         pages[size_t(Page::Scores)].cursor = int(pages[size_t(Page::Scores)].items.size()) - 1;
     }
 
-    static std::string place_fr(int rank) { return rank == 0 ? "1re" : std::to_string(rank + 1) + "e"; }
-    static std::string place_en(int rank) {
-        const int n = rank + 1;
-        const char* suffix = n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th";
-        return std::to_string(n) + suffix;
-    }
     std::string initials_note() const {
         if (!initials) return {};
         const int rank = scoreboard.rank_for(entry.score);
         std::string s;
         if (entry.players == 2) s += entry.player == 0 ? T("Joueur 1 · ", "Player 1 · ") : T("Joueur 2 · ", "Player 2 · ");
-        s += std::to_string(entry.score) + " points · ";
-        s += settings.english ? place_en(rank) + " place" : place_fr(rank) + " place";
+        s += std::to_string(entry.score) + T(" points · ", " points · ");
+        s += ae::place_text(settings.language, rank);
         return s;
     }
 
@@ -1434,7 +1433,7 @@ struct App {
         static const char* const en[kPaletteCount] = {"Overlay bands", "Black and white", "Green phosphor",
                                                       "Amber phosphor", "Rainbow", "Neon"};
         if (p < 0 || p >= kPaletteCount) p = 0;
-        return (settings.english ? en : fr)[p];
+        return T(fr[p], en[p]);
     }
 
     void cycle_palette(int dir) {
@@ -1576,6 +1575,7 @@ struct App {
         auto& page = pages[size_t(p)];
         page.cursor = first_enabled(page, 0, 1);
         if (p == Page::Scores) page.cursor = int(page.items.size()) - 1; // "Back", not "Clear"
+        if (p == Page::Language) page.cursor = settings.language;
         page.scroll = 0;
         beep(UiSound::Select);
     }
@@ -1622,9 +1622,29 @@ struct App {
             return;
         }
         auto& p = current_page();
-        int c = first_enabled(p, p.cursor + dir, dir);
+        int c = p.columns > 1 ? grid_step(p, dir, 0) : first_enabled(p, p.cursor + dir, dir);
         if (c != p.cursor) beep(UiSound::Move);
         p.cursor = c;
+    }
+    // Grid pages (languages): up and down by row, left and right by column.
+    // The last line (Back) spans the width, below the grid.
+    static int grid_step(const MenuPage& p, int vertical, int horizontal) {
+        const int count = int(p.items.size()) - 1, cols = p.columns, from = p.cursor;
+        if (horizontal != 0) {
+            if (from >= count) return from;
+            const int col = from % cols, other = from + horizontal;
+            if (col + horizontal < 0 || col + horizontal >= cols || other >= count) return from;
+            return other;
+        }
+        if (from >= count) { // on Back
+            if (vertical > 0) return 0;
+            const int last_row = (count - 1) / cols * cols;
+            return last_row;
+        }
+        const int next = from + vertical * cols;
+        if (next >= count) return count;
+        if (next < 0) return count; // wraps to Back, as the list does
+        return next;
     }
     // L1 / R1, Page Up / Down: five rows at once, stopping at the ends.
     void menu_jump(int dir) {
@@ -1643,6 +1663,13 @@ struct App {
         if (confirm) {
             confirm->choice = dir < 0 ? 0 : 1;
             beep(UiSound::Move);
+            return;
+        }
+        if (current_page().columns > 1) {
+            auto& p = current_page();
+            const int c = grid_step(p, 0, dir);
+            if (c != p.cursor) beep(UiSound::Move);
+            p.cursor = c;
             return;
         }
         auto& item = current_page().items[size_t(current_page().cursor)];
@@ -1784,6 +1811,15 @@ struct App {
             m.submenu = true;
             return m;
         };
+        // Interface > Language: the current language with its flag, opens the list.
+        auto language_item = [this] {
+            MenuItem m{fixed(T("Langue", "Language")),
+                       [this] { return std::string(ae::kLanguages[settings.language].name); },
+                       [this] { push_page(Page::Language); }, nullptr, nullptr, nullptr};
+            m.submenu = true;
+            m.value_flag = [this] { return std::string(ae::kLanguages[settings.language].id); };
+            return m;
+        };
 
         // Main menu, when no game is in progress.
         auto& m = pages[size_t(Page::Home)];
@@ -1895,7 +1931,7 @@ struct App {
                  static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
                  static const char* const en[] = {"Off", "Scale2x", "Scale3x", "Scale4x"};
                  const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
-                 return std::string((settings.english ? en : fr)[level]);
+                 return std::string(T(fr[level], en[level]));
              },
              nullptr,
              [this](int dir) {
@@ -2104,7 +2140,8 @@ struct App {
              [this] {
                  static const char* const fr[] = {"Non", "Flou", "Miroir"};
                  static const char* const en[] = {"No", "Blurred", "Mirrored"};
-                 return std::string((settings.english ? en : fr)[settings.artwork_fill_sides % 3]);
+                 const int k = settings.artwork_fill_sides % 3;
+                 return std::string(T(fr[k], en[k]));
              },
              nullptr, [this](int dir) { settings.artwork_fill_sides = (settings.artwork_fill_sides + (dir < 0 ? 2 : 1)) % 3; },
              [this] { return artwork_active(); }, nullptr},
@@ -2160,7 +2197,7 @@ struct App {
                                  "the march from the middle of the invaders. Mono: as the cabinet."));
         };
         s.items = {
-            {fixed("Volume"), [this] { return std::to_string(settings.volume) + " %"; }, nullptr,
+            {fixed(T("Volume", "Volume")), [this] { return std::to_string(settings.volume) + " %"; }, nullptr,
              [this](int dir) { settings.volume = std::clamp(settings.volume + 5 * dir, 0, 100); }, nullptr, nullptr,
              [this] { return float(settings.volume) / 100.0f; },
              [this](float f) { settings.volume = std::clamp(int(std::lround(f * 20.0f)) * 5, 0, 100); }},
@@ -2287,14 +2324,8 @@ struct App {
         auto& i = pages[size_t(Page::Interface)];
         i.title = T("Interface", "Interface");
         i.items = {
-            {fixed(T("Langue", "Language")), [this] { return std::string(settings.english ? "English" : "Français"); },
-             nullptr,
-             [this](int) {
-                 settings.english = !settings.english;
-                 rebuild_pending = true;
-             },
-             nullptr, nullptr},
-            {fixed(T("Thème", "Theme")), [this] { return std::string(ae::theme(settings.theme).name(!settings.english)); }, nullptr,
+            language_item(),
+            {fixed(T("Thème", "Theme")), [this] { return std::string(T(ae::theme(settings.theme).name_fr, ae::theme(settings.theme).name_en)); }, nullptr,
              [this](int dir) { settings.theme = (settings.theme + dir + ae::theme_count()) % ae::theme_count(); },
              nullptr, nullptr},
             {fixed(T("Position du menu", "Menu side")),
@@ -2305,6 +2336,25 @@ struct App {
              [this](int) { settings.menu_autohide = !settings.menu_autohide; }, nullptr, nullptr},
             back_item(),
         };
+
+        // Every language with its flag, in two columns as in Swarm Attack.
+        auto& lp = pages[size_t(Page::Language)];
+        lp.title = T("Langue", "Language");
+        lp.columns = 2;
+        lp.items.clear();
+        for (int k = 0; k < ae::kLanguageCount; ++k) {
+            MenuItem li{fixed(ae::kLanguages[k].name), nullptr,
+                        [this, k] {
+                            if (settings.language == k) return;
+                            settings.language = k;
+                            rebuild_pending = true;
+                        },
+                        nullptr, nullptr, nullptr};
+            li.flag = ae::kLanguages[k].id;
+            li.checked = [this, k] { return settings.language == k; };
+            lp.items.push_back(std::move(li));
+        }
+        lp.items.push_back(back_item());
 
         auto& sc = pages[size_t(Page::Scores)];
         sc.title = T("Meilleurs scores", "Best scores");
@@ -2373,14 +2423,15 @@ struct App {
         ab.note = [] { return std::string("Arcade Enhanced " AE_VERSION); };
         ab.body = [this] {
             return std::string(T(
-                "Version PC native d'un jeu d'arcade 8080 de 1978 : émulateur, sons synthétisés, synchro écran et "
-                "menus écrits pour le projet.\n\nLa ROM, le nom et les graphismes du jeu d'origine appartiennent à "
-                "leurs ayants droit et ne sont pas fournis.\n\nPolices : Orbitron, Rajdhani, Bebas Neue, Teko, "
-                "Press Start 2P (SIL Open Font License 1.1).\n\nKraran, 2026.",
-                "Native PC version of a 1978 8080 arcade game: emulator, synthesized sound, display sync and menus "
-                "written for the project.\n\nThe ROM, name and artwork of the original game belong to their "
-                "owners and are not included.\n\nFonts: Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P "
-                "(SIL Open Font License 1.1).\n\nKraran, 2026."));
+                       "Version PC native d'un jeu d'arcade 8080 de 1978 : émulateur, sons synthétisés, synchro écran "
+                       "et menus écrits pour le projet.\n\nLa ROM, le nom et les graphismes du jeu d'origine "
+                       "appartiennent à leurs ayants droit et ne sont pas fournis.",
+                       "Native PC version of a 1978 8080 arcade game: emulator, synthesized sound, display sync and "
+                       "menus written for the project.\n\nThe ROM, name and artwork of the original game belong to "
+                       "their owners and are not included.")) +
+                   "\n\n" + T("Polices : ", "Fonts: ") +
+                   "Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2, Oswald "
+                   "(SIL Open Font License 1.1).\n\nKraran, 2026.";
         };
     }
 
@@ -2557,7 +2608,7 @@ struct App {
             if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
             if (paused && !in_menu)
                 ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
-                                 ui.label("Pause"), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
+                                 ui.label(T("Pause", "Pause")), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
             draw_time_badge(g);
         } else {
             // Nothing running yet: an original placeholder.
@@ -2602,7 +2653,7 @@ struct App {
         if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
         if (paused && !in_menu)
             ui.text_shadowed(ae::Font::Title, shown.x + shown.w / 2,
-                             shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label("Pause"), th.title,
+                             shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label(T("Pause", "Pause")), th.title,
                              th.title_shadow, ui.px(3), ae::Align::Center);
         draw_time_badge(shown);
         // The bezel takes the theme's corners (outside them, the window is black).
@@ -2723,7 +2774,7 @@ struct App {
         bool running_game = game_running();
         char buf[16];
         SDL_snprintf(buf, sizeof buf, "%04d", game_started ? current_score() : 0);
-        box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : "Score", buf);
+        box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : T("Score", "Score"), buf);
         SDL_snprintf(buf, sizeof buf, "%04d", std::max(best_score(), game_started ? machine.high_score() : 0));
         box(x + bw + gap, y, T("Record", "High score"), buf);
         std::string lives = running_game ? std::to_string(current_lives()) : std::string("-");
@@ -2786,16 +2837,16 @@ struct App {
             h.push_back({{select}, T("Valider", "Select")});
             if (stack.size() > 1 || game_started) h.push_back({{cancel}, T("Retour", "Back")});
         } else if (j) {
-            h.push_back({{J(ae::JoyRole::Back)}, "Menu"});
-            h.push_back({{J(ae::JoyRole::Menu)}, paused ? T("Reprendre", "Resume") : "Pause"});
+            h.push_back({{J(ae::JoyRole::Back)}, T("Menu", "Menu")});
+            h.push_back({{J(ae::JoyRole::Menu)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
         } else if (p) {
             const ae::Glyph hk = B(hotkey_glyph_button());
-            h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, paused ? T("Reprendre", "Resume") : "Pause"});
+            h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
             h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_SOUTH)}, "Menu"});
             h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_START)}, T("Quitter", "Quit")});
         } else {
-            h.push_back({{K(SDL_SCANCODE_F1)}, "Menu"});
-            h.push_back({{K(SDL_SCANCODE_P)}, paused ? T("Reprendre", "Resume") : "Pause"});
+            h.push_back({{K(SDL_SCANCODE_F1)}, T("Menu", "Menu")});
+            h.push_back({{K(SDL_SCANCODE_P)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
             h.push_back({{K(SDL_SCANCODE_ESCAPE)}, T("Quitter", "Quit")});
             h.push_back({{K(SDL_SCANCODE_F)}, T("Plein écran", "Fullscreen")});
         }
@@ -2927,7 +2978,7 @@ struct App {
         const float c_rank = x + ui.px(26), c_name = x + w * 0.32f, c_score = x + w - ui.px(10);
         ui.text(ae::Font::Small, c_rank, y, ui.label(T("Rang", "Rank")), th.muted);
         ui.text(ae::Font::Small, c_name, y, ui.label(T("Initiales", "Initials")), th.muted);
-        ui.text(ae::Font::Small, c_score, y, ui.label("Score"), th.muted, ae::Align::Right);
+        ui.text(ae::Font::Small, c_score, y, ui.label(T("Score", "Score")), th.muted, ae::Align::Right);
         y += head;
         const auto& e = scoreboard.entries();
         const float pulse = 0.5f + 0.5f * float(std::sin(seconds() * 5.0));
@@ -3056,6 +3107,10 @@ struct App {
 
         const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
         const float gap = ui.px(10);
+        if (p.columns > 1) {
+            draw_menu_grid(p, x, y, w, bh, gap);
+            return;
+        }
         const float hh = ui.line_height(ae::Font::Small) + ui.px(8); // group title row
         int n = int(p.items.size());
         auto row_h = [&](int i) { return p.items[size_t(i)].header ? hh : bh; };
@@ -3093,6 +3148,9 @@ struct App {
             st.adjustable = bool(it.adjust);
             if (it.slider) st.slider = it.slider();
             st.submenu = it.submenu;
+            st.flag = it.flag;
+            if (it.value_flag) st.value_flag = it.value_flag();
+            st.checked = it.checked && it.checked();
             ae::Glyph g = it.glyph ? it.glyph() : ae::Glyph{};
             std::string value = it.value ? it.value() : std::string();
             ui.button(r, it.label(), value, g, st, t);
@@ -3115,6 +3173,28 @@ struct App {
             float yy = y - gap + ui.px(4);
             ui.triangle({mx - a, yy}, {mx + a, yy}, {mx, yy + a}, th.accent);
         }
+    }
+
+    // A grid of buttons (the languages), the last one (Back) across the width.
+    void draw_menu_grid(MenuPage& p, float x, float y, float w, float bh, float gap) {
+        const int count = int(p.items.size()) - 1, cols = p.columns;
+        const float cw = (w - gap * float(cols - 1)) / float(cols);
+        const double t = seconds();
+        for (int i = 0; i <= count; ++i) {
+            const MenuItem& it = p.items[size_t(i)];
+            const int row = i < count ? i / cols : (count + cols - 1) / cols;
+            const SDL_FRect r = i < count ? SDL_FRect{x + float(i % cols) * (cw + gap), y + float(row) * (bh + gap), cw, bh}
+                                          : SDL_FRect{x, y + float(row) * (bh + gap), w, bh};
+            ae::Ui::ButtonState st;
+            st.focused = i == p.cursor && !confirm;
+            st.hovered = i == hover_item;
+            st.enabled = it.is_enabled();
+            st.flag = it.flag;
+            st.checked = it.checked && it.checked();
+            ui.button(r, it.label(), std::string(), ae::Glyph{}, st, t);
+            hits.push_back(Hit{r, i});
+        }
+        p.scroll = 0;
     }
 
     void draw_confirm(float x, float y, float w) {
@@ -3201,7 +3281,7 @@ struct App {
         const uint64_t t_render = SDL_GetTicksNS();
         if (capture_pending) osd_until = 0; // no old message in the capture
         compute_layout();
-        ui.french = !settings.english;
+        ui.language = settings.language;
         hits.clear();
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -3722,7 +3802,7 @@ struct App {
         case SDLK_F: toggle_fullscreen(); break;
         case SDLK_F5:
             settings.frame_delay_ms = (settings.frame_delay_ms + 2) % 10;
-            notify("Frame delay " + std::to_string(settings.frame_delay_ms) + " ms");
+            notify(T("Délai d'image ", "Frame delay ") + std::to_string(settings.frame_delay_ms) + " ms");
             break;
         case SDLK_F2: save_state_now(); break;
         case SDLK_F4: load_state_now(); break;
@@ -3734,11 +3814,11 @@ struct App {
             break;
         case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
             settings.volume = std::min(100, settings.volume + 10);
-            notify("Volume " + std::to_string(settings.volume));
+            notify(T("Volume ", "Volume ") + std::to_string(settings.volume));
             break;
         case SDLK_MINUS: case SDLK_KP_MINUS:
             settings.volume = std::max(0, settings.volume - 10);
-            notify("Volume " + std::to_string(settings.volume));
+            notify(T("Volume ", "Volume ") + std::to_string(settings.volume));
             break;
         default: break;
         }

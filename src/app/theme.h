@@ -114,7 +114,6 @@ struct Theme {
     ThemeType type;
     ThemeDecor decor;
 
-    const char* name(bool french) const { return french ? name_fr : name_en; }
 };
 
 int theme_count();
