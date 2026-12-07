@@ -39,6 +39,8 @@ Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le
 
 F12 enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.
 
+Retour arrière et avance rapide, comme dans RetroArch / RetroBat : en partie, Guide + croix gauche (ou la touche Retour arrière) remonte le temps tant qu'il est maintenu, image par image, sans le son ; relâcher reprend la partie à l'image affichée. Guide + croix droite (ou Tab) accélère le jeu tant qu'il est maintenu. Guide relâché seul ouvre toujours le menu ; Guide + Start propose toujours de quitter. Réglages dans Options > Jeu : durée gardée (Non, 10, 20, 30 ou 60 s, 30 par défaut) et vitesse (x2, x3, x4 ou x8, x3 par défaut). Les états sont gardés en mémoire sous forme de différences : 30 s tiennent dans moins de 1 Mo. Une partie où le retour arrière a servi n'entre pas dans les records (pas de saisie d'initiales, le HI-SCORE ne bouge pas) ; l'avance rapide, elle, ne change rien aux records. Le retour arrière ne remonte pas avant le début de la partie, ni au-delà d'une fin de partie (les scores sont déjà enregistrés), et ne marche pas en pause, dans les menus ou pendant la saisie des initiales.
+
 La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si les noms de fichiers sont reconnus, avec l'avertissement « ROM non verifiee ».
 
 ## Écran et menu
@@ -96,7 +98,9 @@ Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 | Gauche / droite | Flèches | Croix (le stick gauche marche toujours) | manche ou chapeau |
 | Tir | Espace | A (bouton du bas) | bouton 1 |
 | Pause | P | Start (appui court) | bouton 10 (appui court) |
-| Menu | Échap | Start maintenu, Guide | bouton 2, ou bouton 10 maintenu |
+| Menu | Échap | Start maintenu, Guide (relâché seul) | bouton 2, ou bouton 10 maintenu |
+| Retour arrière (maintenu) | Retour arrière (⌫) | Guide + croix gauche | |
+| Avance rapide (maintenue) | Tab | Guide + croix droite | |
 
 Les boutons « du bas », « du haut »… sont des places : Croix, Triangle sur PlayStation ; B, X sur Nintendo. Sur une manette Nintendo, valider et revenir dans les menus suivent la Switch par défaut : A (à droite) valide, B (en bas) revient (réglable dans Contrôles).
 

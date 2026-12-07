@@ -37,7 +37,8 @@ add_library(ae_core STATIC
     src/core/layout.cpp
     src/core/motion.cpp
     src/core/launcher.cpp
-    src/core/scoreboard.cpp)
+    src/core/scoreboard.cpp
+    src/core/rewind.cpp)
 target_include_directories(ae_core PUBLIC src)
 target_link_libraries(ae_core PRIVATE miniz)
 if(MSVC)

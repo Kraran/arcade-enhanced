@@ -12,6 +12,7 @@
 #include "core/layout.h"
 #include "core/machine.h"
 #include "core/motion.h"
+#include "core/rewind.h"
 #include "core/rom.h"
 #include "core/persistence.h"
 #include "core/scale.h"
@@ -388,6 +389,38 @@ void run(ae::Machine& m, uint64_t from, uint64_t to) {
         scripted(f, m.inputs);
         m.run_frame();
     }
+}
+
+void test_rewind_synthetic() {
+    std::printf("rewind buffer\n");
+    ae::RewindBuffer rb;
+    rb.set_capacity(5);
+    std::vector<std::vector<uint8_t>> states;
+    uint32_t seed = 7;
+    std::vector<uint8_t> s(3000, 0);
+    for (int i = 0; i < 9; ++i) {
+        for (int k = 0; k < 40; ++k) {
+            seed = seed * 1103515245u + 12345u;
+            s[(seed >> 8) % s.size()] = uint8_t(seed >> 24);
+        }
+        states.push_back(s);
+        rb.push(s);
+    }
+    check(rb.depth() == 5, "the buffer keeps its capacity");
+    check(rb.bytes() < 5 * 400, "differences are small");
+    bool same = true;
+    for (int i = 7; i >= 3; --i) {
+        const auto* back = rb.step_back();
+        same = same && back && *back == states[size_t(i)];
+    }
+    check(same, "stepping back gives the earlier states");
+    check(rb.step_back() == nullptr, "the oldest state stops the rewind");
+    rb.push(states[8]);
+    const auto* again = rb.step_back();
+    check(again && *again == states[3], "recording goes on after a rewind");
+    rb.set_capacity(0);
+    rb.push(states[0]);
+    check(rb.empty() && rb.step_back() == nullptr, "capacity 0 records nothing");
 }
 
 void test_rom(const std::string& path) {
@@ -926,6 +959,40 @@ void test_game_over_rom(const std::string& path) {
     }
 }
 
+void test_rewind_rom(const std::string& path) {
+    std::printf("rewind in a game\n");
+    ae::RomLoadResult r = ae::load_invaders_rom(path);
+    if (!r.ok) return;
+    ae::Machine m;
+    m.load_rom(r.program);
+    m.dips.coin_info = false;
+    ae::Launcher l;
+    ae::RewindBuffer rb;
+    rb.set_capacity(60 * 30);
+    std::vector<std::string> hashes;
+    for (int f = 0; f < 60 * 40; ++f) {
+        if (f == 10) l.request(1);
+        ae::Inputs in;
+        l.drive(m, in);
+        in.p1_fire = (f % 40) < 3;
+        in.p1_left = (f / 90) % 2;
+        in.p1_right = !in.p1_left;
+        m.inputs = in;
+        m.run_frame();
+        rb.push(m.save_state());
+        hashes.push_back(ram_hash(m) + frame_hash(m));
+    }
+    std::printf("  30 s kept in %zu KB\n", rb.bytes() / 1024);
+    check(rb.depth() == size_t(60 * 30), "30 seconds are kept");
+    check(rb.bytes() < 8u * 1024 * 1024, "30 seconds fit in a few megabytes");
+    bool same = true;
+    for (int back = 1; back <= 600; ++back) {
+        const auto* st = rb.step_back();
+        same = same && st && m.load_state(*st) && ram_hash(m) + frame_hash(m) == hashes[hashes.size() - 1 - size_t(back)];
+    }
+    check(same, "10 seconds back, every frame is the one played");
+}
+
 int main(int argc, char** argv) {
     test_shift_register();
     test_interrupts();
@@ -938,6 +1005,7 @@ int main(int argc, char** argv) {
     test_layout();
     test_motion_synthetic();
     test_scoreboard();
+    test_rewind_synthetic();
     if (argc > 1) {
         test_rom(argv[1]);
         test_launcher_rom(argv[1]);
@@ -946,6 +1014,7 @@ int main(int argc, char** argv) {
         test_motion_rack_wraps(argv[1]);
         test_game_over_rom(argv[1]);
         test_stereo_rom(argv[1]);
+        test_rewind_rom(argv[1]);
     }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);

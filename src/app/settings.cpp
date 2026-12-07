@@ -95,6 +95,14 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("pad_light")) pad_light = to_bool(*v);
     if (auto v = get("lives")) lives = std::clamp(std::atoi(v->c_str()), 3, 6);
     if (auto v = get("bonus_at_1000")) bonus_at_1000 = to_bool(*v);
+    if (auto v = get("rewind_seconds")) {
+        const int n = std::atoi(v->c_str());
+        rewind_seconds = n == 0 || n == 10 || n == 20 || n == 30 || n == 60 ? n : 30;
+    }
+    if (auto v = get("fast_forward")) {
+        const int n = std::atoi(v->c_str());
+        fast_forward = n == 2 || n == 3 || n == 4 || n == 8 ? n : 3;
+    }
     if (auto v = get("theme")) theme = theme_index(*v);
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
     if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
@@ -166,6 +174,8 @@ bool Settings::save(const std::string& path) const {
     f << "pad_light=" << pad_light << "\n";
     f << "lives=" << lives << "\n";
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
+    f << "rewind_seconds=" << rewind_seconds << "\n";
+    f << "fast_forward=" << fast_forward << "\n";
     f << "theme=" << ae::theme(theme).id << "\n";
     f << "menu_left=" << menu_left << "\n";
     f << "menu_autohide=" << menu_autohide << "\n";
