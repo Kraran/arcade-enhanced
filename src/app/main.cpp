@@ -382,6 +382,7 @@ struct Confirm {
 struct Layout {
     float w = 0, h = 0;
     SDL_FRect game{}, panel{};
+    SDL_FRect screen{}; // without artwork: the monitor's glass around the game, a bit wider
     SDL_FRect region{}; // where the game (or its artwork) goes
     bool side = true; // panel beside the game, else drawn over it
 };
@@ -3074,6 +3075,9 @@ struct App {
 
     // ------------------------------------------------------------ layout
 
+    // Glass of the simulated monitor around the picture, in picture widths / heights.
+    static constexpr float kGlassSide = 0.075f, kGlassTop = 0.03f;
+
     void compute_layout() {
         int ow = 0, oh = 0;
         SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
@@ -3109,11 +3113,17 @@ struct App {
         }
         l.region = region;
         const float pw = float(pic_w()), ph = float(pic_h());
-        float fit = std::min(region.w / pw, region.h / ph);
+        // Without artwork the game sits on a monitor's glass, a bit wider
+        // and taller than the picture, with round corners.
+        const bool glass = !(game_started && artwork_active());
+        const float mx = glass ? kGlassSide * pw : 0.0f, my = glass ? kGlassTop * ph : 0.0f;
+        float fit = std::min(region.w / (pw + 2 * mx), region.h / (ph + 2 * my));
         float scale = fit;
         if (settings.integer_scale && fit >= 1.0f) scale = std::floor(fit);
         float gw = std::floor(pw * scale), gh = std::floor(ph * scale);
         l.game = {std::floor(region.x + (region.w - gw) / 2), std::floor(region.y + (region.h - gh) / 2), gw, gh};
+        const float sx = std::floor(mx * scale), sy = std::floor(my * scale);
+        l.screen = {l.game.x - sx, l.game.y - sy, gw + 2 * sx, gh + 2 * sy};
         layout = l;
     }
 
@@ -3177,21 +3187,16 @@ struct App {
         }
         const ae::Theme& th = ui.th();
         const SDL_FRect& g = layout.game;
+        const SDL_FRect& s = layout.screen;
         const float cut = bezel_corner();
-        if (cut <= 0.0f && th.shape.box_frame != ae::Frame::Brackets) {
-            float b = ui.px(3);
-            ui.fill({g.x - ui.px(10), g.y - ui.px(10), g.w + ui.px(20), g.h + ui.px(20)}, th.field_dim);
-            ui.outline({g.x - b, g.y - b, g.w + 2 * b, g.h + 2 * b}, th.panel_border,
-                       std::max(1.0f, ui.px(th.shape.border)));
-        } else {
-            // The frame takes the theme's corners, with room for the picture
-            // inside them.
-            const float m = std::max(ui.px(10), cut * 0.32f + ui.px(3));
-            const SDL_FRect f{g.x - m, g.y - m, g.w + 2 * m, g.h + 2 * m};
-            if (cut > 0.0f) ui.shape_fill(f, th.field_dim, th.field_dim, 0.0f, cut);
-            else ui.fill(f, th.field_dim);
-            draw_bezel_frame(f, cut);
-        }
+        // The theme's frame, around the monitor.
+        const float m = cut > 0.0f ? std::max(ui.px(10), cut * 0.32f + ui.px(3)) : ui.px(10);
+        const SDL_FRect f{s.x - m, s.y - m, s.w + 2 * m, s.h + 2 * m};
+        if (cut > 0.0f) ui.shape_fill(f, th.field_dim, th.field_dim, 0.0f, cut);
+        else ui.fill(f, th.field_dim);
+        if (cut > 0.0f || th.shape.box_frame == ae::Frame::Brackets) draw_bezel_frame(f, cut);
+        else ui.outline(f, th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
+        draw_glass(s);
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
             draw_game_texture();
@@ -3216,6 +3221,26 @@ struct App {
             ui.paragraph(ae::Font::Small, g.x + g.w * 0.1f, cy + s * 1.6f, g.w * 0.8f, msg, th.muted);
         }
         if (settings.show_stats) draw_stats();
+    }
+
+    // The monitor without artwork: a dark rim, then the black glass with
+    // round corners, darker toward its edge as a tube is.
+    void draw_glass(const SDL_FRect& s) {
+        const float radius = s.w * 0.07f;
+        const float rim = std::max(2.0f, ui.px(7));
+        ui.round_fill({s.x - rim, s.y - rim, s.w + 2 * rim, s.h + 2 * rim}, radius + rim, ae::Color{10, 10, 12, 255});
+        ui.round_fill({s.x - rim * 0.45f, s.y - rim * 0.45f, s.w + rim * 0.9f, s.h + rim * 0.9f}, radius + rim * 0.45f,
+                      ae::Color{46, 48, 56, 255});
+        ui.round_fill(s, radius, ae::Color{14, 15, 18, 255});
+        // The glass gets darker from its middle to its edge.
+        constexpr int kSteps = 6;
+        const float edge = std::min(s.w - layout.game.w, s.h - layout.game.h) * 0.5f;
+        for (int i = 1; i <= kSteps; ++i) {
+            const float in = edge * float(i) / float(kSteps);
+            const uint8_t v = uint8_t(14 - 14 * i / kSteps);
+            ui.round_fill({s.x + in, s.y + in, s.w - 2 * in, s.h - 2 * in}, std::max(0.0f, radius - in * 0.6f),
+                          ae::Color{v, v, uint8_t(v + (i < kSteps ? 2 : 0)), 255});
+        }
     }
 
     // The game inside the artwork view: the screen rectangle comes from the
