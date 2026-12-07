@@ -46,10 +46,14 @@ public:
     // frame, so this is well within what it sees.
     static constexpr int kHold = 4;
     static constexpr int kTimeout = 15 * 60; // frames: about 15 seconds
+    static constexpr int kCoinWait = 12;     // frames: a coin not counted by then is inserted again
 
 private:
     int players_ = 0;
     int tick_ = 0;
+    int coin_tick_ = 0, coin_wait_ = 0, credits_before_ = 0;
+    int credits_at_start_ = -1; // credits when the start button was first pressed
+    bool accepted_ = false;     // the game took them: wait for it to begin
 };
 
 } // namespace ae

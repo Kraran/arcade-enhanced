@@ -1106,7 +1106,7 @@ void test_pacman_synthetic() {
     {
         const char* text = "CREDIT  5";
         for (int k = 0; text[k]; ++k) {
-            const uint8_t c = text[k] == ' ' ? 0x40 : uint8_t(text[k]);
+            const uint8_t c = text[k] == ' ' ? 0x40 : text[k] <= '9' ? uint8_t(text[k] - '0') : uint8_t(text[k]);
             p.poke(uint16_t(0x4020 + 2 + 20 - k), c);  // bottom row, read right to left in memory
             p.poke(uint16_t(0x4420 + 2 + 20 - k), 2);
         }
@@ -1198,6 +1198,85 @@ void test_pacman_synthetic() {
     std::filesystem::remove_all(dir);
 }
 
+// Pac-Man with the player's ROM: power on, the launcher (1 and 2 players,
+// no credit left over), scores, lives, sound, and the end of a game.
+void test_pacman_rom(const std::string& path) {
+    std::printf("pacman (ROM)\n");
+    for (int players = 1; players <= 2; ++players) {
+        ae::PacMan p;
+        const ae::RomLoadResult r = p.load_roms(path);
+        check(r.ok, "Pac-Man ROM loads");
+        if (!r.ok) return;
+        ae::Launcher l;
+        ae::GameOverWatch g;
+        g.reset(p);
+        int booted = -1, started = -1, over = -1, first_death = -1;
+        bool false_over = false, leftover = false, sound = false;
+        int dir = 0;
+        uint32_t seed = 1;
+        for (int f = 0; f < 60 * 300 && over < 0; ++f) {
+            if (booted < 0 && !p.booting()) booted = f;
+            if (f == 480) l.request(players);
+            if (l.drive(p, p.inputs) == ae::Launcher::Result::Started) started = f;
+            if (f % 40 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 4;
+            }
+            p.inputs.p1_up = dir == 0;
+            p.inputs.p1_down = dir == 1;
+            p.inputs.p1_left = dir == 2;
+            p.inputs.p1_right = dir == 3;
+            const int lives_before = p.lives();
+            p.run_frame();
+            if (started >= 0 && first_death < 0 && p.current_player() == 0 && p.lives() == lives_before - 1) first_death = f;
+            if (started >= 0 && p.credits() != 0) leftover = true;
+            if (f == 420 && players == 1) {
+                // Attract mode: "CREDIT  0" is in the bottom row, not on screen.
+                std::vector<uint32_t> px(size_t(ae::PacMan::kScreenWidth) * ae::PacMan::kScreenHeight);
+                auto bottom_lit = [&] {
+                    p.render_rgb(px.data());
+                    int lit = 0;
+                    for (size_t i = size_t(280) * ae::PacMan::kScreenWidth; i < px.size(); ++i) lit += px[i] != 0;
+                    return lit;
+                };
+                p.hide_credit_text = false;
+                const int shown = bottom_lit();
+                p.hide_credit_text = true;
+                check(shown > 0 && bottom_lit() == 0, "CREDIT 0 is in the attract mode and hidden");
+            }
+            if (f == 400 && players == 2) p.set_high_score(12340); // as the application restores it
+            if (started >= 0) for (float s : p.frame_sound()) sound = sound || s != 0.0f;
+            if (g.update(p)) {
+                if (started < 0) false_over = true;
+                else over = f;
+            }
+        }
+        char what[96];
+        std::snprintf(what, sizeof what, "%d player(s): power on tests over within 6 s", players);
+        check(booted > 0 && booted < 360, what);
+        check(!false_over, "no game over seen in the RAM tests");
+        std::snprintf(what, sizeof what, "%d player(s): game started within 4 s of the request", players);
+        check(started > 480 && started < 480 + 240, what);
+        check(!leftover, "no credit left once the game runs");
+        check(p.players() == players || over >= 0, "players counted");
+        check(sound, "the game makes sounds");
+        check(first_death > 0, "player 1 loses a life");
+        check(over > 0, "the game ends");
+        check(p.high_score() >= std::max(p.score(0), p.score(1)) && p.high_score() > 0, "high score follows the scores");
+        if (players == 2) {
+            // A restored high score is printed under HIGH SCORE (units at 0x3ED, tiles 0-9).
+            int shown = 0;
+            for (int k = 5; k >= 0; --k) {
+                const uint8_t c = p.peek(uint16_t(0x43ED + k));
+                shown = shown * 10 + (c <= 9 ? c : 0);
+            }
+            check(p.high_score() == 12340 && shown == 12340, "the restored high score is on screen");
+        }
+        std::printf("  started %d, first death %d, over %d, scores %d / %d\n", started, first_death, over, p.score(0),
+                    p.score(1));
+    }
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_synthetic();
@@ -1214,7 +1293,9 @@ int main(int argc, char** argv) {
     test_scoreboard();
     test_rewind_synthetic();
     test_languages();
-    if (argc > 1) {
+    if (argc > 1 && std::string(argv[1]).rfind("--pacman=", 0) == 0) {
+        test_pacman_rom(std::string(argv[1]).substr(9));
+    } else if (argc > 1) {
         test_rom(argv[1]);
         test_launcher_rom(argv[1]);
         test_motion_rom(argv[1]);

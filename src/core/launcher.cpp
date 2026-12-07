@@ -8,6 +8,10 @@ namespace ae {
 void Launcher::request(int players) {
     players_ = players == 2 ? 2 : 1;
     tick_ = 0;
+    coin_tick_ = 0;
+    coin_wait_ = 0;
+    accepted_ = false;
+    credits_at_start_ = -1;
 }
 
 void Launcher::hide_credit_counter(uint8_t* picture) {
@@ -72,9 +76,27 @@ Launcher::Result Launcher::drive(const Board& m, Inputs& in) {
         return Result::Failed;
     }
     const bool pressed = (tick_ % (2 * kHold)) < kHold;
-    if (credits(m) < players_) in.coin = pressed;
-    else if (players_ == 2) in.start2 = pressed;
-    else in.start1 = pressed;
+    const int credits_now = credits(m);
+    // The game took its credits for the start: it may show its own intro
+    // before playing (Pac-Man, about 2 s). Nothing more to press.
+    if (credits_at_start_ >= 0 && credits_now < credits_at_start_) accepted_ = true;
+    if (accepted_) return Result::Busy;
+    if (credits_now < players_) {
+        // One coin, then wait for the game to count it before the next:
+        // some games (Pac-Man) take a few frames, and would get one too many.
+        if (coin_tick_ < 2 * kHold) {
+            if (coin_tick_ == 0) credits_before_ = credits_now;
+            in.coin = coin_tick_ < kHold;
+            ++coin_tick_;
+        } else if (credits_now != credits_before_ || ++coin_wait_ > kCoinWait) {
+            coin_tick_ = 0;
+            coin_wait_ = 0;
+        }
+    } else {
+        if (credits_at_start_ < 0) credits_at_start_ = credits_now;
+        if (players_ == 2) in.start2 = pressed;
+        else in.start1 = pressed;
+    }
     return Result::Busy;
 }
 

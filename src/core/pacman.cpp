@@ -157,6 +157,7 @@ void PacMan::reset() {
     voice_acc_.fill(0);
     irq_vector_ = 0;
     irq_line_ = false;
+    booted_ = false;
     joy_ = joy_held_ = 0;
     sound_cycles_ = 0;
     cycle_debt_ = 0;
@@ -198,6 +199,7 @@ void PacMan::write(uint16_t addr, uint8_t v) {
     if (io < 0x40) {
         const int bit = io & 7;
         latch_[size_t(bit)] = v & 1;
+        if (bit == 1 && (v & 1)) booted_ = true;
         if (bit == 0 && !(v & 1)) irq_line_ = false; // interrupts off clears a pending one
     } else if (io < 0x60) {
         sound_write(io - 0x40, v);
@@ -282,6 +284,21 @@ void PacMan::run_frame() {
     }
     cycle_debt_ = t - kCyclesPerFrame;
     ++frames_;
+    if (show_high_score && booted_) print_high_score();
+}
+
+void PacMan::print_high_score() {
+    // Second row from the top, stored at 0x3E0-0x3FF right to left: the
+    // six digits end under "SCORE", units at 0x3ED.
+    constexpr size_t kUnits = 0x3ED;
+    for (int k = 0; k < 6; ++k)
+        if (ram_[kUnits + size_t(k)] != 0x40) return; // the game prints it itself
+    int v = high_score();
+    if (v <= 0) return;
+    for (int k = 0; k < 6; ++k) {
+        ram_[kUnits + size_t(k)] = v > 0 || k < 2 ? uint8_t(v % 10) : uint8_t(0x40);
+        v /= 10;
+    }
 }
 
 void PacMan::render_rgb(uint32_t* out) const {
@@ -292,7 +309,8 @@ void PacMan::render_rgb(uint32_t* out) const {
 
     // "CREDIT" and its number, on one of the two bottom rows (upright),
     // whose cells are stored at offsets 0x02-0x1D and 0x22-0x3D, right to
-    // left. Text is in ASCII, 0x40 being the blank tile.
+    // left. Letters are in ASCII, the credit digits too (the scores use
+    // tiles 0 to 9), and 0x40 is blank.
     std::array<bool, 0x40> hidden{};
     if (hide_credit_text)
         for (int base : {0x00, 0x20}) {
@@ -305,7 +323,7 @@ void PacMan::render_rgb(uint32_t* out) const {
                 for (; k < 6; ++k) hidden[size_t(base + 2 + start - k)] = true;
                 for (int n = 0; n < 4 && start - k >= 0; ++n, ++k) {
                     const uint8_t c = ram_[size_t(base + 2 + start - k)];
-                    if (c != 0x40 && (c < '0' || c > '9')) break;
+                    if (c != 0x40 && c > 9 && (c < '0' || c > '9')) break; // digits: tiles 0-9 or ASCII
                     hidden[size_t(base + 2 + start - k)] = true;
                 }
                 break;
@@ -375,24 +393,27 @@ void PacMan::mix_sound(float* out, int frames, int rate) {
     }
 }
 
-bool PacMan::game_running() const { return peek(kState) == 3; }
+bool PacMan::game_running() const { return booted_ && peek(kState) == 3; }
 
 int PacMan::credits() const {
+    if (!booted_) return 0;
     const uint8_t v = peek(kCredits);
     return v == 0xFF ? 99 : bcd(v);
 }
 
-int PacMan::players() const { return peek(kTwoPlayers) ? 2 : 1; }
+int PacMan::players() const { return booted_ && peek(kTwoPlayers) ? 2 : 1; }
 int PacMan::current_player() const { return peek(kPlayerUp) & 1; }
 
 int PacMan::score(int player) const {
+    if (!booted_) return 0;
     const uint16_t a = player ? kScore2 : kScore1;
     return bcd(peek(uint16_t(a + 2))) * 10000 + bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(a));
 }
 
-int PacMan::lives() const { return peek(kLives); }
+int PacMan::lives() const { return booted_ ? peek(kLives) : 0; }
 
 int PacMan::high_score() const {
+    if (!booted_) return 0;
     return bcd(peek(uint16_t(kHiScore + 2))) * 10000 + bcd(peek(uint16_t(kHiScore + 1))) * 100 + bcd(peek(kHiScore));
 }
 
@@ -419,7 +440,7 @@ std::vector<uint8_t> PacMan::save_state() const {
     out.insert(out.end(), sound_regs_.begin(), sound_regs_.end());
     for (uint32_t a : voice_acc_) put32(a);
     out.push_back(irq_vector_);
-    out.push_back(irq_line_ ? 1 : 0);
+    out.push_back(uint8_t((irq_line_ ? 1 : 0) | (booted_ ? 2 : 0)));
     out.push_back(joy_);
     out.push_back(joy_held_);
     put32(uint32_t(sound_cycles_));
@@ -452,7 +473,8 @@ bool PacMan::load_state(const std::vector<uint8_t>& data) {
     std::memcpy(sound_regs_.data(), p, sound_regs_.size()); p += sound_regs_.size();
     for (uint32_t& a : voice_acc_) a = get32();
     irq_vector_ = *p++;
-    irq_line_ = *p++ != 0;
+    irq_line_ = (*p & 1) != 0;
+    booted_ = (*p++ & 2) != 0;
     joy_ = *p++;
     joy_held_ = *p++;
     sound_cycles_ = int(get32());
