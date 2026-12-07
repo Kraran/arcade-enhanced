@@ -37,6 +37,8 @@ Au premier lancement, le programme crée deux dossiers à côté de l'exécutabl
 
 Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le dossier `roms` ou relancer la recherche. Une ROM ouverte ailleurs (menu, glisser-déposer, ligne de commande) est copiée dans `roms` pour les prochains lancements.
 
+F12 enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.
+
 La ROM est vérifiée par SHA-1. Une version inconnue se charge quand même si les noms de fichiers sont reconnus, avec l'avertissement « ROM non verifiee ».
 
 ## Écran et menu
@@ -120,6 +122,7 @@ Raccourcis en jeu :
 | Synchro écran / exacte | F4 |
 | Frame delay 0 à 8 ms | F5 |
 | Plein écran | F11 ou Alt+Entrée |
+| Capture d'écran | F12 |
 
 ## Options de lancement
 
