@@ -355,6 +355,7 @@ struct MenuPage {
 };
 
 // Home is the main menu (no game in progress), Pause the menu opened during a game.
+// About is no longer a page (the About window), kept so the numbers stay put.
 enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Language, Advanced,
                   Rom, About, Scores, Initials, Count };
 
@@ -380,6 +381,12 @@ struct Hit {
 };
 constexpr int kHitConfirmYes = -10, kHitConfirmNo = -11, kHitOpenMenu = -12;
 constexpr int kHitInitialsSave = -20, kHitInitialsSkip = -21, kHitInitialsLetter = -30; // -30, -31, -32: the letters
+// The About window (as in Swarm Attack) and the panel logo that opens it.
+constexpr int kHitAboutPhoto = -40, kHitAboutProfile = -41, kHitAboutProject = -42, kHitAboutClose = -43;
+constexpr int kHitAboutLink = -44, kHitAboutWindow = -45, kHitAboutVeil = -46, kHitLogo = -47;
+constexpr const char* kAuthorName = "Franck Fornasari (Kraran)";
+constexpr const char* kAuthorUrl = "https://github.com/Kraran";
+constexpr const char* kProjectUrl = "https://github.com/Kraran/arcade-enhanced";
 
 // Game state read from the work RAM, shown in the side panel.
 int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
@@ -455,6 +462,10 @@ struct App {
     std::array<MenuPage, size_t(Page::Count)> pages;
     std::vector<Page> stack;
     std::optional<Confirm> confirm;
+    // The About window, over the menu: the focused choice (0 the photo,
+    // 1 GitHub profile, 2 GitHub project, 3 Close) and the last button.
+    std::optional<int> about;
+    int about_button = 3;
     std::optional<int> capture_key_for;    // action waiting for a key
     std::optional<int> capture_button_for; // action waiting for a pad button
     std::optional<int> capture_joy_for;    // joystick role waiting for a button
@@ -1067,7 +1078,7 @@ struct App {
             }
         } else if (!active) {
             pad_dir_latched = true;
-        } else if (dir && !pad_dir_latched && !confirm && now >= pad_dir_repeat_at) {
+        } else if (dir && !pad_dir_latched && !confirm && !about && now >= pad_dir_repeat_at) {
             direction_step(dir);
             pad_dir_repeat_at = now + 80'000'000ull;
         }
@@ -1546,6 +1557,7 @@ struct App {
     void open_menu(Page p = Page::Home) {
         in_menu = true;
         confirm.reset();
+        about.reset();
         stack = {root_page()};
         if (p != Page::Home && p != stack.front()) stack.push_back(p);
         auto& page = pages[size_t(stack.back())];
@@ -1558,6 +1570,7 @@ struct App {
         in_menu = false;
         stack.clear();
         confirm.reset();
+        about.reset();
         capture_key_for.reset();
         capture_button_for.reset();
         capture_joy_for.reset();
@@ -1580,6 +1593,10 @@ struct App {
         beep(UiSound::Select);
     }
     void back() {
+        if (about) {
+            close_about();
+            return;
+        }
         if (confirm) {
             confirm.reset();
             beep(UiSound::Back);
@@ -1605,6 +1622,49 @@ struct App {
         beep(UiSound::Toggle);
     }
 
+    // The About window opens over the menu (opened first when needed), on Close.
+    void open_about() {
+        if (initials_active()) return;
+        if (!in_menu) open_menu();
+        confirm.reset();
+        capture_key_for.reset();
+        capture_button_for.reset();
+        capture_joy_for.reset();
+        about = about_button = 3;
+        beep(UiSound::Select);
+    }
+    void close_about() {
+        about.reset();
+        beep(UiSound::Back);
+    }
+    // Up: the photo. Down: back to the buttons. Left / right: along the buttons.
+    void about_move(int vertical, int horizontal) {
+        int c = *about;
+        if (vertical < 0) c = 0;
+        else if (vertical > 0 && c == 0) c = about_button;
+        else if (horizontal != 0) c = c == 0 ? (horizontal > 0 ? 1 : 0) : 1 + ((c - 1 + horizontal) % 3 + 3) % 3;
+        if (c == *about) return;
+        about = c;
+        if (c > 0) about_button = c;
+        beep(UiSound::Move);
+    }
+    void about_activate() {
+        switch (*about) {
+        case 0: case 1: open_link(kAuthorUrl); break;
+        case 2: open_link(kProjectUrl); break;
+        default: close_about(); break;
+        }
+    }
+    // Opens a web page in the browser (only logged when driven by a test script).
+    void open_link(const char* url) {
+        beep(UiSound::Select);
+        if (SDL_getenv("AE_TEST_INPUT")) {
+            SDL_Log("OPEN_URL %s", url);
+            return;
+        }
+        if (!SDL_OpenURL(url)) notify(T("Impossible d'ouvrir le lien", "Cannot open the link"));
+    }
+
     static int first_enabled(const MenuPage& p, int from, int dir) {
         int n = int(p.items.size());
         for (int i = 0; i < n; ++i) {
@@ -1616,6 +1676,10 @@ struct App {
     MenuPage& current_page() { return pages[size_t(stack.back())]; }
 
     void menu_move(int dir) {
+        if (about) {
+            about_move(dir, 0);
+            return;
+        }
         if (confirm) {
             confirm->choice = 1 - confirm->choice;
             beep(UiSound::Move);
@@ -1648,7 +1712,7 @@ struct App {
     }
     // L1 / R1, Page Up / Down: five rows at once, stopping at the ends.
     void menu_jump(int dir) {
-        if (confirm) return;
+        if (confirm || about) return;
         auto& p = current_page();
         int c = p.cursor;
         for (int moved = 0, i = p.cursor + dir; i >= 0 && i < int(p.items.size()) && moved < 5; i += dir)
@@ -1660,6 +1724,10 @@ struct App {
         p.cursor = c;
     }
     void menu_adjust(int dir) {
+        if (about) {
+            about_move(0, dir);
+            return;
+        }
         if (confirm) {
             confirm->choice = dir < 0 ? 0 : 1;
             beep(UiSound::Move);
@@ -1679,6 +1747,10 @@ struct App {
         }
     }
     void menu_activate() {
+        if (about) {
+            about_activate();
+            return;
+        }
         if (confirm) {
             Confirm c = *confirm;
             confirm.reset();
@@ -1806,6 +1878,10 @@ struct App {
         auto back_item = [this] {
             return MenuItem{fixed(T("Retour", "Back")), nullptr, [this] { back(); }, nullptr, nullptr, nullptr};
         };
+        // Options > About opens the About window, over the menu.
+        auto about_item = [this] {
+            return MenuItem{fixed(T("À propos", "About")), nullptr, [this] { open_about(); }, nullptr, nullptr, nullptr};
+        };
         auto sub = [this](const char* fr, const char* en, Page p) {
             MenuItem m{fixed(T(fr, en)), nullptr, [this, p] { push_page(p); }, nullptr, nullptr, nullptr};
             m.submenu = true;
@@ -1894,7 +1970,7 @@ struct App {
             sub("Commandes", "Controls", Page::Controls),
             sub("Interface", "Interface", Page::Interface),
             sub("Avancé", "Advanced", Page::Advanced),
-            sub("À propos", "About", Page::About),
+            about_item(),
             back_item(),
         };
 
@@ -2416,23 +2492,6 @@ struct App {
                                  "Put invaders.zip in the roms folder next to the program and the game starts by "
                                  "itself. You can also drop the file on the window."));
         };
-
-        auto& ab = pages[size_t(Page::About)];
-        ab.title = T("À propos", "About");
-        ab.items = {back_item()};
-        ab.note = [] { return std::string("Arcade Enhanced " AE_VERSION); };
-        ab.body = [this] {
-            return std::string(T(
-                       "Version PC native d'un jeu d'arcade 8080 de 1978 : émulateur, sons synthétisés, synchro écran "
-                       "et menus écrits pour le projet.\n\nLa ROM, le nom et les graphismes du jeu d'origine "
-                       "appartiennent à leurs ayants droit et ne sont pas fournis.",
-                       "Native PC version of a 1978 8080 arcade game: emulator, synthesized sound, display sync and "
-                       "menus written for the project.\n\nThe ROM, name and artwork of the original game belong to "
-                       "their owners and are not included.")) +
-                   "\n\n" + T("Polices : ", "Fonts: ") +
-                   "Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2, Oswald "
-                   "(SIL Open Font License 1.1).\n\nKraran, 2026.";
-        };
     }
 
     void open_file_dialog() {
@@ -2474,12 +2533,12 @@ struct App {
         else if (b == cancel_button()) back();
         else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) menu_jump(-1);
         else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) menu_jump(1);
-        else if (b == SDL_GAMEPAD_BUTTON_START && !confirm) close_menu();
+        else if (b == SDL_GAMEPAD_BUTTON_START && !confirm && !about) close_menu();
     }
     void menu_joy_button(int b) {
         if (joy_is(b, ae::JoyRole::Fire)) menu_activate();
         else if (joy_is(b, ae::JoyRole::Back)) back();
-        else if (joy_is(b, ae::JoyRole::Menu) && !confirm) close_menu();
+        else if (joy_is(b, ae::JoyRole::Menu) && !confirm && !about) close_menu();
     }
 
     // ------------------------------------------------------------ layout
@@ -2818,7 +2877,12 @@ struct App {
         }
         const ae::Glyph select = C(SDL_SCANCODE_RETURN, confirm_button(), ae::JoyRole::Fire);
         const ae::Glyph cancel = C(SDL_SCANCODE_ESCAPE, cancel_button(), ae::JoyRole::Back);
-        if (confirm) {
+        if (about) {
+            if (p || j) h.push_back({{dpad_v, dpad_h}, T("Choisir", "Move")});
+            else h.push_back({{K(SDL_SCANCODE_UP), K(SDL_SCANCODE_DOWN)}, T("Choisir", "Move")});
+            h.push_back({{select}, T("Valider", "Select")});
+            h.push_back({{cancel}, T("Fermer", "Close")});
+        } else if (confirm) {
             h.push_back({{select}, T("Valider", "Select")});
             h.push_back({{cancel}, T("Annuler", "Cancel")});
         } else if (in_menu && (capture_key_for || capture_button_for || capture_joy_for)) {
@@ -3142,7 +3206,7 @@ struct App {
             }
             SDL_FRect r{x, y, w, bh};
             ae::Ui::ButtonState st;
-            st.focused = i == p.cursor && !confirm;
+            st.focused = i == p.cursor && !confirm && !about;
             st.hovered = i == hover_item;
             st.enabled = it.is_enabled();
             st.adjustable = bool(it.adjust);
@@ -3186,7 +3250,7 @@ struct App {
             const SDL_FRect r = i < count ? SDL_FRect{x + float(i % cols) * (cw + gap), y + float(row) * (bh + gap), cw, bh}
                                           : SDL_FRect{x, y + float(row) * (bh + gap), w, bh};
             ae::Ui::ButtonState st;
-            st.focused = i == p.cursor && !confirm;
+            st.focused = i == p.cursor && !confirm && !about;
             st.hovered = i == hover_item;
             st.enabled = it.is_enabled();
             st.flag = it.flag;
@@ -3215,6 +3279,163 @@ struct App {
             st.hovered = hover_item == (i == 0 ? kHitConfirmYes : kHitConfirmNo);
             ui.button(r, i == 0 ? T("Oui", "Yes") : T("Non", "No"), "", ae::Glyph{}, st, t);
             hits.push_back({r, i == 0 ? kHitConfirmYes : kHitConfirmNo});
+        }
+    }
+
+    // The About window, modelled on Swarm Attack's: the author's photo (a
+    // link to his GitHub profile), the logo, a few facts, the project link,
+    // then GitHub profile / GitHub project / Close. Drawn in the theme's
+    // colours, fonts, corners, frame and focus mark, over a veil.
+    void draw_about() {
+        const ae::Theme& th = ui.th();
+        const double t = seconds();
+        const ae::Color solid = th.panel.with_alpha(255);
+        const float lw = layout.w, lh = layout.h;
+        hits.push_back({{0, 0, lw, lh}, kHitAboutVeil});
+        ui.fill({0, 0, lw, lh}, th.backdrop_edge.with_alpha(200));
+
+        const float pad = ui.px(40), gap = ui.px(36);
+        const float ww = std::min(ui.px(1240), lw - ui.px(40));
+        const float photo_w = std::round(std::min(ui.px(250), ww * 0.27f)), photo_h = std::round(photo_w * 1.425f);
+        const float info_w = ww - 2 * pad - photo_w - gap;
+        const float small = ui.line_height(ae::Font::Small);
+        auto measure_par = [&](const std::string& s, float width) {
+            return ui.paragraph(ae::Font::Small, -10000, -10000, width, s, th.text);
+        };
+        const std::string desc = T("Version PC native d'un jeu d'arcade 8080 de 1978 : émulateur, sons synthétisés, "
+                                   "synchro écran et menus écrits pour le projet.",
+                                   "Native PC version of a 1978 8080 arcade game: emulator, synthesized sound, "
+                                   "display sync and menus written for the project.");
+        const std::string note = T("Créé pour retrouver le plaisir de l’arcade.",
+                                   "Created to bring back the joy of arcade games.");
+        const std::string legal =
+            std::string(T("La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit et "
+                          "ne sont pas fournis.",
+                          "The ROM, name and artwork of the original game belong to their owners and are not "
+                          "included.")) +
+            " " + T("Polices : ", "Fonts: ") +
+            "Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2, Oswald "
+            "(SIL Open Font License 1.1).";
+        const int sdl = SDL_GetVersion();
+        const std::string engine = "C++20 · SDL " + std::to_string(SDL_VERSIONNUM_MAJOR(sdl)) + "." +
+                                   std::to_string(SDL_VERSIONNUM_MINOR(sdl)) + "." +
+                                   std::to_string(SDL_VERSIONNUM_MICRO(sdl));
+        const std::string link = "github.com/Kraran/arcade-enhanced";
+        struct Row { std::string label, value; };
+        const Row rows[] = {{T("Version", "Version"), AE_VERSION},
+                            {T("Création", "Created by"), kAuthorName},
+                            {T("Moteur", "Engine"), engine},
+                            {T("Projet", "Project"), link}};
+
+        // Heights first, to centre the window.
+        const float logo_h = ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(6);
+        const float desc_h = measure_par(desc, info_w);
+        const float row_h = small + ui.px(6);
+        const float note_in = ui.px(14);
+        const float note_h = measure_par(note, info_w - 2 * note_in - ui.px(6)) + 2 * note_in;
+        const float info_h = logo_h + ui.px(14) + desc_h + ui.px(14) + 4 * row_h + ui.px(14) + note_h;
+        const float caption_h = small + ui.px(10);
+        const float body_h = std::max(photo_h + caption_h, info_h);
+        const float legal_h = measure_par(legal, ww - 2 * pad);
+        const float title_h = ui.line_height(ae::Font::Title);
+        const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
+        const float wh = pad + title_h + ui.px(24) + body_h + ui.px(22) + legal_h + ui.px(22) + bh + pad;
+        const SDL_FRect win{std::round((lw - ww) / 2), std::round(std::max(ui.px(20), (lh - wh) / 2)), ww, wh};
+        hits.push_back({win, kHitAboutWindow});
+
+        // The window: drop shadow, an opaque base, then the theme's panel.
+        if (th.shape.shadow_offset > 0.0f) {
+            const float o = ui.px(th.shape.shadow_offset) * 2;
+            ui.box({win.x + o, win.y + o, win.w, win.h}, ae::Color{0, 0, 0, 150}, ae::Color{0, 0, 0, 0}, 0);
+        }
+        ui.box(win, solid, ae::Color{0, 0, 0, 0}, 0);
+        ui.panel_box(win);
+        const float x = win.x + pad;
+        float y = win.y + pad;
+
+        // Title, underlined in the accent colour.
+        ui.text_shadowed(ae::Font::Title, x, y, ui.label(T("À propos", "About")), th.title, th.title_shadow,
+                         ui.px(th.shape.shadow_offset));
+        ui.fill({x, y + title_h + ui.px(4), ui.px(96), std::max(2.0f, ui.px(4))}, th.accent);
+        y += title_h + ui.px(24);
+
+        // The photo, fading into the window on its right, in the theme's corners.
+        const SDL_FRect ph{x, y, photo_w, photo_h};
+        const bool photo_focus = *about == 0, photo_hover = hover_item == kHitAboutPhoto;
+        if (!ui.picture("about_author", ph)) ui.fill(ph, th.field_dim);
+        ui.hgradient({ph.x + ph.w * 0.6f, ph.y, ph.w * 0.4f + 1, ph.h}, solid.with_alpha(0), solid);
+        const float cut = std::min(ui.px(th.shape.panel_corner) * 0.7f, photo_w * 0.2f);
+        ui.mask_corners(ph, cut, solid);
+        const ae::Frame frame = th.shape.panel_frame == ae::Frame::Brackets ? ae::Frame::Brackets : ae::Frame::Line;
+        if (photo_focus) {
+            if (th.decor.focus == ae::FocusMark::Glow && th.shape.glow > 0.0f) {
+                const float glow = ui.px(th.shape.glow) * (0.8f + 0.2f * float(std::sin(t * 4.0)));
+                ui.shape_outline({ph.x - glow, ph.y - glow, ph.w + 2 * glow, ph.h + 2 * glow}, th.focus_glow, glow,
+                                 0.0f, cut > 0.0f ? cut + glow * 0.41f : 0.0f);
+            }
+            ui.frame_shape(ph, cut, th.focus_border, std::max(2.0f, ui.px(3)), frame, ui.px(22));
+        } else {
+            ui.frame_shape(ph, cut, photo_hover ? th.hover_border : th.panel_border,
+                           std::max(1.0f, ui.px(th.shape.border)), frame, ui.px(22));
+        }
+        // Under the photo, where it leads (Swarm shows it as a tooltip).
+        const bool lit = photo_focus || photo_hover;
+        std::string caption = "github.com/Kraran";
+        if (th.decor.focus == ae::FocusMark::Cursor && photo_focus) caption = "> " + caption;
+        ui.text(ae::Font::Small, ph.x + ph.w / 2, ph.y + ph.h + ui.px(8), caption, lit ? th.accent : th.muted,
+                ae::Align::Center);
+        hits.push_back({{ph.x, ph.y, ph.w, ph.h + caption_h}, kHitAboutPhoto});
+
+        // Beside it: logo, description, facts, note.
+        const float ix = x + photo_w + gap;
+        float iy = y;
+        ui.logo(ix, iy, info_w, t);
+        iy += logo_h + ui.px(14);
+        iy += ui.paragraph(ae::Font::Small, ix, iy, info_w, desc, th.text) + ui.px(14);
+        float label_w = 0;
+        for (const Row& r : rows) label_w = std::max(label_w, ui.measure(ae::Font::Small, ui.label(r.label)).x);
+        label_w += ui.px(24);
+        for (const Row& r : rows) {
+            ui.text(ae::Font::Small, ix, iy, ui.label(r.label), th.muted);
+            if (&r == &rows[3]) {
+                const bool hl = hover_item == kHitAboutLink;
+                const float tw = ui.text(ae::Font::Small, ix + label_w, iy, r.value, hl ? th.title : th.accent);
+                ui.fill({ix + label_w, iy + small - ui.px(3), tw, std::max(1.0f, ui.px(hl ? 2.0f : 1.0f))},
+                        hl ? th.title : th.accent.alpha(0.6f));
+                hits.push_back({{ix + label_w, iy, tw, small}, kHitAboutLink});
+            } else {
+                ui.text(ae::Font::Small, ix + label_w, iy, r.value, th.text);
+            }
+            iy += row_h;
+        }
+        iy += ui.px(14);
+        const SDL_FRect nb{ix, iy, info_w, note_h};
+        ui.field_box(nb);
+        float nx = ix + note_in;
+        if (th.shape.box_stripe) {
+            const float c2 = std::min(ui.px(th.shape.panel_corner), note_h / 2);
+            ui.fill({ix, iy + c2, ui.px(4), note_h - 2 * c2}, th.accent);
+            nx += ui.px(6);
+        }
+        ui.paragraph(ae::Font::Small, nx, iy + note_in, info_w - (nx - ix) - note_in, note, th.muted);
+        y += body_h + ui.px(22);
+
+        // The legal line, a separator, the three buttons.
+        ui.paragraph(ae::Font::Small, x, y, ww - 2 * pad, legal, th.muted.alpha(0.85f));
+        y += legal_h + ui.px(11);
+        ui.fill({x, y, ww - 2 * pad, std::max(1.0f, ui.px(1.5f))}, th.panel_border);
+        y += ui.px(11);
+        const float bgap = ui.px(16), bw = (ww - 2 * pad - 2 * bgap) / 3;
+        const char* labels[3] = {T("Profil GitHub", "GitHub profile"), T("Projet GitHub", "GitHub project"),
+                                 T("Fermer", "Close")};
+        const int codes[3] = {kHitAboutProfile, kHitAboutProject, kHitAboutClose};
+        for (int i = 0; i < 3; ++i) {
+            const SDL_FRect r{x + float(i) * (bw + bgap), y, bw, bh};
+            ae::Ui::ButtonState st;
+            st.focused = *about == i + 1;
+            st.hovered = hover_item == codes[i];
+            ui.button(r, labels[i], "", ae::Glyph{}, st, t);
+            hits.push_back({r, codes[i]});
         }
     }
 
@@ -3251,6 +3472,9 @@ struct App {
         const bool full_page = in_menu && !stack.empty() && (stack.size() > 1 || stack.back() == Page::Scores);
         if (!full_page) {
             ui.logo(x, y, w, t);
+            // Clicking the logo opens About, as in Swarm Attack.
+            hits.push_back({{x, y, w * 0.8f, ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading)},
+                            kHitLogo});
             y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(24);
             y += draw_info(x, y, w) + ui.px(26);
         }
@@ -3290,6 +3514,7 @@ struct App {
         if (!(game_started && artwork_active())) ui.backdrop(layout.w, layout.h, seconds(), flash);
         draw_game_area();
         draw_panel();
+        if (about) draw_about();
         if (!cmd.shot.empty() && seconds() >= cmd.shot_after) {
             save_shot(cmd.shot);
             running = false;
@@ -3358,7 +3583,17 @@ struct App {
         float d = SDL_GetWindowPixelDensity(window);
         const Hit* h = SDL_GetMouseFocus() == window && !last_input_pad ? hit_at(mx * d, my * d) : nullptr;
         hover_item = h ? h->item : -100;
+        // A hand over what opens a web page or the About window.
+        const bool link = hover_item == kHitAboutPhoto || hover_item == kHitAboutLink ||
+                          (hover_item == kHitLogo && !about && !confirm && !initials_active());
+        if (link != hand_cursor_on) {
+            hand_cursor_on = link;
+            if (!hand_cursor) hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
+            SDL_SetCursor(link && hand_cursor ? hand_cursor : SDL_GetDefaultCursor());
+        }
     }
+    SDL_Cursor* hand_cursor = nullptr;
+    bool hand_cursor_on = false;
 
     void mouse_motion(float x, float y) {
         mouse_x = x;
@@ -3372,6 +3607,16 @@ struct App {
         const Hit* h = hit_at(x, y);
         if (!h) return;
         int item = h->item;
+        if (about) {
+            const int c = item == kHitAboutPhoto ? 0 : item == kHitAboutProfile ? 1 : item == kHitAboutProject ? 2
+                        : item == kHitAboutClose ? 3 : -1;
+            if (c >= 0 && c != *about) {
+                about = c;
+                if (c > 0) about_button = c;
+                beep(UiSound::Move);
+            }
+            return;
+        }
         if (confirm && (item == kHitConfirmYes || item == kHitConfirmNo)) {
             confirm->choice = item == kHitConfirmYes ? 0 : 1;
             beep(UiSound::Move);
@@ -3398,6 +3643,21 @@ struct App {
         if (hit.item == kHitOpenMenu) {
             open_menu();
             beep(UiSound::Select);
+            return;
+        }
+        if (about) {
+            switch (hit.item) {
+            case kHitAboutPhoto: about = 0; about_activate(); break;
+            case kHitAboutProfile: about = about_button = 1; about_activate(); break;
+            case kHitAboutProject: about = about_button = 2; about_activate(); break;
+            case kHitAboutLink: open_link(kProjectUrl); break;
+            case kHitAboutClose: case kHitAboutVeil: close_about(); break; // a click outside closes too
+            default: break;
+            }
+            return;
+        }
+        if (hit.item == kHitLogo) {
+            if (!confirm) open_about();
             return;
         }
         if (initials_active()) {
@@ -4074,9 +4334,9 @@ struct App {
             else if (c == "quit") running = false;
             else if (c == "state") {
                 const int page = stack.empty() ? -1 : int(stack.back());
-                SDL_Log("STATE t=%.1f menu=%d page=%d cursor=%d confirm=%d paused=%d running=%d initials=%s "
+                SDL_Log("STATE t=%.1f about=%d menu=%d page=%d cursor=%d confirm=%d paused=%d running=%d initials=%s "
                         "volume=%d rumble=%d joy.fire=%d capture_joy=%d pad=%d joy=%d last_joy=%d in=%d%d%d",
-                        seconds(), int(in_menu), page, page >= 0 ? pages[size_t(page)].cursor : -1, int(bool(confirm)),
+                        seconds(), about ? *about : -1, int(in_menu), page, page >= 0 ? pages[size_t(page)].cursor : -1, int(bool(confirm)),
                         int(paused), int(game_running()), initials ? initials->text().c_str() : "-", settings.volume, settings.rumble,
                         settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
                         int(joy != nullptr), int(last_input_joy), int(machine.inputs.p1_left),
