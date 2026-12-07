@@ -19,6 +19,7 @@
 #include "../core/machine.h"
 #include "../core/motion.h"
 #include "../core/persistence.h"
+#include "../core/rewind.h"
 #include "../core/scoreboard.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
@@ -232,6 +233,17 @@ struct Audio {
         synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), n);
         SDL_PutAudioStreamData(stream, buf.data(), n * int(2 * sizeof(float)));
     }
+    // A frame played but not heard (fast forward): the synthesizer follows
+    // the game, nothing is queued.
+    void skip(const ae::Machine& m, double emu_rate) {
+        const int n = std::max(1, int(kAudioRate / emu_rate));
+        buf.resize(size_t(2 * n));
+        synth.set_positions(ae::read_sound_positions(m));
+        synth.render_frame(m.sound_events(), ae::Machine::kCyclesPerFrame, buf.data(), n);
+    }
+    void cut() {
+        if (stream) SDL_ClearAudioStream(stream);
+    }
     void pause(bool p) {
         if (!stream || p == paused) return;
         paused = p;
@@ -406,6 +418,14 @@ struct App {
     bool fire_blocked = false; // fire ignored until released (the press that closed the menu)
     bool in_menu = false;
     bool paused = false;
+    // Rewind and fast forward, while hotkey (Guide) + left / right or
+    // Backspace / Tab are held during a game.
+    enum class TimeMode { Normal, Rewind, Fast };
+    TimeMode time_mode = TimeMode::Normal;
+    ae::RewindBuffer rewind;
+    bool rewind_at_start = false; // nothing older to go back to
+    bool guide_armed = false;     // Guide pressed during play: opens the menu when released...
+    bool guide_combo = false;     // ...unless it was used as a hotkey meanwhile
     // Best scores: the table, the end of a game, the initials being entered.
     ae::Scoreboard scoreboard;
     ae::GameOverWatch game_over;
@@ -665,6 +685,7 @@ struct App {
         }
         machine.load_rom(r.program);
         motion.reset();
+        rewind.clear();
         audio.synth.reset();
         rom_loaded = true;
         rebuild_pending = true; // the home menu drops "Load a ROM"
@@ -696,6 +717,7 @@ struct App {
     void start_game() {
         machine.reset();
         motion.reset();
+        rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
         game_started = true;
@@ -821,6 +843,7 @@ struct App {
 
     void on_game_over() {
         if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)machine.frame_count());
+        rewind.clear(); // the scores are taken: no going back into this game
         pending_entries.clear();
         for (int p = 0; p < game_over.players(); ++p)
             pending_entries.push_back({p, game_over.players(), game_over.score(p)});
@@ -1078,6 +1101,7 @@ struct App {
         auto data = read_file(p);
         if (!data || !machine.load_state(*data)) return false;
         motion.reset();
+        rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
         game_started = true;
@@ -1127,7 +1151,9 @@ struct App {
 
     void read_inputs() {
         const bool* k = SDL_GetKeyboardState(nullptr);
-        auto held = [&](ae::Action a) { return key_down(a, k) || button_down(a); };
+        // While the hotkey is held, the pad drives rewind and fast forward, not the cannon.
+        const bool hotkey = pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE);
+        auto held = [&](ae::Action a) { return key_down(a, k) || (!hotkey && button_down(a)); };
         ae::Inputs in;
         // The start keys pick the number of players, from the attract mode;
         // coins and the real start buttons are handled by the launcher.
@@ -1148,7 +1174,7 @@ struct App {
             if (fire) fire = false;
             else fire_blocked = false;
         }
-        if (pad) {
+        if (pad && !hotkey) {
             int16_t ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
             left = left || ax < -12000;
             right = right || ax > 12000;
@@ -1164,7 +1190,91 @@ struct App {
         machine.inputs = in;
     }
 
+    // ------------------------------------------------------------ rewind, fast forward
+
+    bool hotkey_held() const { return pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE); }
+    bool time_control_allowed() const {
+        return game_running() && !launcher.busy() && !in_menu && !paused && !initials_active() && !confirm;
+    }
+    // Called once per loop: what the held keys and buttons ask for.
+    void update_time_mode() {
+        rewind.set_capacity(size_t(settings.rewind_seconds) * 60);
+        bool back = false, fast = false;
+        const bool* k = SDL_GetKeyboardState(nullptr);
+        back = k[SDL_SCANCODE_BACKSPACE];
+        fast = k[SDL_SCANCODE_TAB];
+        if (hotkey_held()) {
+            const bool l = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+                           SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) < -16000;
+            const bool r = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
+                           SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) > 16000;
+            if (l || r) guide_combo = true;
+            back = back || l;
+            fast = fast || r;
+        }
+        TimeMode want = TimeMode::Normal;
+        if (time_control_allowed()) {
+            if (back && settings.rewind_seconds > 0) want = TimeMode::Rewind;
+            else if (fast && !back) want = TimeMode::Fast;
+        }
+        if (want == time_mode) return;
+        if (want == TimeMode::Rewind) {
+            // The sounds of the moment rewound from stop at once.
+            audio.cut();
+            audio.synth.reset();
+            rewind_at_start = false;
+            if (rewind.depth() == 0) notify(T("Rien à rembobiner", "Nothing to rewind"));
+        }
+        if (time_mode == TimeMode::Rewind) {
+            // Back to play from the frame shown: what followed is forgotten.
+            audio.cut();
+            audio.synth.reset();
+            last_port3 = machine.sound_port3();
+            game_over.reset(machine);
+            motion.reset();
+        }
+        if (!test_lines.empty())
+            SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)machine.frame_count(),
+                    rewind.depth(), rewind.bytes() / 1024);
+        time_mode = want;
+    }
+
+    // One frame back in time, shown like a played one but silent.
+    void rewind_frame() {
+        const std::vector<uint8_t>* st = rewind.step_back();
+        if (!st) {
+            rewind_at_start = true;
+            return;
+        }
+        if (!machine.load_state(*st)) {
+            rewind.clear();
+            return;
+        }
+        machine.render_mono(mono);
+        ae::Launcher::hide_credit_counter(mono.data());
+        ae::Launcher::hide_insert_coin(machine, mono.data());
+        // Going backwards, the gliding has no sense: every frame is shown as it was.
+        motion.reset();
+        motion.update(machine, mono.data());
+        last_port3 = machine.sound_port3();
+        if (!interpolating()) upload_frame();
+        ++stat_frames;
+    }
+
     void emulate_frame() {
+        if (time_mode == TimeMode::Rewind) {
+            rewind_frame();
+            return;
+        }
+        const int n = time_mode == TimeMode::Fast ? std::clamp(settings.fast_forward, 2, 8) : 1;
+        for (int i = 0; i < n; ++i)
+            if (!play_frame(i == n - 1)) break;
+    }
+
+    // One frame of the game. Only the last one of a fast forward step is
+    // heard and drawn.
+    // False when the game just ended.
+    bool play_frame(bool shown) {
         apply_settings_to_machine();
         read_inputs();
         // The game clears its high score while booting: restore ours just after.
@@ -1177,7 +1287,9 @@ struct App {
         ae::Launcher::hide_credit_counter(mono.data());
         ae::Launcher::hide_insert_coin(machine, mono.data());
         motion.update(machine, mono.data());
-        audio.push(machine, pacer.emu_rate);
+        if (game_running() && !launcher.busy()) rewind.push(machine.save_state());
+        if (shown) audio.push(machine, pacer.emu_rate);
+        else audio.skip(machine, pacer.emu_rate);
         for (const auto& e : machine.sound_events()) {
             if (e.port != 3) continue;
             uint8_t rise = uint8_t(e.value & ~last_port3);
@@ -1196,11 +1308,19 @@ struct App {
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
-        if (game_over.update(machine)) on_game_over();
+        if (game_over.update(machine)) {
+            time_mode = TimeMode::Normal;
+            on_game_over();
+            if (!interpolating()) upload_frame();
+            ++stat_frames;
+            return false;
+        }
+        if (!shown) return true;
         // Between two frames (a display faster than the game), the picture is
         // composed at every refresh instead.
         if (!interpolating()) upload_frame();
         ++stat_frames;
+        return true;
     }
 
     // The picture is placed between the last two emulated frames: timer
@@ -1510,6 +1630,7 @@ struct App {
         save_state_to(autosave_path());
         machine.reset();
         motion.reset();
+        rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
         launcher.cancel();
@@ -1700,6 +1821,26 @@ struct App {
              [this](int dir) {
                  settings.persistence = std::clamp(settings.persistence + dir, 0, 10);
                  profile_touched();
+             },
+             nullptr, nullptr},
+            group_header(T("Retour arrière et avance rapide", "Rewind and fast forward")),
+            {fixed(T("Retour arrière", "Rewind")),
+             [this] { return settings.rewind_seconds ? std::to_string(settings.rewind_seconds) + " s" : on_off(false); },
+             nullptr,
+             [this](int dir) {
+                 static const int steps[] = {0, 10, 20, 30, 60};
+                 int i = 0;
+                 while (i < 4 && steps[i] != settings.rewind_seconds) ++i;
+                 settings.rewind_seconds = steps[(i + (dir < 0 ? 4 : 1)) % 5];
+             },
+             nullptr, nullptr},
+            {fixed(T("Avance rapide", "Fast forward")),
+             [this] { return "x" + std::to_string(settings.fast_forward); }, nullptr,
+             [this](int dir) {
+                 static const int steps[] = {2, 3, 4, 8};
+                 int i = 0;
+                 while (i < 3 && steps[i] != settings.fast_forward) ++i;
+                 settings.fast_forward = steps[(i + (dir < 0 ? 3 : 1)) % 4];
              },
              nullptr, nullptr},
             group_header(T("Règles de la borne", "Cabinet rules")),
@@ -2322,6 +2463,7 @@ struct App {
             if (paused && !in_menu)
                 ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
                                  ui.label("Pause"), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
+            draw_time_badge(g);
         } else {
             // Nothing running yet: an original placeholder.
             float cx = g.x + g.w / 2, cy = g.y + g.h * 0.4f, s = std::min(g.w, g.h) * 0.16f;
@@ -2367,6 +2509,7 @@ struct App {
             ui.text_shadowed(ae::Font::Title, shown.x + shown.w / 2,
                              shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label("Pause"), th.title,
                              th.title_shadow, ui.px(3), ae::Align::Center);
+        draw_time_badge(shown);
         // The bezel takes the theme's corners (outside them, the window is black).
         const float cut = bezel_corner();
         ui.mask_corners(region, cut, ae::Color{0, 0, 0, 255});
@@ -2574,6 +2717,33 @@ struct App {
         }
     }
 
+    // Rewinding or fast forwarding: two arrows and a word near the top of the game.
+    void draw_time_badge(const SDL_FRect& g) {
+        if (time_mode == TimeMode::Normal || !game_started) return;
+        const ae::Theme& th = ui.th();
+        const bool back = time_mode == TimeMode::Rewind;
+        std::string word = back ? (rewind_at_start ? T("Début du retour", "Rewind limit") : T("Retour", "Rewind"))
+                                : "x" + std::to_string(std::clamp(settings.fast_forward, 2, 8));
+        word = ui.label(word);
+        const float lh = ui.line_height(ae::Font::Heading);
+        const float a = lh * 0.55f;            // arrow size
+        const float tw = ui.measure(ae::Font::Heading, word).x;
+        const float pad_x = ui.px(14), gap = ui.px(10);
+        const float w = 2 * a + gap + tw + 2 * pad_x, h = lh + ui.px(8);
+        // Under the score lines, above the invaders' starting rows.
+        const float x = g.x + (g.w - w) / 2, y = g.y + g.h * 0.165f;
+        ui.fill({x, y, w, h}, ae::Color{0, 0, 0, 225});
+        ui.outline({x, y, w, h}, th.accent, std::max(1.0f, ui.px(2)));
+        const float cy = y + h / 2;
+        float ax = x + pad_x;
+        const ae::Color c = th.accent;
+        for (int i = 0; i < 2; ++i, ax += a) {
+            if (back) ui.triangle({ax + a, cy - a / 2 * 1.2f}, {ax + a, cy + a / 2 * 1.2f}, {ax, cy}, c);
+            else ui.triangle({ax, cy - a / 2 * 1.2f}, {ax, cy + a / 2 * 1.2f}, {ax + a, cy}, c);
+        }
+        ui.text(ae::Font::Heading, ax + gap, y + (h - lh) / 2, word, th.title);
+    }
+
     // While playing: the controls, with the glyphs of the last device used.
     void draw_controls_help(float x, float y, float w, float bottom) {
         const ae::Theme& th = ui.th();
@@ -2590,6 +2760,12 @@ struct App {
         rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
         rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
         rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
+        if (settings.rewind_seconds > 0) {
+            if (p) rows.push_back({{pad_glyph(SDL_GAMEPAD_BUTTON_GUIDE), pad_glyph(SDL_GAMEPAD_BUTTON_DPAD_LEFT)}, T("Retour arrière", "Rewind")});
+            else rows.push_back({{key_glyph(SDL_SCANCODE_BACKSPACE)}, T("Retour arrière", "Rewind")});
+        }
+        if (p) rows.push_back({{pad_glyph(SDL_GAMEPAD_BUTTON_GUIDE), pad_glyph(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)}, T("Avance rapide", "Fast forward")});
+        else rows.push_back({{key_glyph(SDL_SCANCODE_TAB)}, T("Avance rapide", "Fast forward")});
         if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F6), key_glyph(SDL_SCANCODE_F7)}, T("Sauver / charger l'état", "Save / load state")});
         if (!p) rows.push_back({{key_glyph(SDL_SCANCODE_F12)}, T("Capture d'écran", "Screenshot")});
         // Labels line up after the widest group of glyphs.
@@ -3212,19 +3388,36 @@ struct App {
             }
             // Guide + Start: quit from anywhere.
             if (b == SDL_GAMEPAD_BUTTON_START && pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE)) {
+                guide_combo = true;
                 if (!in_menu) open_menu();
                 quit_requested();
                 break;
             }
             if (initials_active()) { initials_button(b); break; }
             if (in_menu) { menu_button(b); break; }
-            if (b == SDL_GAMEPAD_BUTTON_GUIDE) open_menu();
+            // Guide is also the hotkey (rewind, fast forward): the menu opens
+            // when it is released alone.
+            if (b == SDL_GAMEPAD_BUTTON_GUIDE) {
+                guide_armed = true;
+                guide_combo = false;
+                break;
+            }
+            if (hotkey_held()) {
+                guide_combo = true; // Guide + another button: a shortcut, not the menu
+                break;
+            }
             if (b == SDL_GAMEPAD_BUTTON_START) start_pressed();
             break;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
             if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_START)
                 start_released();
+            if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) {
+                const bool open = guide_armed && !guide_combo && !in_menu && !initials_active();
+                guide_armed = false;
+                guide_combo = false;
+                if (open) open_menu();
+            }
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             if (std::abs(ev.gaxis.value) > 16000) {
@@ -3781,6 +3974,7 @@ int main(int argc, char** argv) {
         app.poll_directions();
         app.update_light();
         app.run_test_input();
+        app.update_time_mode();
 
         const bool active = app.game_started && !app.paused && !app.in_menu;
         if (app.pacer.locked) {
