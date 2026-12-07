@@ -97,6 +97,11 @@ public:
     void brackets(const SDL_FRect& r, Color c, float t, float len);
     // A pixel sprite: rows of 'X' (lit) and '.', cell pixels per dot.
     void pixels(const char* const* rows, int n, float x, float y, float cell, Color c);
+    // A horizontal gradient from left to right colour.
+    void hgradient(const SDL_FRect& r, Color left, Color right);
+    // A PNG embedded in the executable (assets.h), scaled to cover r and
+    // cropped around its centre. False when it cannot be decoded.
+    bool picture(const char* asset, const SDL_FRect& r);
 
     // Composite widgets.
     void backdrop(float w, float h, double t, float flash);
@@ -150,6 +155,7 @@ private:
     TTF_Font* open_font(FontFile f, float px);
     void close_fonts();
     std::unordered_map<std::string, TTF_Text*> cache_;
+    std::unordered_map<std::string, SDL_Texture*> pictures_; // nullptr: could not be decoded
 };
 
 } // namespace ae

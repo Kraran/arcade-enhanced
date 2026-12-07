@@ -117,6 +117,8 @@ bool Ui::init(SDL_Renderer* renderer) {
 }
 
 void Ui::shutdown() {
+    for (auto& [k, v] : pictures_) if (v) SDL_DestroyTexture(v);
+    pictures_.clear();
     clear_cache();
     close_fonts();
     if (engine_) TTF_DestroyRendererTextEngine(engine_);
@@ -504,6 +506,48 @@ void Ui::pixels(const char* const* rows, int n, float x, float y, float cell, Co
     for (int j = 0; j < n; ++j)
         for (int i = 0; rows[j][i]; ++i)
             if (rows[j][i] == 'X') fill({x + float(i) * cell, y + float(j) * cell, cell, cell}, c);
+}
+
+void Ui::hgradient(const SDL_FRect& r, Color left, Color right) {
+    const SDL_FColor a = left.f(), b = right.f();
+    const SDL_Vertex v[4] = {vtx(r.x, r.y, a), vtx(r.x + r.w, r.y, b), vtx(r.x + r.w, r.y + r.h, b),
+                             vtx(r.x, r.y + r.h, a)};
+    const int idx[6] = {0, 1, 2, 0, 2, 3};
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
+}
+
+bool Ui::picture(const char* asset, const SDL_FRect& r) {
+    auto it = pictures_.find(asset);
+    if (it == pictures_.end()) {
+        SDL_Texture* tex = nullptr;
+        if (const assets::Blob* b = assets::find(asset)) {
+            if (SDL_IOStream* io = SDL_IOFromConstMem(b->data, b->size)) {
+                if (SDL_Surface* s = SDL_LoadPNG_IO(io, true)) {
+                    tex = SDL_CreateTextureFromSurface(r_, s);
+                    SDL_DestroySurface(s);
+                }
+            }
+        }
+        if (tex) SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+        else SDL_Log("picture %s: %s", asset, SDL_GetError());
+        it = pictures_.emplace(asset, tex).first;
+    }
+    SDL_Texture* tex = it->second;
+    if (!tex || r.w <= 0 || r.h <= 0) return false;
+    float tw = 0, th = 0;
+    SDL_GetTextureSize(tex, &tw, &th);
+    // Cover: crop the side that is too long.
+    SDL_FRect src{0, 0, tw, th};
+    if (tw / th > r.w / r.h) {
+        src.w = th * r.w / r.h;
+        src.x = (tw - src.w) / 2;
+    } else {
+        src.h = tw * r.h / r.w;
+        src.y = (th - src.h) / 2;
+    }
+    SDL_RenderTexture(r_, tex, &src, &r);
+    return true;
 }
 
 void Ui::circle(float cx, float cy, float radius, Color c) {

@@ -108,13 +108,15 @@ if(AE_BUILD_APP)
         # Fallbacks in the same spirit for Cyrillic, Polish and Turkish letters.
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/RussoOne-Regular.ttf
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Exo2-SemiBold.ttf
-        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Oswald-Medium.ttf)
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Oswald-Medium.ttf
+        # The author's photo in the About window, as in Swarm Attack.
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/about/about_author.png)
     add_executable(ae_embed tools/embed.cpp)
     set(AE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.cpp)
     add_custom_command(OUTPUT ${AE_EMBEDDED}
         COMMAND ae_embed ${AE_EMBEDDED} ${AE_FONTS}
         DEPENDS ae_embed ${AE_FONTS}
-        COMMENT "Embedding fonts")
+        COMMENT "Embedding fonts and pictures")
 
     set(AE_APP_SOURCES src/app/main.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
