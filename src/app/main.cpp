@@ -424,6 +424,7 @@ struct App {
     TimeMode time_mode = TimeMode::Normal;
     ae::RewindBuffer rewind;
     bool rewind_at_start = false; // nothing older to go back to
+    bool rewind_used = false;     // this game went back in time: its scores are not recorded
     bool guide_armed = false;     // Guide pressed during play: opens the menu when released...
     bool guide_combo = false;     // ...unless it was used as a hotkey meanwhile
     // Best scores: the table, the end of a game, the initials being entered.
@@ -718,6 +719,7 @@ struct App {
         machine.reset();
         motion.reset();
         rewind.clear();
+        rewind_used = false;
         audio.synth.reset();
         last_port3 = 0;
         game_started = true;
@@ -734,6 +736,7 @@ struct App {
     void launch(int players) {
         last_players = players;
         if (!game_started || game_running()) start_game();
+        rewind_used = false;
         launcher.request(players);
         paused = false;
         close_menu();
@@ -845,6 +848,14 @@ struct App {
         if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)machine.frame_count());
         rewind.clear(); // the scores are taken: no going back into this game
         pending_entries.clear();
+        if (rewind_used) {
+            // A rewound game does not enter the best scores (fast forward gives no edge: it counts).
+            if (!test_lines.empty()) SDL_Log("GAMEOVER rewound: scores not recorded");
+            notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
+            if (machine.high_score() > best_score()) machine.set_high_score(best_score());
+            fresh_ranks.clear();
+            return;
+        }
         for (int p = 0; p < game_over.players(); ++p)
             pending_entries.push_back({p, game_over.players(), game_over.score(p)});
         fresh_ranks.clear();
@@ -1250,6 +1261,11 @@ struct App {
             rewind.clear();
             return;
         }
+        if (!rewind_used) {
+            rewind_used = true;
+            notify(T("Retour arrière : cette partie ne comptera pas dans les records",
+                     "Rewind: this game will not count for the best scores"));
+        }
         machine.render_mono(mono);
         ae::Launcher::hide_credit_counter(mono.data());
         ae::Launcher::hide_insert_coin(machine, mono.data());
@@ -1308,6 +1324,7 @@ struct App {
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
+        if (rewind_used && machine.high_score() > best_score()) machine.set_high_score(best_score());
         if (game_over.update(machine)) {
             time_mode = TimeMode::Normal;
             on_game_over();
