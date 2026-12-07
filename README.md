@@ -51,6 +51,8 @@ Pilote `src/core/pacman.cpp` : Z80 à 3,072 MHz (cœur `src/core/z80.cpp`, valid
 
 Commandes : stick à 4 directions (Haut, Bas, Gauche, Droite, réglables dans Commandes ; la dernière direction appuyée l'emporte, comme sur la borne), pas de bouton de tir. 3 vies, vie bonus à 10 000 points, comme les réglages d'usine. Le texte « CREDIT » en bas de l'écran est masqué : les crédits sont gérés par le lanceur.
 
+Avec la ROM, `cmake -DAE_PACMAN_ROM=<chemin de pacman.zip>` ajoute `regress_pacman` à ctest : démarrage (tests de mémoire), lanceur 1 et 2 joueurs sans crédit restant, son, perte d'une vie, fin de partie, record affiché et « CREDIT » masqué. Le meilleur score sauvegardé est réécrit dans la RAM du jeu et affiché sous HIGH SCORE (le jeu ne l'affiche lui-même que quand un score le dépasse).
+
 Tests sans ROM : `ae_regress` fait tourner un petit programme Z80 écrit pour l'occasion (interruptions IM 2, position des tuiles et des sprites, PROM, son, états, chargeur de ROM). Pour le Z80 : `cmake -DAE_Z80_TEST_DIR=<dossier avec zexdoc.com et zexall.com>` ajoute `z80_zexdoc` et `z80_zexall` à ctest.
 
 F8 ou F12 (hotkey + R3 à la manette) enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.

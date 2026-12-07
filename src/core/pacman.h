@@ -80,13 +80,20 @@ public:
     int lives() const override;
     int high_score() const override;
     void set_high_score(int score) override;
-    // Interrupts stay off through the ROM and RAM tests of power on.
-    bool booting() const override { return !latch_[0]; }
+    // Power on runs the ROM and RAM tests, then clears the RAM: the game
+    // turns its sound on only after that (latch 5001), and its work RAM
+    // means nothing before.
+    bool booting() const override { return !booted_; }
 
     PacManDips dips;
     // The application handles the coins: "CREDIT n" at the bottom of the
     // screen is not drawn.
     bool hide_credit_text = true;
+    // The game prints its high score only when a score beats it: a high
+    // score restored into its RAM (the best of the saved table) would stay
+    // unseen. When its place under "HIGH SCORE" is blank, it is printed
+    // there as the game does (digit tiles 0-9, blank 0x40).
+    bool show_high_score = true;
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v) { write(addr, v); }
@@ -105,6 +112,7 @@ private:
     void sound_write(int reg, uint8_t v);
     void sound_tick();
     void update_joystick();
+    void print_high_score();
 
     Z80 cpu_;
     std::vector<uint8_t> rom_;                // the whole loaded image
@@ -115,6 +123,7 @@ private:
     std::array<uint32_t, 3> voice_acc_{};
     uint8_t irq_vector_ = 0;
     bool irq_line_ = false;
+    bool booted_ = false;      // the sound was turned on once: the tests are over
     uint8_t joy_ = 0;          // the one direction sent (4-way stick), IN0 bits
     uint8_t joy_held_ = 0;     // directions held at the last frame
     int sound_cycles_ = 0;
