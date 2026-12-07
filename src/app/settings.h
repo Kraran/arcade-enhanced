@@ -48,6 +48,7 @@ struct Settings {
     bool bonus_at_1000 = false;  // false: extra life at 1500
     int rewind_seconds = 30;     // play kept for the rewind (hotkey + left): 0 (off), 10, 20, 30 or 60 s
     int fast_forward = 3;        // speed while fast forwarding (hotkey + right): 2, 3, 4 or 8 times
+    int state_slot = 1;          // save state slot, 1..9 (hotkey + up/down, F6/F7)
     int theme = 0;               // index in the theme list (theme.h), saved by id
     bool menu_left = false;      // side panel on the left of the game
     bool menu_autohide = false;  // side panel slides away while a game is played
