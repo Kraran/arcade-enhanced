@@ -49,6 +49,8 @@ Côté code, chaque jeu est un pilote qui implémente `ae::Board` (`src/core/boa
 
 Pilote `src/core/pacman.cpp` : Z80 à 3,072 MHz (cœur `src/core/z80.cpp`, validé par zexdoc et zexall), 60,61 images/s, décor de 36 x 28 tuiles et 8 sprites de 16 x 16 décodés depuis les puces graphiques, couleurs tirées des PROM de palette et de correspondance, son des 3 voix du générateur à formes d'onde Namco (96 kHz, ondes lues dans sa PROM). Jeux acceptés : `pacman.zip` (Midway) ou `puckman.zip` (Namco), au format MAME ; un jeu aux noms de fichiers connus mais aux sommes inconnues se charge, non vérifié.
 
+Au lancement, les tests de démarrage de la carte (mémoire, grille, environ 5 s) tournent en accéléré sans être montrés : le jeu s'ouvre directement sur son mode démonstration.
+
 Commandes : stick à 4 directions (Haut, Bas, Gauche, Droite, réglables dans Commandes ; la dernière direction appuyée l'emporte, comme sur la borne), pas de bouton de tir. 3 vies, vie bonus à 10 000 points, comme les réglages d'usine. Le texte « CREDIT » en bas de l'écran est masqué : les crédits sont gérés par le lanceur.
 
 Avec la ROM, `cmake -DAE_PACMAN_ROM=<chemin de pacman.zip>` ajoute `regress_pacman` à ctest : démarrage (tests de mémoire), lanceur 1 et 2 joueurs sans crédit restant, son, perte d'une vie, fin de partie, record affiché et « CREDIT » masqué. Le meilleur score sauvegardé est réécrit dans la RAM du jeu et affiché sous HIGH SCORE (le jeu ne l'affiche lui-même que quand un score le dépasse).
