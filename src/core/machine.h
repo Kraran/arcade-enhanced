@@ -2,6 +2,7 @@
 // The program ROM is never embedded: it is supplied at runtime by the user.
 #pragma once
 
+#include "board.h"
 #include "i8080.h"
 
 #include <array>
@@ -17,16 +18,6 @@ struct SoundEvent {
     uint8_t value;
 };
 
-// Logical inputs, independent from keyboard or gamepad.
-struct Inputs {
-    bool coin = false;
-    bool start1 = false;
-    bool start2 = false;
-    bool p1_left = false, p1_right = false, p1_fire = false;
-    bool p2_left = false, p2_right = false, p2_fire = false;
-    bool tilt = false;
-};
-
 // Operator settings (DIP switches on the real board).
 struct DipSwitches {
     int lives = 3;            // 3, 4, 5 or 6
@@ -34,7 +25,7 @@ struct DipSwitches {
     bool coin_info = true;      // show coin info in attract mode
 };
 
-class Machine {
+class Machine : public Board {
 public:
     // Timing of the original board.
     static constexpr double kCpuClockHz = 19968000.0 / 10.0;   // 1.9968 MHz
@@ -53,14 +44,17 @@ public:
 
     Machine();
 
+    static const GameInfo kInfo;
+    const GameInfo& info() const override { return kInfo; }
+
     // `rom` must be exactly 8 KiB, mapped at 0x0000.
     void load_rom(const std::vector<uint8_t>& rom);
-    void reset();
+    RomLoadResult load_roms(const std::string& path) override;
+    void reset() override;
 
     // Runs one complete video frame (both interrupts).
-    void run_frame();
+    void run_frame() override;
 
-    Inputs inputs;
     DipSwitches dips;
 
     // Sound trigger state, latched from the last writes to ports 3 and 5.
@@ -78,18 +72,39 @@ public:
     // High score kept by the game in RAM, as 4 BCD digits (0..9990).
     static constexpr uint16_t kHiScoreLo = 0x20F4;
     static constexpr uint16_t kHiScoreHi = 0x20F5;
-    int high_score() const;
-    void set_high_score(int score);
+    int high_score() const override;
+    void set_high_score(int score) override;
+
+    // Work RAM read by the application (side panel, launcher, scores).
+    static constexpr uint16_t kGameMode = 0x20EF;   // 0: attract mode, 1: game running
+    static constexpr uint16_t kCredits = 0x20EB;    // BCD
+    static constexpr uint16_t kTwoPlayers = 0x20CE; // non zero: 2 player game
+    static constexpr uint16_t kPlayerUp = 0x2067;   // 0x21: player 1, 0x22: player 2
+    static constexpr uint16_t kScore1 = 0x20F8;     // BCD, low byte first
+    static constexpr uint16_t kScore2 = 0x20FC;
+    static constexpr uint16_t kReserve1 = 0x21FF;   // cannons still to come out
+    static constexpr uint16_t kReserve2 = 0x22FF;
+    bool game_running() const override { return peek(kGameMode) != 0; }
+    int credits() const override;
+    int players() const override { return peek(kTwoPlayers) ? 2 : 1; }
+    int current_player() const override { return peek(kPlayerUp) == 0x22 ? 1 : 0; }
+    int score(int player) const override;
+    // The RAM holds the reserve cannons; the one in play counts as one more.
+    int lives() const override { return reserve(current_player()) + 1; }
+    int reserve(int player) const { return peek(player ? kReserve2 : kReserve1); }
 
     // Full machine state (RAM, CPU, video latch, I/O). ROM is not included.
-    std::vector<uint8_t> save_state() const;
-    bool load_state(const std::vector<uint8_t>& data);
+    std::vector<uint8_t> save_state() const override;
+    bool load_state(const std::vector<uint8_t>& data) override;
+
+    // White on black: the application colours the picture itself (render_mono).
+    void render_rgb(uint32_t* out) const override;
 
     // Converts the last displayed frame (VRAM as the beam saw it, row by row)
     // to an upright 224x256 image, one byte per pixel (0 or 1).
     void render_mono(std::array<uint8_t, kScreenWidth * kScreenHeight>& out) const;
 
-    uint64_t frame_count() const { return frames_; }
+    uint64_t frame_count() const override { return frames_; }
     const I8080& cpu() const { return cpu_; }
 
 private:

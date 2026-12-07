@@ -8,6 +8,7 @@
 // played by a script and checked for determinism, score, credits, high score
 // restore and save state round trips.
 
+#include "core/games.h"
 #include "core/launcher.h"
 #include "core/layout.h"
 #include "core/machine.h"
@@ -1010,7 +1011,31 @@ void test_rewind_rom(const std::string& path) {
     check(same, "10 seconds back, every frame is the one played");
 }
 
+// The game catalogue: every game has a set name and a picture size, the
+// first one is Space Invaders' board, ROM names lead to their game.
+void test_games() {
+    std::printf("games\n");
+    const auto& games = ae::game_catalogue();
+    check(!games.empty() && games.front().available(), "the first game has a driver");
+    check(ae::find_game("invaders") == &games.front(), "invaders is the first game");
+    bool sizes = true;
+    for (const auto& g : games) sizes = sizes && g.info->width > 0 && g.info->height > 0 && g.info->refresh_hz > 0;
+    check(sizes, "every game has a picture size and a frame rate");
+    check(ae::game_for_rom_name("roms/PACMAN.ZIP") == ae::find_game("pacman"), "pacman.zip is Pac-Man's set");
+    check(ae::game_for_rom_name("puckman.zip") == ae::find_game("pacman"), "puckman.zip too");
+    check(ae::game_for_rom_name("invaders") == &games.front(), "an invaders folder is Space Invaders'");
+    check(ae::game_for_rom_name("other.zip") == nullptr, "an unknown name belongs to no game");
+    auto b = games.front().make();
+    check(b && &b->info() == games.front().info, "the board made is the game's");
+    // The scoreboard takes the game's highest score.
+    ae::Scoreboard s;
+    check(!s.qualifies(10000), "a Space Invaders table refuses five digits");
+    s.set_max_score(999990);
+    check(s.qualifies(10000), "a larger game's table takes them");
+}
+
 int main(int argc, char** argv) {
+    test_games();
     test_shift_register();
     test_interrupts();
     test_video_latch();

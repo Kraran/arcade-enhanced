@@ -60,6 +60,46 @@ void Settings::apply_profile() {
     }
 }
 
+const std::array<const char*, 8> Settings::kGameKeys = {
+    "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
+    "artwork_sides", "state_slot",
+};
+
+std::map<std::string, std::string> Settings::game_values() const {
+    return {
+        {"artwork", artwork ? "1" : "0"},
+        {"artwork_view", artwork_view},
+        {"artwork_zoom", artwork_zoom ? "1" : "0"},
+        {"artwork_hidden", artwork_hidden},
+        {"artwork_screen_size", std::to_string(artwork_screen_size)},
+        {"artwork_frame", std::to_string(artwork_margin)},
+        {"artwork_sides", std::to_string(artwork_fill_sides)},
+        {"state_slot", std::to_string(state_slot)},
+    };
+}
+
+void Settings::set_game_value(const std::string& k, const std::string& v) {
+    const int n = std::atoi(v.c_str());
+    if (k == "artwork") artwork = to_bool(v);
+    else if (k == "artwork_view") artwork_view = v;
+    else if (k == "artwork_zoom") artwork_zoom = to_bool(v);
+    else if (k == "artwork_hidden") artwork_hidden = v;
+    else if (k == "artwork_screen_size") artwork_screen_size = std::clamp(n, 60, 100);
+    else if (k == "artwork_frame") artwork_margin = std::clamp(n, 0, 20);
+    else if (k == "artwork_sides") artwork_fill_sides = n >= 0 && n <= 2 ? n : 1;
+    else if (k == "state_slot") state_slot = std::clamp(n, 1, 9);
+}
+
+void Settings::select_game(const std::string& id) {
+    if (id == active_game) return;
+    games[active_game] = game_values();
+    const Settings d;
+    for (const auto& [k, v] : d.game_values()) set_game_value(k, v);
+    if (auto it = games.find(id); it != games.end())
+        for (const auto& [k, v] : it->second) set_game_value(k, v);
+    active_game = id;
+}
+
 bool Settings::load(const std::string& path) {
     std::ifstream f(path);
     if (!f) return false;
@@ -104,7 +144,6 @@ bool Settings::load(const std::string& path) {
         const int n = std::atoi(v->c_str());
         fast_forward = n == 2 || n == 3 || n == 4 || n == 8 ? n : 3;
     }
-    if (auto v = get("state_slot")) state_slot = std::clamp(std::atoi(v->c_str()), 1, 9);
     if (auto v = get("theme")) theme = theme_index(*v);
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
     if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
@@ -117,16 +156,21 @@ bool Settings::load(const std::string& path) {
     if (auto v = get("invader_poses")) invader_poses = to_bool(*v);
     if (auto v = get("invader_explosions")) invader_explosions = to_bool(*v);
     if (auto v = get("persistence")) persistence = std::clamp(std::atoi(v->c_str()), 0, 10);
-    if (auto v = get("artwork")) artwork = to_bool(*v);
-    if (auto v = get("artwork_view")) artwork_view = *v;
-    if (auto v = get("artwork_zoom")) artwork_zoom = to_bool(*v);
-    if (auto v = get("artwork_hidden")) artwork_hidden = *v;
-    if (auto v = get("artwork_screen_size")) artwork_screen_size = std::clamp(std::atoi(v->c_str()), 60, 100);
-    if (auto v = get("artwork_frame")) artwork_margin = std::clamp(std::atoi(v->c_str()), 0, 20);
-    if (auto v = get("artwork_sides")) {
-        const int n = std::atoi(v->c_str());
-        artwork_fill_sides = n >= 0 && n <= 2 ? n : 1;
+    // Per game: unprefixed keys are Space Invaders' (files from before the
+    // game choice), "<set>.<key>" another game's.
+    active_game = "invaders";
+    games.clear();
+    for (const char* k : kGameKeys)
+        if (auto v = get(k)) set_game_value(k, *v);
+    for (const auto& [key, value] : kv) {
+        const auto dot = key.find('.');
+        if (dot == std::string::npos) continue;
+        const std::string id = key.substr(0, dot), k = key.substr(dot + 1);
+        if (id == "key" || id == "pad" || id == "joy") continue;
+        if (std::find_if(kGameKeys.begin(), kGameKeys.end(), [&](const char* g) { return k == g; }) != kGameKeys.end())
+            games[id][k] = value;
     }
+    if (auto v = get("last_game")) last_game = *v;
     if (auto v = get("crt")) crt = std::atoi(v->c_str()) > 0 || *v == "true";
     auto level = [&](const char* k, int& out) {
         if (auto v = get(k)) out = std::clamp(std::atoi(v->c_str()), 0, 10);
@@ -178,7 +222,6 @@ bool Settings::save(const std::string& path) const {
     f << "bonus_at_1000=" << bonus_at_1000 << "\n";
     f << "rewind_seconds=" << rewind_seconds << "\n";
     f << "fast_forward=" << fast_forward << "\n";
-    f << "state_slot=" << state_slot << "\n";
     f << "theme=" << ae::theme(theme).id << "\n";
     f << "menu_left=" << menu_left << "\n";
     f << "menu_autohide=" << menu_autohide << "\n";
@@ -191,13 +234,11 @@ bool Settings::save(const std::string& path) const {
     f << "invader_poses=" << invader_poses << "\n";
     f << "invader_explosions=" << invader_explosions << "\n";
     f << "persistence=" << persistence << "\n";
-    f << "artwork=" << artwork << "\n";
-    f << "artwork_view=" << artwork_view << "\n";
-    f << "artwork_zoom=" << artwork_zoom << "\n";
-    f << "artwork_hidden=" << artwork_hidden << "\n";
-    f << "artwork_screen_size=" << artwork_screen_size << "\n";
-    f << "artwork_frame=" << artwork_margin << "\n";
-    f << "artwork_sides=" << artwork_fill_sides << "\n";
+    auto all = games;
+    all[active_game] = game_values();
+    for (const auto& [id, values] : all)
+        for (const auto& [k, v] : values) f << (id == "invaders" ? "" : id + ".") << k << "=" << v << "\n";
+    f << "last_game=" << last_game << "\n";
     f << "crt=" << crt << "\n";
     f << "crt_scanlines=" << crt_scanlines << "\n";
     f << "crt_mask=" << crt_mask << "\n";

@@ -2,7 +2,7 @@
 // end of a game, and the editing of those initials, arcade style.
 #pragma once
 
-#include "core/machine.h"
+#include "core/board.h"
 
 #include <array>
 #include <string>
@@ -31,6 +31,8 @@ public:
     // Inserts and returns the rank, or -1 when the score does not enter.
     int insert(const std::string& initials, int score);
     void clear() { entries_.clear(); }
+    // The highest score the game can show (9999: four digits on the screen).
+    void set_max_score(int m) { max_score_ = m; }
 
     static bool valid_initials(const std::string& s);
 
@@ -42,6 +44,7 @@ public:
 
 private:
     std::vector<ScoreEntry> entries_;
+    int max_score_ = 9999;
 };
 
 // Three letters chosen one at a time. Up and down change the letter under the
@@ -69,20 +72,15 @@ private:
     int cursor_ = 0;
 };
 
-// Watches the game's work RAM for the end of a game: the game mode byte
-// (0x20EF) falls back to 0 once "GAME OVER" is shown, and both players'
-// scores stay in RAM until the next game starts.
+// Watches the board for the end of a game: Board::game_running() falls back
+// to false once "GAME OVER" is shown, and both players' scores stay in RAM
+// until the next game starts.
 class GameOverWatch {
 public:
-    static constexpr uint16_t kGameMode = 0x20EF;
-    static constexpr uint16_t kTwoPlayers = 0x20CE;
-    static constexpr uint16_t kScore1 = 0x20F8; // BCD, low byte first
-    static constexpr uint16_t kScore2 = 0x20FC;
-
     // Forget the game in progress: the machine was reset or a state loaded.
-    void reset(const Machine& m) { running_ = m.peek(kGameMode) != 0; }
+    void reset(const Board& b) { running_ = b.game_running(); }
     // Call after each frame. True once, on the frame where a game ends.
-    bool update(const Machine& m);
+    bool update(const Board& b);
 
     int players() const { return players_; }
     int score(int player) const { return scores_[size_t(player)]; } // player 0 or 1

@@ -1,7 +1,7 @@
 # Arcade Enhanced
 
-Version PC native d'un jeu d'arcade 8080 de 1978, à partir de la ROM « invaders » **que tu fournis toi-même**.
-Ce dépôt ne contient aucune donnée de la ROM, aucun graphisme ni son d'origine : seulement un émulateur écrit pour le projet.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders aujourd'hui, Pac-Man en cours), à partir des ROM **que tu fournis toi-même**.
+Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
 État : **1.0** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral, effet CRT, version portable).
 
@@ -32,10 +32,18 @@ cmake --build build -j
 
 Au premier lancement, le programme crée deux dossiers à côté de l'exécutable :
 
-- `roms` : mets-y `invaders.zip` (ou les 4 puces). **Si la ROM y est, le jeu démarre directement.**
-- `save` : réglages (`settings.ini`), dix meilleurs scores (`scores.txt`) et sauvegardes d'état.
+- `roms` : mets-y les ROM des jeux, sous leur nom MAME : `invaders.zip` (ou les 4 puces), `pacman.zip`...
+- `save` : réglages (`settings.ini`, communs à tous les jeux) et un dossier par jeu (`save/invaders`, `save/pacman`...) avec ses dix meilleurs scores (`scores.txt`) et ses sauvegardes d'état.
 
-Sans ROM, le menu s'ouvre sur la page ROM : tu peux ouvrir un fichier, ouvrir le dossier `roms` ou relancer la recherche. Une ROM ouverte ailleurs (menu, glisser-déposer, ligne de commande) est copiée dans `roms` pour les prochains lancements.
+## Choix du jeu
+
+Arcade Enhanced joue plusieurs jeux, seulement les plus grands succès de l'arcade. Au lancement, l'écran de choix montre une carte par jeu (dessinée par le programme, sans graphisme d'origine) : « Prêt à jouer » quand sa ROM est dans `roms`, « ROM manquante » sinon, « Bientôt » pour un jeu annoncé dont l'émulation n'est pas encore écrite. Flèches, croix ou stick pour choisir, Entrée / A pour jouer, Échap / B pour revenir au jeu en cours (ou quitter s'il n'y en a pas). Sous les cartes : ouvrir une ROM ailleurs, ouvrir le dossier `roms`, quitter. Le menu propose aussi « Changer de jeu » (une partie en cours est gardée pour « Reprendre la dernière partie »).
+
+Une ROM donnée en ligne de commande démarre directement, sans l'écran de choix. Une ROM ouverte ailleurs (bouton, glisser-déposer, ligne de commande) est reconnue par son nom, sinon par son contenu, et copiée dans `roms` pour les prochains lancements.
+
+Chaque jeu garde ses propres réglages d'habillage (vue, cadrage, taille...) et son emplacement de sauvegarde ; les autres réglages (image, son, commandes, interface) sont communs. Les fichiers de Space Invaders des versions précédentes, rangés directement dans `save`, sont déplacés une fois pour toutes dans `save/invaders` ; `settings.ini` garde ses clés d'avant pour Space Invaders et préfixe celles des autres jeux (`pacman.artwork_view=...`).
+
+Côté code, chaque jeu est un pilote qui implémente `ae::Board` (`src/core/board.h`) : chargement des ROM, image, son, états, et ce que le jeu garde en mémoire (partie en cours, crédits, scores, vies, record). Le catalogue est dans `src/core/games.cpp`. Le lanceur sans crédits, le tableau des scores, le retour arrière et les sauvegardes d'état passent par cette interface et marchent donc pour tous les jeux ; ce qui est propre à Space Invaders (mouvements fluides, palettes, bandes de couleur, stéréo positionnelle, vibrations) reste dans son pilote et dans l'application.
 
 F8 ou F12 (hotkey + R3 à la manette) enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.
 
