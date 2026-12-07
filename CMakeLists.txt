@@ -27,6 +27,8 @@ FetchContent_MakeAvailable(miniz)
 
 add_library(ae_core STATIC
     src/core/i8080.cpp
+    src/core/z80.cpp
+    src/core/pacman.cpp
     src/core/machine.cpp
     src/core/games.cpp
     src/core/rom.cpp
@@ -55,6 +57,9 @@ if(AE_BUILD_TOOLS)
     add_executable(ae_cpu_tests tests/cpu_tests.cpp)
     target_link_libraries(ae_cpu_tests PRIVATE ae_core)
 
+    add_executable(ae_z80_tests tests/z80_tests.cpp)
+    target_link_libraries(ae_z80_tests PRIVATE ae_core)
+
     add_executable(ae_regress tests/regress.cpp src/app/lang.cpp src/app/lang_text.cpp)
     target_link_libraries(ae_regress PRIVATE ae_core)
 
@@ -68,6 +73,11 @@ if(AE_BUILD_TOOLS)
     if(AE_CPU_TEST_DIR)
         add_test(NAME cpu_quick COMMAND ae_cpu_tests ${AE_CPU_TEST_DIR} --quick)
         add_test(NAME cpu_full COMMAND ae_cpu_tests ${AE_CPU_TEST_DIR})
+    endif()
+    set(AE_Z80_TEST_DIR "" CACHE PATH "Directory holding zexdoc.com and zexall.com (Z80 instruction exercisers)")
+    if(AE_Z80_TEST_DIR)
+        add_test(NAME z80_zexdoc COMMAND ae_z80_tests ${AE_Z80_TEST_DIR} --quick)
+        add_test(NAME z80_zexall COMMAND ae_z80_tests ${AE_Z80_TEST_DIR})
     endif()
 endif()
 

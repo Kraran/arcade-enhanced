@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
+#include <cstdint>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -52,7 +54,8 @@ int chip_from_name(const std::string& name) {
     return -1;
 }
 
-bool read_zip(const std::string& path, std::vector<NamedFile>& files, std::string& error) {
+bool read_zip(const std::string& path, std::vector<NamedFile>& files, std::string& error,
+              size_t min_size = kChipSize, size_t max_size = kChipSize) {
     mz_zip_archive zip{};
     if (!mz_zip_reader_init_file(&zip, path.c_str(), 0)) {
         error = "cannot open zip archive";
@@ -62,8 +65,8 @@ bool read_zip(const std::string& path, std::vector<NamedFile>& files, std::strin
     for (mz_uint i = 0; i < count; ++i) {
         mz_zip_archive_file_stat st;
         if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory) continue;
-        if (st.m_uncomp_size != kChipSize) continue; // ignore anything that is not a 2 KiB chip
-        std::vector<uint8_t> data(kChipSize);
+        if (st.m_uncomp_size < min_size || st.m_uncomp_size > max_size) continue; // not a chip
+        std::vector<uint8_t> data(size_t(st.m_uncomp_size));
         if (mz_zip_reader_extract_to_mem(&zip, i, data.data(), data.size(), 0))
             files.emplace_back(st.m_filename, std::move(data));
     }
@@ -71,13 +74,25 @@ bool read_zip(const std::string& path, std::vector<NamedFile>& files, std::strin
     return true;
 }
 
-void read_dir(const std::string& path, std::vector<NamedFile>& files) {
-    for (const auto& entry : std::filesystem::directory_iterator(path)) {
-        if (!entry.is_regular_file() || entry.file_size() != kChipSize) continue;
+void read_dir(const std::string& path, std::vector<NamedFile>& files,
+              size_t min_size = kChipSize, size_t max_size = kChipSize) {
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const auto size = entry.file_size(ec);
+        if (ec || size < min_size || size > max_size) continue;
         std::ifstream f(entry.path(), std::ios::binary);
         std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        if (data.size() == kChipSize) files.emplace_back(entry.path().filename().string(), std::move(data));
+        if (data.size() == size) files.emplace_back(entry.path().filename().string(), std::move(data));
     }
+}
+
+// The file name inside an archive or a folder, without any folder, lower case.
+std::string base_name(const std::string& name) {
+    std::string n = name;
+    const size_t slash = n.find_last_of("/\\");
+    if (slash != std::string::npos) n = n.substr(slash + 1);
+    return lower(n);
 }
 
 } // namespace
@@ -133,6 +148,79 @@ RomLoadResult load_invaders_rom(const std::string& path) {
         std::copy(slot[i]->begin(), slot[i]->end(), r.program.begin() + kChips[i].offset);
     r.ok = true;
     r.messages.push_back(r.verified ? "ROM verified (invaders)" : "ROM loaded, version not verified");
+    return r;
+}
+
+RomLoadResult load_rom_set(const std::string& path, const std::vector<RomSet>& sets, size_t image_size) {
+    RomLoadResult r;
+    std::vector<NamedFile> files;
+    std::error_code ec;
+    size_t min_size = SIZE_MAX, max_size = 0;
+    for (const RomSet& s : sets)
+        for (const RomChip& c : s.chips) {
+            min_size = std::min<size_t>(min_size, c.size);
+            max_size = std::max<size_t>(max_size, c.size);
+        }
+    if (std::filesystem::is_directory(path, ec)) {
+        read_dir(path, files, min_size, max_size);
+    } else if (std::filesystem::is_regular_file(path, ec)) {
+        std::string err;
+        if (!read_zip(path, files, err, min_size, max_size)) {
+            r.messages.push_back(path + ": " + err);
+            return r;
+        }
+    } else {
+        r.messages.push_back(path + ": file not found");
+        return r;
+    }
+
+    std::vector<std::string> digests;
+    for (const auto& f : files) digests.push_back(sha1_hex(f.second.data(), f.second.size()));
+
+    // The set with every chip found and the most checksums known wins.
+    int best = -1, best_known = -1;
+    std::vector<const std::vector<uint8_t>*> best_slots;
+    std::vector<std::string> missing_first;
+    for (size_t si = 0; si < sets.size(); ++si) {
+        const RomSet& set = sets[si];
+        std::vector<const std::vector<uint8_t>*> slot(set.chips.size(), nullptr);
+        int known = 0;
+        for (size_t ci = 0; ci < set.chips.size(); ++ci) {
+            const RomChip& c = set.chips[ci];
+            for (size_t fi = 0; fi < files.size() && !slot[ci]; ++fi)
+                if (digests[fi] == c.sha1) {
+                    slot[ci] = &files[fi].second;
+                    ++known;
+                }
+            for (size_t fi = 0; fi < files.size() && !slot[ci]; ++fi)
+                if (files[fi].second.size() == c.size && base_name(files[fi].first) == lower(c.name))
+                    slot[ci] = &files[fi].second;
+        }
+        std::vector<std::string> missing;
+        for (size_t ci = 0; ci < set.chips.size(); ++ci)
+            if (!slot[ci]) missing.push_back(set.chips[ci].name);
+        if (si == 0) missing_first = missing;
+        if (missing.empty() && known > best_known) {
+            best = int(si);
+            best_known = known;
+            best_slots = slot;
+        }
+    }
+    if (best < 0) {
+        for (const std::string& m : missing_first) r.messages.push_back("missing chip " + m);
+        return r;
+    }
+    const RomSet& set = sets[size_t(best)];
+    r.program.assign(image_size, 0);
+    for (size_t ci = 0; ci < set.chips.size(); ++ci) {
+        const RomChip& c = set.chips[ci];
+        if (c.offset + c.size > image_size) continue;
+        std::copy(best_slots[ci]->begin(), best_slots[ci]->end(), r.program.begin() + c.offset);
+    }
+    r.verified = best_known == int(set.chips.size());
+    r.ok = true;
+    r.messages.push_back(r.verified ? std::string("ROM verified (") + set.id + ")"
+                                    : std::string("ROM loaded (") + set.id + "), version not verified");
     return r;
 }
 

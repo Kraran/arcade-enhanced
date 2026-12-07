@@ -12,7 +12,7 @@ namespace ae {
 
 namespace {
 
-const char* kActionKey[kActionCount] = {"left", "right", "fire", "coin", "start1", "start2"};
+const char* kActionKey[kActionCount] = {"left", "right", "fire", "coin", "start1", "start2", "up", "down"};
 const char* kJoyRoleKey[kJoyRoleCount] = {"fire", "start1", "start2", "back", "menu"};
 
 bool to_bool(const std::string& v) { return v == "1" || v == "true" || v == "yes"; }
@@ -34,9 +34,11 @@ SDL_GamepadButton pad_button_from_string(const std::string& s) {
 
 void Settings::reset_controls() {
     keys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE,
-            SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2};
+            SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2,
+            SDL_SCANCODE_UP,   SDL_SCANCODE_DOWN};
     buttons = {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,
-               SDL_GAMEPAD_BUTTON_BACK,      SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_NORTH};
+               SDL_GAMEPAD_BUTTON_BACK,      SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_NORTH,
+               SDL_GAMEPAD_BUTTON_DPAD_UP,   SDL_GAMEPAD_BUTTON_DPAD_DOWN};
     // Trigger and thumb button of most sticks, then the usual Select / Start
     // places of generic USB pads (buttons 9 and 10, counted from 1).
     joy_buttons = {0, 9, 8, 1, 9};

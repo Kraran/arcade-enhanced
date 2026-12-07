@@ -9,6 +9,7 @@
 // restore and save state round trips.
 
 #include "core/games.h"
+#include "core/pacman.h"
 #include "core/launcher.h"
 #include "core/layout.h"
 #include "core/machine.h"
@@ -23,7 +24,10 @@
 #include "core/stereo.h"
 #include "app/lang.h"
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -1034,8 +1038,169 @@ void test_games() {
     check(s.qualifies(10000), "a larger game's table takes them");
 }
 
+// Pac-Man board, with a program and graphics written here (no ROM data):
+// interrupts through IM 2, the tile and sprite layout, the colour PROMs,
+// the waveform sound, save states and the ROM set loader.
+void test_pacman_synthetic() {
+    std::printf("pacman (synthetic)\n");
+    std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
+    const std::vector<uint8_t> prog = {
+        0xF3,                   // DI
+        0x31, 0xF0, 0x4F,       // LD SP,4FF0
+        0x3E, 0xFA, 0xD3, 0x00, // LD A,FA ; OUT (0),A  (vector low byte)
+        0x3E, 0x30, 0xED, 0x47, // LD A,30 ; LD I,A
+        0xED, 0x5E,             // IM 2
+        0x3E, 0x01,             // LD A,1
+        0x32, 0x00, 0x50,       // LD (5000),A  interrupts on
+        0x32, 0x01, 0x50,       // LD (5001),A  sound on
+        0xFB,                   // EI
+        0x18, 0xFE,             // JR $
+    };
+    std::copy(prog.begin(), prog.end(), img.begin());
+    img[0x30FA] = 0x00; img[0x30FB] = 0x01; // vector -> 0x0100
+    const std::vector<uint8_t> isr = {
+        0xAF, 0x32, 0x00, 0x50, // XOR A ; LD (5000),A  (acknowledge)
+        0x21, 0x00, 0x4C, 0x34, // LD HL,4C00 ; INC (HL)
+        0x3E, 0x01, 0x32, 0x00, 0x50, // LD A,1 ; LD (5000),A
+        0xFB, 0xED, 0x4D,       // EI ; RETI
+    };
+    std::copy(isr.begin(), isr.end(), img.begin() + 0x100);
+    // Tile 1: every pixel 3. Sprite 1: pixel 3 on its top row only.
+    for (int i = 0; i < 16; ++i) img[ae::PacMan::kGfx + 16 + size_t(i)] = 0xFF;
+    for (int t = 0x30; t < 0x5B; ++t) // digits and letters lit too, not the blank tile 0x40
+        for (int i = 0; i < 16 && t != 0x40; ++i) img[ae::PacMan::kGfx + size_t(t) * 16 + size_t(i)] = 0xFF;
+    for (int k : {8, 16, 24, 0}) img[ae::PacMan::kGfx + 0x1000 + 64 + size_t(k)] = 0xFF;
+    img[ae::PacMan::kColours + 5] = 0x07;      // pen 5: full red
+    img[ae::PacMan::kColours + 6] = 0xC0;      // pen 6: full blue
+    img[ae::PacMan::kLookup + 2 * 4 + 3] = 5;  // colour 2, pixel 3 -> pen 5
+    img[ae::PacMan::kLookup + 3 * 4 + 3] = 6;  // colour 3, pixel 3 -> pen 6
+    for (int i = 0; i < 32; ++i) img[ae::PacMan::kWaves + size_t(i)] = i < 16 ? 15 : 0; // square wave 0
+
+    ae::PacMan p;
+    p.load_image(img);
+    for (int f = 0; f < 10; ++f) p.run_frame();
+    check(p.peek(0x4C00) == 10 || p.peek(0x4C00) == 9, "one vblank interrupt per frame, through IM 2");
+    check(p.frame_sound().size() >= 1583 && p.frame_sound().size() <= 1585, "1584 sound samples a frame (96 kHz)");
+    bool silent = true;
+    for (float v : p.frame_sound()) silent = silent && v == 0.0f;
+    check(silent, "no sound while every volume is 0");
+
+    // Playfield cell at video offset 0x40: the top right of the maze.
+    p.poke(0x4040, 1);
+    p.poke(0x4440, 2);
+    std::vector<uint32_t> px(size_t(ae::PacMan::kScreenWidth) * ae::PacMan::kScreenHeight);
+    p.render_rgb(px.data());
+    auto at = [&](int x, int y) { return px[size_t(y) * ae::PacMan::kScreenWidth + size_t(x)]; };
+    check(at(216, 16) == 0xFF0000u && at(223, 23) == 0xFF0000u, "offset 0x40 is drawn at the top right of the maze");
+    check(at(215, 16) == 0 && at(216, 24) == 0, "and nowhere around it");
+    p.poke(0x4041, 1);
+    p.poke(0x4441, 2);
+    p.render_rgb(px.data());
+    check(at(216, 24) == 0xFF0000u, "the next offset is one cell lower");
+    p.poke(0x43C2, 1); // top two rows (the scores) are stored at 0x3C0
+    p.poke(0x47C2, 2);
+    p.render_rgb(px.data());
+    check(at(223, 0) == 0xFF0000u, "0x3C2 is the top right corner");
+
+    // "CREDIT 5" on the bottom row is not drawn; other text there is.
+    {
+        const char* text = "CREDIT  5";
+        for (int k = 0; text[k]; ++k) {
+            const uint8_t c = text[k] == ' ' ? 0x40 : uint8_t(text[k]);
+            p.poke(uint16_t(0x4020 + 2 + 20 - k), c);  // bottom row, read right to left in memory
+            p.poke(uint16_t(0x4420 + 2 + 20 - k), 2);
+        }
+        p.poke(0x4022 + 25, 1); // a tile elsewhere on that row
+        p.poke(0x4422 + 25, 2);
+        p.render_rgb(px.data());
+        auto cell_lit = [&](int r) { return at(223 - r * 8, 35 * 8) != 0; };  // native row r of the bottom row
+        bool none = true;
+        for (int r = 12; r <= 20; ++r) none = none && !cell_lit(r);
+        check(none, "CREDIT and its number are hidden");
+        check(cell_lit(25), "the rest of the row is drawn");
+        p.hide_credit_text = false;
+        p.render_rgb(px.data());
+        check(cell_lit(20), "drawn when asked");
+        p.hide_credit_text = true;
+    }
+
+    // Sprite 0, code 1, colour 3, at x 100, y 50 (sprite registers).
+    p.poke(0x4FF0, 1 << 2);
+    p.poke(0x4FF1, 3);
+    p.poke(0x5060, 100); // vertical register
+    p.poke(0x5061, 50);  // horizontal register
+    p.render_rgb(px.data());
+    // Native position, as PacMan::render_rgb places sprite 0.
+    const int sx = 272 - 50, sy = 100 - 31 + 1;
+    int lit = 0;
+    for (int x = 0; x < 16; ++x)
+        lit += at(ae::PacMan::kNativeHeight - 1 - sy, sx + x) == 0x0000FFu ? 1 : 0;
+    check(lit == 16, "a sprite's top row lands where the registers say");
+    check(at(ae::PacMan::kNativeHeight - 1 - (sy + 1), sx) == 0, "its transparent pixels show what is under");
+
+    // Sound: voice 0 at full volume.
+    p.poke(0x5045, 0);    // waveform 0
+    p.poke(0x5055, 15);   // volume
+    p.poke(0x5053, 1);    // frequency 0x1000
+    p.run_frame();
+    float hi = 0, lo = 0;
+    for (float v : p.frame_sound()) { hi = std::max(hi, v); lo = std::min(lo, v); }
+    check(hi > 0.1f && lo < -0.1f, "the waveform sounds once a volume is set");
+    std::vector<float> mix(2 * 800, 0.0f);
+    p.mix_sound(mix.data(), 800, 48000);
+    check(mix[0] == mix[1], "mono on both channels");
+
+    // Save state round trip.
+    const auto st = p.save_state();
+    for (int f = 0; f < 5; ++f) p.run_frame();
+    const uint8_t later = p.peek(0x4C00);
+    check(p.load_state(st), "state loads");
+    for (int f = 0; f < 5; ++f) p.run_frame();
+    check(p.peek(0x4C00) == later, "same frames after a state load");
+
+    // Facts read in work RAM.
+    p.poke(0x4E80, 0x90); p.poke(0x4E81, 0x45); p.poke(0x4E82, 0x01);
+    check(p.score(0) == 14590, "score: 3 BCD bytes, low first");
+    p.set_high_score(123450);
+    check(p.high_score() == 123450, "high score written back");
+    p.poke(0x4E6E, 0x12);
+    check(p.credits() == 12, "credits in BCD");
+
+    // 4-way stick: the last direction pressed wins.
+    p.inputs.p1_left = true;
+    p.run_frame();
+    p.inputs.p1_up = true;
+    p.run_frame();
+    check(p.joystick() == 0x01, "up pressed after left is sent alone");
+    p.inputs.p1_up = false;
+    p.run_frame();
+    check(p.joystick() == 0x02, "left again once up is released");
+    p.inputs = {};
+
+    // ROM set loader: loose chips with the MAME names, unknown checksums.
+    const auto dir = std::filesystem::temp_directory_path() / "ae_pacman_set";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    auto put = [&](const char* name, uint32_t off, uint32_t size) {
+        std::ofstream f(dir / name, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(img.data() + off), size);
+    };
+    put("pacman.6e", 0x0000, 0x1000); put("pacman.6f", 0x1000, 0x1000);
+    put("pacman.6h", 0x2000, 0x1000); put("pacman.6j", 0x3000, 0x1000);
+    put("pacman.5e", 0x4000, 0x1000); put("pacman.5f", 0x5000, 0x1000);
+    put("82s123.7f", 0x6000, 0x20); put("82s126.4a", 0x6020, 0x100);
+    ae::PacMan q;
+    check(!q.load_roms(dir.string()).ok, "a set without its sound PROM is refused");
+    put("82s126.1m", 0x6120, 0x100);
+    const auto r = q.load_roms(dir.string());
+    check(r.ok && !r.verified, "a complete set loads by name, not verified");
+    check(r.program == img, "every chip at its place");
+    std::filesystem::remove_all(dir);
+}
+
 int main(int argc, char** argv) {
     test_games();
+    test_pacman_synthetic();
     test_shift_register();
     test_interrupts();
     test_video_latch();

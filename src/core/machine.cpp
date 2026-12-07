@@ -7,7 +7,7 @@
 namespace ae {
 
 const GameInfo Machine::kInfo = {
-    "invaders", "Space Invaders", "Taito", 1978, kScreenWidth, kScreenHeight, kRefreshHz, false, 9999,
+    "invaders", "Space Invaders", "Taito", 1978, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 9999,
 };
 
 Machine::Machine()

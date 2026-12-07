@@ -1,0 +1,132 @@
+// Emulation of the 1980 Namco "Pac-Man" / "Puck Man" board: Z80 at
+// 3.072 MHz, 36 x 28 tile playfield, eight 16 x 16 sprites, colour PROMs
+// and the 3-voice Namco waveform sound generator (WSG).
+// Original implementation for Arcade Enhanced. No ROM data is embedded
+// here: the player supplies the ROM set, only its checksums are listed.
+#pragma once
+
+#include "board.h"
+#include "z80.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+// Operator settings (DIP switches on the real board). Coinage stays at one
+// coin, one credit: the launcher inserts the coins.
+struct PacManDips {
+    int lives = 3;          // 1, 2, 3 or 5
+    int bonus = 10000;      // 10000, 15000, 20000, or 0 for none
+    bool hard = false;      // difficulty jumper
+    bool alt_names = false; // the other ghost names in the attract mode
+    uint8_t value() const;  // the DSW1 byte the game reads
+};
+
+class PacMan : public Board {
+public:
+    static constexpr double kCpuClockHz = 18432000.0 / 6.0;           // 3.072 MHz
+    static constexpr int kCyclesPerFrame = 384 * 264 / 2;            // 50688
+    static constexpr double kRefreshHz = kCpuClockHz / kCyclesPerFrame; // ~60.606
+    static constexpr int kSoundDivider = 32;                          // WSG clock: CPU / 32 = 96 kHz
+    static constexpr double kSoundRate = kCpuClockHz / kSoundDivider;
+
+    // The monitor is rotated: the native raster is 288 x 224, shown upright.
+    static constexpr int kNativeWidth = 288, kNativeHeight = 224;
+    static constexpr int kScreenWidth = 224, kScreenHeight = 288;
+
+    // Loaded image layout (one block for every chip of the set).
+    static constexpr uint32_t kProgram = 0x0000, kProgramSize = 0x4000;
+    static constexpr uint32_t kGfx = 0x4000, kGfxSize = 0x2000;      // tiles, then sprites
+    static constexpr uint32_t kColours = 0x6000;                     // 32 x 8 bits palette PROM
+    static constexpr uint32_t kLookup = 0x6020;                      // 256 x 4 bits lookup PROM
+    static constexpr uint32_t kWaves = 0x6120;                       // 256 x 4 bits waveform PROM
+    static constexpr uint32_t kImageSize = 0x6220;
+
+    // Work RAM of the game program (read by the application).
+    static constexpr uint16_t kState = 0x4E00;        // 3: a game is played
+    static constexpr uint16_t kPlayerUp = 0x4E09;     // 0 or 1
+    static constexpr uint16_t kLives = 0x4E14;
+    static constexpr uint16_t kCredits = 0x4E6E;      // BCD, FF on free play
+    static constexpr uint16_t kTwoPlayers = 0x4E70;
+    static constexpr uint16_t kScore1 = 0x4E80;       // 3 bytes BCD, low byte first
+    static constexpr uint16_t kScore2 = 0x4E84;
+    static constexpr uint16_t kHiScore = 0x4E88;
+
+    PacMan();
+
+    static const GameInfo kInfo;
+    const GameInfo& info() const override { return kInfo; }
+
+    RomLoadResult load_roms(const std::string& path) override;
+    // `image` as load_roms() builds it (kImageSize bytes).
+    void load_image(const std::vector<uint8_t>& image);
+    void reset() override;
+    void run_frame() override;
+    uint64_t frame_count() const override { return frames_; }
+
+    std::vector<uint8_t> save_state() const override;
+    bool load_state(const std::vector<uint8_t>& data) override;
+
+    void render_rgb(uint32_t* out) const override;
+    void mix_sound(float* out, int frames, int rate) override;
+
+    bool game_running() const override;
+    int credits() const override;
+    int players() const override;
+    int current_player() const override;
+    int score(int player) const override;
+    int lives() const override;
+    int high_score() const override;
+    void set_high_score(int score) override;
+    // Interrupts stay off through the ROM and RAM tests of power on.
+    bool booting() const override { return !latch_[0]; }
+
+    PacManDips dips;
+    // The application handles the coins: "CREDIT n" at the bottom of the
+    // screen is not drawn.
+    bool hide_credit_text = true;
+
+    uint8_t peek(uint16_t addr) const;
+    void poke(uint16_t addr, uint8_t v) { write(addr, v); }
+
+    // The direction sent to the game (IN0 bits: 1 up, 2 left, 4 right, 8 down).
+    uint8_t joystick() const { return joy_; }
+
+    // The samples of the last frame, at kSoundRate, for tests.
+    const std::vector<float>& frame_sound() const { return sound_; }
+
+private:
+    uint8_t read(uint16_t addr);
+    void write(uint16_t addr, uint8_t v);
+    uint8_t in0() const;
+    uint8_t in1() const;
+    void sound_write(int reg, uint8_t v);
+    void sound_tick();
+    void update_joystick();
+
+    Z80 cpu_;
+    std::vector<uint8_t> rom_;                // the whole loaded image
+    std::array<uint8_t, 0x1000> ram_{};       // 0x4000-0x4FFF: video, colour, work RAM, sprite codes
+    std::array<uint8_t, 16> sprite_xy_{};     // 0x5060-0x506F, write only
+    std::array<uint8_t, 8> latch_{};          // 0x5000-0x5007: IRQ enable, sound enable, flip...
+    std::array<uint8_t, 32> sound_regs_{};    // 0x5040-0x505F, 4 bits each
+    std::array<uint32_t, 3> voice_acc_{};
+    uint8_t irq_vector_ = 0;
+    bool irq_line_ = false;
+    uint8_t joy_ = 0;          // the one direction sent (4-way stick), IN0 bits
+    uint8_t joy_held_ = 0;     // directions held at the last frame
+    int sound_cycles_ = 0;
+    int64_t cycle_debt_ = 0;
+    uint64_t frames_ = 0;
+
+    // Decoded once from the ROM: a 2-bit pixel per byte, colours as XRGB.
+    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels
+    std::vector<uint8_t> sprites_; // 64 sprites x 256 pixels
+    std::array<uint32_t, 32> palette_{};
+
+    std::vector<float> sound_; // this frame, at kSoundRate
+};
+
+} // namespace ae

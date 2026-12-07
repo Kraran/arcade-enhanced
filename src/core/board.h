@@ -35,6 +35,7 @@ struct GameInfo {
     int width, height;   // the picture, upright, in game pixels
     double refresh_hz;   // frames per second of the original board
     bool four_way;       // joystick in four directions (up and down used), else left / right only
+    int buttons;         // action buttons on the cabinet (fire...): 0 when the stick is all
     int max_score;       // the scores the game can show, for the side panel and the table
 };
 
@@ -77,6 +78,9 @@ public:
     virtual int lives() const = 0;             // of the player up, the one in play included
     virtual int high_score() const = 0;
     virtual void set_high_score(int score) = 0;
+    // The program still tests or clears its RAM after power on: nothing may
+    // be written into it yet (the restored high score waits).
+    virtual bool booting() const { return false; }
 };
 
 } // namespace ae
