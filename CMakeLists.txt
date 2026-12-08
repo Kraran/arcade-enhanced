@@ -15,6 +15,9 @@ option(AE_BUILD_APP "Build the SDL3 application" ON)
 option(AE_BUILD_TOOLS "Build the headless runner and CPU tests" ON)
 
 include(FetchContent)
+# miniz 3.0.2 asks for CMake 3.0, which CMake 4 no longer accepts: keep the old
+# policies for it (read by CMake 3.31 and later only).
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 # miniz: reads the user's ROM zip (MIT licence).
 FetchContent_Declare(miniz
