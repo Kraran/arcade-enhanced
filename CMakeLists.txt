@@ -172,6 +172,22 @@ if(AE_BUILD_APP)
     else()
         target_compile_options(arcade_enhanced PRIVATE -Wall -Wextra)
     endif()
+
+    # UI tests: the program driven by a script (AE_TEST_INPUT), its log
+    # checked (tests/ui). They open a window: off by default, on in CI (Linux
+    # under Xvfb, Windows).
+    option(AE_UI_TESTS "Run the UI tests (they open a window)" OFF)
+    if(AE_UI_TESTS)
+        file(GLOB AE_UI_SCRIPTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/*.txt)
+        foreach(script ${AE_UI_SCRIPTS})
+            get_filename_component(name ${script} NAME_WE)
+            add_test(NAME ui_${name}
+                COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:arcade_enhanced> -DSCRIPT=${script}
+                        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/ui_tests/${name}
+                        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_test.cmake)
+            set_tests_properties(ui_${name} PROPERTIES TIMEOUT 120 LABELS ui)
+        endforeach()
+    endif()
 endif()
 
 # ---------------------------------------------------------------- package
