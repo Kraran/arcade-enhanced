@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Embedded in arcade_enhanced.exe (CMake adds it to the linker's manifest, which
+  merges it with the one the linker writes itself).
+
+  activeCodePage UTF-8: from Windows 10 1903, the program's ANSI functions read
+  and write UTF-8, so a folder such as C:\Users\François\... or one with kanji
+  works even in a function that still takes a narrow string. The code does not
+  depend on it (core/path_utf8.h converts explicitly); this is the second
+  defence, for the libraries linked in.
+  longPathAware: paths over 260 characters, if Windows allows it.
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="Kraran.ArcadeEnhanced" version="1.0.0.0"/>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>

@@ -1,5 +1,7 @@
 #include "core/games.h"
 
+#include "core/path_utf8.h"
+
 #include "core/machine.h"
 #include "core/pacman.h"
 
@@ -37,7 +39,7 @@ const GameEntry* find_game(std::string_view id) {
 }
 
 const GameEntry* game_for_rom_name(const fs::path& p) {
-    const std::string stem = lower(p.has_extension() ? p.stem().string() : p.filename().string());
+    const std::string stem = lower(p.has_extension() ? path_to_utf8(p.stem()) : path_to_utf8(p.filename()));
     for (const GameEntry& g : game_catalogue())
         for (const std::string& n : g.rom_names)
             if (stem == n) return &g;
@@ -48,20 +50,20 @@ std::string find_game_rom(const GameEntry& g, const std::vector<fs::path>& dirs,
     if (!g.available()) return {};
     std::unique_ptr<Board> probe = g.make();
     std::error_code ec;
-    auto loads = [&](const fs::path& c) { return fs::exists(c, ec) && probe->load_roms(c.string()).ok; };
+    auto loads = [&](const fs::path& c) { return fs::exists(c, ec) && probe->load_roms(path_to_utf8(c)).ok; };
     for (const fs::path& d : dirs)
         for (const std::string& n : g.rom_names)
             for (const fs::path& c : {d / (n + ".zip"), d / n})
-                if (loads(c)) return c.string();
+                if (loads(c)) return path_to_utf8(c);
     if (!scan_others) return {};
     for (const fs::path& d : dirs) {
         std::vector<fs::path> zips;
         for (const auto& e : fs::directory_iterator(d, ec))
-            if (e.is_regular_file(ec) && lower(e.path().extension().string()) == ".zip" && !game_for_rom_name(e.path()))
+            if (e.is_regular_file(ec) && lower(path_to_utf8(e.path().extension())) == ".zip" && !game_for_rom_name(e.path()))
                 zips.push_back(e.path());
         std::sort(zips.begin(), zips.end());
         for (const fs::path& z : zips)
-            if (loads(z)) return z.string();
+            if (loads(z)) return path_to_utf8(z);
     }
     return {};
 }

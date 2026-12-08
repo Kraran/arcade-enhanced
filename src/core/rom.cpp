@@ -1,8 +1,8 @@
 #include "rom.h"
 
+#include "path_utf8.h"
 #include "sha1.h"
-
-#include <miniz.h>
+#include "zip_reader.h"
 
 #include <algorithm>
 #include <array>
@@ -43,7 +43,9 @@ std::string lower(std::string s) {
 
 // Fallback when checksums do not match: classic names end in ".h", ".h1", "h.h1"...
 int chip_from_name(const std::string& name) {
-    std::string n = lower(std::filesystem::path(name).filename().string());
+    // The name inside an archive: plain text, not a path (it may not be UTF-8).
+    const size_t slash = name.find_last_of("/\\");
+    std::string n = lower(slash == std::string::npos ? name : name.substr(slash + 1));
     for (size_t i = 0; i < kChips.size(); ++i) {
         std::string l = kChips[i].label;
         auto ends_with = [&](const std::string& suffix) {
@@ -54,13 +56,15 @@ int chip_from_name(const std::string& name) {
     return -1;
 }
 
+// `path` is UTF-8 (see path_utf8.h).
 bool read_zip(const std::string& path, std::vector<NamedFile>& files, std::string& error,
               size_t min_size = kChipSize, size_t max_size = kChipSize) {
-    mz_zip_archive zip{};
-    if (!mz_zip_reader_init_file(&zip, path.c_str(), 0)) {
+    ZipReader reader;
+    if (!reader.open(path_from_utf8(path))) {
         error = "cannot open zip archive";
         return false;
     }
+    mz_zip_archive& zip = *reader.get();
     mz_uint count = mz_zip_reader_get_num_files(&zip);
     for (mz_uint i = 0; i < count; ++i) {
         mz_zip_archive_file_stat st;
@@ -70,20 +74,19 @@ bool read_zip(const std::string& path, std::vector<NamedFile>& files, std::strin
         if (mz_zip_reader_extract_to_mem(&zip, i, data.data(), data.size(), 0))
             files.emplace_back(st.m_filename, std::move(data));
     }
-    mz_zip_reader_end(&zip);
     return true;
 }
 
 void read_dir(const std::string& path, std::vector<NamedFile>& files,
               size_t min_size = kChipSize, size_t max_size = kChipSize) {
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
+    for (const auto& entry : std::filesystem::directory_iterator(path_from_utf8(path), ec)) {
         if (!entry.is_regular_file(ec)) continue;
         const auto size = entry.file_size(ec);
         if (ec || size < min_size || size > max_size) continue;
         std::ifstream f(entry.path(), std::ios::binary);
         std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        if (data.size() == size) files.emplace_back(entry.path().filename().string(), std::move(data));
+        if (data.size() == size) files.emplace_back(path_to_utf8(entry.path().filename()), std::move(data));
     }
 }
 
@@ -102,9 +105,9 @@ RomLoadResult load_invaders_rom(const std::string& path) {
     std::vector<NamedFile> files;
     std::error_code ec;
 
-    if (std::filesystem::is_directory(path, ec)) {
+    if (std::filesystem::is_directory(path_from_utf8(path), ec)) {
         read_dir(path, files);
-    } else if (std::filesystem::is_regular_file(path, ec)) {
+    } else if (std::filesystem::is_regular_file(path_from_utf8(path), ec)) {
         std::string err;
         if (!read_zip(path, files, err)) {
             r.messages.push_back(path + ": " + err);
@@ -161,9 +164,9 @@ RomLoadResult load_rom_set(const std::string& path, const std::vector<RomSet>& s
             min_size = std::min<size_t>(min_size, c.size);
             max_size = std::max<size_t>(max_size, c.size);
         }
-    if (std::filesystem::is_directory(path, ec)) {
+    if (std::filesystem::is_directory(path_from_utf8(path), ec)) {
         read_dir(path, files, min_size, max_size);
-    } else if (std::filesystem::is_regular_file(path, ec)) {
+    } else if (std::filesystem::is_regular_file(path_from_utf8(path), ec)) {
         std::string err;
         if (!read_zip(path, files, err, min_size, max_size)) {
             r.messages.push_back(path + ": " + err);

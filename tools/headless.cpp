@@ -4,6 +4,7 @@
 //   --play   inserts a coin, starts a game and moves/fires automatically
 
 #include "../src/core/machine.h"
+#include "../src/core/path_utf8.h"
 #include "../src/core/rom.h"
 #include "../src/core/sound.h"
 #include "../src/core/stereo.h"
@@ -21,7 +22,7 @@ namespace {
 bool write_ppm(const std::string& path, const ae::Machine& m) {
     std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> px{};
     m.render_mono(px);
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = ae::open_file(ae::path_from_utf8(path), "wb");
     if (!f) return false;
     std::fprintf(f, "P6\n%d %d\n255\n", ae::Machine::kScreenWidth, ae::Machine::kScreenHeight);
     for (uint8_t p : px) {
@@ -35,7 +36,7 @@ bool write_ppm(const std::string& path, const ae::Machine& m) {
 
 // `samples`: interleaved left, right.
 bool write_wav(const std::string& path, const std::vector<float>& samples, int rate) {
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = ae::open_file(ae::path_from_utf8(path), "wb");
     if (!f) return false;
     auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
     auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
@@ -66,6 +67,9 @@ void scripted_inputs(uint64_t frame, ae::Inputs& in) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // UTF-8 arguments, whatever the Windows code page (see core/path_utf8.h).
+    const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
+    argc = int(args.size());
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s <rom.zip|dir> [--frames N] [--shot FRAME:out.ppm]... [--play]\n", argv[0]);
         return 2;
@@ -75,18 +79,18 @@ int main(int argc, char** argv) {
     std::map<uint64_t, std::string> shots;
     std::string wav;
     for (int i = 2; i < argc; ++i) {
-        std::string a = argv[i];
-        if (a == "--frames" && i + 1 < argc) frames = std::strtoull(argv[++i], nullptr, 10);
+        const std::string& a = args[size_t(i)];
+        if (a == "--frames" && i + 1 < argc) frames = std::strtoull(args[size_t(++i)].c_str(), nullptr, 10);
         else if (a == "--play") play = true;
-        else if (a == "--wav" && i + 1 < argc) wav = argv[++i];
+        else if (a == "--wav" && i + 1 < argc) wav = args[size_t(++i)];
         else if (a == "--shot" && i + 1 < argc) {
-            std::string s = argv[++i];
+            std::string s = args[size_t(++i)];
             auto colon = s.find(':');
             if (colon != std::string::npos) shots[std::strtoull(s.c_str(), nullptr, 10)] = s.substr(colon + 1);
         }
     }
 
-    ae::RomLoadResult rom = ae::load_invaders_rom(argv[1]);
+    ae::RomLoadResult rom = ae::load_invaders_rom(args[1]);
     for (const auto& m : rom.messages) std::printf("rom: %s\n", m.c_str());
     if (!rom.ok) return 1;
 

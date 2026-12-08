@@ -21,10 +21,14 @@
 #include "core/scoreboard.h"
 #include "core/state_file.h"
 #include "core/atomic_file.h"
+#include "core/path_utf8.h"
+#include "core/zip_reader.h"
 #include "core/sha1.h"
 #include "core/sound.h"
 #include "core/stereo.h"
 #include "app/lang.h"
+
+#include <miniz.h>
 
 #include <algorithm>
 #include <cmath>
@@ -245,6 +249,155 @@ void test_atomic_file() {
     check(leftovers() == 0, "no .tmp left by the scores");
 
     fs::remove_all(dir, ec);
+}
+
+// A zip archive in memory: each entry is (name, bytes). miniz only writes to
+// a file through the narrow fopen, which is what is under test: build it in
+// memory and write it with our own functions.
+std::vector<uint8_t> make_zip(const std::vector<std::pair<std::string, std::vector<uint8_t>>>& entries) {
+    mz_zip_archive z{};
+    std::vector<uint8_t> out;
+    if (!mz_zip_writer_init_heap(&z, 0, 0)) return out;
+    for (const auto& [name, data] : entries)
+        mz_zip_writer_add_mem(&z, name.c_str(), data.data(), data.size(), MZ_DEFAULT_COMPRESSION);
+    void* buf = nullptr;
+    size_t size = 0;
+    if (mz_zip_writer_finalize_heap_archive(&z, &buf, &size)) out.assign(static_cast<uint8_t*>(buf), static_cast<uint8_t*>(buf) + size);
+    mz_zip_writer_end(&z);
+    mz_free(buf);
+    return out;
+}
+
+// Names with accents and other alphabets (Windows: not in the ANSI code page).
+// "Été_ÄÖ_日本" in UTF-8, written with escapes so that the source file's own
+// encoding does not matter to the compiler.
+void test_unicode_paths(int argc, char** argv) {
+    std::printf("paths with accents and other alphabets\n");
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const std::string name = "\xC3\x89t\xC3\xA9_\xC3\x84\xC3\x96_\xE6\x97\xA5\xE6\x9C\xAC";
+    const fs::path expected(u8"\u00c9t\u00e9_\u00c4\u00d6_\u65e5\u672c");
+
+    // The helpers.
+    check(ae::path_from_utf8(name) == expected, "UTF-8 text gives the right path");
+    check(ae::path_to_utf8(expected) == name, "a path gives UTF-8 text back");
+    check(ae::path_to_utf8(ae::path_from_utf8(name)) == name, "round trip through a path");
+    check(ae::path_to_utf8(ae::path_from_utf8("plain/ascii.zip")) == "plain/ascii.zip" ||
+              ae::path_to_utf8(ae::path_from_utf8("plain/ascii.zip")) == "plain\\ascii.zip",
+          "ASCII is unchanged");
+    bool threw = false;
+    try {
+        (void)ae::path_from_utf8("\xFF\xFE\xC3");
+        (void)ae::path_to_utf8(ae::path_from_utf8(""));
+    } catch (...) { threw = true; }
+    check(!threw, "invalid UTF-8 never throws");
+    const auto args = ae::command_line_utf8(argc, argv);
+    check(args.size() == size_t(argc) && !args.empty() && !args[0].empty(), "command line arguments");
+
+    const fs::path base = fs::temp_directory_path(ec) / "ae_unicode_test";
+    fs::remove_all(base, ec);
+    const fs::path dir = base / ae::path_from_utf8(name);
+    fs::create_directories(dir, ec);
+    check(fs::is_directory(ae::path_from_utf8(ae::path_to_utf8(dir)), ec), "folder with accents created");
+
+    // Files: atomic write, plain stream, fopen.
+    const fs::path file = dir / ae::path_from_utf8("fichier_" + name + ".txt");
+    check(ae::write_file_atomic(file, std::string_view("bonjour\n")), "atomic write in the folder");
+    {
+        std::ifstream f(ae::path_from_utf8(ae::path_to_utf8(file)), std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        check(text == "bonjour\n", "read back through the UTF-8 name");
+    }
+    {
+        std::FILE* f = ae::open_file(file, "rb");
+        char buf[16] = {};
+        const size_t n = f ? std::fread(buf, 1, sizeof buf, f) : 0;
+        if (f) std::fclose(f);
+        check(n == 8 && std::string(buf, n) == "bonjour\n", "open_file reads the file");
+    }
+    check(ae::open_file(dir / "absent.txt", "rb") == nullptr, "open_file: a missing file gives null");
+    bool listed = false;
+    for (const auto& e : fs::directory_iterator(dir, ec))
+        if (ae::path_to_utf8(e.path().filename()) == "fichier_" + name + ".txt") listed = true;
+    check(listed, "the listing gives the UTF-8 name back");
+
+    // A ROM set the way the game loads it: loose chips, then a zip. The names
+    // are the classic ones; the content is unknown to the checksums, so the
+    // chips are found by name.
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> chips;
+    const char* const labels[] = {"h", "g", "f", "e"};
+    for (int i = 0; i < 4; ++i) chips.emplace_back(std::string("invaders.") + labels[i], std::vector<uint8_t>(0x800, uint8_t(0x10 + i)));
+    const fs::path romdir = dir / "roms_loose";
+    fs::create_directories(romdir, ec);
+    for (const auto& [n, data] : chips) check(ae::write_file_atomic(romdir / n, data.data(), data.size()), "chip file written");
+    {
+        const auto r = ae::load_invaders_rom(ae::path_to_utf8(romdir));
+        check(r.ok && r.program.size() == 0x2000 && r.program[0] == 0x10 && r.program[0x1800] == 0x13,
+              "ROM chips loaded from a folder with accents");
+    }
+    const std::vector<uint8_t> zip = make_zip(chips);
+    check(!zip.empty(), "test zip built");
+    const fs::path zipfile = dir / ae::path_from_utf8("invaders_" + name + ".zip");
+    check(ae::write_file_atomic(zipfile, zip.data(), zip.size()), "zip written in the folder with accents");
+    {
+        const auto r = ae::load_invaders_rom(ae::path_to_utf8(zipfile));
+        check(r.ok && r.program.size() == 0x2000 && r.program[0x800] == 0x11 && r.program[0x1000] == 0x12,
+              "ROM zip loaded from a folder and a zip name with accents");
+        ae::Machine m;
+        check(m.load_roms(ae::path_to_utf8(zipfile)).ok, "Machine::load_roms with an accented zip path");
+    }
+    {
+        ae::ZipReader reader;
+        check(reader.open(zipfile) && mz_zip_reader_get_num_files(reader.get()) == 4, "ZipReader opens an accented path");
+        reader.close();
+        check(!reader.open(dir / "absent.zip"), "ZipReader: a missing zip is refused");
+        check(!reader.open(file), "ZipReader: a file that is not a zip is refused");
+    }
+    // The ROM search of the launcher: set name inside an accented folder.
+    fs::copy_file(zipfile, dir / "invaders.zip", ec);
+    if (const ae::GameEntry* g = ae::find_game("invaders")) {
+        const std::string found = ae::find_game_rom(*g, {dir}, false);
+        check(found == ae::path_to_utf8(dir / "invaders.zip"), "find_game_rom in a folder with accents");
+    }
+    check(ae::game_for_rom_name(ae::path_from_utf8("D\xC3\xA9p\xC3\xB4t/pacman.zip")) != nullptr, "game_for_rom_name with accents");
+    check(ae::game_for_rom_name(ae::path_from_utf8("\xE6\x97\xA5\xE6\x9C\xAC.zip")) == nullptr, "an unknown name with kanji is no game");
+
+    // Artwork: a folder and a zip, both with accents in their path.
+    const std::string lay = "<mamelayout version=\"2\"></mamelayout>\n";
+    const std::vector<uint8_t> lay_bytes(lay.begin(), lay.end());
+    const std::vector<uint8_t> png_bytes = {1, 2, 3, 4, 5};
+    const fs::path artdir = dir / ae::path_from_utf8("art_" + name);
+    fs::create_directories(artdir, ec);
+    check(ae::write_file_atomic(artdir / "default.lay", lay_bytes.data(), lay_bytes.size()) &&
+              ae::write_file_atomic(artdir / "bezel.png", png_bytes.data(), png_bytes.size()),
+          "artwork folder written");
+    {
+        ae::ArtworkFiles a;
+        std::vector<uint8_t> out;
+        std::string text;
+        check(a.open(ae::path_to_utf8(artdir)) && a.layout_text(text) && text == lay, "artwork folder with accents: layout read");
+        check(a.read("BEZEL.PNG", out) && out == png_bytes, "artwork folder with accents: image read");
+    }
+    const std::vector<uint8_t> artzip = make_zip({{"default.lay", lay_bytes}, {"bezel.png", png_bytes}});
+    const fs::path artfile = dir / ae::path_from_utf8("art_" + name + ".zip");
+    check(ae::write_file_atomic(artfile, artzip.data(), artzip.size()), "artwork zip written");
+    {
+        ae::ArtworkFiles a;
+        std::vector<uint8_t> out;
+        std::string text;
+        check(a.open(ae::path_to_utf8(artfile)) && a.layout_text(text) && text == lay, "artwork zip with accents: layout read");
+        check(a.read("bezel.png", out) && out == png_bytes, "artwork zip with accents: image read");
+    }
+
+    // The settings and the scores keep their folder too.
+    ae::Scoreboard sb;
+    sb.insert("ABC", 4321);
+    check(sb.save(dir / "scores.txt"), "scores saved in the folder with accents");
+    ae::Scoreboard sb2;
+    check(sb2.load(dir / "scores.txt") && sb2.best() == 4321, "scores read from the folder with accents");
+
+    fs::remove_all(base, ec);
+    check(!fs::exists(base, ec), "test folder removed");
 }
 
 void test_sound() {
@@ -1294,9 +1447,9 @@ void test_pacman_synthetic() {
     put("pacman.5e", 0x4000, 0x1000); put("pacman.5f", 0x5000, 0x1000);
     put("82s123.7f", 0x6000, 0x20); put("82s126.4a", 0x6020, 0x100);
     ae::PacMan q;
-    check(!q.load_roms(dir.string()).ok, "a set without its sound PROM is refused");
+    check(!q.load_roms(ae::path_to_utf8(dir)).ok, "a set without its sound PROM is refused");
     put("82s126.1m", 0x6120, 0x100);
-    const auto r = q.load_roms(dir.string());
+    const auto r = q.load_roms(ae::path_to_utf8(dir));
     check(r.ok && !r.verified, "a complete set loads by name, not verified");
     check(r.program == img, "every chip at its place");
     std::filesystem::remove_all(dir);
@@ -1390,6 +1543,7 @@ int main(int argc, char** argv) {
     test_save_state_synthetic();
     test_state_file();
     test_atomic_file();
+    test_unicode_paths(argc, argv);
     test_sound();
     test_stereo();
     test_smoothing();
@@ -1399,17 +1553,19 @@ int main(int argc, char** argv) {
     test_scoreboard();
     test_rewind_synthetic();
     test_languages();
-    if (argc > 1 && std::string(argv[1]).rfind("--pacman=", 0) == 0) {
-        test_pacman_rom(std::string(argv[1]).substr(9));
-    } else if (argc > 1) {
-        test_rom(argv[1]);
-        test_launcher_rom(argv[1]);
-        test_motion_rom(argv[1]);
-        test_motion_few_invaders(argv[1]);
-        test_motion_rack_wraps(argv[1]);
-        test_game_over_rom(argv[1]);
-        test_stereo_rom(argv[1]);
-        test_rewind_rom(argv[1]);
+    // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
+    const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
+    if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
+        test_pacman_rom(args[1].substr(9));
+    } else if (args.size() > 1) {
+        test_rom(args[1]);
+        test_launcher_rom(args[1]);
+        test_motion_rom(args[1]);
+        test_motion_few_invaders(args[1]);
+        test_motion_rack_wraps(args[1]);
+        test_game_over_rom(args[1]);
+        test_stereo_rom(args[1]);
+        test_rewind_rom(args[1]);
     }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);

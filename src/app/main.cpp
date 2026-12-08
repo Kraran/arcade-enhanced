@@ -24,6 +24,7 @@
 #include "../core/scoreboard.h"
 #include "../core/state_file.h"
 #include "../core/atomic_file.h"
+#include "../core/path_utf8.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
 #include "../core/sound.h"
@@ -275,7 +276,11 @@ struct Audio {
 
 // ---------------------------------------------------------------- files
 
-std::string path_str(const fs::path& p) { return p.string(); }
+// Paths held in a std::string are UTF-8 (SDL's convention, and ours: see
+// core/path_utf8.h). Never p.string() or fs::path(std::string) directly: on
+// Windows they go through the ANSI code page.
+std::string path_str(const fs::path& p) { return ae::path_to_utf8(p); }
+fs::path path_of(const std::string& utf8) { return ae::path_from_utf8(utf8); }
 
 std::optional<std::vector<uint8_t>> read_file(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
@@ -544,7 +549,7 @@ struct App {
 
     void setup_paths() {
         const char* base = SDL_GetBasePath();
-        base_dir = base ? fs::path(base) : fs::current_path();
+        base_dir = base ? path_of(base) : fs::current_path();
         roms_dir = base_dir / "roms";
         save_dir = base_dir / "save";
         artwork_dir = base_dir / "artwork";
@@ -555,7 +560,7 @@ struct App {
         fs::create_directories(save_dir, ec);
         if (ec || !fs::is_directory(save_dir)) {
             if (char* pref = SDL_GetPrefPath("ArcadeEnhanced", "ArcadeEnhanced")) {
-                save_dir = fs::path(pref);
+                save_dir = path_of(pref);
                 SDL_free(pref);
             }
         }
@@ -705,7 +710,7 @@ struct App {
             return false;
         }
         if (!artwork.view(settings.artwork_view)) select_artwork_view(artwork.view_names().front());
-        artwork_status = fs::path(path).filename().string() + " : " + std::to_string(artwork.view_names().size()) +
+        artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
                          T(" vues", " views");
         SDL_Log("artwork: %s", path.c_str());
         rebuild_pending = true;
@@ -748,7 +753,7 @@ struct App {
     // A dropped artwork is copied into the artwork folder for next time.
     void install_artwork(const std::string& path) {
         std::error_code ec;
-        fs::path src(path), dst = artwork_dir / (std::string(info().id) + ".zip");
+        fs::path src = path_of(path), dst = artwork_dir / (std::string(info().id) + ".zip");
         if (!fs::is_directory(src, ec) && !fs::equivalent(src, dst, ec)) {
             fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
             if (!ec) src = dst;
@@ -840,7 +845,7 @@ struct App {
     // game starts by itself next time.
     void copy_into_roms(const std::string& path) {
         std::error_code ec;
-        fs::path src(path);
+        fs::path src = path_of(path);
         if (!fs::is_regular_file(src, ec)) return;
         fs::path dst = roms_dir / rom_file_name();
         if (fs::exists(dst, ec)) return;
@@ -1898,7 +1903,7 @@ struct App {
     // A ROM given on the command line, dropped or picked in a file dialog:
     // the game it belongs to is found from its name, else from its content.
     bool open_rom_file(const std::string& path) {
-        const ae::GameEntry* g = ae::game_for_rom_name(path);
+        const ae::GameEntry* g = ae::game_for_rom_name(path_of(path));
         if (!g || !g->available()) {
             g = nullptr;
             for (const ae::GameEntry& e : ae::game_catalogue()) {
@@ -4865,7 +4870,7 @@ struct App {
     void load_test_input() {
         const char* f = SDL_getenv("AE_TEST_INPUT");
         if (!f) return;
-        std::ifstream in(f);
+        std::ifstream in(path_of(f));
         std::string line;
         while (std::getline(in, line)) {
             std::istringstream ls(line);
@@ -5089,7 +5094,7 @@ int main(int argc, char** argv) {
     // A ROM given on the command line starts at once; otherwise the game
     // selection screen opens.
     if (app.cmd.rom.empty() || !app.open_rom_file(app.cmd.rom)) app.open_selector();
-    else if (!app.cmd.load_state.empty() && !app.load_state_from(app.cmd.load_state))
+    else if (!app.cmd.load_state.empty() && !app.load_state_from(path_of(app.cmd.load_state)))
         SDL_Log("cannot load the state %s", app.cmd.load_state.c_str());
 
     uint64_t next_deadline = SDL_GetTicksNS();
