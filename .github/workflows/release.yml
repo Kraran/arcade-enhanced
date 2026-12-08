@@ -37,8 +37,21 @@ jobs:
           restore-keys: |
             deps-${{ runner.os }}-
 
+      # bash: PowerShell (the default shell on Windows) splits an unquoted
+      # 1.1.0 at the dots, and CMake would only receive "1".
       - name: Configurer (Visual Studio 2022 x64)
-        run: cmake -S . -B build -A x64 -DAE_VERSION=${{ steps.ver.outputs.version }}
+        shell: bash
+        run: cmake -S . -B build -A x64 "-DAE_VERSION=${{ steps.ver.outputs.version }}"
+
+      - name: Vérifier la version dans les ressources Windows
+        shell: bash
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          commas="${v//./,},0"
+          cat build/arcade_enhanced.rc
+          grep -q "^FILEVERSION ${commas}$" build/arcade_enhanced.rc
+          grep -q "^PRODUCTVERSION ${commas}$" build/arcade_enhanced.rc
+          grep -q "\"FileVersion\", \"${v}\"" build/arcade_enhanced.rc
 
       - name: Compiler (Release)
         run: cmake --build build --config Release --parallel

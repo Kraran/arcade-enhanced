@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 # The version can come from a release tag: cmake -DAE_VERSION=1.1.0 (tag v1.1.0).
 set(AE_VERSION "1.0.0" CACHE STRING "Version of the program and of the portable ZIP")
+# PowerShell (default shell of the Windows runners) splits an unquoted 1.1.0 at
+# the dots, so CMake would only see "1": refuse anything but X.Y.Z.
+if(NOT AE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "AE_VERSION must be X.Y.Z, got '${AE_VERSION}'. In PowerShell, quote it: \"-DAE_VERSION=1.1.0\"")
+endif()
 project(ArcadeEnhanced VERSION ${AE_VERSION} LANGUAGES C CXX)
 
 # Windows: link the C++ runtime statically, so the exe runs without the
