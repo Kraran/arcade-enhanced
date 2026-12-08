@@ -81,6 +81,7 @@ struct CmdLine {
     std::string shot;         // --shot=FILE: save a PNG of the window, then quit (tests)
     double shot_after = 45.0; // --shot-after=SECONDS
     std::string load_state;   // --load-state=FILE: start from a saved state (tests)
+    std::vector<std::string> unknown; // options not understood: reported, then ignored
 };
 
 CmdLine parse_cmdline(int argc, char** argv) {
@@ -102,7 +103,9 @@ CmdLine parse_cmdline(int argc, char** argv) {
         else if (const char* f = value("--shot=")) o.shot = f;
         else if (const char* t = value("--shot-after=")) o.shot_after = std::atof(t);
         else if (const char* ls = value("--load-state=")) o.load_state = ls;
-        else if (a.rfind("--", 0) != 0) o.rom = a;
+        else if (a.rfind("--", 0) == 0) o.unknown.push_back(a);
+        else if (o.rom.empty()) o.rom = a;
+        else o.unknown.push_back(a); // a second ROM
     }
     return o;
 }
@@ -339,19 +342,21 @@ struct UiSound {
 // ---------------------------------------------------------------- menu model
 
 struct MenuItem {
-    std::function<std::string()> label;
-    std::function<std::string()> value;   // optional: shown on the right
-    std::function<void()> activate;       // Enter / A / click
-    std::function<void(int)> adjust;      // Left / Right
-    std::function<bool()> enabled;        // optional: greyed out when false
-    std::function<ae::Glyph()> glyph;     // optional: a key or button shown on the right
-    std::function<float()> slider;        // optional: drawn as a slider, position 0..1
-    std::function<void(float)> slide;     // sets the value from a slider position (mouse drag)
-    bool header = false;                  // a group title: drawn small, never focused or clicked
-    bool submenu = false;                 // opens a page (drawn with a chevron)
-    std::string flag;                     // language id: a flag before the label
-    std::function<std::string()> value_flag; // language id: a flag before the value
-    std::function<bool()> checked;        // the current choice among the page's lines
+    // Every member has a default: the menus are written as {label, value,
+    // activate...} and stop at the last one they need.
+    std::function<std::string()> label = {};
+    std::function<std::string()> value = {};   // optional: shown on the right
+    std::function<void()> activate = {};       // Enter / A / click
+    std::function<void(int)> adjust = {};      // Left / Right
+    std::function<bool()> enabled = {};        // optional: greyed out when false
+    std::function<ae::Glyph()> glyph = {};     // optional: a key or button shown on the right
+    std::function<float()> slider = {};        // optional: drawn as a slider, position 0..1
+    std::function<void(float)> slide = {};     // sets the value from a slider position (mouse drag)
+    bool header = false;                       // a group title: drawn small, never focused or clicked
+    bool submenu = false;                      // opens a page (drawn with a chevron)
+    std::string flag = {};                     // language id: a flag before the label
+    std::function<std::string()> value_flag = {}; // language id: a flag before the value
+    std::function<bool()> checked = {};        // the current choice among the page's lines
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -407,9 +412,6 @@ constexpr int kHitAboutLink = -44, kHitAboutWindow = -45, kHitAboutVeil = -46, k
 constexpr const char* kAuthorName = "Franck Fornasari (Kraran)";
 constexpr const char* kAuthorUrl = "https://github.com/Kraran";
 constexpr const char* kProjectUrl = "https://github.com/Kraran/arcade-enhanced";
-
-// Game state read from the work RAM, shown in the side panel.
-int bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 
 // ---------------------------------------------------------------- app
 
@@ -778,8 +780,6 @@ struct App {
         return p;
     }
     std::string find_rom() const { return find_rom(*game); }
-    // The ROM file name a game is looked for under, for the messages.
-    std::string rom_file_name() const { return game->rom_names.front() + ".zip"; }
 
     // Makes the board of a game (nothing to do when it is already the one).
     void select_board(const ae::GameEntry& g) {
@@ -842,17 +842,31 @@ struct App {
     }
 
     // A ROM picked elsewhere is copied into the roms folder so that the
-    // game starts by itself next time.
+    // game starts by itself next time. It keeps its name when it is one of
+    // the game's set names (puckman.zip), see ae::rom_copy_name.
     void copy_into_roms(const std::string& path) {
         std::error_code ec;
         fs::path src = path_of(path);
         if (!fs::is_regular_file(src, ec)) return;
-        fs::path dst = roms_dir / rom_file_name();
-        if (fs::exists(dst, ec)) return;
         if (fs::equivalent(src.parent_path(), roms_dir, ec)) return;
-        if (fs::copy_file(src, dst, ec)) {
+        // The roms folder already holds a set of this game: it starts with it.
+        if (!ae::find_game_rom(*game, {roms_dir}, false).empty()) {
+            SDL_Log("rom: a set of %s is already in %s, %s not copied", info().id, path_str(roms_dir).c_str(), path.c_str());
+            return;
+        }
+        const fs::path dst = roms_dir / ae::rom_copy_name(*game, src);
+        if (fs::exists(dst, ec)) {
+            // A file of that name that does not load as this game: kept as it is.
+            SDL_Log("rom: %s already exists, not replaced", path_str(dst).c_str());
+            notify(std::string(T("Déjà dans le dossier roms, non remplacé : ", "Already in the roms folder, not replaced: ")) +
+                   path_str(dst.filename()));
+            return;
+        }
+        if (fs::copy_file(src, dst, fs::copy_options::none, ec)) {
             notify(T("ROM copiée dans le dossier roms", "ROM copied into the roms folder"));
             rom_source = path_str(dst);
+        } else {
+            SDL_Log("rom: cannot copy %s to %s: %s", path.c_str(), path_str(dst).c_str(), ec.message().c_str());
         }
     }
 
@@ -1638,12 +1652,8 @@ struct App {
             upload_all = true;
         }
         const int glow = settings.persistence;
-        if (glow > 0) {
-            ae::apply_persistence(frame_rgb.data(), n, glow, trail);
-            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
-        } else {
-            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
-        }
+        if (glow > 0) ae::apply_persistence(frame_rgb.data(), n, glow, trail);
+        std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * int(sizeof(uint32_t)));
@@ -2042,14 +2052,14 @@ struct App {
             } else {
                 ui.box(r, th.panel, hover ? th.hover_border : th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
             }
-            const float pad = ui.px(26);
-            const SDL_FRect em{r.x + pad, r.y + pad, r.w - 2 * pad, r.h * 0.5f};
+            const float inset = ui.px(26);
+            const SDL_FRect em{r.x + inset, r.y + inset, r.w - 2 * inset, r.h * 0.5f};
             ui.fill(em, ae::Color{0, 0, 0, 120});
             draw_game_emblem(*g.info, em, focus || hover, t);
             float ty = em.y + em.h + ui.px(18);
             const ae::Color tc = focus ? th.focus_text : th.title;
             const std::string title = ui.label(g.info->title);
-            const ae::Font tf = ui.measure(ae::Font::Title, title).x <= r.w - 2 * pad ? ae::Font::Title : ae::Font::Heading;
+            const ae::Font tf = ui.measure(ae::Font::Title, title).x <= r.w - 2 * inset ? ae::Font::Title : ae::Font::Heading;
             ui.text(tf, r.x + r.w / 2, ty, title, tc, ae::Align::Center);
             ty += ui.line_height(tf) + ui.px(4);
             ui.text(ae::Font::Body, r.x + r.w / 2, ty, std::string(g.info->maker) + " · " + std::to_string(g.info->year),
@@ -2962,7 +2972,7 @@ struct App {
                                 : std::string(T("Pas de manette", "No gamepad"));
             if (pad && !pad_kind().empty() && pad_name().find(pad_kind()) == std::string::npos) n += " (" + pad_kind() + ")";
             if (pads.size() > 1) n += T(" · ", " · ") + std::to_string(pads.size()) + T(" manettes", " gamepads");
-            if (joy) n += " · Joystick : " + joy_name();
+            if (joy) n += T(" · ", " · ") + std::string(T("Joystick : ", "Joystick: ")) + joy_name();
             if ((pad || joy) && !can_rumble()) n += T(" · ne vibre pas", " · cannot vibrate");
             return n;
         };
@@ -3247,17 +3257,17 @@ struct App {
             draw_time_badge(g);
         } else {
             // Nothing running yet: an original placeholder.
-            float cx = g.x + g.w / 2, cy = g.y + g.h * 0.4f, s = std::min(g.w, g.h) * 0.16f;
+            float cx = g.x + g.w / 2, cy = g.y + g.h * 0.4f, size = std::min(g.w, g.h) * 0.16f;
             double t = seconds();
-            SDL_FPoint d1[4] = {{cx, cy - s}, {cx + s, cy}, {cx, cy + s}, {cx - s, cy}};
+            SDL_FPoint d1[4] = {{cx, cy - size}, {cx + size, cy}, {cx, cy + size}, {cx - size, cy}};
             ui.polygon(d1, 4, th.accent.alpha(0.25f + 0.1f * float(std::sin(t * 2))));
-            float s2 = s * 0.4f;
+            float s2 = size * 0.4f;
             SDL_FPoint d2[4] = {{cx, cy - s2}, {cx + s2, cy}, {cx, cy + s2}, {cx - s2, cy}};
             ui.polygon(d2, 4, th.accent.alpha(0.7f));
             std::string msg = rom_loaded ? T("Prêt", "Ready")
                                          : T("Glisse une ROM ici, ou mets-la dans le dossier roms.",
                                              "Drop a ROM here, or put it in the roms folder.");
-            ui.paragraph(ae::Font::Small, g.x + g.w * 0.1f, cy + s * 1.6f, g.w * 0.8f, msg, th.muted);
+            ui.paragraph(ae::Font::Small, g.x + g.w * 0.1f, cy + size * 1.6f, g.w * 0.8f, msg, th.muted);
         }
         if (settings.show_stats) draw_stats();
     }
@@ -3901,10 +3911,10 @@ struct App {
         hits.push_back({{0, 0, lw, lh}, kHitAboutVeil});
         ui.fill({0, 0, lw, lh}, th.backdrop_edge.with_alpha(200));
 
-        const float pad = ui.px(40), gap = ui.px(36);
+        const float margin = ui.px(40), gap = ui.px(36);
         const float ww = std::min(ui.px(1240), lw - ui.px(40));
         const float photo_w = std::round(std::min(ui.px(250), ww * 0.27f)), photo_h = std::round(photo_w * 1.425f);
-        const float info_w = ww - 2 * pad - photo_w - gap;
+        const float info_w = ww - 2 * margin - photo_w - gap;
         const float small = ui.line_height(ae::Font::Small);
         auto measure_par = [&](const std::string& s, float width) {
             return ui.paragraph(ae::Font::Small, -10000, -10000, width, s, th.text);
@@ -3943,10 +3953,10 @@ struct App {
         const float info_h = logo_h + ui.px(14) + desc_h + ui.px(14) + 4 * row_h + ui.px(14) + note_h;
         const float caption_h = small + ui.px(10);
         const float body_h = std::max(photo_h + caption_h, info_h);
-        const float legal_h = measure_par(legal, ww - 2 * pad);
+        const float legal_h = measure_par(legal, ww - 2 * margin);
         const float title_h = ui.line_height(ae::Font::Title);
         const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
-        const float wh = pad + title_h + ui.px(24) + body_h + ui.px(22) + legal_h + ui.px(22) + bh + pad;
+        const float wh = margin + title_h + ui.px(24) + body_h + ui.px(22) + legal_h + ui.px(22) + bh + margin;
         const SDL_FRect win{std::round((lw - ww) / 2), std::round(std::max(ui.px(20), (lh - wh) / 2)), ww, wh};
         hits.push_back({win, kHitAboutWindow});
 
@@ -3957,8 +3967,8 @@ struct App {
         }
         ui.box(win, solid, ae::Color{0, 0, 0, 0}, 0);
         ui.panel_box(win);
-        const float x = win.x + pad;
-        float y = win.y + pad;
+        const float x = win.x + margin;
+        float y = win.y + margin;
 
         // Title, underlined in the accent colour.
         ui.text_shadowed(ae::Font::Title, x, y, ui.label(T("À propos", "About")), th.title, th.title_shadow,
@@ -4028,11 +4038,11 @@ struct App {
         y += body_h + ui.px(22);
 
         // The legal line, a separator, the three buttons.
-        ui.paragraph(ae::Font::Small, x, y, ww - 2 * pad, legal, th.muted.alpha(0.85f));
+        ui.paragraph(ae::Font::Small, x, y, ww - 2 * margin, legal, th.muted.alpha(0.85f));
         y += legal_h + ui.px(11);
-        ui.fill({x, y, ww - 2 * pad, std::max(1.0f, ui.px(1.5f))}, th.panel_border);
+        ui.fill({x, y, ww - 2 * margin, std::max(1.0f, ui.px(1.5f))}, th.panel_border);
         y += ui.px(11);
-        const float bgap = ui.px(16), bw = (ww - 2 * pad - 2 * bgap) / 3;
+        const float bgap = ui.px(16), bw = (ww - 2 * margin - 2 * bgap) / 3;
         const char* labels[3] = {T("Profil GitHub", "GitHub profile"), T("Projet GitHub", "GitHub project"),
                                  T("Fermer", "Close")};
         const int codes[3] = {kHitAboutProfile, kHitAboutProject, kHitAboutClose};
@@ -4405,7 +4415,7 @@ struct App {
                     SDL_Log("joystick: %s, %d axes, %d hats, %d buttons", joy_name().c_str(),
                             SDL_GetNumJoystickAxes(joy), SDL_GetNumJoystickHats(joy), SDL_GetNumJoystickButtons(joy));
                     last_input_pad = last_input_joy = true;
-                    notify("Joystick : " + joy_name());
+                    notify(std::string(T("Joystick : ", "Joystick: ")) + joy_name());
                     rebuild_pending = true; // its lines in Controls
                 }
             }
@@ -5019,6 +5029,12 @@ int main(int argc, char** argv) {
     }
     App app;
     app.cmd = parse_cmdline(argc, argv);
+    for (const std::string& u : app.cmd.unknown) {
+        // The log, and stderr for a console (useless but harmless for a
+        // Windows program started from the Explorer).
+        SDL_Log("command line: unknown option or extra argument ignored: %s", u.c_str());
+        std::fprintf(stderr, "arcade_enhanced: ignored argument: %s\n", u.c_str());
+    }
     app.setup_paths();
     app.migrate_save_files();
     app.settings.load(app.settings_path());

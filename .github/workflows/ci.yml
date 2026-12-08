@@ -146,3 +146,19 @@ jobs:
           cmake --build build --config Release --target package
           ls build/*.zip
           test -f build/ArcadeEnhanced-9.9.9-windows-x64.zip
+
+      # build.cmd (Windows): an existing build is reused; a ROM that appears
+      # in build\Release\roms afterwards triggers a new configuration with its
+      # tests. A fake pacman.zip is enough (notests: it is never run). Last
+      # step: the fake ROM would break the tests of the other steps.
+      - name: build.cmd et détection des ROM (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call build.cmd notests || exit /b 1
+          findstr /b /c:"AE_PACMAN_ROM:FILEPATH=" build\CMakeCache.txt
+          if not exist build\Release\roms mkdir build\Release\roms
+          echo fausse ROM> build\Release\roms\pacman.zip
+          call build.cmd notests || exit /b 1
+          findstr /b /r /c:"AE_PACMAN_ROM:FILEPATH=.*pacman.zip" build\CMakeCache.txt || exit /b 1
+          del build\Release\roms\pacman.zip

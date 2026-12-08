@@ -1520,11 +1520,11 @@ float Ui::glyph(float x, float cy, float h, const Glyph& g, bool dim) {
     }
     case Glyph::JoyButton: {
         // Round arcade button with its number: red, the colour of a stick's fire button.
-        Color body = Color{196, 52, 46, 255}.alpha(k);
+        Color button = Color{196, 52, 46, 255}.alpha(k);
         float rad = h / 2;
-        circle(x + rad, cy, rad, body);
-        circle(x + w - rad, cy, rad, body);
-        fill({x + rad, y, w - 2 * rad, h}, body);
+        circle(x + rad, cy, rad, button);
+        circle(x + w - rad, cy, rad, button);
+        fill({x + rad, y, w - 2 * rad, h}, button);
         ring(x + rad, cy, rad * 0.86f, std::max(1.0f, h * 0.05f), Color{255, 150, 140, 255}.alpha(k * 0.6f));
         if (w > h) ring(x + w - rad, cy, rad * 0.86f, std::max(1.0f, h * 0.05f), Color{255, 150, 140, 255}.alpha(k * 0.6f));
         sym_text(std::to_string(g.joy_button + 1), x + w / 2, Color{255, 255, 255, 255}.alpha(k));
