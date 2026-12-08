@@ -68,4 +68,9 @@ std::string find_game_rom(const GameEntry& g, const std::vector<fs::path>& dirs,
     return {};
 }
 
+fs::path rom_copy_name(const GameEntry& g, const fs::path& source) {
+    if (game_for_rom_name(source) == &g && source.has_filename()) return source.filename();
+    return path_from_utf8(g.rom_names.front() + ".zip");
+}
+
 } // namespace ae

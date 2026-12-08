@@ -1452,6 +1452,33 @@ void test_pacman_synthetic() {
     const auto r = q.load_roms(ae::path_to_utf8(dir));
     check(r.ok && !r.verified, "a complete set loads by name, not verified");
     check(r.program == img, "every chip at its place");
+
+    // A set copied into the roms folder keeps its name when it is one of the
+    // game's set names (puckman.zip), and the start-up search finds it.
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> chips;
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        std::ifstream f(e.path(), std::ios::binary);
+        chips.emplace_back(ae::path_to_utf8(e.path().filename()),
+                           std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+    }
+    const ae::GameEntry* pac = ae::find_game("pacman");
+    const ae::GameEntry* inv = ae::find_game("invaders");
+    check(pac && inv, "pacman and invaders in the catalogue");
+    if (pac && inv) {
+        check(ae::rom_copy_name(*pac, "D:/jeux/puckman.zip") == "puckman.zip", "puckman.zip keeps its name");
+        check(ae::rom_copy_name(*pac, "D:/jeux/PACMAN.ZIP") == "PACMAN.ZIP", "a set name in capitals keeps its name");
+        check(ae::rom_copy_name(*pac, "D:/jeux/Pac-Man (1980).zip") == "pacman.zip", "any other name becomes pacman.zip");
+        check(ae::rom_copy_name(*inv, "D:/jeux/puckman.zip") == "invaders.zip", "a name of another game is not kept");
+        const auto roms = std::filesystem::temp_directory_path() / "ae_puckman_roms";
+        std::filesystem::remove_all(roms);
+        std::filesystem::create_directories(roms);
+        const std::vector<uint8_t> zip = make_zip(chips);
+        check(ae::write_file_atomic(roms / "puckman.zip", zip.data(), zip.size()), "puckman.zip written");
+        check(ae::find_game_rom(*pac, {roms}, false) == ae::path_to_utf8(roms / "puckman.zip"),
+              "the start-up search finds puckman.zip");
+        check(ae::find_game_rom(*inv, {roms}, true).empty(), "puckman.zip is not taken for Space Invaders");
+        std::filesystem::remove_all(roms);
+    }
     std::filesystem::remove_all(dir);
 }
 

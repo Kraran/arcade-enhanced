@@ -32,4 +32,10 @@ const GameEntry* game_for_rom_name(const std::filesystem::path& p);
 // folder whose content loads as that game. Empty when none is found.
 std::string find_game_rom(const GameEntry& g, const std::vector<std::filesystem::path>& dirs, bool scan_others);
 
+// The name a ROM file picked elsewhere gets in the roms folder: its own name
+// when it is one of the game's set names (puckman.zip stays puckman.zip, which
+// find_game_rom finds), else the game's usual set name (pacman.zip), so that
+// the game finds it at the next start without scanning every zip.
+std::filesystem::path rom_copy_name(const GameEntry& g, const std::filesystem::path& source);
+
 } // namespace ae

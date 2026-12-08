@@ -536,6 +536,10 @@ const Row kRows[] = {
      {"Abajo", "Baixo", "Runter", "Giù", "Ned", "Omlaag", "Ned", "Dół", "Вниз", "Ned", "Aşağı"}},
     {"Jouer", "Play",
      {"Jugar", "Jogar", "Spielen", "Gioca", "Spil", "Spelen", "Spill", "Graj", "Играть", "Spela", "Oyna"}},
+    {"Joystick : ", "Joystick: ",
+     {"Joystick: ", "Joystick: ", "Joystick: ", "Joystick: ", "Joystick: ", "Joystick: ", "Joystick: ", "Joystick: ", "Джойстик: ", "Joystick: ", "Joystick: "}},
+    {"Déjà dans le dossier roms, non remplacé : ", "Already in the roms folder, not replaced: ",
+     {"Ya está en la carpeta roms, no se sustituye: ", "Já está na pasta roms, não substituído: ", "Bereits im Ordner roms, nicht ersetzt: ", "Già nella cartella roms, non sostituito: ", "Findes allerede i mappen roms, ikke erstattet: ", "Staat al in de map roms, niet vervangen: ", "Finnes allerede i mappen roms, ikke erstattet: ", "Już jest w folderze roms, nie zastąpiono: ", "Уже есть в папке roms, не заменено: ", "Finns redan i mappen roms, ersattes inte: ", "Zaten roms klasöründe, değiştirilmedi: "}},
 };
 
 const size_t kRowCount = sizeof kRows / sizeof kRows[0];
