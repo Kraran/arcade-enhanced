@@ -52,7 +52,8 @@ add_library(ae_core STATIC
     src/core/launcher.cpp
     src/core/scoreboard.cpp
     src/core/rewind.cpp
-    src/core/state_file.cpp)
+    src/core/state_file.cpp
+    src/core/atomic_file.cpp)
 target_include_directories(ae_core PUBLIC src)
 target_link_libraries(ae_core PRIVATE miniz)
 if(MSVC)

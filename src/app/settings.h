@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <filesystem>
 #include <map>
 #include <string>
 
@@ -87,8 +88,8 @@ struct Settings {
     // Sets the settings the profile decides (nothing for Manual).
     void apply_profile();
 
-    bool load(const std::string& path);
-    bool save(const std::string& path) const;
+    bool load(const std::filesystem::path& path);
+    bool save(const std::filesystem::path& path) const;
 
     // Settings kept for each game: its artwork and how it is framed, its
     // save state slot. The fields above hold the current game's; the others

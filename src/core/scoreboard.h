@@ -5,6 +5,7 @@
 #include "core/board.h"
 
 #include <array>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -39,8 +40,8 @@ public:
     // Text form: one "ABC 1230" line per entry, best first.
     std::string serialize() const;
     void parse(const std::string& text);
-    bool load(const std::string& path);
-    bool save(const std::string& path) const;
+    bool load(const std::filesystem::path& path);
+    bool save(const std::filesystem::path& path) const;
 
 private:
     std::vector<ScoreEntry> entries_;
