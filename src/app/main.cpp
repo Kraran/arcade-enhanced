@@ -16,6 +16,7 @@
 // from the menu; it is then copied into "roms" for the next launches.
 
 #include "../core/games.h"
+#include "../core/pacman.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
@@ -358,6 +359,7 @@ struct MenuItem {
     std::function<std::string()> value_flag = {}; // language id: a flag before the value
     std::function<bool()> checked = {};        // the current choice among the page's lines
     bool invaders_only = false;                // Options > Game: a Space Invaders setting, hidden for the other games
+    bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -881,6 +883,7 @@ struct App {
     }
 
     void start_game() {
+        apply_settings_to_machine(); // the game reads its DIP switches while it boots
         board->reset();
         skip_boot();
         motion.reset();
@@ -923,6 +926,12 @@ struct App {
         audio.synth.muted = settings.muted;
         audio.synth.stereo = float(settings.stereo) / 100.0f;
         board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
+        ae::PacManDips d;
+        d.lives = settings.pac_lives;
+        d.bonus = settings.pac_bonus;
+        d.hard = settings.pac_hard;
+        d.alt_names = settings.pac_alt_names;
+        board->set_pacman_dips(d);
     }
 
     // The table of best scores. The single record of earlier versions
@@ -2369,6 +2378,7 @@ struct App {
     // Leaves the game for the home menu; "Resume last game" brings it back.
     void abandon_game() {
         autosave();
+        apply_settings_to_machine(); // the game reads its DIP switches while it boots
         board->reset();
         skip_boot();
         motion.reset();
@@ -2452,6 +2462,10 @@ struct App {
         // motion, cabinet rules), left out of the page for the other games.
         auto invaders_only = [](MenuItem m) {
             m.invaders_only = true;
+            return m;
+        };
+        auto pacman_only = [](MenuItem m) {
+            m.pacman_only = true;
             return m;
         };
         auto sub = [this](const char* fr, const char* en, Page p) {
@@ -2624,6 +2638,35 @@ struct App {
             invaders_only({fixed(T("Vie bonus à", "Extra life at")),
              [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); }, nullptr,
              [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr}),
+            pacman_only(group_header(T("Règles de la borne", "Cabinet rules"))),
+            pacman_only({fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.pac_lives); }, nullptr,
+             [this](int dir) {
+                 static const int steps[] = {1, 2, 3, 5};
+                 int i = 0;
+                 while (i < 3 && steps[i] != settings.pac_lives) ++i;
+                 settings.pac_lives = steps[(i + (dir < 0 ? 3 : 1)) % 4];
+             },
+             nullptr, nullptr}),
+            pacman_only({fixed(T("Vie bonus à", "Extra life at")),
+             [this] {
+                 return settings.pac_bonus == 0 ? std::string(T("Aucune", "None")) : std::to_string(settings.pac_bonus);
+             },
+             nullptr,
+             [this](int dir) {
+                 static const int steps[] = {10000, 15000, 20000, 0};
+                 int i = 0;
+                 while (i < 3 && steps[i] != settings.pac_bonus) ++i;
+                 settings.pac_bonus = steps[(i + (dir < 0 ? 3 : 1)) % 4];
+             },
+             nullptr, nullptr}),
+            pacman_only({fixed(T("Difficulté", "Difficulty")),
+             [this] { return settings.pac_hard ? std::string(T("Difficile", "Hard")) : std::string(T("Normale", "Normal")); },
+             nullptr, [this](int) { settings.pac_hard = !settings.pac_hard; }, nullptr, nullptr}),
+            pacman_only({fixed(T("Noms des fantômes", "Ghost names")),
+             [this] {
+                 return settings.pac_alt_names ? std::string(T("Alternatifs", "Alternate")) : std::string(T("Normaux", "Normal"));
+             },
+             nullptr, [this](int) { settings.pac_alt_names = !settings.pac_alt_names; }, nullptr, nullptr}),
             back_item(),
         };
         g.body = [this]() -> std::string {
@@ -2640,12 +2683,15 @@ struct App {
                      "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
         };
         g.note = [this] { return std::string(T("Règles : effet à la prochaine partie", "Rules: from the next game")); };
+        // The profile and the motion are Space Invaders' own; the cabinet rules
+        // (its DIP switches) exist for Space Invaders and for Pac-Man.
+        const bool is_pacman = !invaders() && std::string_view(info().id) == "pacman";
+        std::erase_if(g.items, [&](const MenuItem& m) {
+            return (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman);
+        });
         if (!invaders()) {
-            // The profile, the motion and the cabinet rules are Space Invaders'
-            // own: another game keeps the afterglow and the time controls.
-            std::erase_if(g.items, [](const MenuItem& m) { return m.invaders_only; });
             g.body = nullptr;
-            g.note = nullptr;
+            if (!is_pacman) g.note = nullptr;
         }
 
         auto& d = pages[size_t(Page::Picture)];

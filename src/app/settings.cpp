@@ -65,9 +65,10 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 8> Settings::kGameKeys = {
+const std::array<const char*, 12> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
+    "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -80,6 +81,10 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"artwork_frame", std::to_string(artwork_margin)},
         {"artwork_sides", std::to_string(artwork_fill_sides)},
         {"state_slot", std::to_string(state_slot)},
+        {"pac_lives", std::to_string(pac_lives)},
+        {"pac_bonus", std::to_string(pac_bonus)},
+        {"pac_hard", pac_hard ? "1" : "0"},
+        {"pac_alt_names", pac_alt_names ? "1" : "0"},
     };
 }
 
@@ -93,6 +98,10 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "artwork_frame") artwork_margin = std::clamp(n, 0, 20);
     else if (k == "artwork_sides") artwork_fill_sides = n >= 0 && n <= 2 ? n : 1;
     else if (k == "state_slot") state_slot = std::clamp(n, 1, 9);
+    else if (k == "pac_lives") pac_lives = n == 1 || n == 2 || n == 3 || n == 5 ? n : 3;
+    else if (k == "pac_bonus") pac_bonus = n == 0 || n == 10000 || n == 15000 || n == 20000 ? n : 10000;
+    else if (k == "pac_hard") pac_hard = to_bool(v);
+    else if (k == "pac_alt_names") pac_alt_names = to_bool(v);
 }
 
 void Settings::select_game(const std::string& id) {
@@ -246,7 +255,11 @@ bool Settings::save(const std::filesystem::path& path) const {
     auto all = games;
     all[active_game] = game_values();
     for (const auto& [id, values] : all)
-        for (const auto& [k, v] : values) f << (id == "invaders" ? "" : id + ".") << k << "=" << v << "\n";
+        for (const auto& [k, v] : values) {
+            // Space Invaders' cabinet rules have their own keys (lives, bonus_at_1000).
+            if (id == "invaders" && k.rfind("pac_", 0) == 0) continue;
+            f << (id == "invaders" ? "" : id + ".") << k << "=" << v << "\n";
+        }
     f << "last_game=" << last_game << "\n";
     f << "crt=" << crt << "\n";
     f << "crt_scanlines=" << crt_scanlines << "\n";

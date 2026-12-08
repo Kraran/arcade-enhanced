@@ -131,4 +131,11 @@ ROWS = [
  "Стерео: звуки Пакмана (точки, фрукт, съеденный призрак, гибель) идут оттуда, где он находится, сирена — из центра призраков. Мелодии остаются в центре. Моно: как на автомате.",
  "Stereo: Pac-Mans ljud (prickar, frukt, uppäten spöke, död) kommer från där han är, sirenen från mitten av spökena. Melodierna stannar i mitten. Mono: som automaten.",
  "Stereo: Pac-Man'in sesleri (noktalar, meyve, yenen hayalet, ölüm) bulunduğu yerden gelir, siren hayaletlerin ortasından. Melodiler ortada kalır. Mono: makinedeki gibi."],
+["Aucune", "None", "Ninguna", "Nenhuma", "Keine", "Nessuna", "Ingen", "Geen", "Ingen", "Brak", "Нет", "Ingen", "Yok"],
+["Difficulté", "Difficulty", "Dificultad", "Dificuldade", "Schwierigkeit", "Difficoltà", "Sværhedsgrad", "Moeilijkheid", "Vanskelighetsgrad", "Poziom trudności", "Сложность", "Svårighetsgrad", "Zorluk"],
+["Difficile", "Hard", "Difícil", "Difícil", "Schwer", "Difficile", "Svær", "Moeilijk", "Vanskelig", "Trudny", "Сложный", "Svår", "Zor"],
+["Normale", "Normal", "Normal", "Normal", "Normal", "Normale", "Normal", "Normaal", "Normal", "Normalny", "Обычная", "Normal", "Normal"],
+["Noms des fantômes", "Ghost names", "Nombres de los fantasmas", "Nomes dos fantasmas", "Namen der Geister", "Nomi dei fantasmi", "Spøgelsernes navne", "Namen van de spoken", "Spøkelsenes navn", "Nazwy duszków", "Имена призраков", "Spökenas namn", "Hayalet isimleri"],
+["Alternatifs", "Alternate", "Alternativos", "Alternativos", "Alternativ", "Alternativi", "Alternative", "Alternatief", "Alternative", "Alternatywne", "Альтернативные", "Alternativa", "Alternatif"],
+["Normaux", "Normal", "Normales", "Normais", "Normal", "Normali", "Normale", "Normaal", "Normale", "Normalne", "Обычные", "Normala", "Normal"],
 ]
