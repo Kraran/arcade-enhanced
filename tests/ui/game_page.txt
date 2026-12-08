@@ -1,0 +1,14 @@
+# Options > Game for each game, without any ROM: Pac-Man keeps only the
+# afterglow and the time controls, Space Invaders has every line.
+# expect GAME pacman
+# expect ITEMS page=3 title=Jeu n=5: Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect GAME invaders
+# expect ITEMS page=3 title=Jeu n=14: Version du jeu | Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
+# reject test input: unknown command
+1.0 game pacman
+1.3 menu game
+1.6 items
+1.9 game invaders
+2.2 menu game
+2.5 items
+2.8 quit

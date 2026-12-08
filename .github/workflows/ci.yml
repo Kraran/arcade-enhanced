@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # Every pull request, also those stacked on another branch than main.
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -45,7 +45,8 @@ jobs:
           sudo apt-get install -y ninja-build libasound2-dev libpulse-dev libx11-dev libxext-dev \
             libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev \
-            libdbus-1-dev libibus-1.0-dev libudev-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev
+            libdbus-1-dev libibus-1.0-dev libudev-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev \
+            xvfb
 
       # SDL3, SDL3_ttf (+ FreeType) and miniz are downloaded by FetchContent:
       # keep them between runs.
@@ -59,17 +60,23 @@ jobs:
 
       - name: Configurer (Windows, Visual Studio 2022 x64)
         if: runner.os == 'Windows'
-        run: cmake -S . -B build -A x64
+        run: cmake -S . -B build -A x64 -DAE_UI_TESTS=ON
 
       - name: Configurer (Linux, GCC)
         if: runner.os == 'Linux'
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAE_UI_TESTS=ON
 
       - name: Compiler (Release)
         run: cmake --build build --config Release --parallel
 
+      # The UI tests (tests/ui) open a window: a virtual X server on Linux.
       - name: Tests (ctest)
+        if: runner.os == 'Windows'
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Tests (ctest, Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release --output-on-failure
 
       # The manifest (UTF-8 code page) must really be in the executable: the
       # linker merges it with its own, and a conflict would only show up here.
