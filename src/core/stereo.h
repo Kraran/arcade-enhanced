@@ -28,4 +28,12 @@ float stereo_position(float centre_xr);
 
 SoundPositions read_sound_positions(const Machine& m);
 
+// Constant-power panning, scaled so that a sound in the middle is as loud as
+// in mono: pan -1 is all left, 1 all right. Gains for the left and right channel.
+// Shared by every board that places its sounds in the stereo field.
+void pan_gains(float pan, float gains[2]);
+
+// Time a change of place glides over, in seconds: no click when a source moves.
+constexpr float kPanGlideSeconds = 0.005f;
+
 } // namespace ae

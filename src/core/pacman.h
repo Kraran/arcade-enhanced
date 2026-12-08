@@ -8,6 +8,7 @@
 #include "board.h"
 #include "z80.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -48,6 +49,9 @@ public:
     static constexpr uint16_t kState = 0x4E00;        // 3: a game is played
     static constexpr uint16_t kPlayerUp = 0x4E09;     // 0 or 1
     static constexpr uint16_t kLives = 0x4E14;
+    static constexpr uint16_t kEnergizer = 0x4DA6;    // 1 while the ghosts are blue
+    static constexpr uint16_t kWaveVoice1 = 0x4ECC;   // tune to play on voice 1 (bit mask), 0 when none
+    static constexpr uint16_t kWaveVoice2 = 0x4EDC;   // same on voice 2
     static constexpr uint16_t kCredits = 0x4E6E;      // BCD, FF on free play
     static constexpr uint16_t kTwoPlayers = 0x4E70;
     static constexpr uint16_t kScore1 = 0x4E80;       // 3 bytes BCD, low byte first
@@ -71,6 +75,7 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
     bool game_running() const override;
     int credits() const override;
@@ -104,6 +109,26 @@ public:
     // The samples of the last frame, at kSoundRate, for tests.
     const std::vector<float>& frame_sound() const { return sound_; }
 
+    // Stereo. The board is mono, and the game does not tie a voice to what
+    // makes the sound, but it always uses them the same way (voice 1: credit
+    // and extra life; voice 2: the ghosts' siren, blue ghosts and eyes; voice
+    // 3: the dots, the fruit, a ghost eaten and the death), and the first
+    // two share the music. Each voice is placed where its source is, read
+    // from the sprites the game sends to the video hardware.
+    // Horizontal positions from -1 (left) to 1 (right), 0 being the middle.
+    struct SoundPlaces {
+        std::array<float, 3> voice{}; // where each voice is heard
+        float pacman = 0.0f;          // Pac-Man
+        float ghosts = 0.0f;          // the middle of the ghosts on screen
+        int ghosts_seen = 0;          // how many of the four are on screen
+        bool music = false;           // a tune is played (voices 1 and 2 stay in the middle)
+    };
+    SoundPlaces sound_places() const;
+    // Centre x of the sprite `slot` (0-7) as drawn, upright, in picture pixels.
+    float sprite_centre_x(int slot) const;
+    // Picture x of a sprite centre to a position (clamped).
+    static float stereo_position(float centre_x);
+
 private:
     uint8_t read(uint16_t addr);
     void write(uint16_t addr, uint8_t v);
@@ -136,6 +161,11 @@ private:
     std::array<uint32_t, 32> palette_{};
 
     std::vector<float> sound_; // this frame, at kSoundRate
+    // Each voice's samples (volume applied, not yet scaled), for the stereo mix.
+    std::array<std::vector<float>, 3> voice_sound_;
+    float stereo_ = 1.0f;                // 0 mono, 1 full width
+    std::array<float, 3> pan_{};         // where each voice is now, gliding to pan_to_
+    std::array<float, 3> pan_to_{};
 };
 
 } // namespace ae
