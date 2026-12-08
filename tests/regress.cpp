@@ -1449,6 +1449,50 @@ void test_pacman_stereo(ae::PacMan& p) {
     p.run_frame();
 }
 
+// Pac-Man's cabinet rules: the byte of DSW1 the game reads, as MAME lists it.
+void test_pacman_dips() {
+    std::printf("pacman cabinet rules (DIP switches)\n");
+    ae::PacManDips d;
+    check(d.value() == 0xC9, "factory setting: 1C/1C, 3 lives, bonus at 10000, normal, normal names (0xC9)");
+    auto lives = [](int n) { ae::PacManDips x; x.lives = n; return x.value() & 0x0C; };
+    check(lives(1) == 0x00 && lives(2) == 0x04 && lives(3) == 0x08 && lives(5) == 0x0C, "lives 1/2/3/5: bits 2-3 = 00/01/10/11");
+    auto bonus = [](int n) { ae::PacManDips x; x.bonus = n; return x.value() & 0x30; };
+    check(bonus(10000) == 0x00 && bonus(15000) == 0x10 && bonus(20000) == 0x20 && bonus(0) == 0x30,
+          "bonus life 10000/15000/20000/none: bits 4-5 = 00/01/10/11");
+    ae::PacManDips h;
+    h.hard = true;
+    check((h.value() & 0x40) == 0 && (d.value() & 0x40) == 0x40, "difficulty: bit 6 set = normal, clear = hard");
+    ae::PacManDips g;
+    g.alt_names = true;
+    check((g.value() & 0x80) == 0 && (d.value() & 0x80) == 0x80, "ghost names: bit 7 set = normal, clear = alternate");
+    ae::PacManDips all;
+    all.lives = 1; all.bonus = 0; all.hard = true; all.alt_names = true;
+    check(all.value() == 0x31, "all the other settings together: 0x31");
+    bool coin = true;
+    for (int l : {1, 2, 3, 5})
+        for (int b : {0, 10000, 15000, 20000}) {
+            ae::PacManDips x;
+            x.lives = l;
+            x.bonus = b;
+            coin = coin && (x.value() & 0x03) == 0x01;
+        }
+    check(coin, "coinage stays 1 coin 1 credit (bits 0-1 = 01)");
+
+    // The board answers with this byte at 0x5080, and a state does not carry the
+    // switches (like Space Invaders): they are the settings of the moment.
+    ae::PacMan p;
+    std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
+    p.load_image(img);
+    p.dips = h;
+    const auto st = p.save_state();
+    p.dips = d;
+    check(p.load_state(st) && !p.dips.hard, "a saved state does not restore the switches");
+    ae::PacMan q;
+    q.load_image(img);
+    q.set_pacman_dips(g);
+    check(q.dips.alt_names, "Board::set_pacman_dips sets Pac-Man's switches");
+}
+
 void test_pacman_synthetic() {
     std::printf("pacman (synthetic)\n");
     std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
@@ -1730,6 +1774,7 @@ void test_pacman_rom(const std::string& path) {
 
 int main(int argc, char** argv) {
     test_games();
+    test_pacman_dips();
     test_pacman_synthetic();
     test_shift_register();
     test_interrupts();

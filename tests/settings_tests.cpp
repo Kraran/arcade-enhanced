@@ -231,12 +231,51 @@ void test_unicode_path() {
 
 } // namespace
 
+void test_pacman_rules() {
+    std::printf("Pac-Man cabinet rules (per game)\n");
+    ae::Settings d;
+    check(d.pac_lives == 3 && d.pac_bonus == 10000 && !d.pac_hard && !d.pac_alt_names,
+          "defaults: 3 lives, bonus at 10000, normal difficulty, normal ghost names (factory DIPs)");
+
+    ae::Settings s;
+    s.select_game("pacman");
+    s.pac_lives = 5;
+    s.pac_bonus = 0;
+    s.pac_hard = true;
+    s.pac_alt_names = true;
+    const auto p = dir() / "pac_rules.ini";
+    check(s.save(p), "saved");
+    const std::string text = read(p);
+    check(text.find("pacman.pac_lives=5") != std::string::npos && text.find("pacman.pac_bonus=0") != std::string::npos &&
+              text.find("pacman.pac_hard=1") != std::string::npos && text.find("pacman.pac_alt_names=1") != std::string::npos,
+          "written with the pacman. prefix");
+    check(text.find("\npac_lives=") == std::string::npos, "no unprefixed Pac-Man rule for Space Invaders");
+
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    check(b.active_game == "invaders" && b.pac_lives == 3 && b.pac_bonus == 10000 && !b.pac_hard && !b.pac_alt_names,
+          "Space Invaders is current: Pac-Man's rules are not its own");
+    b.select_game("pacman");
+    check(b.pac_lives == 5 && b.pac_bonus == 0 && b.pac_hard && b.pac_alt_names, "Pac-Man gets its rules back");
+    b.select_game("invaders");
+    check(b.pac_lives == 3 && !b.pac_hard, "back to Space Invaders: defaults");
+    b.select_game("pacman");
+    check(b.pac_lives == 5 && b.pac_bonus == 0, "and to Pac-Man again");
+
+    // Bad values: the factory setting.
+    ae::Settings bad = load_text("pacman.pac_lives=4\npacman.pac_bonus=5000\npacman.pac_hard=1\n");
+    bad.select_game("pacman");
+    check(bad.pac_lives == 3 && bad.pac_bonus == 10000 && bad.pac_hard, "unknown lives or bonus: the default, others kept");
+}
+
+
 int main() {
     test_defaults();
     test_round_trip();
     test_old_keys();
     test_invalid_values();
     test_unicode_path();
+    test_pacman_rules();
     std::error_code ec;
     fs::remove_all(dir(), ec);
     std::printf("%d checks, %d failed\n", checks, failures);

@@ -50,6 +50,11 @@ struct Settings {
     bool pad_light = true;       // PlayStation light bar in the theme colour, red flash when the cannon is hit
     int lives = 3;               // 3..6
     bool bonus_at_1000 = false;  // false: extra life at 1500
+    // Pac-Man's cabinet rules (its DIP switches), kept per game.
+    int pac_lives = 3;       // 1, 2, 3 or 5
+    int pac_bonus = 10000;   // extra life at 10000, 15000, 20000, or 0 for none
+    bool pac_hard = false;   // difficulty: false normal, true hard
+    bool pac_alt_names = false; // ghost names: false normal, true alternate
     int rewind_seconds = 30;     // play kept for the rewind (hotkey + left): 0 (off), 10, 20, 30 or 60 s
     int fast_forward = 3;        // speed while fast forwarding (hotkey + right): 2, 3, 4 or 8 times
     int state_slot = 1;          // save state slot, 1..9 (hotkey + up/down, F6/F7)
@@ -96,9 +101,12 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 8> kGameKeys;
+    static const std::array<const char*, 12> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
+    //
+    // Space Invaders' cabinet rules have their own keys (lives, bonus_at_1000);
+    // the Pac-Man ones (pac_*) are only written for the other games.
     void select_game(const std::string& id);
     std::string active_game = "invaders";
     std::map<std::string, std::map<std::string, std::string>> games;

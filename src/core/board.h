@@ -13,6 +13,8 @@
 
 namespace ae {
 
+struct PacManDips; // Pac-Man's cabinet rules (pacman.h)
+
 // Logical inputs, independent from keyboard or gamepad. A game reads the
 // ones its cabinet has (no up and down on a left / right only cabinet).
 struct Inputs {
@@ -72,6 +74,10 @@ public:
     // themselves in mix_sound(): 0 mono (as the cabinet), 1 full left to right.
     // The others ignore it.
     virtual void set_stereo(float width) { (void)width; }
+
+    // Cabinet rules (DIP switches) of Pac-Man, from the settings. Other
+    // boards ignore it.
+    virtual void set_pacman_dips(const PacManDips& dips) { (void)dips; }
 
     // What the game keeps in its work RAM, for the side panel, the scores
     // and the launcher.
