@@ -22,13 +22,6 @@ void advance(double& phase, double freq, double sr) {
 
 // Lengths of the one-shot effects, in seconds.
 constexpr double kLength[] = {0.32, 1.30, 0.28, 0.90, 0.16, 0.16, 0.16, 0.16, 1.00};
-// Constant-power panning, scaled so that a sound in the middle is as loud as
-// in mono: pan -1 is all left, 1 all right.
-void pan_gains(float pan, float g[2]) {
-    const double a = (double(pan) + 1.0) * kTwoPi / 8.0; // 0 .. pi/2
-    g[0] = float(std::cos(a) * 1.4142135623730951);
-    g[1] = float(std::sin(a) * 1.4142135623730951);
-}
 // A change of place glides over about 5 ms: no click when the saucer moves.
 constexpr float kPanGlide = 1.0f / 240.0f;
 

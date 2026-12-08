@@ -922,6 +922,7 @@ struct App {
         audio.synth.volume = float(settings.volume) / 100.0f;
         audio.synth.muted = settings.muted;
         audio.synth.stereo = float(settings.stereo) / 100.0f;
+        board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
     }
 
     // The table of best scores. The single record of earlier versions
@@ -2850,6 +2851,13 @@ struct App {
         auto& s = pages[size_t(Page::Sound)];
         s.title = T("Son", "Sound");
         s.body = [this] {
+            if (!invaders())
+                return std::string(T("Stéréo : les bruits de Pac-Man (pastilles, fruit, fantôme mangé, mort) viennent "
+                                     "de sa place, la sirène du centre des fantômes. Les musiques restent au centre. "
+                                     "Mono : comme la borne.",
+                                     "Stereo: Pac-Man's sounds (dots, fruit, ghost eaten, death) come from where he is, "
+                                     "the siren from the middle of the ghosts. Tunes stay in the middle. "
+                                     "Mono: as the cabinet."));
             return std::string(T("Stéréo : chaque bruit vient de la place de ce qui le fait (canon, tir, envahisseur, "
                                  "soucoupe), la marche du centre du groupe d'envahisseurs. Mono : comme la borne.",
                                  "Stereo: each sound comes from where its source is (cannon, shot, invader, saucer), "
@@ -2871,7 +2879,9 @@ struct App {
              [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
             back_item(),
         };
-        if (!invaders()) { // positional stereo is Space Invaders' only
+        // Positional stereo: Space Invaders (synthesized sound) and Pac-Man (its voices).
+        // A board that does not place its sounds gets no such setting.
+        if (!invaders() && std::string_view(info().id) != "pacman") {
             s.items.erase(s.items.begin() + 2);
             s.body = nullptr;
         }

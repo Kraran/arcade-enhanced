@@ -1,6 +1,7 @@
 #include "stereo.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ae {
 
@@ -25,6 +26,13 @@ constexpr int kLeftXr = 44, kRightXr = 240;
 float stereo_position(float centre_xr) {
     const float mid = 0.5f * float(kLeftXr + kRightXr), half = 0.5f * float(kRightXr - kLeftXr);
     return std::clamp((centre_xr - mid) / half, -1.0f, 1.0f);
+}
+
+void pan_gains(float pan, float g[2]) {
+    constexpr double kTwoPi = 6.283185307179586;
+    const double a = (double(pan) + 1.0) * kTwoPi / 8.0; // 0 .. pi/2
+    g[0] = float(std::cos(a) * 1.4142135623730951);
+    g[1] = float(std::sin(a) * 1.4142135623730951);
 }
 
 SoundPositions read_sound_positions(const Machine& m) {
