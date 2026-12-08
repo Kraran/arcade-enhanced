@@ -357,6 +357,7 @@ struct MenuItem {
     std::string flag = {};                     // language id: a flag before the label
     std::function<std::string()> value_flag = {}; // language id: a flag before the value
     std::function<bool()> checked = {};        // the current choice among the page's lines
+    bool invaders_only = false;                // Options > Game: a Space Invaders setting, hidden for the other games
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -921,6 +922,7 @@ struct App {
         audio.synth.volume = float(settings.volume) / 100.0f;
         audio.synth.muted = settings.muted;
         audio.synth.stereo = float(settings.stereo) / 100.0f;
+        board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
     }
 
     // The table of best scores. The single record of earlier versions
@@ -2446,6 +2448,12 @@ struct App {
         auto about_item = [this] {
             return MenuItem{fixed(T("À propos", "About")), nullptr, [this] { open_about(); }, nullptr, nullptr, nullptr};
         };
+        // Options > Game: marks a setting of Space Invaders alone (profile,
+        // motion, cabinet rules), left out of the page for the other games.
+        auto invaders_only = [](MenuItem m) {
+            m.invaders_only = true;
+            return m;
+        };
         auto sub = [this](const char* fr, const char* en, Page p) {
             MenuItem m{fixed(T(fr, en)), nullptr, [this, p] { push_page(p); }, nullptr, nullptr, nullptr};
             m.submenu = true;
@@ -2546,31 +2554,31 @@ struct App {
         auto& g = pages[size_t(Page::Game)];
         g.title = T("Jeu", "Game");
         g.items = {
-            group_header(T("Version du jeu", "Game version")),
-            {fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
-             [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr},
-            {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
+            invaders_only(group_header(T("Version du jeu", "Game version"))),
+            invaders_only({fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
+             [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr}),
+            invaders_only({fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
              nullptr,
              [this](int) {
                  settings.smooth_motion = !settings.smooth_motion;
                  profile_touched();
              },
-             nullptr, nullptr},
-            {fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
+             nullptr, nullptr}),
+            invaders_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
              nullptr,
              [this](int) {
                  settings.invader_poses = !settings.invader_poses;
                  profile_touched();
              },
-             [this] { return settings.smooth_motion; }, nullptr},
-            {fixed(T("Explosions animées", "Animated explosions")),
+             [this] { return settings.smooth_motion; }, nullptr}),
+            invaders_only({fixed(T("Explosions animées", "Animated explosions")),
              [this] { return on_off(settings.invader_explosions); }, nullptr,
              [this](int) {
                  settings.invader_explosions = !settings.invader_explosions;
                  profile_touched();
              },
-             [this] { return settings.smooth_motion; }, nullptr},
-            {fixed(T("Lissage des pixels", "Pixel smoothing")),
+             [this] { return settings.smooth_motion; }, nullptr}),
+            invaders_only({fixed(T("Lissage des pixels", "Pixel smoothing")),
              [this] {
                  static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
                  static const char* const en[] = {"Off", "Scale2x", "Scale3x", "Scale4x"};
@@ -2582,7 +2590,7 @@ struct App {
                  settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
                  profile_touched();
              },
-             nullptr, nullptr},
+             nullptr, nullptr}),
             {fixed(T("Rémanence", "Afterglow")),
              [this] { return level_text(settings.persistence); }, nullptr,
              [this](int dir) {
@@ -2610,12 +2618,12 @@ struct App {
                  settings.fast_forward = steps[(i + (dir < 0 ? 3 : 1)) % 4];
              },
              nullptr, nullptr},
-            group_header(T("Règles de la borne", "Cabinet rules")),
-            {fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.lives); }, nullptr,
-             [this](int dir) { settings.lives = std::clamp(settings.lives + dir, 3, 6); }, nullptr, nullptr},
-            {fixed(T("Vie bonus à", "Extra life at")),
+            invaders_only(group_header(T("Règles de la borne", "Cabinet rules"))),
+            invaders_only({fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.lives); }, nullptr,
+             [this](int dir) { settings.lives = std::clamp(settings.lives + dir, 3, 6); }, nullptr, nullptr}),
+            invaders_only({fixed(T("Vie bonus à", "Extra life at")),
              [this] { return std::string(settings.bonus_at_1000 ? "1000" : "1500"); }, nullptr,
-             [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr},
+             [this](int) { settings.bonus_at_1000 = !settings.bonus_at_1000; }, nullptr, nullptr}),
             back_item(),
         };
         g.body = [this]() -> std::string {
@@ -2635,9 +2643,7 @@ struct App {
         if (!invaders()) {
             // The profile, the motion and the cabinet rules are Space Invaders'
             // own: another game keeps the afterglow and the time controls.
-            std::vector<MenuItem> keep;
-            for (size_t k : {size_t(6), size_t(7), size_t(8), size_t(9), size_t(13)}) keep.push_back(g.items[k]);
-            g.items = std::move(keep);
+            std::erase_if(g.items, [](const MenuItem& m) { return m.invaders_only; });
             g.body = nullptr;
             g.note = nullptr;
         }
@@ -2845,6 +2851,13 @@ struct App {
         auto& s = pages[size_t(Page::Sound)];
         s.title = T("Son", "Sound");
         s.body = [this] {
+            if (!invaders())
+                return std::string(T("Stéréo : les bruits de Pac-Man (pastilles, fruit, fantôme mangé, mort) viennent "
+                                     "de sa place, la sirène du centre des fantômes. Les musiques restent au centre. "
+                                     "Mono : comme la borne.",
+                                     "Stereo: Pac-Man's sounds (dots, fruit, ghost eaten, death) come from where he is, "
+                                     "the siren from the middle of the ghosts. Tunes stay in the middle. "
+                                     "Mono: as the cabinet."));
             return std::string(T("Stéréo : chaque bruit vient de la place de ce qui le fait (canon, tir, envahisseur, "
                                  "soucoupe), la marche du centre du groupe d'envahisseurs. Mono : comme la borne.",
                                  "Stereo: each sound comes from where its source is (cannon, shot, invader, saucer), "
@@ -2866,7 +2879,9 @@ struct App {
              [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
             back_item(),
         };
-        if (!invaders()) { // positional stereo is Space Invaders' only
+        // Positional stereo: Space Invaders (synthesized sound) and Pac-Man (its voices).
+        // A board that does not place its sounds gets no such setting.
+        if (!invaders() && std::string_view(info().id) != "pacman") {
             s.items.erase(s.items.begin() + 2);
             s.body = nullptr;
         }
@@ -4866,6 +4881,13 @@ struct App {
     //   wheel UP|DOWN | rclick         mouse wheel step / right button
     //   mouse-down|mouse-move|mouse-up X Y  left button, render coordinates (sliders)
     //   shot FILE | state | quit       PNG of the next picture / log the menu state / stop
+    //   game ID                        select a game without its ROM (invaders, pacman): its menus
+    //   menu PAGE                      open the menu on a page (home, options, game, picture, crt,
+    //                                  artwork, sound, controls, interface, language, advanced)
+    //   items                          log the lines of the page on screen ("ITEMS ...")
+    // "state" also logs SCREEN: selection screen, its cursor, game, ROM loaded, language.
+    // At most one command runs per frame (see run_test_input()).
+    // AE_TEST_LOG=FILE: the log is also written to FILE (UI tests, see tests/ui).
     //   (key F12 takes a real capture, in "captures" next to the program)
     struct TestLine {
         double at = 0;
@@ -4945,8 +4967,11 @@ struct App {
             SDL_PushEvent(&e);
         }
     }
+    // One command per frame at most: a key pushed now is handled by the next
+    // frame's events before the next command runs, so that "key Return" then
+    // "items" log the new page even on a slow machine (UI tests).
     void run_test_input() {
-        while (test_next < test_lines.size() && seconds() >= test_lines[test_next].at) {
+        if (test_next < test_lines.size() && seconds() >= test_lines[test_next].at) {
             const auto& w = test_lines[test_next++].words;
             auto arg = [&](size_t i) { return i < w.size() ? w[i] : std::string(); };
             auto num = [&](size_t i) { return std::atoi(arg(i).c_str()); };
@@ -4991,6 +5016,36 @@ struct App {
                         break;
                     }
             }
+            else if (c == "game") {
+                const ae::GameEntry* g = ae::find_game(arg(1));
+                if (g && g->available()) {
+                    select_board(*g);
+                    build_menus();
+                    SDL_Log("GAME %s", g->info->id);
+                } else SDL_Log("test input: no game %s", arg(1).c_str());
+            } else if (c == "menu") {
+                static const std::pair<const char*, Page> kPages[] = {
+                    {"home", Page::Home}, {"options", Page::Options}, {"game", Page::Game}, {"picture", Page::Picture},
+                    {"crt", Page::Crt}, {"artwork", Page::Artwork}, {"sound", Page::Sound},
+                    {"controls", Page::Controls}, {"interface", Page::Interface}, {"language", Page::Language},
+                    {"advanced", Page::Advanced}};
+                bool found = false;
+                for (const auto& [name, page] : kPages)
+                    if (arg(1) == name) {
+                        selecting = false;
+                        open_menu(page);
+                        found = true;
+                    }
+                if (!found) SDL_Log("test input: no page %s", arg(1).c_str());
+            } else if (c == "items") {
+                if (stack.empty()) SDL_Log("ITEMS none");
+                else {
+                    const MenuPage& pg = pages[size_t(stack.back())];
+                    std::string line;
+                    for (const MenuItem& it : pg.items) line += (line.empty() ? "" : " | ") + (it.label ? it.label() : std::string());
+                    SDL_Log("ITEMS page=%d title=%s n=%zu: %s", int(stack.back()), pg.title.c_str(), pg.items.size(), line.c_str());
+                }
+            }
             else if (c == "shot") test_shot = arg(1);
             else if (c == "quit") running = false;
             else if (c == "state") {
@@ -5002,6 +5057,8 @@ struct App {
                         settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
                         int(joy != nullptr), int(last_input_joy), int(board->inputs.p1_left),
                         int(board->inputs.p1_right), int(board->inputs.p1_fire));
+                SDL_Log("SCREEN selecting=%d sel=%d game=%s rom=%d lang=%s", int(selecting), sel_cursor, info().id,
+                        int(rom_loaded), ae::kLanguages[settings.language].id);
                 SDL_Log("PADS count=%zu active=%s type=%d family=%d confirm_btn=%d fire_btn=%s", pads.size(),
                         pad ? pad_name().c_str() : "-", int(ui.pad_type), int(ui.pad_family), int(confirm_button()),
                         ae::pad_button_string(settings.buttons[size_t(ae::Action::Fire)]));
@@ -5022,7 +5079,22 @@ struct App {
 
 } // namespace
 
+// AE_TEST_LOG=FILE: every log line also goes to FILE, for the UI tests
+// (the log of a Windows program is not on any console).
+static std::FILE* g_test_log = nullptr;
+static void test_log_output(void* userdata, int category, SDL_LogPriority priority, const char* message) {
+    if (g_test_log) {
+        std::fprintf(g_test_log, "%s\n", message);
+        std::fflush(g_test_log);
+    }
+    SDL_GetDefaultLogOutputFunction()(userdata, category, priority, message);
+}
+
 int main(int argc, char** argv) {
+    if (const char* f = SDL_getenv("AE_TEST_LOG")) {
+        g_test_log = ae::open_file(path_of(f), "w");
+        if (g_test_log) SDL_SetLogOutputFunction(test_log_output, nullptr);
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;

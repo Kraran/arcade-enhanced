@@ -68,6 +68,11 @@ public:
         (void)rate;
     }
 
+    // Width of the stereo picture for boards that place their sounds
+    // themselves in mix_sound(): 0 mono (as the cabinet), 1 full left to right.
+    // The others ignore it.
+    virtual void set_stereo(float width) { (void)width; }
+
     // What the game keeps in its work RAM, for the side panel, the scores
     // and the launcher.
     virtual bool game_running() const = 0;     // a game is played (not the attract mode)

@@ -172,6 +172,34 @@ if(AE_BUILD_APP)
     else()
         target_compile_options(arcade_enhanced PRIVATE -Wall -Wextra)
     endif()
+
+    # Settings file tests: no window, SDL only for its key and button names.
+    add_executable(ae_settings_tests tests/settings_tests.cpp src/app/settings.cpp src/app/lang.cpp
+                   src/app/lang_text.cpp src/app/theme.cpp)
+    target_include_directories(ae_settings_tests PRIVATE src)
+    target_link_libraries(ae_settings_tests PRIVATE ae_core SDL3::SDL3)
+    if(MSVC)
+        target_compile_options(ae_settings_tests PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(ae_settings_tests PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME settings COMMAND ae_settings_tests)
+
+    # UI tests: the program driven by a script (AE_TEST_INPUT), its log
+    # checked (tests/ui). They open a window: off by default, on in CI (Linux
+    # under Xvfb, Windows).
+    option(AE_UI_TESTS "Run the UI tests (they open a window)" OFF)
+    if(AE_UI_TESTS)
+        file(GLOB AE_UI_SCRIPTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/*.txt)
+        foreach(script ${AE_UI_SCRIPTS})
+            get_filename_component(name ${script} NAME_WE)
+            add_test(NAME ui_${name}
+                COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:arcade_enhanced> -DSCRIPT=${script}
+                        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/ui_tests/${name}
+                        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_test.cmake)
+            set_tests_properties(ui_${name} PROPERTIES TIMEOUT 120 LABELS ui)
+        endforeach()
+    endif()
 endif()
 
 # ---------------------------------------------------------------- package

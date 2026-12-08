@@ -1298,6 +1298,157 @@ void test_games() {
 // Pac-Man board, with a program and graphics written here (no ROM data):
 // interrupts through IM 2, the tile and sprite layout, the colour PROMs,
 // the waveform sound, save states and the ROM set loader.
+// Positional stereo of Pac-Man: each voice where its source is.
+void test_pacman_stereo(ae::PacMan& p) {
+    std::printf("pacman stereo\n");
+    float g[2];
+    ae::pan_gains(0.0f, g);
+    check(std::fabs(g[0] - 1.0f) < 1e-6f && std::fabs(g[1] - 1.0f) < 1e-6f, "panning: the middle is as loud as mono");
+    bool power = true;
+    for (float pan = -1.0f; pan <= 1.0f; pan += 0.125f) {
+        ae::pan_gains(pan, g);
+        power = power && std::fabs(g[0] * g[0] + g[1] * g[1] - 2.0f) < 1e-5f;
+    }
+    check(power, "panning: constant power from left to right");
+    ae::pan_gains(-1.0f, g);
+    check(g[1] < 1e-6f && g[0] > 1.41f, "panning: -1 is all left");
+    ae::pan_gains(1.0f, g);
+    check(g[0] < 1e-6f && g[1] > 1.41f, "panning: 1 is all right");
+    check(ae::PacMan::stereo_position(112.0f) == 0.0f && ae::PacMan::stereo_position(8.0f) == -1.0f &&
+              ae::PacMan::stereo_position(216.0f) == 1.0f && ae::PacMan::stereo_position(-30.0f) == -1.0f &&
+              ae::PacMan::stereo_position(260.0f) == 1.0f,
+          "Pac-Man: x 112 is the middle, 8 and 216 the extremes, clamped beyond");
+
+    // Silence all voices, put every sprite in the middle.
+    for (int v : {0x5055, 0x505A, 0x505F}) p.poke(uint16_t(v), 0);
+    auto place = [&](int slot, int x) { // upright centre x, to the register (one pixel wide steps)
+        const int row = 223 - x - 8; // sprite_centre_x = 223 - row - 7.5
+        p.poke(uint16_t(0x5060 + slot * 2), uint8_t(row + 31 - (slot <= 2 ? 1 : 0)));
+    };
+    for (int slot = 1; slot <= 6; ++slot) place(slot, 112);
+    p.poke(0x4DA6, 0);
+    p.poke(0x4ECC, 0);
+    p.poke(0x4EDC, 0);
+    p.poke(0x504F, 0); p.poke(0x5045, 0); p.poke(0x504A, 0); // square waves
+    p.poke(0x505D, 1); p.poke(0x5058, 1); p.poke(0x5053, 1); // 0x1000 on each voice
+    auto voice_on = [&](int ch) {
+        for (int c = 0; c < 3; ++c) p.poke(uint16_t(0x5055 + c * 5), uint8_t(c == ch ? 15 : 0));
+    };
+    // Left and right energy heard once the glide is over.
+    auto heard = [&] {
+        double l = 0.0, r = 0.0;
+        for (int f = 0; f < 5; ++f) {
+            p.run_frame();
+            std::vector<float> m(2 * 800, 0.0f);
+            p.mix_sound(m.data(), 800, 48000);
+            if (f < 3) continue;
+            for (size_t i = 0; i < m.size(); i += 2) {
+                l += double(m[i]) * m[i];
+                r += double(m[i + 1]) * m[i + 1];
+            }
+        }
+        return std::pair<double, double>{l, r};
+    };
+    p.set_stereo(1.0f);
+
+    check(std::fabs(p.sprite_centre_x(5) - 112.0f) <= 1.0f, "sprite centre read back from the registers");
+    // Against the picture: the sprite's lit row lands at upright x = centre + 7.5.
+    {
+        p.poke(0x4FFA, 1 << 2); p.poke(0x4FFB, 3); // sprite 5: code 1 (top row only), colour 3
+        place(5, 60);
+        std::vector<uint32_t> px(size_t(ae::PacMan::kScreenWidth) * ae::PacMan::kScreenHeight);
+        p.render_rgb(px.data());
+        const int ux = int(std::lround(p.sprite_centre_x(5) + 7.5f));
+        int lit = 0;
+        for (int y = 0; y < ae::PacMan::kScreenHeight; ++y)
+            lit += px[size_t(y) * ae::PacMan::kScreenWidth + size_t(ux)] == 0x0000FFu ? 1 : 0;
+        check(lit >= 16 && p.sprite_centre_x(5) < 112.0f, "sprite_centre_x is where the picture draws the sprite");
+        p.poke(0x4FFA, 0); p.poke(0x4FFB, 0);
+        place(5, 112);
+    }
+
+    // Voice 3 (dots, fruit, ghost eaten, death): at Pac-Man.
+    voice_on(2);
+    place(5, 20);
+    auto [l1, r1] = heard();
+    check(l1 > 0.0 && l1 > 20.0 * r1, "voice 3 follows Pac-Man to the left");
+    place(5, 204);
+    auto [l2, r2] = heard();
+    check(r2 > 0.0 && r2 > 20.0 * l2, "and to the right");
+    place(5, 112);
+    auto [l3, r3] = heard();
+    check(l3 > 0.0 && std::fabs(l3 - r3) < 0.02 * l3, "and sits in the middle when he is");
+    // The pan glides: the first samples after a jump are still near the old place.
+    place(5, 20);
+    heard();
+    place(5, 204);
+    p.run_frame();
+    std::vector<float> jump(2 * 800, 0.0f);
+    p.mix_sound(jump.data(), 800, 48000);
+    {
+        double ls = 0, rs = 0, le = 0, re = 0;
+        for (int j = 0; j < 40; ++j) {
+            ls += double(jump[size_t(2 * j)]) * jump[size_t(2 * j)];
+            rs += double(jump[size_t(2 * j + 1)]) * jump[size_t(2 * j + 1)];
+            le += double(jump[size_t(2 * (760 + j))]) * jump[size_t(2 * (760 + j))];
+            re += double(jump[size_t(2 * (760 + j) + 1)]) * jump[size_t(2 * (760 + j) + 1)];
+        }
+        check(ls > rs && re > le, "a change of place glides (left at the start, right at the end of the frame)");
+    }
+
+    // Voice 2 (siren, blue ghosts, eyes): the middle of the ghosts.
+    voice_on(1);
+    place(5, 20);
+    for (int slot = 1; slot <= 4; ++slot) place(slot, 200);
+    auto [l4, r4] = heard();
+    check(r4 > 20.0 * l4, "voice 2 comes from the ghosts, not from Pac-Man");
+    place(1, 20); place(2, 20); place(3, 200); place(4, 200);
+    auto [l5, r5] = heard();
+    check(l5 > 0.0 && std::fabs(l5 - r5) < 0.05 * l5, "and from the middle of them: two left, two right is the middle");
+    // A ghost off the screen does not count.
+    place(1, 20); place(2, 20); place(3, 20); p.poke(0x5068 + 0, 0); // slot 4 far off
+    check(p.sound_places().ghosts_seen == 3, "a ghost off the screen is not counted");
+    for (int slot = 1; slot <= 4; ++slot) place(slot, 200);
+    // A tune plays on voices 1 and 2 together: the middle.
+    p.poke(0x4EDC, 1);
+    auto [l6, r6] = heard();
+    check(l6 > 0.0 && std::fabs(l6 - r6) < 0.02 * l6, "tunes stay in the middle");
+    p.poke(0x4EDC, 0);
+
+    // Voice 1 (credit, extra life): the middle.
+    voice_on(0);
+    place(5, 20);
+    auto [l7, r7] = heard();
+    check(l7 > 0.0 && std::fabs(l7 - r7) < 0.02 * l7, "voice 1 stays in the middle");
+
+    // While an energizer lasts, the game swaps Pac-Man's and the red ghost's places.
+    voice_on(2);
+    place(5, 20); place(1, 204);
+    p.poke(0x4DA6, 1);
+    auto [l8, r8] = heard();
+    check(r8 > 20.0 * l8, "energizer: Pac-Man is then in the sprite of the red ghost");
+    p.poke(0x4DA6, 0);
+
+    // Width: 0 is mono, half is half way.
+    place(5, 20); place(1, 20);
+    p.set_stereo(0.0f);
+    {
+        p.run_frame();
+        std::vector<float> m(2 * 800, 0.0f);
+        p.mix_sound(m.data(), 800, 48000);
+        bool eq = true;
+        for (size_t i = 0; i < m.size(); i += 2) eq = eq && m[i] == m[i + 1];
+        check(eq, "width 0: the same on both channels wherever Pac-Man is");
+    }
+    p.set_stereo(0.5f);
+    auto [lh, rh] = heard();
+    check(lh > 2.0 * rh && rh > 0.05 * lh, "half width: leaning left, not all the way");
+    p.set_stereo(0.0f);
+    for (int v : {0x5055, 0x505A, 0x505F}) p.poke(uint16_t(v), 0);
+    p.poke(0x5055, 15); // as the rest of the test expects
+    p.run_frame();
+}
+
 void test_pacman_synthetic() {
     std::printf("pacman (synthetic)\n");
     std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
@@ -1403,9 +1554,25 @@ void test_pacman_synthetic() {
     float hi = 0, lo = 0;
     for (float v : p.frame_sound()) { hi = std::max(hi, v); lo = std::min(lo, v); }
     check(hi > 0.1f && lo < -0.1f, "the waveform sounds once a volume is set");
+    // Mono (stereo width 0) is the board's sound: the frame's samples averaged
+    // over what is asked, the same on both channels.
+    p.set_stereo(0.0f);
     std::vector<float> mix(2 * 800, 0.0f);
     p.mix_sound(mix.data(), 800, 48000);
     check(mix[0] == mix[1], "mono on both channels");
+    {
+        const auto& fs = p.frame_sound();
+        const double step = double(fs.size()) / 800;
+        bool same = true;
+        for (int j = 0; j < 800; ++j) {
+            const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+            float sum = 0.0f;
+            for (size_t k = a; k < b && k < fs.size(); ++k) sum += fs[k];
+            same = same && mix[size_t(2 * j)] == sum / float(b - a);
+        }
+        check(same, "mono: exactly the average of the frame's samples, as before the stereo");
+    }
+    test_pacman_stereo(p);
 
     // Save state round trip.
     const auto st = p.save_state();

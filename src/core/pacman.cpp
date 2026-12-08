@@ -1,5 +1,7 @@
 #include "core/pacman.h"
 
+#include "core/stereo.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -155,6 +157,9 @@ void PacMan::reset() {
     latch_.fill(0);
     sound_regs_.fill(0);
     voice_acc_.fill(0);
+    for (auto& v : voice_sound_) v.clear();
+    pan_.fill(0.0f);
+    pan_to_.fill(0.0f);
     irq_vector_ = 0;
     irq_line_ = false;
     booted_ = false;
@@ -246,6 +251,7 @@ void PacMan::sound_write(int reg, uint8_t v) {
 
 void PacMan::sound_tick() {
     float s = 0.0f;
+    float each[3] = {0.0f, 0.0f, 0.0f};
     if (latch_[1]) {
         for (int ch = 0; ch < 3; ++ch) {
             const uint8_t* r = sound_regs_.data();
@@ -257,16 +263,19 @@ void PacMan::sound_tick() {
             const int wave = r[0x05 + ch * 5] & 7;
             uint32_t& acc = voice_acc_[size_t(ch)];
             const int sample = (rom_[kWaves + size_t(wave) * 32 + ((acc >> 15) & 31)] & 0x0F) - 8;
-            s += float(sample * vol);
+            each[ch] = float(sample * vol);
+            s += each[ch];
             acc += freq;
         }
     }
     sound_.push_back(s / (8.0f * 15.0f * 3.0f));
+    for (size_t ch = 0; ch < 3; ++ch) voice_sound_[ch].push_back(each[ch]);
 }
 
 void PacMan::run_frame() {
     update_joystick();
     sound_.clear();
+    for (auto& v : voice_sound_) v.clear();
     // The vertical blank starts the frame: the program handles its interrupt,
     // and the picture is taken at the end, as the next blank begins.
     if (latch_[0]) irq_line_ = true;
@@ -284,6 +293,7 @@ void PacMan::run_frame() {
     }
     cycle_debt_ = t - kCyclesPerFrame;
     ++frames_;
+    pan_to_ = sound_places().voice;
     if (show_high_score && booted_) print_high_score();
 }
 
@@ -380,17 +390,78 @@ void PacMan::render_rgb(uint32_t* out) const {
 }
 
 void PacMan::mix_sound(float* out, int frames, int rate) {
-    (void)rate; // the frame's samples are spread over what the player asks
     if (sound_.empty() || frames <= 0) return;
     const double step = double(sound_.size()) / frames;
+    if (stereo_ <= 0.0f) { // mono, as the board
+        for (int j = 0; j < frames; ++j) {
+            const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+            float sum = 0.0f;
+            for (size_t k = a; k < b && k < sound_.size(); ++k) sum += sound_[k];
+            const float v = sum / float(b - a);
+            out[2 * j] += v;
+            out[2 * j + 1] += v;
+        }
+        return;
+    }
+    // Each voice goes to its place, with constant power; a move glides.
+    const float glide = rate > 0 ? 1.0f / (kPanGlideSeconds * float(rate)) : 1.0f;
     for (int j = 0; j < frames; ++j) {
         const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
-        float sum = 0.0f;
-        for (size_t k = a; k < b && k < sound_.size(); ++k) sum += sound_[k];
-        const float v = sum / float(b - a);
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        float left = 0.0f, right = 0.0f;
+        for (size_t ch = 0; ch < 3; ++ch) {
+            pan_[ch] += (pan_to_[ch] - pan_[ch]) * glide;
+            float sum = 0.0f;
+            for (size_t k = a; k < b && k < voice_sound_[ch].size(); ++k) sum += voice_sound_[ch][k];
+            const float v = sum / float(b - a) / (8.0f * 15.0f * 3.0f);
+            float g[2];
+            pan_gains(pan_[ch] * stereo_, g);
+            left += v * g[0];
+            right += v * g[1];
+        }
+        out[2 * j] += left;
+        out[2 * j + 1] += right;
     }
+}
+
+float PacMan::stereo_position(float centre_x) {
+    // The maze is 224 pixels wide; its tunnel mouths are the far left and right.
+    // Characters stay between 8 and 216, so those are the extremes.
+    return std::clamp((centre_x - 112.0f) / 104.0f, -1.0f, 1.0f);
+}
+
+float PacMan::sprite_centre_x(int slot) const {
+    // As render_rgb() draws it: the first coordinate byte is the sprite's row on
+    // the native picture (the first three one line lower), and the upright
+    // picture is that picture turned a quarter clockwise.
+    const int row = sprite_xy_[size_t(slot) * 2] - 31 + (slot <= 2 ? 1 : 0);
+    return float(kNativeHeight - 1 - row) - 7.5f;
+}
+
+PacMan::SoundPlaces PacMan::sound_places() const {
+    SoundPlaces p;
+    if (!booted_) return p;
+    // Hardware sprites 1 to 4 are the ghosts (red, pink, blue, orange), 5 is
+    // Pac-Man, 6 the fruit. While an energizer lasts the game swaps the red
+    // ghost's and Pac-Man's places (Pac-Man is then drawn over the ghosts).
+    const bool swapped = peek(kEnergizer) != 0;
+    const int pac = swapped ? 1 : 5;
+    const int ghost[4] = {swapped ? 5 : 1, 2, 3, 4};
+    p.pacman = stereo_position(sprite_centre_x(pac));
+    float sum = 0.0f;
+    for (int g : ghost) {
+        const float x = sprite_centre_x(g);
+        if (x < 0.0f || x >= float(kScreenWidth)) continue; // off the screen (house door, tunnel)
+        sum += x;
+        ++p.ghosts_seen;
+    }
+    if (p.ghosts_seen > 0) p.ghosts = stereo_position(sum / float(p.ghosts_seen));
+    // Songs are played on voices 1 and 2 together, and played from work RAM
+    // flags that are cleared when the tune ends.
+    p.music = peek(kWaveVoice1) != 0 || peek(kWaveVoice2) != 0;
+    p.voice[0] = 0.0f;
+    p.voice[1] = p.music ? 0.0f : p.ghosts;
+    p.voice[2] = p.pacman;
+    return p;
 }
 
 bool PacMan::game_running() const { return booted_ && peek(kState) == 3; }
