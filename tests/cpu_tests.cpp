@@ -5,6 +5,7 @@
 // usage: cpu_tests <dir> [--quick]   (--quick skips the long 8080EXM run)
 
 #include "../src/core/i8080.h"
+#include "../src/core/path_utf8.h"
 
 #include <cstdio>
 #include <cstring>
@@ -22,7 +23,7 @@ struct Expect {
 };
 
 bool run(const std::string& path, const Expect& ex) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(ae::path_from_utf8(path), std::ios::binary);
     if (!f) {
         std::printf("[SKIP] %s not found\n", ex.file);
         return true;
@@ -74,8 +75,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: %s <dir with test programs> [--quick]\n", argv[0]);
         return 2;
     }
-    std::string dir = argv[1];
-    bool quick = argc > 2 && std::string(argv[2]) == "--quick";
+    const std::vector<std::string> args = ae::command_line_utf8(argc, argv); // UTF-8, see core/path_utf8.h
+    if (args.size() < 2) return 2;
+    std::string dir = args[1];
+    bool quick = args.size() > 2 && args[2] == "--quick";
 
     const Expect tests[] = {
         {"TST8080.COM", "CPU IS OPERATIONAL", 4924},

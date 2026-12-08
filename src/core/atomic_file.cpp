@@ -1,5 +1,7 @@
 #include "core/atomic_file.h"
 
+#include "core/path_utf8.h"
+
 #include <cstdio>
 #ifndef _WIN32
 #include <unistd.h>
@@ -39,12 +41,7 @@ void remove_quietly(const fs::path& p) {
 // Writes the temporary file, then pushes it to the disk (so that a power cut
 // right after the replacement does not leave an empty file).
 bool write_temp(const fs::path& tmp, const void* data, size_t size) {
-#ifdef _WIN32
-    FILE* f = nullptr;
-    _wfopen_s(&f, tmp.c_str(), L"wb");
-#else
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-#endif
+    FILE* f = open_file(tmp, "wb");
     if (!f) return false;
     bool ok = size == 0 || std::fwrite(data, 1, size, f) == size;
     if (std::fflush(f) != 0) ok = false;

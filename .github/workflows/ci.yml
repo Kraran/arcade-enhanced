@@ -71,6 +71,66 @@ jobs:
       - name: Tests (ctest)
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # The manifest (UTF-8 code page) must really be in the executable: the
+      # linker merges it with its own, and a conflict would only show up here.
+      - name: Manifeste de l'exécutable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path build/Release/arcade_enhanced.exe).Path
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $mt) { throw "mt.exe (Windows SDK) introuvable" }
+          $out = Join-Path $PWD "build/extracted.manifest"
+          & $mt.FullName -nologo "-inputresource:$exe;#1" "-out:$out"
+          if ($LASTEXITCODE -ne 0) { throw "pas de manifeste dans arcade_enhanced.exe (mt.exe: $LASTEXITCODE)" }
+          Get-Content $out
+          $xml = Get-Content $out -Raw
+          if ($xml -notmatch '<activeCodePage[^>]*>UTF-8</activeCodePage>') { throw "activeCodePage UTF-8 absent du manifeste" }
+          if ($xml -notmatch '<longPathAware[^>]*>true</longPathAware>') { throw "longPathAware absent du manifeste" }
+
+      # The program and its tests, run from a folder with accents, kanji and
+      # umlauts ("Été_ÄÖ_日本", built from code points so that the encoding of
+      # this file does not matter), with TEMP in such a folder too.
+      - name: Dossier avec accents (Windows, tests et lancement du programme)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "$([char]0xC9)t$([char]0xE9)_$([char]0xC4)$([char]0xD6)_$([char]0x65E5)$([char]0x672C)"
+          $dir = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Force -Path "$dir\tmp" | Out-Null
+          Copy-Item build/Release/ae_regress.exe, build/Release/arcade_enhanced.exe, build/Release/ae_headless.exe $dir
+
+          Write-Host "== ae_regress lancé depuis $dir, TEMP dans $dir\tmp"
+          $env:TEMP = "$dir\tmp"; $env:TMP = "$dir\tmp"
+          Push-Location $dir
+          & "$dir\ae_regress.exe"
+          if ($LASTEXITCODE -ne 0) { throw "ae_regress a échoué dans le dossier avec accents ($LASTEXITCODE)" }
+          Pop-Location
+
+          # A ROM zip (invented chips, found by name) in a folder with accents,
+          # given on the command line, with a capture written to an accented name.
+          $romdir = "$dir\jeu_$name"
+          New-Item -ItemType Directory -Force -Path $romdir | Out-Null
+          $files = foreach ($l in 'h', 'g', 'f', 'e') {
+            $f = "$romdir\invaders.$l"
+            [IO.File]::WriteAllBytes($f, (New-Object byte[] 2048))
+            $f
+          }
+          $zip = "$dir\invaders_$name.zip"
+          Compress-Archive -Path $files -DestinationPath $zip
+          $png = "$dir\capture_$name.png"
+          Write-Host "== arcade_enhanced.exe $zip --shot=$png"
+          $p = Start-Process -FilePath "$dir\arcade_enhanced.exe" -WorkingDirectory $dir -PassThru `
+            -ArgumentList "`"$zip`"", "`"--shot=$png`"", "--shot-after=3", "--volume=0"
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "arcade_enhanced.exe ne s'est pas arrêté" }
+          Write-Host "code de sortie: $($p.ExitCode)"
+          Get-ChildItem -Recurse $dir | Select-Object -ExpandProperty FullName
+          if ($p.ExitCode -ne 0) { throw "arcade_enhanced.exe a échoué ($($p.ExitCode))" }
+          if (-not (Test-Path -LiteralPath $png)) { throw "la capture $png n'a pas été écrite" }
+          if (-not (Test-Path -LiteralPath "$dir\save\settings.ini")) { throw "settings.ini absent de save\ à côté du programme" }
+          if (-not (Test-Path -LiteralPath "$dir\roms\invaders.zip")) { throw "la ROM n'a pas été copiée dans roms\" }
+
       # Same path as the Release workflow (version taken from a v* tag).
       # bash: PowerShell would split an unquoted 9.9.9 at the dots.
       - name: Version de release (Windows, -DAE_VERSION=9.9.9)

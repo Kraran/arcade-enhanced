@@ -1,5 +1,8 @@
 #include "core/layout.h"
 
+#include "core/path_utf8.h"
+#include "core/zip_reader.h"
+
 #include <miniz.h>
 
 #include <algorithm>
@@ -424,20 +427,21 @@ bool ArtworkFiles::open(const std::string& path) {
     path_.clear();
     names_.clear();
     std::error_code ec;
-    if (fs::is_directory(path, ec)) {
-        for (const auto& e : fs::directory_iterator(path, ec))
-            if (e.is_regular_file(ec)) names_.push_back(e.path().filename().string());
+    const fs::path dir = path_from_utf8(path);
+    if (fs::is_directory(dir, ec)) {
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.is_regular_file(ec)) names_.push_back(path_to_utf8(e.path().filename()));
         zip_ = false;
     } else {
-        mz_zip_archive z{};
-        if (!mz_zip_reader_init_file(&z, path.c_str(), 0)) return false;
+        ZipReader reader;
+        if (!reader.open(dir)) return false;
+        mz_zip_archive& z = *reader.get();
         for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); ++i) {
             char name[512];
             if (mz_zip_reader_is_file_a_directory(&z, i)) continue;
             mz_zip_reader_get_filename(&z, i, name, sizeof name);
             names_.push_back(name);
         }
-        mz_zip_reader_end(&z);
         zip_ = true;
     }
     bool has_lay = std::any_of(names_.begin(), names_.end(), [](const std::string& n) { return ends_with(n, ".lay"); });
@@ -458,16 +462,15 @@ bool ArtworkFiles::read(const std::string& name, std::vector<uint8_t>& out) cons
         if (lower(n) == want) real = n;
     if (real.empty()) return false;
     if (!zip_) {
-        std::ifstream f(fs::path(path_) / real, std::ios::binary);
+        std::ifstream f(path_from_utf8(path_) / path_from_utf8(real), std::ios::binary);
         if (!f) return false;
         out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
         return true;
     }
-    mz_zip_archive z{};
-    if (!mz_zip_reader_init_file(&z, path_.c_str(), 0)) return false;
+    ZipReader reader;
+    if (!reader.open(path_from_utf8(path_))) return false;
     size_t size = 0;
-    void* p = mz_zip_reader_extract_file_to_heap(&z, real.c_str(), &size, 0);
-    mz_zip_reader_end(&z);
+    void* p = mz_zip_reader_extract_file_to_heap(reader.get(), real.c_str(), &size, 0);
     if (!p) return false;
     out.assign(static_cast<uint8_t*>(p), static_cast<uint8_t*>(p) + size);
     mz_free(p);

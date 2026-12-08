@@ -5,6 +5,7 @@
 //
 // usage: ae_z80_tests <dir> [--quick]   (--quick: zexdoc only)
 
+#include "../src/core/path_utf8.h"
 #include "../src/core/z80.h"
 
 #include <algorithm>
@@ -19,7 +20,7 @@
 namespace {
 
 bool run(const std::string& path, const char* name) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(ae::path_from_utf8(path), std::ios::binary);
     if (!f) {
         std::printf("[SKIP] %s not found\n", name);
         return true;
@@ -72,8 +73,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: %s <dir with zexdoc.com and zexall.com> [--quick]\n", argv[0]);
         return 2;
     }
-    const std::string dir = argv[1];
-    const bool quick = argc > 2 && std::string(argv[2]) == "--quick";
+    const std::vector<std::string> args = ae::command_line_utf8(argc, argv); // UTF-8, see core/path_utf8.h
+    if (args.size() < 2) return 2;
+    const std::string dir = args[1];
+    const bool quick = args.size() > 2 && args[2] == "--quick";
     bool ok = run(dir + "/zexdoc.com", "zexdoc.com");
     if (!quick) ok = run(dir + "/zexall.com", "zexall.com") && ok;
     return ok ? 0 : 1;

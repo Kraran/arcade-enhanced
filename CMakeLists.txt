@@ -53,9 +53,14 @@ add_library(ae_core STATIC
     src/core/scoreboard.cpp
     src/core/rewind.cpp
     src/core/state_file.cpp
-    src/core/atomic_file.cpp)
+    src/core/atomic_file.cpp
+    src/core/path_utf8.cpp
+    src/core/zip_reader.cpp)
 target_include_directories(ae_core PUBLIC src)
 target_link_libraries(ae_core PRIVATE miniz)
+if(WIN32)
+    target_link_libraries(ae_core PUBLIC shell32) # CommandLineToArgvW
+endif()
 if(MSVC)
     target_compile_options(ae_core PRIVATE /W4)
 else()
@@ -73,7 +78,7 @@ if(AE_BUILD_TOOLS)
     target_link_libraries(ae_z80_tests PRIVATE ae_core)
 
     add_executable(ae_regress tests/regress.cpp src/app/lang.cpp src/app/lang_text.cpp)
-    target_link_libraries(ae_regress PRIVATE ae_core)
+    target_link_libraries(ae_regress PRIVATE ae_core miniz)
 
     enable_testing()
     add_test(NAME regress COMMAND ae_regress)
@@ -139,6 +144,7 @@ if(AE_BUILD_APP)
         # The author's photo in the About window, as in Swarm Attack.
         ${CMAKE_CURRENT_SOURCE_DIR}/assets/about/about_author.png)
     add_executable(ae_embed tools/embed.cpp)
+    target_link_libraries(ae_embed PRIVATE ae_core)
     set(AE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.cpp)
     add_custom_command(OUTPUT ${AE_EMBEDDED}
         COMMAND ae_embed ${AE_EMBEDDED} ${AE_FONTS}
@@ -150,6 +156,12 @@ if(AE_BUILD_APP)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
         list(APPEND AE_APP_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc)
+        if(MSVC)
+            # Application manifest (UTF-8 code page, long paths). A .manifest
+            # among the sources is merged by the linker with the manifest it
+            # generates; a RT_MANIFEST resource in the .rc would clash with it.
+            list(APPEND AE_APP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.manifest)
+        endif()
     endif()
     add_executable(arcade_enhanced WIN32 ${AE_APP_SOURCES})
     target_include_directories(arcade_enhanced PRIVATE src)
