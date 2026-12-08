@@ -7,6 +7,7 @@ constexpr uint8_t kMagic[4] = {'A', 'E', 'W', '1'};
 constexpr uint16_t kVersion = 1;
 constexpr uint16_t kHeaderSize = 12;
 constexpr uint32_t kFlagRewindUsed = 1u << 0;
+constexpr uint32_t kFlagRulesChanged = 1u << 1;
 
 uint16_t get16(const std::vector<uint8_t>& d, size_t at) {
     return uint16_t(d[at] | (d[at + 1] << 8));
@@ -28,13 +29,13 @@ bool has_magic(const std::vector<uint8_t>& d) {
 
 } // namespace
 
-std::vector<uint8_t> wrap_saved_game(const std::vector<uint8_t>& board, bool rewind_used) {
+std::vector<uint8_t> wrap_saved_game(const std::vector<uint8_t>& board, bool rewind_used, bool rules_changed) {
     std::vector<uint8_t> out;
     out.reserve(kHeaderSize + board.size());
     out.insert(out.end(), kMagic, kMagic + 4);
     put16(out, kVersion);
     put16(out, kHeaderSize);
-    put32(out, rewind_used ? kFlagRewindUsed : 0u);
+    put32(out, (rewind_used ? kFlagRewindUsed : 0u) | (rules_changed ? kFlagRulesChanged : 0u));
     out.insert(out.end(), board.begin(), board.end());
     return out;
 }
@@ -43,6 +44,7 @@ bool unwrap_saved_game(const std::vector<uint8_t>& file, SavedGame& out) {
     if (!has_magic(file)) {
         out.board = file;
         out.rewind_used = false;
+        out.rules_changed = false;
         return true;
     }
     if (file.size() < 8) return false;
@@ -53,6 +55,7 @@ bool unwrap_saved_game(const std::vector<uint8_t>& file, SavedGame& out) {
     if (version == 0) return false;
     if (header < kHeaderSize || header > file.size()) return false;
     out.rewind_used = (get32(file, 8) & kFlagRewindUsed) != 0;
+    out.rules_changed = (get32(file, 8) & kFlagRulesChanged) != 0;
     out.board.assign(file.begin() + header, file.end());
     return true;
 }

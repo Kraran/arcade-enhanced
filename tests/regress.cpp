@@ -192,7 +192,26 @@ void test_state_file() {
     ae::SavedGame f;
     check(ae::unwrap_saved_game(newer, f) && f.board == board && f.rewind_used,
           "a newer wrapper with a longer header still gives the board and the flag");
+
+    // The rules flag (bit 1) lives beside the rewind flag (bit 0).
+    for (bool used : {false, true})
+        for (bool rules : {false, true}) {
+            const std::vector<uint8_t> file = ae::wrap_saved_game(board, used, rules);
+            ae::SavedGame g2;
+            check(ae::unwrap_saved_game(file, g2) && g2.board == board && g2.rewind_used == used && g2.rules_changed == rules,
+                  "rewind and rules flags are kept independently");
+        }
+    {
+        // A file written before the rules flag: bit 1 clear.
+        const std::vector<uint8_t> file = ae::wrap_saved_game(board, true);
+        ae::SavedGame g3;
+        check(ae::unwrap_saved_game(file, g3) && g3.rewind_used && !g3.rules_changed,
+              "a state saved before the rules flag counts as factory rules");
+        ae::SavedGame g4;
+        check(ae::unwrap_saved_game(board, g4) && !g4.rules_changed, "an old bare state counts as factory rules");
+    }
 }
+
 
 void test_atomic_file() {
     std::printf("atomic file writes\n");

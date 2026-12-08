@@ -471,6 +471,10 @@ struct App {
     ae::RewindBuffer rewind;
     bool rewind_at_start = false; // nothing older to go back to
     bool rewind_used = false;     // this game went back in time: its scores are not recorded
+    // The cabinet rules in effect for this game are not the factory ones (taken
+    // when the board boots, the moment the game reads its switches): its scores
+    // are not recorded. Kept in saved states like rewind_used.
+    bool rules_changed = false;
     bool guide_armed = false;     // Guide pressed during play: opens the menu when released...
     bool guide_combo = false;     // ...unless it was used as a hotkey meanwhile
     // Best scores: the table, the end of a game, the initials being entered.
@@ -799,6 +803,7 @@ struct App {
         rom_loaded = rom_verified = false;
         game_started = false;
         rewind_used = false; // another game: its saved states carry their own flag
+        rules_changed = false;
         launcher.cancel();
         settings.select_game(g.info->id);
         settings.last_game = g.info->id;
@@ -889,6 +894,7 @@ struct App {
         motion.reset();
         rewind.clear();
         rewind_used = false;
+        rules_changed = rules_differ_from_factory();
         audio.synth.reset();
         last_port3 = 0;
         game_started = true;
@@ -932,6 +938,16 @@ struct App {
         d.hard = settings.pac_hard;
         d.alt_names = settings.pac_alt_names;
         board->set_pacman_dips(d);
+    }
+
+    // Whether the cabinet rules chosen for this game differ from the factory
+    // ones (Space Invaders: 3 lives, extra life at 1500; Pac-Man: 3 lives,
+    // extra life at 10000, normal difficulty, normal ghost names).
+    bool rules_differ_from_factory() const {
+        if (invaders()) return settings.lives != 3 || settings.bonus_at_1000;
+        if (std::string_view(info().id) == "pacman")
+            return settings.pac_lives != 3 || settings.pac_bonus != 10000 || settings.pac_hard || settings.pac_alt_names;
+        return false;
     }
 
     // The table of best scores. The single record of earlier versions
@@ -1026,10 +1042,15 @@ struct App {
         if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)board->frame_count());
         rewind.clear(); // the scores are taken: no going back into this game
         pending_entries.clear();
-        if (rewind_used) {
-            // A rewound game does not enter the best scores (fast forward gives no edge: it counts).
-            if (!test_lines.empty()) SDL_Log("GAMEOVER rewound: scores not recorded");
-            notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
+        if (rewind_used || rules_changed) {
+            // A rewound game, or one played with cabinet rules other than the
+            // factory ones, does not enter the best scores (fast forward gives no edge: it counts).
+            if (!test_lines.empty())
+                SDL_Log("GAMEOVER %s: scores not recorded", rewind_used ? "rewound" : "rules changed");
+            if (rewind_used)
+                notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
+            else
+                notify(T("Règles modifiées : score non retenu", "Rules changed: score not recorded"));
             if (board->high_score() > best_score()) board->set_high_score(best_score());
             fresh_ranks.clear();
             return;
@@ -1285,7 +1306,7 @@ struct App {
         if (!game_started) return false;
         std::error_code ec;
         fs::create_directories(p.parent_path(), ec);
-        return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used));
+        return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed));
     }
     // in_play: the load is asked from the pause menu, during a game. Then a
     // game that already went back in time stays out of the best scores, even
@@ -1312,6 +1333,7 @@ struct App {
         if (!file || !ae::unwrap_saved_game(*file, saved)) return false;
         if (!board->load_state(saved.board)) return false;
         rewind_used = saved.rewind_used || (in_play && rewind_used);
+        rules_changed = saved.rules_changed || (in_play && rules_changed);
         motion.reset();
         rewind.clear();
         audio.synth.reset();
@@ -1548,7 +1570,7 @@ struct App {
         // after (Space Invaders: at its second frame; other games keep it
         // up to date at every frame, the game only ever raising it).
         bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
-        if (restore_hs && best_score() > board->high_score() && !rewind_used) board->set_high_score(best_score());
+        if (restore_hs && best_score() > board->high_score() && !rewind_used && !rules_changed) board->set_high_score(best_score());
         const uint64_t t_emu = SDL_GetTicksNS();
         board->run_frame();
         perf.emulate += SDL_GetTicksNS() - t_emu;
@@ -1561,7 +1583,7 @@ struct App {
         if (shown) audio.push(*board, inv, pacer.emu_rate);
         else audio.skip(*board, inv, pacer.emu_rate);
         if (inv) on_sound_events();
-        if (rewind_used && board->high_score() > best_score()) board->set_high_score(best_score());
+        if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
         if (game_over.update(*board)) {
             time_mode = TimeMode::Normal;
             on_game_over();
@@ -2381,6 +2403,7 @@ struct App {
         apply_settings_to_machine(); // the game reads its DIP switches while it boots
         board->reset();
         skip_boot();
+        rules_changed = rules_differ_from_factory();
         motion.reset();
         rewind.clear();
         audio.synth.reset();
@@ -2682,7 +2705,12 @@ struct App {
             return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                      "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
         };
-        g.note = [this] { return std::string(T("Règles : effet à la prochaine partie", "Rules: from the next game")); };
+        g.note = [this] {
+            std::string note = T("Règles : effet à la prochaine partie", "Rules: from the next game");
+            if (rules_differ_from_factory())
+                note += T(" · Règles modifiées : pas de record", " · Rules changed: no best score");
+            return note;
+        };
         // The profile and the motion are Space Invaders' own; the cabinet rules
         // (its DIP switches) exist for Space Invaders and for Pac-Man.
         const bool is_pacman = !invaders() && std::string_view(info().id) == "pacman";
