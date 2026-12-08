@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # Every pull request, also those stacked on another branch than main.
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
