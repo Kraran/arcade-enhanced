@@ -1,0 +1,25 @@
+# The option pages with the keyboard: Options, down to Picture, in and back.
+# expect ITEMS page=2 title=Options n=8: Jeu | Image | Son | Commandes | Interface | Avancé | À propos | Retour
+# expect menu=1 page=2 cursor=0 confirm=0
+# expect ITEMS page=4 title=Image n=6: Plein écran | Mise à l'échelle | Couleurs | Effet CRT | Habillage | Retour
+# expect menu=1 page=4 cursor=0 confirm=0
+# expect menu=1 page=2 cursor=1 confirm=0
+# expect ITEMS page=8 title=Commandes
+# reject test input: unknown command
+# file options.png
+1.0 menu options
+1.1 items
+1.3 state
+1.5 key Down
+1.7 key Return
+2.0 items
+2.2 state
+2.4 key Escape
+2.8 state
+3.0 key Down
+3.1 key Down
+3.3 key Return
+3.6 items
+3.8 key Escape
+4.1 shot options.png
+4.6 quit
