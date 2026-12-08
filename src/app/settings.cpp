@@ -110,7 +110,11 @@ bool Settings::load(const std::filesystem::path& path) {
     if (!f) return false;
     std::map<std::string, std::string> kv;
     std::string line;
+    bool first = true;
     while (std::getline(f, line)) {
+        // A file saved by a text editor may start with a UTF-8 byte order mark.
+        if (first && line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);
+        first = false;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         auto eq = line.find('=');

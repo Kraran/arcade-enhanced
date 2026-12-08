@@ -173,6 +173,18 @@ if(AE_BUILD_APP)
         target_compile_options(arcade_enhanced PRIVATE -Wall -Wextra)
     endif()
 
+    # Settings file tests: no window, SDL only for its key and button names.
+    add_executable(ae_settings_tests tests/settings_tests.cpp src/app/settings.cpp src/app/lang.cpp
+                   src/app/lang_text.cpp src/app/theme.cpp)
+    target_include_directories(ae_settings_tests PRIVATE src)
+    target_link_libraries(ae_settings_tests PRIVATE ae_core SDL3::SDL3)
+    if(MSVC)
+        target_compile_options(ae_settings_tests PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(ae_settings_tests PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME settings COMMAND ae_settings_tests)
+
     # UI tests: the program driven by a script (AE_TEST_INPUT), its log
     # checked (tests/ui). They open a window: off by default, on in CI (Linux
     # under Xvfb, Windows).

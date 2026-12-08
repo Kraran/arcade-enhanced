@@ -1,0 +1,16 @@
+# Game selection screen without any ROM: the cursor moves between the
+# cards, a game without its ROM says which file to put in the roms folder.
+# expect SCREEN selecting=1 sel=0 game=invaders rom=0 lang=fr
+# expect SCREEN selecting=1 sel=1 game=invaders rom=0 lang=fr
+# expect NOTIFY Mets pacman.zip dans le dossier roms
+# expect SCREEN selecting=1 sel=0 game=invaders rom=0 lang=fr
+# reject test input: unknown command
+# file selector.png
+1.0 state
+1.3 key Right
+1.6 state
+1.9 key Return
+2.2 key Left
+2.5 state
+2.8 shot selector.png
+3.4 quit

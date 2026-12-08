@@ -2,17 +2,23 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders aujourd'hui, Pac-Man en cours), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders et Pac-Man), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : **1.0** (jouable, fluide, son synthétisé, menu moderne dans un panneau latéral, effet CRT, version portable).
+État : Space Invaders et Pac-Man jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+
+| Choix du jeu (sans ROM) | Menu des options |
+| --- | --- |
+| ![Écran de choix du jeu](docs/images/selecteur.png) | ![Menu Options](docs/images/options.png) |
+
+Ces captures sont produites par le programme lui-même, sans ROM : elles ne montrent que l'interface du projet, aucun graphisme d'origine. Pour les refaire, lance depuis `docs/images` le programme avec `AE_TEST_INPUT=captures.txt` (fenêtre de 1166 x 656 sous un écran de 1280 x 800, `settings.ini` en français).
 
 ## Compiler
 
 Prérequis : CMake 3.20+, un compilateur C++20 (Visual Studio 2022, GCC 11+, Clang 14+) et Git.
 SDL3, SDL3_ttf (avec FreeType) et miniz sont téléchargés automatiquement au premier configure. Les polices du menu sont intégrées à l'exécutable : il n'y a rien d'autre à copier.
 
-Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts.
+Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip` ou `puckman.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
 
 À la main (invite de commandes « Developer Command Prompt for VS 2022 ») :
 
@@ -41,7 +47,7 @@ Au premier lancement, le programme crée deux dossiers à côté de l'exécutabl
 
 Arcade Enhanced joue plusieurs jeux, seulement les plus grands succès de l'arcade. Au lancement, l'écran de choix montre une carte par jeu (dessinée par le programme, sans graphisme d'origine) : « Prêt à jouer » quand sa ROM est dans `roms`, « ROM manquante » sinon, « Bientôt » pour un jeu annoncé dont l'émulation n'est pas encore écrite. Flèches, croix ou stick pour choisir, Entrée / A pour jouer, Échap / B pour revenir au jeu en cours (ou quitter s'il n'y en a pas). Sous les cartes : ouvrir une ROM ailleurs, ouvrir le dossier `roms`, quitter. Le menu propose aussi « Changer de jeu » (une partie en cours est gardée pour « Reprendre la dernière partie »).
 
-Une ROM donnée en ligne de commande démarre directement, sans l'écran de choix. Une ROM ouverte ailleurs (bouton, glisser-déposer, ligne de commande) est reconnue par son nom, sinon par son contenu, et copiée dans `roms` pour les prochains lancements.
+Une ROM donnée en ligne de commande démarre directement, sans l'écran de choix. Une ROM ouverte ailleurs (bouton, glisser-déposer, ligne de commande) est reconnue par son nom, sinon par son contenu, et copiée dans `roms` pour les prochains lancements : elle garde son nom quand c'est un nom MAME du jeu (`puckman.zip` reste `puckman.zip`), sinon elle prend le nom usuel (`pacman.zip`). Rien n'est copié si `roms` contient déjà ce jeu, et un fichier existant n'est jamais écrasé. Les dossiers avec accents ou d'autres alphabets (`C:\Users\François\...`) sont gérés partout.
 
 Chaque jeu garde ses propres réglages d'habillage (vue, cadrage, taille...) et son emplacement de sauvegarde ; les autres réglages (image, son, commandes, interface) sont communs. Les fichiers de Space Invaders des versions précédentes, rangés directement dans `save`, sont déplacés une fois pour toutes dans `save/invaders` ; `settings.ini` garde ses clés d'avant pour Space Invaders et préfixe celles des autres jeux (`pacman.artwork_view=...`).
 
@@ -176,6 +182,9 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 | `--motion=on` ou `off` | Active ou coupe les mouvements fluides |
 | `--perf-log` | Écrit chaque seconde le temps passé par image dans chaque étape (émulation, image, rendu, attente du vsync) |
 | `--shot=FICHIER` | Enregistre une capture PNG de la fenêtre puis quitte (tests), après 45 s ou `--shot-after=SECONDES` |
+| `--load-state=FICHIER` | Démarre depuis une sauvegarde d'état (tests), avec la ROM donnée |
+
+Une option inconnue (ou une deuxième ROM) est signalée dans le journal et sur la sortie d'erreur, puis ignorée.
 
 ## Affichage et timing
 
@@ -223,6 +232,20 @@ ae_regress roms/invaders.zip   # avec la partie
 ctest --test-dir build -C Release   # les mêmes, via CTest (option -DAE_ROM=chemin pour la partie)
 ```
 
+Sans ROM, `ae_regress` vérifie aussi les chemins avec accents et autres alphabets (dossier `Été_ÄÖ_日本` : fichiers, ROM en zip et en dossier, artwork), les écritures atomiques et le nom des ROM copiées dans `roms`.
+
+`ae_settings_tests` (test `settings`) vérifie le fichier de réglages : valeurs par défaut, écriture et relecture de chaque réglage, clés des anciennes versions (`mono`, `show_stats`, clés d'habillage sans préfixe), valeurs invalides ramenées dans leurs bornes, fichier enregistré par un éditeur (fins de ligne Windows, marque UTF-8 en tête).
+
+**Tests de l'interface** (`tests/ui`, option CMake `-DAE_UI_TESTS=ON`, désactivée par défaut car ils ouvrent une fenêtre) : le programme est copié dans un dossier neuf (ses dossiers `save`, `roms`, `captures` ne touchent jamais au build ni à tes réglages), démarre en français, joue un script `AE_TEST_INPUT` et son journal (`AE_TEST_LOG`) est comparé aux lignes `# expect` / `# reject` / `# file` / `# filetext` du script. Scénarios : écran de choix du jeu, navigation dans les options, changement de langue (enregistré dans `settings.ini`), contenu de Options > Jeu pour chaque jeu. Ils vérifient l'état et le journal, pas des pixels : une capture de référence dépendrait du pilote graphique, des polices et des animations, donc échouerait au hasard. La CI les lance sous Linux (serveur X virtuel Xvfb) et sous Windows.
+
+```
+cmake -S . -B build -DAE_UI_TESTS=ON
+ctest --test-dir build -C Release -L ui            # Windows, ou Linux avec un écran
+xvfb-run -a ctest --test-dir build -L ui           # Linux sans écran
+```
+
+La CI (GitHub Actions, `.github/workflows/ci.yml`) compile sous Windows (MSVC) et Linux (GCC) à chaque push sur `main` et à chaque pull request, lance tous les tests sans ROM, vérifie les traductions, le manifeste Windows (UTF-8), le programme lancé depuis un dossier avec accents et `build.cmd`.
+
 
 `ae_cpu_tests` passe les programmes de test CP/M classiques du 8080 (TST8080, 8080PRE, CPUTEST, 8080EXM), avec un compte de cycles identique à la référence. Ces programmes ne sont pas fournis ici :
 
@@ -231,17 +254,31 @@ ae_cpu_tests dossier_des_tests          # tout, ~20 s
 ae_cpu_tests dossier_des_tests --quick  # sans 8080EXM
 ```
 
-`ae_headless` fait tourner la machine sans fenêtre et peut sauver des captures (PPM) :
+`ae_headless` fait tourner un jeu sans fenêtre et peut sauver des captures (PPM) et le son (WAV). Le jeu est trouvé par le nom du fichier, sinon par son contenu, ou imposé avec `--game invaders|pacman`. Space Invaders : image noir et blanc comme la carte, son synthétisé et compte des sons déclenchés. Pac-Man : image en couleurs et son de la carte ; `--play` met une pièce, lance une partie et tourne le stick.
 
 ```
 ae_headless invaders.zip --frames 2000 --play --shot 700:partie.ppm
+ae_headless pacman.zip --frames 1200 --play --shot 900:pacman.ppm --wav pacman.wav
 ```
 
 Ne publie pas ces captures : elles montrent les graphismes d'origine.
 
 Pour des captures du menu avec les glyphes de manette sans manette branchée : variable d'environnement `AE_PREVIEW_PAD=xbox`, `ps`, `ps5`, `nintendo`, `joycon`, `gamecube` ou `joy`.
 
-Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INPUT=fichier` joue des lignes « secondes commande » (manette et joystick virtuels de SDL, modèles PS4, PS5, Switch Pro, Joy-Con, Xbox, touches, molette, captures, état du menu dans le journal). La liste des commandes est en tête de `run_test_input()` dans `src/app/main.cpp`.
+Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INPUT=fichier` joue des lignes « secondes commande », une par image au plus (manette et joystick virtuels de SDL, modèles PS4, PS5, Switch Pro, Joy-Con, Xbox, touches, molette, captures, état du menu dans le journal, choix d'un jeu sans sa ROM avec `game`, ouverture d'une page avec `menu`, lignes de la page avec `items`). `AE_TEST_LOG=fichier` copie le journal dans un fichier. La liste des commandes est en tête de `run_test_input()` dans `src/app/main.cpp`.
+
+## Publier une version
+
+La version vient du tag : pousser un tag `vX.Y.Z` lance `.github/workflows/release.yml`, qui compile sous Windows avec `-DAE_VERSION=X.Y.Z` (numéro de version de l'exécutable et nom du ZIP), lance les tests, vérifie le contenu du ZIP (aucune ROM, aucune archive), puis crée la release GitHub avec `ArcadeEnhanced-X.Y.Z-windows-x64.zip` et des notes générées à partir des pull requests.
+
+```
+git checkout main
+git pull
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+Un tag qui n'est pas de la forme `vX.Y.Z` fait échouer le workflow. Pour refaire une release, supprime d'abord la release et le tag sur GitHub. En local, `cmake -S . -B build -DAE_VERSION=1.2.0` donne le même numéro (sans cette option, c'est la valeur par défaut de `AE_VERSION` dans `CMakeLists.txt`). Le workflow ne pousse rien sur `main` : il ne fait que compiler et publier.
 
 ## Ajouter un thème
 
@@ -254,13 +291,29 @@ Le texte français est la source : chaque texte s'écrit `T("français", "Englis
 ## Arborescence
 
 ```
-src/core/   CPU 8080, machine (mémoire, ports, registre à décalage, interruptions), synthèse sonore, chargement ROM, SHA-1, lecture des fichiers .lay, mouvements fluides
-src/app/    application SDL3 (fenêtre, panneau et menus, thèmes et glyphes, réglages, clavier, souris, manette avec vibration, rendu, audio, synchro)
-assets/     polices du menu (SIL OFL 1.1, licences dans assets/fonts)
-tools/      exécution sans fenêtre, intégration des polices à la compilation
-tests/      tests du CPU et de non-régression
+src/core/            sans SDL : tout ce qui se teste sans fenêtre
+  board.h, games.*     interface commune des jeux, catalogue, recherche des ROM
+  i8080.*, machine.*   Space Invaders : CPU 8080, carte (ports, registre à décalage, interruptions)
+  z80.*, pacman.*      Pac-Man : CPU Z80, carte (tuiles, sprites, PROM, son Namco)
+  sound.*, stereo.*    son synthétisé de Space Invaders, stéréo positionnelle
+  motion.*, scale.*, persistence.*   mouvements fluides, Scale2x/3x/4x, rémanence
+  launcher.*, scoreboard.*, rewind.*  lanceur sans crédits, meilleurs scores, retour arrière
+  rom.*, sha1.*, layout.*            chargement des ROM, sommes SHA-1, artworks MAME (.lay)
+  state_file.*, atomic_file.*        sauvegardes d'état, écritures atomiques
+  path_utf8.*, zip_reader.*          chemins UTF-8 (accents sous Windows), lecture des zip
+src/app/             application SDL3 : fenêtre, panneau et menus, thèmes, glyphes, réglages,
+                     clavier, souris, manettes, rendu, effet CRT, audio, synchro
+  lang.*, lang_text.cpp  traductions (13 langues ; lang_text.cpp est généré)
+assets/              polices du menu (SIL OFL 1.1), icône et manifeste Windows, notes du ZIP
+tools/headless.cpp   un jeu sans fenêtre (captures PPM, son WAV)
+tools/embed.cpp      intégration des polices et images dans l'exécutable
+tools/i18n/          tables de traduction (rows_*.py) et générateur de lang_text.cpp
+tests/               regress (sans ROM ou avec), settings, CPU 8080, Z80, ui/ (scénarios d'interface)
+docs/images/         captures de l'interface pour ce fichier (sans ROM)
+.github/workflows/   ci.yml (compilation et tests Windows + Linux), release.yml (ZIP sur tag vX.Y.Z)
+build.cmd            compilation Windows en une commande
 ```
 
 ## Droits
 
-La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2 et Oswald (ces trois dernières pour le cyrillique, le polonais et le turc) sont sous SIL Open Font License 1.1. Ne les ajoute jamais au dépôt ni à une version distribuée. Le `.gitignore` exclut les fichiers ROM courants.
+La ROM, le nom et les graphismes du jeu d'origine appartiennent à leurs ayants droit, tout comme les artworks MAME (scans de la borne). Aucun artwork n'est fourni : comme la ROM, il vient de ta propre copie et n'est jamais ajouté au dépôt ni au ZIP. Le logo et les thèmes du menu sont propres au projet. Les polices Orbitron, Rajdhani, Bebas Neue, Teko, Press Start 2P, VT323, Russo One, Exo 2 et Oswald (ces trois dernières pour le cyrillique, le polonais et le turc) sont sous SIL Open Font License 1.1 : elles sont versionnées dans `assets/fonts` et intégrées à l'exécutable, ce que la licence permet, avec leurs licences (`assets/fonts/LICENCES-POLICES.txt`, copiée dans `licences` du ZIP) et la liste de `assets/packaging/THIRD-PARTY.txt`. Les ROM et les artworks, eux, ne doivent jamais être ajoutés au dépôt ni à une version distribuée ; le `.gitignore` exclut les fichiers ROM courants.

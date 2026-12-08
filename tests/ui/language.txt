@@ -1,0 +1,17 @@
+# Options > Interface > Language: English picked with the keyboard (the list
+# is a grid: Left from Français), the menus
+# follow at once and the choice is saved.
+# expect ITEMS page=9 title=Interface
+# expect SCREEN selecting=0 sel=0 game=invaders rom=0 lang=en
+# expect ITEMS page=2 title=Options n=8: Game | Picture | Sound | Controls | Interface | Advanced | About | Back
+# reject test input: unknown command
+# filetext save/settings.ini language=en
+1.0 menu interface
+1.2 items
+1.4 key Return
+1.7 key Left
+1.9 key Return
+2.2 state
+2.4 menu options
+2.6 items
+2.9 quit

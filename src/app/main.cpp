@@ -4875,6 +4875,8 @@ struct App {
     //   menu PAGE                      open the menu on a page (home, options, game, picture, crt,
     //                                  artwork, sound, controls, interface, language, advanced)
     //   items                          log the lines of the page on screen ("ITEMS ...")
+    // "state" also logs SCREEN: selection screen, its cursor, game, ROM loaded, language.
+    // At most one command runs per frame (see run_test_input()).
     // AE_TEST_LOG=FILE: the log is also written to FILE (UI tests, see tests/ui).
     //   (key F12 takes a real capture, in "captures" next to the program)
     struct TestLine {
@@ -4955,8 +4957,11 @@ struct App {
             SDL_PushEvent(&e);
         }
     }
+    // One command per frame at most: a key pushed now is handled by the next
+    // frame's events before the next command runs, so that "key Return" then
+    // "items" log the new page even on a slow machine (UI tests).
     void run_test_input() {
-        while (test_next < test_lines.size() && seconds() >= test_lines[test_next].at) {
+        if (test_next < test_lines.size() && seconds() >= test_lines[test_next].at) {
             const auto& w = test_lines[test_next++].words;
             auto arg = [&](size_t i) { return i < w.size() ? w[i] : std::string(); };
             auto num = [&](size_t i) { return std::atoi(arg(i).c_str()); };
@@ -5042,6 +5047,8 @@ struct App {
                         settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
                         int(joy != nullptr), int(last_input_joy), int(board->inputs.p1_left),
                         int(board->inputs.p1_right), int(board->inputs.p1_fire));
+                SDL_Log("SCREEN selecting=%d sel=%d game=%s rom=%d lang=%s", int(selecting), sel_cursor, info().id,
+                        int(rom_loaded), ae::kLanguages[settings.language].id);
                 SDL_Log("PADS count=%zu active=%s type=%d family=%d confirm_btn=%d fire_btn=%s", pads.size(),
                         pad ? pad_name().c_str() : "-", int(ui.pad_type), int(ui.pad_family), int(confirm_button()),
                         ae::pad_button_string(settings.buttons[size_t(ae::Action::Fire)]));

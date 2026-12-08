@@ -1,0 +1,244 @@
+// Unit tests of the settings file (src/app/settings.cpp): defaults, write and
+// read back, keys of older versions, invalid values, per-game values.
+// No window: only SDL's name tables are used (keys, gamepad buttons), which
+// need no SDL_Init.
+//
+// usage: ae_settings_tests
+
+#include "app/lang.h"
+#include "app/settings.h"
+#include "app/theme.h"
+#include "core/path_utf8.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+int checks = 0, failures = 0;
+
+void check(bool ok, const char* what) {
+    ++checks;
+    if (!ok) {
+        ++failures;
+        std::printf("  FAIL: %s\n", what);
+    }
+}
+
+fs::path dir() {
+    static const fs::path d = [] {
+        std::error_code ec;
+        fs::path p = fs::temp_directory_path(ec) / "ae_settings_tests";
+        fs::remove_all(p, ec);
+        fs::create_directories(p, ec);
+        return p;
+    }();
+    return d;
+}
+
+// Writes `text` as a settings file and loads it into a fresh Settings.
+ae::Settings load_text(const std::string& text, bool* ok = nullptr) {
+    const fs::path p = dir() / "in.ini";
+    {
+        std::ofstream f(p, std::ios::binary);
+        f << text;
+    }
+    ae::Settings s;
+    const bool r = s.load(p);
+    if (ok) *ok = r;
+    return s;
+}
+
+std::string read(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+void test_defaults() {
+    std::printf("defaults\n");
+    ae::Settings s;
+    check(!s.load(dir() / "missing.ini"), "a missing file is reported");
+    check(s.profile == ae::ProfileEnhanced, "no file: Enhanced profile");
+    check(s.volume == 70 && s.lives == 3 && s.rewind_seconds == 30 && s.fast_forward == 3, "no file: defaults kept");
+    check(s.language == ae::kFrench, "no file: French");
+    check(s.keys[size_t(ae::Action::Fire)] == SDL_SCANCODE_SPACE, "default fire key: Space");
+    check(s.buttons[size_t(ae::Action::Fire)] == SDL_GAMEPAD_BUTTON_SOUTH, "default fire button: south");
+}
+
+void test_round_trip() {
+    std::printf("write and read back\n");
+    ae::Settings a;
+    a.profile = ae::ProfileOriginal;
+    a.fullscreen = true;
+    a.palette = 3;
+    a.exact_sync = true;
+    a.frame_delay_ms = 7;
+    a.show_stats = 1;
+    a.volume = 42;
+    a.muted = true;
+    a.stereo = 55;
+    a.rumble = 0;
+    a.nintendo_confirm_a = false;
+    a.pad_light = false;
+    a.lives = 5;
+    a.bonus_at_1000 = true;
+    a.rewind_seconds = 60;
+    a.fast_forward = 8;
+    a.state_slot = 4;
+    a.theme = ae::theme_count() - 1;
+    a.menu_left = true;
+    a.menu_autohide = true;
+    a.language = ae::kTurkish;
+    a.ui_sounds = false;
+    a.integer_scale = true;
+    a.smoothing = 2;
+    a.renderer = "direct3d11";
+    a.smooth_motion = false;
+    a.invader_poses = false;
+    a.invader_explosions = false;
+    a.persistence = 9;
+    a.artwork = false;
+    a.artwork_view = "Upright_Artwork";
+    a.artwork_zoom = false;
+    a.artwork_screen_size = 77;
+    a.artwork_margin = 11;
+    a.artwork_fill_sides = 2;
+    a.artwork_hidden = "Bezel|Overlay";
+    a.crt = true;
+    a.crt_scanlines = 1;
+    a.crt_mask = 2;
+    a.crt_glow = 3;
+    a.crt_curve = 9;
+    a.crt_vignette = 10;
+    a.last_initials = "FFC";
+    a.last_game = "pacman";
+    a.keys[size_t(ae::Action::Fire)] = SDL_SCANCODE_LCTRL;
+    a.buttons[size_t(ae::Action::Coin)] = ae::kPadRightTrigger;
+    a.joy_buttons[size_t(ae::JoyRole::Menu)] = 11;
+    const fs::path p = dir() / "round.ini";
+    check(a.save(p), "saved");
+
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    check(b.profile == a.profile && b.fullscreen && b.palette == 3 && b.exact_sync && b.frame_delay_ms == 7 &&
+              b.show_stats == 1,
+          "picture and timing");
+    check(b.volume == 42 && b.muted && b.stereo == 55 && b.rumble == 0 && !b.nintendo_confirm_a && !b.pad_light,
+          "sound and controllers");
+    check(b.lives == 5 && b.bonus_at_1000 && b.rewind_seconds == 60 && b.fast_forward == 8 && b.state_slot == 4,
+          "rules, rewind, slot");
+    check(b.theme == a.theme && b.menu_left && b.menu_autohide && b.language == ae::kTurkish && !b.ui_sounds,
+          "interface");
+    check(b.integer_scale && b.smoothing == 2 && b.renderer == "direct3d11" && !b.smooth_motion && !b.invader_poses &&
+              !b.invader_explosions && b.persistence == 9,
+          "scaling and motion");
+    check(!b.artwork && b.artwork_view == "Upright_Artwork" && !b.artwork_zoom && b.artwork_screen_size == 77 &&
+              b.artwork_margin == 11 && b.artwork_fill_sides == 2 && b.artwork_hidden == "Bezel|Overlay",
+          "artwork");
+    check(b.crt && b.crt_scanlines == 1 && b.crt_mask == 2 && b.crt_glow == 3 && b.crt_curve == 9 && b.crt_vignette == 10,
+          "CRT");
+    check(b.last_initials == "FFC" && b.last_game == "pacman", "initials and last game");
+    check(b.keys == a.keys && b.buttons == a.buttons && b.joy_buttons == a.joy_buttons, "keys, buttons, joystick");
+    check(read(p).find("pad.coin=righttrigger") != std::string::npos, "a trigger is written by its name");
+
+    // Saving again gives the same file.
+    const fs::path p2 = dir() / "round2.ini";
+    check(b.save(p2) && read(p2) == read(p), "same file after a second round trip");
+}
+
+void test_old_keys() {
+    std::printf("keys of older versions\n");
+    bool ok = false;
+    ae::Settings s = load_text("# before 1.1\nmono=1\nshow_stats=1\nvolume=50\n", &ok);
+    check(ok, "an old file loads");
+    check(s.profile == ae::ProfileManual, "no profile key: Manual (the old tuning is kept)");
+    check(s.palette == 1, "mono=1 -> white palette");
+    check(s.show_stats == 2, "show_stats=1 -> full details");
+    check(s.volume == 50, "other keys read as usual");
+    s = load_text("mono=1\npalette=4\nshow_stats=1\nstats=1\n");
+    check(s.palette == 4 && s.show_stats == 1, "the new keys win over the old ones");
+    s = load_text("profile=enhanced\n");
+    check(s.profile == ae::ProfileEnhanced, "profile=enhanced");
+
+    // Before the game choice, the artwork keys had no prefix: Space Invaders'.
+    s = load_text("artwork_view=Cocktail\nstate_slot=3\npacman.artwork_view=Pac\npacman.state_slot=7\n");
+    check(s.active_game == "invaders" && s.artwork_view == "Cocktail" && s.state_slot == 3, "unprefixed: Space Invaders");
+    s.select_game("pacman");
+    check(s.artwork_view == "Pac" && s.state_slot == 7, "pacman.<key>: Pac-Man's");
+    s.select_game("invaders");
+    check(s.artwork_view == "Cocktail" && s.state_slot == 3, "back to Space Invaders' values");
+    s.select_game("galaga");
+    check(s.artwork_view.empty() && s.state_slot == 1, "a game never played: defaults");
+}
+
+void test_invalid_values() {
+    std::printf("invalid values\n");
+    ae::Settings s = load_text("\xEF\xBB\xBFvolume=500\r\n"
+                               "lives=1\r\n"
+                               "rewind_seconds=15\r\n"
+                               "fast_forward=5\r\n"
+                               "frame_delay_ms=-4\r\n"
+                               "palette=99\r\n"
+                               "smoothing=7\r\n"
+                               "persistence=abc\r\n"
+                               "language=xx\r\n"
+                               "theme=no-such-theme\r\n"
+                               "last_initials=ab1\r\n"
+                               "key.fire=NoSuchKey\r\n"
+                               "pad.fire=bogus\r\n"
+                               "joy.fire=999\r\n"
+                               "joy.menu=\r\n"
+                               "artwork_sides=7\r\n"
+                               "artwork_screen_size=10\r\n"
+                               "state_slot=0\r\n"
+                               "no equals sign\r\n"
+                               "=empty key\r\n"
+                               "stereo=60\r\n");
+    check(s.volume == 100, "volume clamped to 100 (first line after a UTF-8 byte order mark)");
+    check(s.lives == 3, "lives clamped to 3");
+    check(s.rewind_seconds == 30, "rewind: an unknown length gives 30 s");
+    check(s.fast_forward == 3, "fast forward: an unknown speed gives x3");
+    check(s.frame_delay_ms == 0, "negative delay clamped to 0");
+    check(s.palette == 5, "palette clamped");
+    check(s.smoothing == 3, "smoothing clamped");
+    check(s.persistence == 0, "not a number: 0");
+    check(s.language == ae::kFrench, "unknown language: French");
+    check(s.theme == 0, "unknown theme: the first one");
+    check(s.last_initials == "AAA", "initials other than 3 capitals are refused");
+    check(s.keys[size_t(ae::Action::Fire)] == SDL_SCANCODE_SPACE, "unknown key name: default kept");
+    check(s.buttons[size_t(ae::Action::Fire)] == SDL_GAMEPAD_BUTTON_SOUTH, "unknown button name: default kept");
+    check(s.joy_buttons[size_t(ae::JoyRole::Fire)] == 127, "joystick button clamped to 127");
+    check(s.joy_buttons[size_t(ae::JoyRole::Menu)] == 9, "empty joystick button: default kept");
+    check(s.artwork_fill_sides == 1 && s.artwork_screen_size == 60 && s.state_slot == 1, "per-game values clamped");
+    check(s.stereo == 60, "Windows line ends, lines without '=' ignored, the rest read");
+}
+
+void test_unicode_path() {
+    std::printf("folder with accents\n");
+    const fs::path d = dir() / ae::path_from_utf8("Fran\xC3\xA7ois_\xE6\x97\xA5\xE6\x9C\xAC");
+    std::error_code ec;
+    fs::create_directories(d, ec);
+    ae::Settings a;
+    a.volume = 13;
+    check(a.save(d / "settings.ini"), "saved in a folder with accents");
+    ae::Settings b;
+    check(b.load(d / "settings.ini") && b.volume == 13, "read from a folder with accents");
+}
+
+} // namespace
+
+int main() {
+    test_defaults();
+    test_round_trip();
+    test_old_keys();
+    test_invalid_values();
+    test_unicode_path();
+    std::error_code ec;
+    fs::remove_all(dir(), ec);
+    std::printf("%d checks, %d failed\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}
