@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: ZIP portable Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version depuis le tag
+        id: ver
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Le tag '$tag' n'est pas de la forme vX.Y.Z" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version : $version"
+
+      - name: Cache des dépendances (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            deps-${{ runner.os }}-
+
+      - name: Configurer (Visual Studio 2022 x64)
+        run: cmake -S . -B build -A x64 -DAE_VERSION=${{ steps.ver.outputs.version }}
+
+      - name: Compiler (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Tests (ctest)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: ZIP portable
+        run: cmake --build build --config Release --target package
+
+      - name: Vérifier le ZIP (contenu, aucune ROM)
+        shell: pwsh
+        run: |
+          $zip = "build/ArcadeEnhanced-${{ steps.ver.outputs.version }}-windows-x64.zip"
+          if (-not (Test-Path $zip)) { throw "ZIP introuvable : $zip" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          $names = $archive.Entries | ForEach-Object { $_.FullName }
+          $archive.Dispose()
+          $names
+          $root = "ArcadeEnhanced-${{ steps.ver.outputs.version }}-windows-x64/"
+          foreach ($f in @("arcade_enhanced.exe", "LISEZMOI.md", "roms/LISEZMOI.txt", "artwork/LISEZMOI.txt",
+                           "licences/LICENCES-POLICES.txt", "licences/THIRD-PARTY.txt")) {
+            if ($names -notcontains ($root + $f)) { throw "Manquant dans le ZIP : $f" }
+          }
+          $roms = $names | Where-Object { $_ -match '\.(zip|7z|rar|rom|bin|[a-h][0-9])$' }
+          if ($roms) { throw "Une ROM ou une archive est dans le ZIP : $roms" }
+          (Get-FileHash $zip -Algorithm SHA256).Hash
+
+      - name: Créer la release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "build/ArcadeEnhanced-${{ steps.ver.outputs.version }}-windows-x64.zip" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Arcade Enhanced ${{ steps.ver.outputs.version }}" \
+            --generate-notes \
+            --verify-tag

@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(ArcadeEnhanced VERSION 1.0.0 LANGUAGES C CXX)
+# The version can come from a release tag: cmake -DAE_VERSION=1.1.0 (tag v1.1.0).
+set(AE_VERSION "1.0.0" CACHE STRING "Version of the program and of the portable ZIP")
+project(ArcadeEnhanced VERSION ${AE_VERSION} LANGUAGES C CXX)
 
 # Windows: link the C++ runtime statically, so the exe runs without the
 # Visual C++ redistributable.

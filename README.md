@@ -1,5 +1,7 @@
 # Arcade Enhanced
 
+[![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
+
 Versions PC natives des plus grands jeux d'arcade (Space Invaders aujourd'hui, Pac-Man en cours), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
