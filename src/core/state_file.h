@@ -1,0 +1,35 @@
+// Saved states on disk: the state of the board (core/board.h) plus what the
+// application remembers about the game, here whether the rewind was used (a
+// game that went back in time does not enter the best scores).
+//
+// Files written before this wrapper are the bare board state: they still load,
+// as a game without rewind. The rewind buffer in memory keeps bare board
+// states too; only files go through this wrapper.
+//
+// Layout, little endian:
+//   0  char[4]  "AEW1"
+//   4  uint16   version of this wrapper (1)
+//   6  uint16   header size in bytes (12 for version 1), so that later
+//               versions can add fields and older programs still find the board
+//   8  uint32   flags, bit 0: the rewind was used
+//   12 ...      board state
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+struct SavedGame {
+    std::vector<uint8_t> board; // bare board state
+    bool rewind_used = false;
+};
+
+// Wraps a board state for a file.
+std::vector<uint8_t> wrap_saved_game(const std::vector<uint8_t>& board, bool rewind_used);
+
+// Unwraps a file. A bare board state (older versions) gives rewind_used =
+// false. False when the file is a wrapper with a damaged header.
+bool unwrap_saved_game(const std::vector<uint8_t>& file, SavedGame& out);
+
+} // namespace ae
