@@ -1,0 +1,60 @@
+#include "core/state_file.h"
+
+namespace ae {
+namespace {
+
+constexpr uint8_t kMagic[4] = {'A', 'E', 'W', '1'};
+constexpr uint16_t kVersion = 1;
+constexpr uint16_t kHeaderSize = 12;
+constexpr uint32_t kFlagRewindUsed = 1u << 0;
+
+uint16_t get16(const std::vector<uint8_t>& d, size_t at) {
+    return uint16_t(d[at] | (d[at + 1] << 8));
+}
+uint32_t get32(const std::vector<uint8_t>& d, size_t at) {
+    return uint32_t(d[at]) | (uint32_t(d[at + 1]) << 8) | (uint32_t(d[at + 2]) << 16) | (uint32_t(d[at + 3]) << 24);
+}
+void put16(std::vector<uint8_t>& d, uint16_t v) {
+    d.push_back(uint8_t(v & 0xFF));
+    d.push_back(uint8_t(v >> 8));
+}
+void put32(std::vector<uint8_t>& d, uint32_t v) {
+    for (int k = 0; k < 4; ++k) d.push_back(uint8_t(v >> (8 * k)));
+}
+
+bool has_magic(const std::vector<uint8_t>& d) {
+    return d.size() >= 4 && d[0] == kMagic[0] && d[1] == kMagic[1] && d[2] == kMagic[2] && d[3] == kMagic[3];
+}
+
+} // namespace
+
+std::vector<uint8_t> wrap_saved_game(const std::vector<uint8_t>& board, bool rewind_used) {
+    std::vector<uint8_t> out;
+    out.reserve(kHeaderSize + board.size());
+    out.insert(out.end(), kMagic, kMagic + 4);
+    put16(out, kVersion);
+    put16(out, kHeaderSize);
+    put32(out, rewind_used ? kFlagRewindUsed : 0u);
+    out.insert(out.end(), board.begin(), board.end());
+    return out;
+}
+
+bool unwrap_saved_game(const std::vector<uint8_t>& file, SavedGame& out) {
+    if (!has_magic(file)) {
+        out.board = file;
+        out.rewind_used = false;
+        return true;
+    }
+    if (file.size() < 8) return false;
+    const uint16_t version = get16(file, 4);
+    const uint16_t header = get16(file, 6);
+    // A newer wrapper may have a longer header (header size tells where the
+    // board starts) but the same flags at byte 8: it loads, extra fields ignored.
+    if (version == 0) return false;
+    if (header < kHeaderSize || header > file.size()) return false;
+    out.rewind_used = (get32(file, 8) & kFlagRewindUsed) != 0;
+    out.board.assign(file.begin() + header, file.end());
+    return true;
+}
+
+} // namespace ae

@@ -19,6 +19,7 @@
 #include "core/persistence.h"
 #include "core/scale.h"
 #include "core/scoreboard.h"
+#include "core/state_file.h"
 #include "core/sha1.h"
 #include "core/sound.h"
 #include "core/stereo.h"
@@ -141,6 +142,51 @@ void test_save_state_synthetic() {
     std::vector<uint8_t> bad = st;
     bad[0] ^= 0xFF;
     check(!b.load_state(bad), "a damaged state is refused");
+}
+
+void test_state_file() {
+    std::printf("saved state files (rewind flag)\n");
+    Program p;
+    p.b({0x31, 0x00, 0x24, 0xFB, 0xC3, 0x04, 0x00});
+    ae::Machine m;
+    m.load_rom(p.rom);
+    for (int i = 0; i < 7; ++i) m.run_frame();
+    const std::vector<uint8_t> board = m.save_state();
+
+    for (bool used : {false, true}) {
+        const std::vector<uint8_t> file = ae::wrap_saved_game(board, used);
+        ae::SavedGame g;
+        check(ae::unwrap_saved_game(file, g), "a wrapped state file is read");
+        check(g.board == board, "the board state is kept as it was");
+        check(g.rewind_used == used, used ? "rewind used is kept" : "no rewind is kept");
+        ae::Machine n;
+        n.load_rom(p.rom);
+        check(n.load_state(g.board), "the unwrapped board state loads");
+    }
+
+    // Files of the versions before the wrapper: the bare board state.
+    ae::SavedGame old;
+    check(ae::unwrap_saved_game(board, old), "an old state file (no wrapper) is read");
+    check(old.board == board && !old.rewind_used, "an old state file counts as a game without rewind");
+
+    // Damaged wrappers.
+    std::vector<uint8_t> cut = ae::wrap_saved_game(board, true);
+    cut.resize(9);
+    ae::SavedGame g;
+    check(!ae::unwrap_saved_game(cut, g), "a wrapper cut in its header is refused");
+    std::vector<uint8_t> zero = ae::wrap_saved_game(board, true);
+    zero[4] = 0;
+    zero[5] = 0;
+    check(!ae::unwrap_saved_game(zero, g), "a wrapper of version 0 is refused");
+
+    // A newer wrapper with a longer header: the board starts after it.
+    std::vector<uint8_t> newer = ae::wrap_saved_game(board, true);
+    newer[4] = 2;             // version 2
+    newer[6] = 16;            // header of 16 bytes
+    newer.insert(newer.begin() + 12, 4, 0xAB); // 4 new header bytes
+    ae::SavedGame f;
+    check(ae::unwrap_saved_game(newer, f) && f.board == board && f.rewind_used,
+          "a newer wrapper with a longer header still gives the board and the flag");
 }
 
 void test_sound() {
@@ -1284,6 +1330,7 @@ int main(int argc, char** argv) {
     test_interrupts();
     test_video_latch();
     test_save_state_synthetic();
+    test_state_file();
     test_sound();
     test_stereo();
     test_smoothing();

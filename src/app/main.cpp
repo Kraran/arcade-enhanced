@@ -22,6 +22,7 @@
 #include "../core/persistence.h"
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
+#include "../core/state_file.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
 #include "../core/sound.h"
@@ -603,7 +604,7 @@ struct App {
         return ok;
     }
     bool load_state_now() {
-        const bool ok = rom_loaded && load_state_from(slot_path());
+        const bool ok = rom_loaded && load_state_from(slot_path(), game_in_progress());
         notify(ok ? T("État chargé", "State loaded") + slot_suffix()
                   : T("Pas d'état sauvé", "No saved state") + slot_suffix());
         beep(ok ? UiSound::Select : UiSound::Error);
@@ -780,6 +781,7 @@ struct App {
         }
         rom_loaded = rom_verified = false;
         game_started = false;
+        rewind_used = false; // another game: its saved states carry their own flag
         launcher.cancel();
         settings.select_game(g.info->id);
         settings.last_game = g.info->id;
@@ -1238,16 +1240,26 @@ struct App {
         else if (joy_is(b, ae::JoyRole::Menu)) submit_initials();
     }
 
+    // Files hold the board state wrapped with the application's own flags
+    // (rewind used), see core/state_file.h.
     bool save_state_to(const fs::path& p) {
         if (!game_started) return false;
         std::error_code ec;
         fs::create_directories(p.parent_path(), ec);
-        return write_file(p, board->save_state());
+        return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used));
     }
-    bool load_state_from(const fs::path& p) {
+    // in_play: the load is asked from the pause menu, during a game. Then a
+    // game that already went back in time stays out of the best scores, even
+    // if the loaded state was saved before the rewind (otherwise loading an
+    // older state would wash the rewind away). Outside a game (home menu,
+    // "Resume last game", command line), the loaded state brings its own flag.
+    bool load_state_from(const fs::path& p, bool in_play = false) {
         if (!rom_loaded) return false;
-        auto data = read_file(p);
-        if (!data || !board->load_state(*data)) return false;
+        auto file = read_file(p);
+        ae::SavedGame saved;
+        if (!file || !ae::unwrap_saved_game(*file, saved)) return false;
+        if (!board->load_state(saved.board)) return false;
+        rewind_used = saved.rewind_used || (in_play && rewind_used);
         motion.reset();
         rewind.clear();
         audio.synth.reset();
