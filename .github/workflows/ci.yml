@@ -70,3 +70,19 @@ jobs:
 
       - name: Tests (ctest)
         run: ctest --test-dir build -C Release --output-on-failure
+
+      # Same path as the Release workflow (version taken from a v* tag).
+      # bash: PowerShell would split an unquoted 9.9.9 at the dots.
+      - name: Version de release (Windows, -DAE_VERSION=9.9.9)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cmake -S . -B build -A x64 "-DAE_VERSION=9.9.9"
+          cat build/arcade_enhanced.rc
+          grep -q "^FILEVERSION 9,9,9,0$" build/arcade_enhanced.rc
+          grep -q "^PRODUCTVERSION 9,9,9,0$" build/arcade_enhanced.rc
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+          cmake --build build --config Release --target package
+          ls build/*.zip
+          test -f build/ArcadeEnhanced-9.9.9-windows-x64.zip
