@@ -40,7 +40,8 @@ void remove_quietly(const fs::path& p) {
 // right after the replacement does not leave an empty file).
 bool write_temp(const fs::path& tmp, const void* data, size_t size) {
 #ifdef _WIN32
-    FILE* f = _wfopen(tmp.c_str(), L"wb");
+    FILE* f = nullptr;
+    _wfopen_s(&f, tmp.c_str(), L"wb");
 #else
     FILE* f = std::fopen(tmp.c_str(), "wb");
 #endif
