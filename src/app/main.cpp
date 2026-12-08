@@ -23,6 +23,7 @@
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
 #include "../core/state_file.h"
+#include "../core/atomic_file.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
 #include "../core/sound.h"
@@ -282,11 +283,9 @@ std::optional<std::vector<uint8_t>> read_file(const fs::path& p) {
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
 
+// Atomic (core/atomic_file.h): a crash in the middle keeps the previous file.
 bool write_file(const fs::path& p, const std::vector<uint8_t>& data) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
-    if (!f) return false;
-    f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
-    return bool(f);
+    return ae::write_file_atomic(p, data.data(), data.size());
 }
 
 // ---------------------------------------------------------------- menu sounds
@@ -617,7 +616,17 @@ struct App {
         beep(UiSound::Move);
     }
 
-    void save_settings() { settings.save(path_str(settings_path())); }
+    void save_settings() {
+        if (settings.save(settings_path())) {
+            settings_save_failed = false;
+            return;
+        }
+        SDL_Log("settings: cannot write %s", path_str(settings_path()).c_str());
+        // Once per failure, not at every menu page closed.
+        if (!settings_save_failed) notify(T("Impossible d'enregistrer les réglages", "Cannot save the settings"));
+        settings_save_failed = true;
+    }
+    bool settings_save_failed = false;
 
     // ------------------------------------------------------------ messages
 
@@ -770,7 +779,7 @@ struct App {
     // Makes the board of a game (nothing to do when it is already the one).
     void select_board(const ae::GameEntry& g) {
         if (&g == game && rom_loaded) return;
-        if (game_in_progress()) save_state_to(autosave_path());
+        autosave();
         game = &g;
         if (g.info == &ae::Machine::kInfo) {
             board = &machine;
@@ -899,7 +908,7 @@ struct App {
     // becomes its first line, with "---" for initials.
     void load_scores() {
         scoreboard.clear();
-        if (scoreboard.load(path_str(scores_path()))) return;
+        if (scoreboard.load(scores_path())) return;
         std::ifstream f(hiscore_path());
         int v = 0;
         if (f >> v && v > 0) {
@@ -910,7 +919,7 @@ struct App {
     void save_scores() {
         std::error_code ec;
         fs::create_directories(game_dir(), ec);
-        if (!scoreboard.save(path_str(scores_path())))
+        if (!scoreboard.save(scores_path()))
             notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
     }
     int best_score() const { return scoreboard.best(); }
@@ -1247,6 +1256,19 @@ struct App {
         std::error_code ec;
         fs::create_directories(p.parent_path(), ec);
         return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used));
+    }
+    // in_play: the load is asked from the pause menu, during a game. Then a
+    // game that already went back in time stays out of the best scores, even
+    // if the loaded state was saved before the rewind (otherwise loading an
+    // older state would wash the rewind away). Outside a game (home menu,
+    // "Resume last game", command line), the loaded state brings its own flag.
+    // Autosave of the game in progress (kept for "Resume last game").
+    void autosave() {
+        if (!game_in_progress()) return;
+        if (!save_state_to(autosave_path())) {
+            SDL_Log("save: cannot write %s", path_str(autosave_path()).c_str());
+            notify(T("Impossible d'enregistrer la partie à reprendre", "Cannot save the game to resume"));
+        }
     }
     // in_play: the load is asked from the pause menu, during a game. Then a
     // game that already went back in time stays out of the best scores, even
@@ -1752,7 +1774,7 @@ struct App {
         return 0;
     }
     void open_selector() {
-        if (game_in_progress()) save_state_to(autosave_path());
+        autosave();
         scan_games();
         selecting = true;
         in_menu = false;
@@ -1892,7 +1914,7 @@ struct App {
             beep(UiSound::Error);
             return false;
         }
-        if (game_in_progress()) save_state_to(autosave_path());
+        autosave();
         rom_loaded = false;
         select_board(*g);
         if (!load_rom(path, true)) return false;
@@ -2329,7 +2351,7 @@ struct App {
     }
     // Leaves the game for the home menu; "Resume last game" brings it back.
     void abandon_game() {
-        save_state_to(autosave_path());
+        autosave();
         board->reset();
         skip_boot();
         motion.reset();
@@ -4978,7 +5000,7 @@ struct App {
 
     void shutdown() {
         // Only a game being played: an abandoned game stays the one to resume.
-        if (game_in_progress()) save_state_to(autosave_path());
+        autosave();
         save_settings();
     }
 };
@@ -4994,7 +5016,7 @@ int main(int argc, char** argv) {
     app.cmd = parse_cmdline(argc, argv);
     app.setup_paths();
     app.migrate_save_files();
-    app.settings.load(path_str(app.settings_path()));
+    app.settings.load(app.settings_path());
     if (app.cmd.exact_sync) app.settings.exact_sync = *app.cmd.exact_sync;
     if (app.cmd.mono) app.settings.palette = *app.cmd.mono ? 1 : 0;
     if (app.cmd.fullscreen) app.settings.fullscreen = *app.cmd.fullscreen;

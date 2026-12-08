@@ -20,6 +20,7 @@
 #include "core/scale.h"
 #include "core/scoreboard.h"
 #include "core/state_file.h"
+#include "core/atomic_file.h"
 #include "core/sha1.h"
 #include "core/sound.h"
 #include "core/stereo.h"
@@ -187,6 +188,63 @@ void test_state_file() {
     ae::SavedGame f;
     check(ae::unwrap_saved_game(newer, f) && f.board == board && f.rewind_used,
           "a newer wrapper with a longer header still gives the board and the flag");
+}
+
+void test_atomic_file() {
+    std::printf("atomic file writes\n");
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir = fs::temp_directory_path(ec) / "ae_atomic_test";
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    const fs::path file = dir / "settings.ini";
+    auto read = [](const fs::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    auto leftovers = [&]() {
+        int n = 0;
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.path().extension() == ".tmp") ++n;
+        return n;
+    };
+
+    check(ae::write_file_atomic(file, std::string_view("a=1\n")), "write a new file");
+    check(read(file) == "a=1\n", "content of the new file");
+    check(leftovers() == 0, "no .tmp left after a write");
+
+    check(ae::write_file_atomic(file, std::string_view("a=2\nb=3\n")), "rewrite an existing file");
+    check(read(file) == "a=2\nb=3\n", "content of the rewritten file");
+    check(leftovers() == 0, "no .tmp left after a rewrite");
+
+    const uint8_t bin[] = {0, 1, 2, 0xFF, 0};
+    check(ae::write_file_atomic(file, bin, sizeof bin), "write binary data with zero bytes");
+    check(read(file) == std::string(reinterpret_cast<const char*>(bin), sizeof bin), "binary content kept");
+
+    check(ae::write_file_atomic(file, std::string_view("")), "write an empty file");
+    check(fs::exists(file, ec) && fs::file_size(file, ec) == 0, "the empty file exists and is empty");
+
+    // Accented folder name (UTF-8), as a Windows user folder can be.
+    const fs::path accents = dir / fs::path(u8"Fran\u00e7ois");
+    fs::create_directories(accents, ec);
+    check(ae::write_file_atomic(accents / "scores.txt", std::string_view("AAA 100\n")), "write in a folder with accents");
+    check(read(accents / "scores.txt") == "AAA 100\n", "content in the folder with accents");
+
+    // Failure: the folder does not exist. Nothing is created, no .tmp left.
+    const fs::path missing = dir / "no_such_folder" / "settings.ini";
+    check(!ae::write_file_atomic(missing, std::string_view("x")), "writing into a missing folder fails");
+    check(!fs::exists(missing, ec) && !fs::exists(dir / "no_such_folder", ec), "nothing is created on failure");
+    check(leftovers() == 0, "no .tmp left after a failure");
+
+    // Best scores go through the same function.
+    ae::Scoreboard sb;
+    sb.insert("ABC", 1234);
+    check(sb.save(dir / "scores.txt"), "scores saved");
+    ae::Scoreboard sb2;
+    check(sb2.load(dir / "scores.txt") && sb2.best() == 1234, "scores read back");
+    check(leftovers() == 0, "no .tmp left by the scores");
+
+    fs::remove_all(dir, ec);
 }
 
 void test_sound() {
@@ -1331,6 +1389,7 @@ int main(int argc, char** argv) {
     test_video_latch();
     test_save_state_synthetic();
     test_state_file();
+    test_atomic_file();
     test_sound();
     test_stereo();
     test_smoothing();

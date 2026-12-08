@@ -5,6 +5,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "core/atomic_file.h"
+
 namespace ae {
 
 bool Scoreboard::qualifies(int score) const { return rank_for(score) >= 0; }
@@ -51,7 +53,7 @@ void Scoreboard::parse(const std::string& text) {
     }
 }
 
-bool Scoreboard::load(const std::string& path) {
+bool Scoreboard::load(const std::filesystem::path& path) {
     std::ifstream f(path);
     if (!f) return false;
     std::ostringstream s;
@@ -60,11 +62,8 @@ bool Scoreboard::load(const std::string& path) {
     return true;
 }
 
-bool Scoreboard::save(const std::string& path) const {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return false;
-    f << serialize();
-    return bool(f);
+bool Scoreboard::save(const std::filesystem::path& path) const {
+    return write_file_atomic(path, serialize());
 }
 
 // ------------------------------------------------------------ initials

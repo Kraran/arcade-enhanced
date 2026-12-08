@@ -7,6 +7,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <sstream>
+
+#include "core/atomic_file.h"
 
 namespace ae {
 
@@ -102,7 +105,7 @@ void Settings::select_game(const std::string& id) {
     active_game = id;
 }
 
-bool Settings::load(const std::string& path) {
+bool Settings::load(const std::filesystem::path& path) {
     std::ifstream f(path);
     if (!f) return false;
     std::map<std::string, std::string> kv;
@@ -203,9 +206,9 @@ bool Settings::load(const std::string& path) {
     return true;
 }
 
-bool Settings::save(const std::string& path) const {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return false;
+bool Settings::save(const std::filesystem::path& path) const {
+    std::ostringstream out;
+    std::ostream& f = out;
     f << "# Arcade Enhanced settings\n";
     static const char* kProfiles[] = {"original", "enhanced", "manual"};
     f << "profile=" << kProfiles[std::clamp(profile, 0, 2)] << "\n";
@@ -253,7 +256,7 @@ bool Settings::save(const std::string& path) const {
         f << "pad." << kActionKey[i] << "=" << pad_button_string(buttons[size_t(i)]) << "\n";
     }
     for (int i = 0; i < kJoyRoleCount; ++i) f << "joy." << kJoyRoleKey[i] << "=" << joy_buttons[size_t(i)] << "\n";
-    return bool(f);
+    return write_file_atomic(path, out.str());
 }
 
 } // namespace ae
