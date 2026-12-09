@@ -76,6 +76,7 @@ public:
     static constexpr uint16_t kPlayerUp = 0x4E09;     // 0 or 1
     static constexpr uint16_t kLives = 0x4E14;
     static constexpr uint16_t kEnergizer = 0x4DA6;    // 1 while the ghosts are blue
+    static constexpr int kDeathFirstCode = 0x34, kDeathLastCode = 0x3F; // Pac-Man's dying pictures
     static constexpr uint16_t kDeath = 0x4DA5;        // Pac-Man's dying animation: 0 alive, then 1 to 12
     static constexpr uint16_t kGhostsEaten = 0x4DD0;  // ghosts eaten since the last energizer (0-4)
     static constexpr uint16_t kOtherLives = 0x4E42;   // the lives of the player not up (the game swaps 4E0A-4E37 with 4E38-4E66)
@@ -180,7 +181,11 @@ public:
     // same picture as render_rgb().
     using Places = std::array<std::array<int, 2>, 8>;
     void render_tiles_scaled(uint32_t* out, int k) const;
-    void render_sprites_scaled(uint32_t* out, int k, const Places& place) const;
+    // `pose`: when not null, slot `pose_slot` is drawn from this upright
+    // 16 x 16 picture (as sprite_upright() makes it, `clear` transparent)
+    // instead of its code: an in-between pose.
+    void render_sprites_scaled(uint32_t* out, int k, const Places& place, int pose_slot = -1,
+                               const uint32_t* pose = nullptr, uint32_t clear = 0) const;
     // Sprite `slot` alone, upright, 16 x 16 (row r, column c of the picture
     // at the top-left corner): `clear` where it is transparent. For the pixel smoothing.
     void sprite_upright(int slot, uint32_t* out, uint32_t clear) const;

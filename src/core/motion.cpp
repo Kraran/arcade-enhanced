@@ -177,6 +177,8 @@ std::vector<int> assign(const std::vector<std::vector<double>>& cost) {
 
 } // namespace
 
+std::vector<int> min_cost_assignment(const std::vector<std::vector<double>>& cost) { return assign(cost); }
+
 // Every lit pixel of the old pose travels to a lit pixel of the new one, the
 // shortest trips overall. When one pose has more pixels, its extra pixels
 // split from (or merge into) the nearest pixel of the other.

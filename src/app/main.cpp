@@ -1724,16 +1724,20 @@ struct App {
         const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
         const int sf = ae::smooth_factor(level);
         const bool gliding = pacman() && interpolating();
+        // Pac-Man's in-between poses (its death), with the smooth motion, as
+        // Space Invaders': also at 60 Hz, one step per frame. Not in a screenshot.
+        const bool true_frame = capture_pending || !test_shot.empty();
+        const bool poses = pacman() && settings.smooth_motion && settings.invader_poses && !true_frame;
+        const double t = true_frame ? double(board->frame_count()) : display_time();
+        const bool posing = poses && pac_motion.posing(t);
         const int k = sf > 1 ? sf : gliding ? ae::PacManMotion::kFactor : 1;
         if (!ensure_game_texture(k, sf > 1)) return;
         const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
         const size_t n1 = size_t(pic_w()) * size_t(pic_h());
-        if (gliding) {
-            const bool true_frame = capture_pending || !test_shot.empty();
-            const double t = true_frame ? double(board->frame_count()) : display_time();
+        if (gliding || posing) {
             const auto& pac = static_cast<const ae::PacMan&>(*board);
-            if (sf > 1) pac_motion.compose_smooth(pac, t, level, frame_rgb);
-            else pac_motion.compose(pac, t, k, frame_rgb);
+            if (sf > 1) pac_motion.compose_smooth(pac, t, level, frame_rgb, poses);
+            else pac_motion.compose(pac, t, k, frame_rgb, poses);
         } else {
             frame_rgb.resize(n1);
             board->render_rgb(frame_rgb.data());
@@ -2666,13 +2670,14 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr},
-            invaders_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
+            // Both games: the invaders and their shots; Pac-Man's death.
+            {fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
              nullptr,
              [this](int) {
                  settings.invader_poses = !settings.invader_poses;
                  profile_touched();
              },
-             [this] { return settings.smooth_motion; }, nullptr}),
+             [this] { return settings.smooth_motion; }, nullptr},
             invaders_only({fixed(T("Explosions animées", "Animated explosions")),
              [this] { return on_off(settings.invader_explosions); }, nullptr,
              [this](int) {

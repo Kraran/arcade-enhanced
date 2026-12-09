@@ -20,6 +20,10 @@
 
 namespace ae {
 
+// Minimum cost assignment of every row to a distinct column (rows <= cols,
+// Hungarian algorithm): the column of each row. Shared with Pac-Man's poses.
+std::vector<int> min_cost_assignment(const std::vector<std::vector<double>>& cost);
+
 class MotionSmoother {
 public:
     static constexpr int kW = Machine::kScreenWidth;
