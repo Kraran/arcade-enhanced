@@ -492,6 +492,7 @@ struct App {
     bool pad_dir_latched = false;
     uint64_t pad_dir_repeat_at = 0;
     uint8_t last_port3 = 0;
+    ae::PacManWatcher pac_watch; // Pac-Man's events, as Space Invaders' sound port 3 gives its own
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
     int vibration_item = -1;                   // the vibration slider in the Controls page
     float slider_drag_x0 = 0, slider_drag_x1 = 0;
@@ -897,6 +898,7 @@ struct App {
         rules_changed = rules_differ_from_factory();
         audio.synth.reset();
         last_port3 = 0;
+        pac_watch.reset();
         game_started = true;
         paused = false;
         launcher.cancel();
@@ -1338,6 +1340,7 @@ struct App {
         rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
+        pac_watch.reset();
         game_started = true;
         if (board->high_score() < best_score()) board->set_high_score(best_score());
         game_over.reset(*board);
@@ -1514,6 +1517,7 @@ struct App {
             audio.cut();
             audio.synth.reset();
             last_port3 = machine.sound_port3();
+            pac_watch.reset();
             game_over.reset(*board);
             motion.reset();
         }
@@ -1545,6 +1549,7 @@ struct App {
             motion.reset();
             motion.update(machine, mono.data());
             last_port3 = machine.sound_port3();
+            pac_watch.reset();
         }
         if (!interpolating()) upload_frame();
         ++stat_frames;
@@ -1583,6 +1588,7 @@ struct App {
         if (shown) audio.push(*board, inv, pacer.emu_rate);
         else audio.skip(*board, inv, pacer.emu_rate);
         if (inv) on_sound_events();
+        else on_pacman_events();
         if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
         if (game_over.update(*board)) {
             time_mode = TimeMode::Normal;
@@ -1627,6 +1633,24 @@ struct App {
             if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
             last_port3 = e.value;
         }
+    }
+
+    // Pac-Man's events, read from its work RAM, as Space Invaders' sound port 3
+    // gives theirs: Pac-Man caught (the last life: stronger and longer), a
+    // ghost eaten, the bonus life.
+    void on_pacman_events() {
+        if (std::string_view(info().id) != "pacman") return;
+        const auto ev = pac_watch.update(static_cast<const ae::PacMan&>(*board));
+        if (!ev.any()) return;
+        if (!test_lines.empty())
+            SDL_Log("PACMAN f=%llu death=%d last=%d eaten=%d bonus=%d", (unsigned long long)board->frame_count(),
+                    int(ev.death), int(ev.last_life), int(ev.ghost_eaten), int(ev.extra_life));
+        if (ev.ghost_eaten) rumble(Rumble::Shot);
+        if (ev.death) {
+            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+            flash_light(ev.last_life ? 1.6 : 0.8);
+        }
+        if (ev.extra_life) flash = 1.0f;
     }
 
     // The picture is placed between the last two emulated frames: timer
@@ -2408,6 +2432,7 @@ struct App {
         rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
+        pac_watch.reset();
         launcher.cancel();
         game_over.reset(*board);
         pending_entries.clear();

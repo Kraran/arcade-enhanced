@@ -25,6 +25,32 @@ struct PacManDips {
     uint8_t value() const;  // the DSW1 byte the game reads
 };
 
+// What happens in the game, seen from its work RAM between two frames, for the
+// vibration, the light bar and the flash of the application.
+struct PacManEvents {
+    bool death = false;      // Pac-Man is caught: the dying animation starts
+    bool last_life = false;  // ... and it is the last life of the game
+    bool ghost_eaten = false;
+    bool extra_life = false; // the bonus life
+    bool any() const { return death || ghost_eaten || extra_life; }
+};
+
+class PacMan;
+
+// Watches a PacMan from frame to frame. Nothing is reported while no game is
+// played (the attract mode, whose Pac-Man dies too, stays silent), on the
+// first frame seen after reset() (a state loaded, a rewind: what changed is
+// not an event) or when the player up changes (the game then swaps the lives).
+class PacManWatcher {
+public:
+    void reset() { valid_ = false; }
+    PacManEvents update(const PacMan& pac);
+
+private:
+    bool valid_ = false;
+    uint8_t death_ = 0, lives_ = 0, eaten_ = 0, player_ = 0;
+};
+
 class PacMan : public Board {
 public:
     static constexpr double kCpuClockHz = 18432000.0 / 6.0;           // 3.072 MHz
@@ -50,6 +76,9 @@ public:
     static constexpr uint16_t kPlayerUp = 0x4E09;     // 0 or 1
     static constexpr uint16_t kLives = 0x4E14;
     static constexpr uint16_t kEnergizer = 0x4DA6;    // 1 while the ghosts are blue
+    static constexpr uint16_t kDeath = 0x4DA5;        // Pac-Man's dying animation: 0 alive, then 1 to 12
+    static constexpr uint16_t kGhostsEaten = 0x4DD0;  // ghosts eaten since the last energizer (0-4)
+    static constexpr uint16_t kOtherLives = 0x4E42;   // the lives of the player not up (the game swaps 4E0A-4E37 with 4E38-4E66)
     static constexpr uint16_t kWaveVoice1 = 0x4ECC;   // tune to play on voice 1 (bit mask), 0 when none
     static constexpr uint16_t kWaveVoice2 = 0x4EDC;   // same on voice 2
     static constexpr uint16_t kCredits = 0x4E6E;      // BCD, FF on free play
