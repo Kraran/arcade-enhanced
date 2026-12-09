@@ -12,6 +12,8 @@
 //   6  uint16   header size in bytes (12 for version 1), so that later
 //               versions can add fields and older programs still find the board
 //   8  uint32   flags, bit 0: the rewind was used
+//                    bit 1: the game was played with cabinet rules other than
+//                           the factory ones (it does not enter the best scores)
 //   12 ...      board state
 #pragma once
 
@@ -23,13 +25,14 @@ namespace ae {
 struct SavedGame {
     std::vector<uint8_t> board; // bare board state
     bool rewind_used = false;
+    bool rules_changed = false;
 };
 
 // Wraps a board state for a file.
-std::vector<uint8_t> wrap_saved_game(const std::vector<uint8_t>& board, bool rewind_used);
+std::vector<uint8_t> wrap_saved_game(const std::vector<uint8_t>& board, bool rewind_used, bool rules_changed = false);
 
 // Unwraps a file. A bare board state (older versions) gives rewind_used =
-// false. False when the file is a wrapper with a damaged header.
+// false and rules_changed = false. False when the file is a wrapper with a damaged header.
 bool unwrap_saved_game(const std::vector<uint8_t>& file, SavedGame& out);
 
 } // namespace ae

@@ -556,6 +556,10 @@ const Row kRows[] = {
      {"Alternativos", "Alternativos", "Alternativ", "Alternativi", "Alternative", "Alternatief", "Alternative", "Alternatywne", "Альтернативные", "Alternativa", "Alternatif"}},
     {"Normaux", "Normal",
      {"Normales", "Normais", "Normal", "Normali", "Normale", "Normaal", "Normale", "Normalne", "Обычные", "Normala", "Normal"}},
+    {"Règles modifiées : score non retenu", "Rules changed: score not recorded",
+     {"Reglas modificadas: puntuación no registrada", "Regras alteradas: pontuação não registada", "Geänderte Regeln: Punktzahl nicht gewertet", "Regole modificate: punteggio non registrato", "Ændrede regler: scoren tæller ikke", "Gewijzigde regels: score niet geregistreerd", "Endrede regler: poengsummen teller ikke", "Zmienione zasady: wynik nieuwzględniony", "Правила изменены: результат не засчитан", "Ändrade regler: poängen räknas inte", "Değiştirilen kurallar: skor kaydedilmedi"}},
+    {" · Règles modifiées : pas de record", " · Rules changed: no best score",
+     {" · Reglas modificadas: sin récord", " · Regras alteradas: sem recorde", " · Geänderte Regeln: kein Rekord", " · Regole modificate: nessun record", " · Ændrede regler: ingen rekord", " · Gewijzigde regels: geen record", " · Endrede regler: ingen rekord", " · Zmienione zasady: bez rekordu", " · Правила изменены: без рекорда", " · Ändrade regler: inget rekord", " · Değiştirilen kurallar: rekor yok"}},
 };
 
 const size_t kRowCount = sizeof kRows / sizeof kRows[0];
