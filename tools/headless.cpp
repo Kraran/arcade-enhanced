@@ -1,11 +1,11 @@
 // Headless runner: executes a game without a window, for tests and CI.
 //
-// usage: headless <rom.zip|dir> [--game invaders|pacman] [--frames N] [--shot FRAME:out.ppm]...
+// usage: headless <rom.zip|dir> [--game invaders|pacman|galaxian] [--frames N] [--shot FRAME:out.ppm]...
 //                 [--wav out.wav] [--play]
 //   --game   the game (else found from the file name, then from the content)
 //   --play   inserts a coin, starts a game and moves/fires automatically
 // Space Invaders: black and white picture (as the board), sound synthesized
-// and the count of each sound trigger. Other games (Pac-Man): colour picture
+// and the count of each sound trigger. Other games (Pac-Man, Galaxian): colour picture
 // and the board's own sound.
 
 #include "../src/core/games.h"
@@ -109,7 +109,10 @@ int run_board(ae::Board& b, uint64_t frames, bool play, const std::map<uint64_t,
     double sample_acc = 0.0;
     auto t0 = std::chrono::steady_clock::now();
     for (uint64_t f = 1; f <= frames; ++f) {
-        if (play) scripted_inputs_4way(f, b.inputs);
+        if (play) {
+            if (b.info().four_way) scripted_inputs_4way(f, b.inputs);
+            else scripted_inputs(f, b.inputs);
+        }
         b.run_frame();
         if (!wav.empty()) {
             sample_acc += kRate / hz;

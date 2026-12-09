@@ -39,6 +39,7 @@ add_library(ae_core STATIC
     src/core/i8080.cpp
     src/core/z80.cpp
     src/core/pacman.cpp
+    src/core/galaxian.cpp
     src/core/machine.cpp
     src/core/games.cpp
     src/core/rom.cpp
@@ -90,6 +91,10 @@ if(AE_BUILD_TOOLS)
     set(AE_PACMAN_ROM "" CACHE FILEPATH "The user's pacman.zip (or puckman.zip), for the Pac-Man tests (never committed)")
     if(AE_PACMAN_ROM)
         add_test(NAME regress_pacman COMMAND ae_regress --pacman=${AE_PACMAN_ROM})
+    endif()
+    set(AE_GALAXIAN_ROM "" CACHE FILEPATH "The user's galaxian.zip, for the Galaxian tests (never committed)")
+    if(AE_GALAXIAN_ROM)
+        add_test(NAME regress_galaxian COMMAND ae_regress --galaxian=${AE_GALAXIAN_ROM})
     endif()
     set(AE_CPU_TEST_DIR "" CACHE PATH "Directory holding TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM")
     if(AE_CPU_TEST_DIR)

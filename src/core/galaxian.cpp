@@ -1,0 +1,636 @@
+#include "core/galaxian.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace ae {
+
+namespace {
+
+// Known dumps, as catalogued by MAME. Checksums only, never contents.
+const std::vector<RomSet>& rom_sets() {
+    using G = Galaxian;
+    static const std::vector<RomSet> sets = {
+        {"galaxian",
+         {
+             {"galmidw.u", G::kProgram + 0x0000, 0x800, "e65f74e35b1bfaccd407e168ea55678ae9b68edf"},
+             {"galmidw.v", G::kProgram + 0x0800, 0x800, "02fdcd95d8511e64c0d2b007b874112d53e41045"},
+             {"galmidw.w", G::kProgram + 0x1000, 0x800, "0046b9ed697a34d088de1aead8bd7cbe526a2396"},
+             {"galmidw.y", G::kProgram + 0x1800, 0x800, "18d8714e5ef52f63ba8888ecc5a25b17b3bf17d1"},
+             {"7l", G::kProgram + 0x2000, 0x800, "8b44b0f74420871454e27894d0f004859f9e59a9"},
+             {"1h.bin", G::kGfx + 0x0000, 0x800, "4755609bd974976f04855d51e08ec0d62ab4bc07"},
+             {"1k.bin", G::kGfx + 0x0800, 0x800, "a9795d8b7388f404f3b0e2c6ce15d713a4c5bafa"},
+             {"6l.bpr", G::kColours, 0x20, "f382ad5a34d282056c78a5ec00c30ec43772bae2"},
+         }},
+        {"galaxianm",
+         {
+             {"galmidw.u", G::kProgram + 0x0000, 0x800, "e65f74e35b1bfaccd407e168ea55678ae9b68edf"},
+             {"galmidw.v", G::kProgram + 0x0800, 0x800, "02fdcd95d8511e64c0d2b007b874112d53e41045"},
+             {"galmidw.w", G::kProgram + 0x1000, 0x800, "0046b9ed697a34d088de1aead8bd7cbe526a2396"},
+             {"galmidw.y", G::kProgram + 0x1800, 0x800, "18d8714e5ef52f63ba8888ecc5a25b17b3bf17d1"},
+             {"galmidw.z", G::kProgram + 0x2000, 0x800, "e6bb977ded0654c2c7388aad188059e1e0647908"},
+             {"galaxian.j1", G::kGfx + 0x0000, 0x800, "2e565cb6057b1816a6b4541e6dfadd3c3762fa36"},
+             {"galaxian.l1", G::kGfx + 0x0800, 0x800, "237ebb48549b34ca59a13cc2706512d957413ec4"},
+             {"6l.bpr", G::kColours, 0x20, "f382ad5a34d282056c78a5ec00c30ec43772bae2"},
+         }},
+    };
+    return sets;
+}
+
+int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
+uint8_t to_bcd(int v) { return uint8_t((v / 10 % 10) << 4 | (v % 10)); }
+
+constexpr uint32_t kStateMagic = 0x31474541; // "AEG1"
+
+// Colour of a palette PROM byte: three resistor weighted bits for red and
+// green (1 k, 470, 220 ohms), two for blue (470, 220), scaled so that all
+// bits give full brightness.
+uint32_t prom_colour(uint8_t v) {
+    auto level = [](int bits, std::initializer_list<double> g) {
+        double sum = 0, total = 0;
+        int k = 0;
+        for (double w : g) {
+            total += w;
+            if (bits >> k & 1) sum += w;
+            ++k;
+        }
+        return int(std::lround(255.0 * sum / total));
+    };
+    const int r = level(v & 7, {1.0 / 1000, 1.0 / 470, 1.0 / 220});
+    const int g = level(v >> 3 & 7, {1.0 / 1000, 1.0 / 470, 1.0 / 220});
+    const int b = level(v >> 6 & 3, {1.0 / 470, 1.0 / 220});
+    return uint32_t(r << 16 | g << 8 | b);
+}
+
+// The star generator: a 17-bit shift register clocked twice per pixel.
+// A star shows where its top 8 bits are set and its lowest bit clear; the
+// 6 bits under the top 8 give its colour (2 bits each of red, green, blue).
+constexpr uint32_t kStarPeriod = (1u << 17) - 1;
+
+const std::vector<uint8_t>& star_table() {
+    static const std::vector<uint8_t> t = [] {
+        std::vector<uint8_t> v(kStarPeriod);
+        uint32_t s = 0;
+        for (uint32_t i = 0; i < kStarPeriod; ++i) {
+            const bool on = (s & 0x1FE01) == 0x1FE00;
+            v[i] = uint8_t(((~s & 0x1F8) >> 3) | (on ? 0x80 : 0));
+            s = (s >> 1) | ((((s >> 12) ^ ~s) & 1) << 16);
+        }
+        return v;
+    }();
+    return t;
+}
+
+// The stars mix their own resistors into the outputs: 0, 150 ohms, 100
+// ohms, both, brighter than the PROM colours.
+uint32_t star_colour(int c) {
+    static constexpr int level[4] = {0, 194, 214, 255};
+    const int r = level[(c >> 5 & 1) | (c >> 3 & 2)];
+    const int g = level[(c >> 3 & 1) | (c >> 1 & 2)];
+    const int b = level[(c >> 1 & 1) | (c << 1 & 2)];
+    return uint32_t(r << 16 | g << 8 | b);
+}
+
+constexpr double kPi = 3.14159265358979323846;
+
+} // namespace
+
+const GameInfo Galaxian::kInfo = {
+    "galaxian", "Galaxian", "Namco", 1979, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
+};
+
+uint8_t GalaxianDips::value() const {
+    uint8_t v = 0;
+    switch (bonus) {
+    case 10000: v |= 0x01; break;
+    case 12000: v |= 0x02; break;
+    case 20000: v |= 0x03; break;
+    default: break; // 7000
+    }
+    if (lives != 2) v |= 0x04;
+    return v;
+}
+
+Galaxian::Galaxian()
+    : cpu_(Z80::Bus{
+          [this](uint16_t a) { return read(a); },
+          [this](uint16_t a, uint8_t v) { write(a, v); },
+          [](uint16_t) { return uint8_t(0xFF); },
+          [](uint16_t, uint8_t) {},
+      }),
+      rom_(kImageSize, 0) {}
+
+RomLoadResult Galaxian::load_roms(const std::string& path) {
+    RomLoadResult r = load_rom_set(path, rom_sets(), kImageSize);
+    if (r.ok) load_image(r.program);
+    return r;
+}
+
+void Galaxian::load_image(const std::vector<uint8_t>& image) {
+    rom_ = image;
+    rom_.resize(kImageSize, 0);
+    // Two bit planes, the high one in the first chip. Tiles: 8 bytes each,
+    // a byte a row, the leftmost pixel in bit 7. Sprites: the same data, 32
+    // bytes each: the left half (rows 0-7, then 8-15 at byte 16), the right
+    // half 8 bytes further.
+    auto pixel = [&](size_t byte, int bit) {
+        return uint8_t((rom_[kGfx + byte] >> bit & 1) << 1 | (rom_[kGfx + 0x800 + byte] >> bit & 1));
+    };
+    tiles_.assign(256 * 64, 0);
+    for (int t = 0; t < 256; ++t)
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                tiles_[size_t(t) * 64 + size_t(y) * 8 + size_t(x)] = pixel(size_t(t) * 8 + size_t(y), 7 - x);
+    sprites_.assign(64 * 256, 0);
+    for (int s = 0; s < 64; ++s)
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) {
+                const size_t byte = size_t(s) * 32 + size_t(y < 8 ? y : 16 + y - 8) + (x < 8 ? 0 : 8);
+                sprites_[size_t(s) * 256 + size_t(y) * 16 + size_t(x)] = pixel(byte, 7 - (x & 7));
+            }
+    for (int i = 0; i < 32; ++i) palette_[size_t(i)] = prom_colour(rom_[kColours + size_t(i)]);
+    reset();
+}
+
+void Galaxian::reset() {
+    cpu_.reset();
+    ram_.fill(0);
+    vram_.fill(0);
+    obj_.fill(0);
+    sound_.fill(0);
+    lfo_ = 0;
+    pitch_ = 0xFF;
+    nmi_on_ = stars_on_ = flip_x_ = flip_y_ = false;
+    booted_ = false;
+    boot_frames_ = 0;
+    star_origin_ = 0;
+    frame_cycles_ = 0;
+    cycle_debt_ = 0;
+    frames_ = 0;
+    sound_writes_.clear();
+    an_ = Analog{};
+}
+
+uint8_t Galaxian::peek(uint16_t addr) const {
+    if (addr < 0x4000) return rom_[addr];
+    if ((addr & 0xF800) == 0x4000) return ram_[addr & 0x3FF];
+    if ((addr & 0xF800) == 0x5000) return vram_[addr & 0x3FF];
+    if ((addr & 0xF800) == 0x5800) return obj_[addr & 0xFF];
+    return 0xFF;
+}
+
+void Galaxian::poke(uint16_t addr, uint8_t v) {
+    if ((addr & 0xF800) == 0x4000) ram_[addr & 0x3FF] = v;
+    else if ((addr & 0xF800) == 0x5000) vram_[addr & 0x3FF] = v;
+    else if ((addr & 0xF800) == 0x5800) obj_[addr & 0xFF] = v;
+}
+
+uint8_t Galaxian::read(uint16_t addr) {
+    switch (addr & 0xF800) {
+    case 0x6000: return in0();
+    case 0x6800: return in1();
+    case 0x7000: return dips.value();
+    case 0x7800: return 0xFF; // watchdog, not emulated
+    default: return peek(addr);
+    }
+}
+
+void Galaxian::sound_event(int reg, uint8_t v) {
+    sound_writes_.push_back({frame_cycles_, uint8_t(reg), v});
+}
+
+void Galaxian::write(uint16_t addr, uint8_t v) {
+    const int bit = addr & 7;
+    switch (addr & 0xF800) {
+    case 0x4000:
+    case 0x5000:
+    case 0x5800: poke(addr, v); return;
+    case 0x6000:
+        // 0-1 start lamps, 2 coin lock, 3 coin counter; 4-7 swarm hum speed.
+        if (bit >= 4) {
+            const uint8_t m = uint8_t(1 << (bit - 4));
+            const uint8_t n = uint8_t((v & 1) ? (lfo_ | m) : (lfo_ & ~m));
+            if (n != lfo_) {
+                lfo_ = n;
+                sound_event(8, n);
+            }
+        }
+        return;
+    case 0x6800:
+        if (sound_[size_t(bit)] != (v & 1)) {
+            sound_[size_t(bit)] = v & 1;
+            sound_event(bit, v & 1);
+        }
+        return;
+    case 0x7000:
+        if (bit == 1) {
+            nmi_on_ = v & 1;
+        } else if (bit == 4) {
+            const bool on = v & 1;
+            if (on && !stars_on_) {
+                // The generator restarts: its origin is the beam's place now.
+                const int vpos = (240 + frame_cycles_ / kCyclesPerLine) % 264;
+                const int hpos = (frame_cycles_ % kCyclesPerLine) * 2;
+                star_origin_ = (kStarPeriod - uint32_t(vpos * 512 + hpos) % kStarPeriod) % kStarPeriod;
+            }
+            stars_on_ = on;
+        } else if (bit == 6) {
+            flip_x_ = v & 1;
+        } else if (bit == 7) {
+            flip_y_ = v & 1;
+        }
+        return;
+    case 0x7800:
+        if (pitch_ != v) {
+            pitch_ = v;
+            sound_event(9, v);
+        }
+        return;
+    default: return;
+    }
+}
+
+uint8_t Galaxian::in0() const {
+    uint8_t v = 0; // active high; upright cabinet, test switch off
+    if (inputs.coin) v |= 0x01;
+    // Both players share the controls of an upright cabinet.
+    if (inputs.p1_left || inputs.p2_left) v |= 0x04;
+    if (inputs.p1_right || inputs.p2_right) v |= 0x08;
+    if (inputs.p1_fire || inputs.p2_fire) v |= 0x10;
+    return v;
+}
+
+uint8_t Galaxian::in1() const {
+    uint8_t v = 0; // coinage bits 6-7 at 0: one coin, one credit
+    if (inputs.start1) v |= 0x01;
+    if (inputs.start2) v |= 0x02;
+    return v;
+}
+
+void Galaxian::run_frame() {
+    // Sound writes are kept for mix_sound() with the latches as the frame began.
+    an_.latch = sound_;
+    an_.lfo = lfo_;
+    an_.pitch = pitch_;
+    sound_writes_.clear();
+
+    // The vertical blank starts the frame: its NMI runs the game, and the
+    // picture is taken at the end, as the next blank begins.
+    frame_cycles_ = 0;
+    if (nmi_on_) frame_cycles_ += cpu_.nmi();
+    int64_t t = cycle_debt_ + frame_cycles_;
+    while (t < kCyclesPerFrame) {
+        const int used = cpu_.step();
+        t += used;
+        frame_cycles_ += used;
+    }
+    cycle_debt_ = t - kCyclesPerFrame;
+    ++frames_;
+    // The stars drift: the generator runs one clock short of its period each frame.
+    star_origin_ = (star_origin_ + kStarPeriod - 1) % kStarPeriod;
+    if (!booted_ && nmi_on_ && ++boot_frames_ > 2) booted_ = true;
+}
+
+// "CREDIT" and its number, at the bottom left (upright): in the last tile
+// column, rows going down to the right of the word. Letters are 0x11 for
+// 'A' onwards, 0x10 is blank and the digits are 0x00-0x09.
+uint32_t Galaxian::credit_rows() const {
+    if (!hide_credit_text) return 0;
+    static constexpr uint8_t kWord[6] = {0x13, 0x22, 0x15, 0x14, 0x19, 0x24}; // C R E D I T
+    for (int start = 31; start >= 5; --start) {
+        bool match = true;
+        for (int k = 0; k < 6 && match; ++k) match = vram_[size_t(start - k) * 32 + 31] == kWord[k];
+        if (!match) continue;
+        uint32_t rows = 0;
+        int r = start;
+        for (; r > start - 6; --r) rows |= 1u << r;
+        for (int n = 0; n < 2 && r >= 0 && vram_[size_t(r) * 32 + 31] == 0x10; ++n) --r; // the spaces
+        for (int n = 0; n < 3 && r >= 0 && vram_[size_t(r) * 32 + 31] <= 9; ++n, --r) rows |= 1u << r;
+        return rows;
+    }
+    return 0;
+}
+
+void Galaxian::render_native(uint32_t* native) const {
+    std::fill(native, native + size_t(kNativeWidth) * kNativeHeight, 0u);
+
+    // Stars, behind everything, on every other 8-pixel group (alternating
+    // each line).
+    if (stars_on_) {
+        const std::vector<uint8_t>& stars = star_table();
+        for (int row = 0; row < kNativeHeight; ++row) {
+            const int y = row + kFirstLine;
+            uint32_t at = (star_origin_ + uint32_t(y) * 512) % kStarPeriod;
+            uint32_t* dst = native + size_t(row) * kNativeWidth;
+            for (int x = 0; x < kNativeWidth; ++x) {
+                const uint8_t a = stars[at];
+                at = at + 1 == kStarPeriod ? 0 : at + 1;
+                const uint8_t b = stars[at];
+                at = at + 1 == kStarPeriod ? 0 : at + 1;
+                if (!((y ^ (x >> 3)) & 1)) continue;
+                if (b & 0x80) dst[x] = star_colour(b & 0x3F);
+                else if (a & 0x80) dst[x] = star_colour(a & 0x3F);
+            }
+        }
+    }
+
+    // Tiles: 32 x 32, each column scrolled vertically on its own, pen 0
+    // transparent.
+    const uint32_t hidden = credit_rows();
+    for (int col = 0; col < 32; ++col) {
+        const int scroll = obj_[size_t(col) * 2];
+        const int colour = obj_[size_t(col) * 2 + 1] & 7;
+        for (int row = 0; row < kNativeHeight; ++row) {
+            const int ty = (row + kFirstLine + scroll) & 0xFF;
+            const uint8_t code = vram_[size_t(ty >> 3) * 32 + size_t(col)];
+            if (col == 31 && (hidden >> (ty >> 3) & 1)) continue;
+            const uint8_t* px = &tiles_[size_t(code) * 64 + size_t(ty & 7) * 8];
+            uint32_t* dst = native + size_t(row) * kNativeWidth + size_t(col) * 8;
+            for (int x = 0; x < 8; ++x)
+                if (px[x]) dst[x] = palette_[size_t(colour * 4 + px[x])];
+        }
+    }
+
+    // Sprites 7 to 0, the first on top. The first three show one line
+    // lower. The line buffer drops the first 16 pixels.
+    for (int i = 7; i >= 0; --i) {
+        const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
+        const int sy = uint8_t(240 - (s[0] - (i < 3 ? 1 : 0)));
+        const int code = s[1] & 0x3F;
+        const bool fx = s[1] & 0x40, fy = s[1] & 0x80;
+        const int colour = s[2] & 7;
+        const int sx = s[3];
+        const uint8_t* px = &sprites_[size_t(code) * 256];
+        for (int y = 0; y < 16; ++y) {
+            const int row = sy + y - kFirstLine;
+            if (row < 0 || row >= kNativeHeight) continue;
+            const int srcy = fy ? 15 - y : y;
+            for (int x = 0; x < 16; ++x) {
+                const int nx = sx + x;
+                if (nx < 16 || nx >= kNativeWidth) continue;
+                const int pen = px[srcy * 16 + (fx ? 15 - x : x)];
+                if (pen) native[size_t(row) * kNativeWidth + size_t(nx)] = palette_[size_t(colour * 4 + pen)];
+            }
+        }
+    }
+
+    // Shots: on each line, at most one shell (entries 0-6, white) and the
+    // missile (entry 7, the player's, yellow), 4 pixels long. The first
+    // three entries match one line earlier.
+    const uint8_t* b = &obj_[0x60];
+    for (int row = 0; row < kNativeHeight; ++row) {
+        const int y = row + kFirstLine;
+        int shell = -1, missile = -1;
+        for (int w = 0; w < 8; ++w) {
+            const int ey = w < 3 ? y - 1 : y;
+            if (uint8_t(b[w * 4 + 1] + ey) != 0xFF) continue;
+            if (w == 7) missile = w;
+            else shell = w;
+        }
+        for (int w : {shell, missile}) {
+            if (w < 0) continue;
+            const uint32_t c = w == 7 ? 0xFFFF00u : 0xFFFFFFu;
+            const int x0 = 255 - b[w * 4 + 3] - 4;
+            for (int x = x0; x < x0 + 4; ++x)
+                if (x >= 0 && x < kNativeWidth) native[size_t(row) * kNativeWidth + size_t(x)] = c;
+        }
+    }
+}
+
+void Galaxian::render_rgb(uint32_t* out) const {
+    static thread_local std::vector<uint32_t> native;
+    native.resize(size_t(kNativeWidth) * kNativeHeight);
+    render_native(native.data());
+    // Upright: the monitor is turned a quarter clockwise.
+    for (int uy = 0; uy < kScreenHeight; ++uy)
+        for (int ux = 0; ux < kScreenWidth; ++ux)
+            out[size_t(uy) * kScreenWidth + size_t(ux)] = native[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
+}
+
+// The sound board, approximated from its schematics (values of the Namco
+// board): every source as a voltage, mixed through the board's resistors.
+void Galaxian::mix_sound(float* out, int frames, int rate) {
+    if (frames <= 0 || rate <= 0) return;
+    const double dt = 1.0 / rate;
+    size_t next = 0;
+    Analog& a = an_;
+
+    // Swarm hum: a 4-bit resistor DAC sets the current charging a 1 uF
+    // capacitor between 1/3 and 2/3 of 5 V; that ramp is the control
+    // voltage of three 555 oscillators (FS1-FS3).
+    auto dac = [](uint8_t bits) {
+        static constexpr double g[4] = {1.0 / 1000e3, 1.0 / 470e3, 1.0 / 220e3, 1.0 / 100e3};
+        double num = 4.4 / 15e3, den = 1.0 / 15e3 + 1.0 / 330e3;
+        for (int k = 0; k < 4; ++k) {
+            den += g[k];
+            if (bits >> k & 1) num += 4.0 * g[k];
+        }
+        return num / den;
+    };
+    static constexpr double kFsA[3] = {100e3, 100e3, 100e3}, kFsB[3] = {470e3, 330e3, 220e3};
+    constexpr double kFsC = 0.01e-6;
+    const double ln2 = std::log(2.0);
+    const double fs_lp_k = 1.0 - std::exp(-dt / (3.33e3 * 0.1e-6));
+    const double hit_decay = std::exp(-dt / ((150e3 + 22e3) * 2.2e-6));
+    const double fire_rc = std::exp(-dt / (2.2e3 * 47e-6));
+    const double fire_decay = std::exp(-dt / (100e3 * 1e-6));
+    const double dc_k = std::exp(-dt / 0.008); // output coupling, ~20 Hz
+    // Explosion band-pass (multiple feedback op-amp): ~167 Hz, Q ~2.5.
+    const double bp_f = 2.0 * std::sin(kPi * std::min(167.0 / rate, 0.25));
+    const double bp_q = 1.0 / 2.47;
+
+    for (int j = 0; j < frames; ++j) {
+        const int cyc = int(int64_t(j) * kCyclesPerFrame / frames);
+        while (next < sound_writes_.size() && sound_writes_[next].cycle <= cyc) {
+            const SoundWrite& w = sound_writes_[next++];
+            if (w.reg < 8) a.latch[w.reg] = w.value;
+            else if (w.reg == 8) a.lfo = w.value;
+            else a.pitch = w.value;
+        }
+
+        // Tone generator: a counter reloaded with the pitch, clocked at
+        // 1.536 MHz, steps a 4-bit counter whose bits are mixed (QA always,
+        // QC louder with VOL1, QD with VOL2). 0xFF stops it.
+        if (a.pitch != 0xFF) {
+            a.tone_phase += 1536000.0 / (256 - a.pitch) * dt;
+            const double whole = std::floor(a.tone_phase);
+            a.tone_phase -= whole;
+            a.tone_count = int((a.tone_count + int64_t(whole)) & 15);
+        }
+        const int qa = a.tone_count & 1, qc = a.tone_count >> 2 & 1, qd = a.tone_count >> 3 & 1;
+
+        // Swarm hum.
+        const double i_charge = std::max(0.0, dac(a.lfo) - 0.7) / 100e3;
+        a.ramp += i_charge / 1e-6 * dt / 5.0;
+        if (a.ramp >= 2.0 / 3.0) a.ramp = 1.0 / 3.0 + (a.ramp - 2.0 / 3.0);
+        const double cv = std::clamp(a.ramp * 5.0 * 1.4255 - 1.064, 0.3, 4.7);
+        double fs_sum = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            if (!a.latch[size_t(k)]) {
+                a.fs_phase[size_t(k)] = 0.0;
+                continue;
+            }
+            const double th = (kFsA[k] + kFsB[k]) * kFsC * std::log((5.0 - cv / 2) / (5.0 - cv));
+            const double tl = kFsB[k] * kFsC * ln2;
+            double& p = a.fs_phase[size_t(k)];
+            p += dt / (th + tl);
+            p -= std::floor(p);
+            if (p < th / (th + tl)) fs_sum += 4.5;
+        }
+        a.fs_lp += (fs_sum / 3.0 - a.fs_lp) * fs_lp_k;
+
+        // Tone and hum through the first resistor mixer (33 k, 22 k, 10 k
+        // with VOL1, 15 k with VOL2, 5.1 k).
+        double num = 4.0 * (qa / 33e3 + qc / 22e3) + a.fs_lp / 5.1e3;
+        double den = 1.0 / 33e3 + 1.0 / 22e3 + 1.0 / 5.1e3;
+        if (a.latch[6]) {
+            num += 4.0 * qc / 10e3;
+            den += 1.0 / 10e3;
+        }
+        if (a.latch[7]) {
+            num += 4.0 * qd / 15e3;
+            den += 1.0 / 15e3;
+        }
+        const double pre = num / den;
+
+        // Noise: a 17-bit shift register, sampled at 7.92 kHz.
+        a.noise_clock += 7920.0 * dt;
+        while (a.noise_clock >= 1.0) {
+            a.noise_clock -= 1.0;
+            const uint32_t fb = ~((a.lfsr >> 4) ^ (a.lfsr >> 16)) & 1;
+            a.lfsr = ((a.lfsr << 1) | fb) & 0x1FFFF;
+            a.noise = int(fb);
+        }
+
+        // Explosion (HIT): the noise charges a 2.2 uF capacitor while HIT is
+        // set, which then slowly lets go; a band-pass filter makes the rumble.
+        if (a.latch[3]) a.hit_env = 1.0;
+        else a.hit_env *= hit_decay;
+        const double hit_in = a.noise ? 4.0 * a.hit_env : 0.0;
+        const double high = hit_in - a.bp2 - bp_q * a.bp1;
+        a.bp1 += bp_f * high;
+        a.bp2 += bp_f * a.bp1;
+        const double hit = a.bp1 * 1.57 * bp_q;
+
+        // Shot (FIRE): a 555 whose control voltage falls from about 3.3 V
+        // while FIRE is held (47 uF through 2.2 k), with some noise, gates a
+        // 1 uF capacitor charged by FIRE that lets go through 100 k.
+        const bool fire = a.latch[5];
+        a.fire_cv = fire ? a.fire_cv * fire_rc : 1.0 - (1.0 - a.fire_cv) * fire_rc;
+        const double fvc = std::clamp(0.18 * 4.0 * a.noise + 0.82 * 4.0 * a.fire_cv, 0.2, 4.7);
+        const double fth = 32e3 * 0.01e-6 * std::log((5.0 - fvc / 2) / (5.0 - fvc));
+        const double ftl = 22e3 * 0.01e-6 * ln2;
+        a.fire_phase += dt / (fth + ftl);
+        a.fire_phase -= std::floor(a.fire_phase);
+        const bool gate = a.fire_phase < fth / (fth + ftl);
+        if (fire && gate) a.fire_env = 4.0;
+        else a.fire_env *= fire_decay;
+        const double shot = gate ? a.fire_env : 0.0;
+
+        // Final resistor mixer (5.1 k, 1.3 k, 2.2 k), then the coupling capacitor.
+        const double mix = (pre / 5.1e3 + hit / 1.32e3 + shot / 2.2e3) / (1.0 / 5.1e3 + 1.0 / 1.32e3 + 1.0 / 2.2e3);
+        a.dc = mix + (a.dc - mix) * dc_k;
+        const float v = float((mix - a.dc) * 0.35);
+        out[2 * j] += v;
+        out[2 * j + 1] += v;
+    }
+}
+
+bool Galaxian::game_running() const {
+    const uint8_t s = peek(kState);
+    return booted_ && (s == 3 || s == 4);
+}
+int Galaxian::credits() const { return booted_ ? std::min<int>(peek(kCredits), 99) : 0; }
+int Galaxian::players() const { return booted_ && peek(kTwoPlayers) ? 2 : 1; }
+int Galaxian::current_player() const { return peek(kPlayerUp) & 1; }
+
+int Galaxian::score(int player) const {
+    if (!booted_) return 0;
+    const uint16_t a = player ? kScore2 : kScore1;
+    return bcd(peek(uint16_t(a + 2))) * 10000 + bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(a));
+}
+
+int Galaxian::lives() const { return booted_ ? peek(kLives) : 0; }
+
+int Galaxian::high_score() const {
+    if (!booted_) return 0;
+    return bcd(peek(uint16_t(kHiScore + 2))) * 10000 + bcd(peek(uint16_t(kHiScore + 1))) * 100 + bcd(peek(kHiScore));
+}
+
+void Galaxian::set_high_score(int score) {
+    score = std::clamp(score, 0, 999990);
+    poke(kHiScore, to_bcd(score % 100));
+    poke(uint16_t(kHiScore + 1), to_bcd(score / 100 % 100));
+    poke(uint16_t(kHiScore + 2), to_bcd(score / 10000));
+}
+
+uint8_t Galaxian::sound_latch() const {
+    uint8_t v = 0;
+    for (int k = 0; k < 8; ++k) v |= uint8_t(sound_[size_t(k)] << k);
+    return v;
+}
+
+std::vector<uint8_t> Galaxian::save_state() const {
+    std::vector<uint8_t> out;
+    auto put32 = [&](uint32_t v) {
+        for (int k = 0; k < 4; ++k) out.push_back(uint8_t(v >> (8 * k)));
+    };
+    auto put64 = [&](uint64_t v) {
+        for (int k = 0; k < 8; ++k) out.push_back(uint8_t(v >> (8 * k)));
+    };
+    put32(kStateMagic);
+    cpu_.save(out);
+    out.insert(out.end(), ram_.begin(), ram_.end());
+    out.insert(out.end(), vram_.begin(), vram_.end());
+    out.insert(out.end(), obj_.begin(), obj_.end());
+    out.insert(out.end(), sound_.begin(), sound_.end());
+    out.push_back(lfo_);
+    out.push_back(pitch_);
+    out.push_back(uint8_t((nmi_on_ ? 1 : 0) | (stars_on_ ? 2 : 0) | (flip_x_ ? 4 : 0) | (flip_y_ ? 8 : 0) |
+                          (booted_ ? 16 : 0)));
+    out.push_back(uint8_t(std::min(boot_frames_, 255)));
+    put32(star_origin_);
+    put64(uint64_t(cycle_debt_));
+    put64(frames_);
+    return out;
+}
+
+bool Galaxian::load_state(const std::vector<uint8_t>& data) {
+    const size_t size = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8;
+    if (data.size() != size) return false;
+    const uint8_t* p = data.data();
+    auto get32 = [&]() {
+        uint32_t v = 0;
+        for (int k = 0; k < 4; ++k) v |= uint32_t(*p++) << (8 * k);
+        return v;
+    };
+    auto get64 = [&]() {
+        uint64_t v = 0;
+        for (int k = 0; k < 8; ++k) v |= uint64_t(*p++) << (8 * k);
+        return v;
+    };
+    if (get32() != kStateMagic) return false;
+    if (!cpu_.load(p, Z80::kStateSize)) return false;
+    p += Z80::kStateSize;
+    std::memcpy(ram_.data(), p, ram_.size()); p += ram_.size();
+    std::memcpy(vram_.data(), p, vram_.size()); p += vram_.size();
+    std::memcpy(obj_.data(), p, obj_.size()); p += obj_.size();
+    std::memcpy(sound_.data(), p, sound_.size()); p += sound_.size();
+    lfo_ = *p++;
+    pitch_ = *p++;
+    const uint8_t f = *p++;
+    nmi_on_ = f & 1;
+    stars_on_ = f & 2;
+    flip_x_ = f & 4;
+    flip_y_ = f & 8;
+    booted_ = f & 16;
+    boot_frames_ = *p++;
+    star_origin_ = get32() % kStarPeriod;
+    cycle_debt_ = int64_t(get64());
+    frames_ = get64();
+    sound_writes_.clear();
+    return true;
+}
+
+} // namespace ae
