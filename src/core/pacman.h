@@ -181,6 +181,9 @@ public:
     using Places = std::array<std::array<int, 2>, 8>;
     void render_tiles_scaled(uint32_t* out, int k) const;
     void render_sprites_scaled(uint32_t* out, int k, const Places& place) const;
+    // Sprite `slot` alone, upright, 16 x 16 (row r, column c of the picture
+    // at the top-left corner): `clear` where it is transparent. For the pixel smoothing.
+    void sprite_upright(int slot, uint32_t* out, uint32_t clear) const;
 
 private:
     void render_tiles(uint32_t* native) const;

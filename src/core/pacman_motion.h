@@ -32,6 +32,13 @@ public:
     // The picture, k times larger, upright (kScreenWidth * k wide).
     void compose(const PacMan& p, double t, int k, std::vector<uint32_t>& out);
 
+    // The same with the pixel smoothing (Scale2x / Scale3x / Scale4x, `level`
+    // 1-3 as scale.h): the picture smoothing_factor times larger. The maze is
+    // smoothed as the board draws it; each sprite is smoothed on its own
+    // (against the transparent background) and placed on the finer grid, so
+    // that it can glide in steps of 1/factor pixel.
+    void compose_smooth(const PacMan& p, double t, int level, std::vector<uint32_t>& out);
+
 private:
     PacMan::Sprites prev_{}, cur_{};
     uint64_t frame_ = 0; // frame_count() of cur_
@@ -42,6 +49,10 @@ private:
     std::vector<uint32_t> tiles_;
     uint64_t tiles_frame_ = ~uint64_t(0);
     int tiles_k_ = 0;
+    std::vector<uint32_t> maze_, maze_smooth_;
+    uint64_t maze_frame_ = ~uint64_t(0);
+    int maze_level_ = 0;
+    std::vector<uint32_t> sprite_, sprite_smooth_;
 };
 
 } // namespace ae

@@ -527,6 +527,62 @@ void test_smoothing() {
     check(lit(out) == out.size(), "a full area stays full");
 }
 
+// The smoothing rules on colours (Pac-Man): the same as on bytes, whatever
+// the values are; a pixel is changed only by an exactly equal neighbour.
+void test_smoothing_colour() {
+    std::printf("smoothing (colour)\n");
+    const uint32_t R = 0xFF0000, G = 0x00FF00, B = 0x0000FF, K = 0x000000;
+    std::vector<uint32_t> out;
+    // Level 0: the picture itself.
+    const uint32_t img[9] = {R, G, B, K, R, G, B, K, R};
+    ae::smooth(img, 3, 3, 0, out);
+    check(out.size() == 9 && std::equal(out.begin(), out.end(), img), "off: the same picture, bit for bit");
+    // A lone pixel keeps its shape up to Scale3x, whatever its colour.
+    const uint32_t dot[9] = {K, K, K, K, G, K, K, K, K};
+    ae::smooth(dot, 3, 3, 1, out);
+    size_t n = 0;
+    for (uint32_t v : out) n += v == G;
+    check(out.size() == 36 && n == 4, "a lone green pixel stays a 2 x 2 square (Scale2x)");
+    ae::smooth(dot, 3, 3, 2, out);
+    n = 0;
+    for (uint32_t v : out) n += v == G;
+    check(out.size() == 81 && n == 9, "... a 3 x 3 square (Scale3x)");
+    // A red diagonal on black: Scale2x fills the steps.
+    const uint32_t diag[9] = {R, K, K, K, R, K, K, K, R};
+    ae::smooth(diag, 3, 3, 1, out);
+    check(out[1 * 6 + 2] == R && out[2 * 6 + 1] == R, "scale2x joins a coloured diagonal");
+    check(out[0 * 6 + 5] == K && out[5 * 6 + 0] == K, "... and leaves the far corners");
+    // Colours that differ never mix: a red/green diagonal edge on blue gives only those three colours,
+    // and an edge between two different colours is not rounded towards a third.
+    const uint32_t mix[9] = {R, G, G, G, R, G, G, G, R};
+    ae::smooth(mix, 3, 3, 1, out);
+    bool only = true;
+    for (uint32_t v : out) only = only && (v == R || v == G);
+    check(only, "no new colour is made");
+    // Same result as on bytes: pixel values are only compared.
+    const uint8_t b9[9] = {1, 0, 0, 0, 1, 0, 1, 0, 1};
+    const uint32_t c9[9] = {0x123456, 0, 0, 0, 0x123456, 0, 0x123456, 0, 0x123456};
+    for (int level = 1; level <= 3; ++level) {
+        std::vector<uint8_t> a;
+        ae::smooth(b9, 3, 3, level, a);
+        ae::smooth(c9, 3, 3, level, out);
+        bool same = a.size() == out.size();
+        for (size_t i = 0; same && i < a.size(); ++i) same = (out[i] != 0) == (a[i] != 0);
+        check(same, "colour and byte versions agree on the shape");
+    }
+    // A flat area stays flat; Scale4x is Scale2x twice.
+    const uint32_t flat[9] = {B, B, B, B, B, B, B, B, B};
+    ae::smooth(flat, 3, 3, 3, out);
+    bool all = out.size() == 144;
+    for (uint32_t v : out) all = all && v == B;
+    check(all, "a flat area stays flat");
+    std::vector<uint32_t> two, four;
+    ae::smooth(diag, 3, 3, 1, two);
+    ae::smooth(two.data(), 6, 6, 1, four);
+    ae::smooth(diag, 3, 3, 3, out);
+    check(out == four, "scale4x is scale2x twice");
+}
+
 void test_persistence() {
     std::printf("persistence\n");
     std::vector<uint32_t> trail;
@@ -1756,6 +1812,65 @@ void test_pacman_motion(ae::PacMan& p) {
         const int r1 = first_row(at1), rh = first_row(big);
         check(r1 >= 0 && rh == r1 - K / 2, "half way of a 1 pixel step: the sprite drawn 2 sub-steps before its place");
     }
+
+    // With the pixel smoothing: the maze smoothed as drawn, the sprite on its own on the finer grid.
+    for (int level = 1; level <= 3; ++level) {
+        const int f = ae::smooth_factor(level);
+        std::printf("  level %d\n", level);
+        put(2, 1, 2, 120, 100);
+        for (int i = 0; i < 8; ++i)
+            if (i != 2) put(i, 0, 0, 0, 0);
+        m.reset();
+        frame();
+        put(2, 1, 2, 120, 98);
+        frame();
+        std::vector<uint32_t> tiles1(size_t(W) * H), maze, a1, ah, sm;
+        p.render_tiles_scaled(tiles1.data(), 1);
+        ae::smooth(tiles1.data(), W, H, level, maze);
+        m.compose_smooth(p, mid(1.0), level, a1);
+        m.compose_smooth(p, mid(0.5), level, ah);
+        check(a1.size() == size_t(W * f) * size_t(H * f), "smoothing: the picture is factor times larger");
+        auto first = [&](const std::vector<uint32_t>& img) {
+            for (int y = 0; y < H * f; ++y)
+                for (int x = 0; x < W * f; ++x)
+                    if (img[size_t(y) * size_t(W * f) + size_t(x)] != maze[size_t(y) * size_t(W * f) + size_t(x)]) return y;
+            return -1;
+        };
+        const int r1 = first(a1), rh = first(ah);
+        check(r1 == (272 - 98) * f, "smoothing: the sprite at its true place on the finer grid");
+        check(rh == r1 - f, "smoothing: half way of a 2 pixel step, one pixel before (f sub-rows)");
+        // Blank sprites: the maze alone.
+        put(2, 0, 0, 120, 98);
+        frame();
+        m.compose_smooth(p, double(p.frame_count()), level, a1);
+        std::vector<uint32_t> tiles2(size_t(W) * H), maze2;
+        p.render_tiles_scaled(tiles2.data(), 1);
+        ae::smooth(tiles2.data(), W, H, level, maze2);
+        check(a1 == maze2, "smoothing: with nothing drawn, the maze alone, smoothed");
+    }
+
+    // sprite_upright() is the sprite as render_sprites_scaled() draws it, turned upright.
+    {
+        put(2, 1, 2, 120, 100);
+        put(4, 3, 5, 80, 150); // a flipped, coloured one
+        p.poke(0x4FF0 + 4 * 2, uint8_t(3 << 2 | 3));
+        for (int slot : {2, 4}) {
+            std::vector<uint32_t> canvas(size_t(W) * H, 0xABCDEF);
+            const auto sp2 = p.sprites();
+            P::Places only{};
+            for (int i = 0; i < 8; ++i) only[size_t(i)] = {1000, 1000}; // off the screen
+            only[size_t(slot)] = {sp2.native_x(slot), sp2.native_y(slot)};
+            p.render_sprites_scaled(canvas.data(), 1, only);
+            std::vector<uint32_t> up(256);
+            p.sprite_upright(slot, up.data(), 0xABCDEF);
+            const int row0 = sp2.native_x(slot), col0 = P::kNativeHeight - 1 - sp2.native_y(slot) - 15;
+            bool same = true;
+            for (int r = 0; r < 16; ++r)
+                for (int c = 0; c < 16; ++c)
+                    same = same && canvas[size_t(row0 + r) * W + size_t(col0 + c)] == up[size_t(r) * 16 + size_t(c)];
+            check(same, "sprite_upright(): the sprite as drawn on the picture");
+        }
+    }
     for (int i = 0; i < 8; ++i) put(i, 0, 0, 0, 0);
 }
 
@@ -2054,6 +2169,7 @@ int main(int argc, char** argv) {
     test_sound();
     test_stereo();
     test_smoothing();
+    test_smoothing_colour();
     test_persistence();
     test_layout();
     test_motion_synthetic();

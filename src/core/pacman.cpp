@@ -455,6 +455,22 @@ void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place) co
     }
 }
 
+void PacMan::sprite_upright(int slot, uint32_t* out, uint32_t clear) const {
+    const uint8_t* lut = rom_.data() + kLookup;
+    const uint8_t attr = ram_[0xFF0 + size_t(slot) * 2];
+    const int colour = ram_[0xFF0 + size_t(slot) * 2 + 1] & 0x1F;
+    const bool fx = attr & 1, fy = attr & 2;
+    const uint8_t* px = &sprites_[size_t(attr >> 2) * 256];
+    // The native pixel (x, y) of the sprite is the upright row x, column 15 - y.
+    for (int y = 0; y < 16; ++y) {
+        const int srcy = fy ? 15 - y : y;
+        for (int x = 0; x < 16; ++x) {
+            const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - x : x)]] & 0x0F;
+            out[size_t(x) * 16 + size_t(15 - y)] = pen ? palette_[size_t(pen)] : clear;
+        }
+    }
+}
+
 void PacMan::mix_sound(float* out, int frames, int rate) {
     if (sound_.empty() || frames <= 0) return;
     const double step = double(sound_.size()) / frames;
