@@ -92,6 +92,10 @@ struct Settings {
     void reset_controls();
     // Sets the settings the profile decides (nothing for Manual).
     void apply_profile();
+    // The current game is Pac-Man (its own explosions setting does not exist).
+    bool profile_pacman() const { return active_game == "pacman"; }
+    // True when the settings the profile decides are the profile's own values.
+    bool profile_matches() const;
 
     bool load(const std::filesystem::path& path);
     bool save(const std::filesystem::path& path) const;
@@ -101,7 +105,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 12> kGameKeys;
+    static const std::array<const char*, 18> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

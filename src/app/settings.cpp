@@ -47,6 +47,21 @@ void Settings::reset_controls() {
     joy_buttons = {0, 9, 8, 1, 9};
 }
 
+namespace {
+const char* profile_name(int p) {
+    static const char* const kProfiles[] = {"original", "enhanced", "manual"};
+    return kProfiles[std::clamp(p, 0, 2)];
+}
+} // namespace
+
+bool Settings::profile_matches() const {
+    if (profile == ProfileManual) return true;
+    Settings ref = *this;
+    ref.apply_profile();
+    return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
+           ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions);
+}
+
 void Settings::apply_profile() {
     if (profile == ProfileOriginal) {
         // What the cabinet showed: square pixels, the game's own steps and drawings, no afterglow.
@@ -65,10 +80,12 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 12> Settings::kGameKeys = {
+const std::array<const char*, 18> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
+    // The picture profile and the settings it decides: each game has its own.
+    "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -85,6 +102,12 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"pac_bonus", std::to_string(pac_bonus)},
         {"pac_hard", pac_hard ? "1" : "0"},
         {"pac_alt_names", pac_alt_names ? "1" : "0"},
+        {"profile", profile_name(profile)},
+        {"smoothing", std::to_string(smoothing)},
+        {"smooth_motion", smooth_motion ? "1" : "0"},
+        {"invader_poses", invader_poses ? "1" : "0"},
+        {"invader_explosions", invader_explosions ? "1" : "0"},
+        {"persistence", std::to_string(persistence)},
     };
 }
 
@@ -102,11 +125,26 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "pac_bonus") pac_bonus = n == 0 || n == 10000 || n == 15000 || n == 20000 ? n : 10000;
     else if (k == "pac_hard") pac_hard = to_bool(v);
     else if (k == "pac_alt_names") pac_alt_names = to_bool(v);
+    else if (k == "profile") profile = v == "original" ? ProfileOriginal : v == "enhanced" ? ProfileEnhanced : ProfileManual;
+    else if (k == "smoothing") smoothing = std::clamp(n, 0, 3);
+    else if (k == "smooth_motion") smooth_motion = to_bool(v);
+    else if (k == "invader_poses") invader_poses = to_bool(v);
+    else if (k == "invader_explosions") invader_explosions = to_bool(v);
+    else if (k == "persistence") persistence = std::clamp(n, 0, 10);
 }
 
 void Settings::select_game(const std::string& id) {
     if (id == active_game) return;
     games[active_game] = game_values();
+    // A file from before the profiles were kept for each game: the picture
+    // settings were shared, so Pac-Man starts with those of Space Invaders
+    // (nothing changes for anyone), until one of them is changed in Pac-Man.
+    if (id == "pacman" && games["pacman"].find("profile") == games["pacman"].end()) {
+        auto& pac = games["pacman"];
+        const auto si = games["invaders"];
+        for (const char* k : {"profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence"})
+            if (auto it = si.find(k); it != si.end()) pac[k] = it->second;
+    }
     const Settings d;
     for (const auto& [k, v] : d.game_values()) set_game_value(k, v);
     if (auto it = games.find(id); it != games.end())
@@ -223,8 +261,6 @@ bool Settings::save(const std::filesystem::path& path) const {
     std::ostringstream out;
     std::ostream& f = out;
     f << "# Arcade Enhanced settings\n";
-    static const char* kProfiles[] = {"original", "enhanced", "manual"};
-    f << "profile=" << kProfiles[std::clamp(profile, 0, 2)] << "\n";
     f << "fullscreen=" << fullscreen << "\n";
     f << "palette=" << palette << "\n";
     f << "exact_sync=" << exact_sync << "\n";
@@ -246,12 +282,7 @@ bool Settings::save(const std::filesystem::path& path) const {
     f << "language=" << kLanguages[std::clamp(language, 0, kLanguageCount - 1)].id << "\n";
     f << "ui_sounds=" << ui_sounds << "\n";
     f << "integer_scale=" << integer_scale << "\n";
-    f << "smoothing=" << smoothing << "\n";
     f << "renderer=" << renderer << "\n";
-    f << "smooth_motion=" << smooth_motion << "\n";
-    f << "invader_poses=" << invader_poses << "\n";
-    f << "invader_explosions=" << invader_explosions << "\n";
-    f << "persistence=" << persistence << "\n";
     auto all = games;
     all[active_game] = game_values();
     for (const auto& [id, values] : all)
