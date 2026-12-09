@@ -11,6 +11,7 @@
 #include "core/games.h"
 #include "core/pacman.h"
 #include "core/galaxian.h"
+#include "core/galaxian_sound.h"
 #include "core/pacman_motion.h"
 #include "core/launcher.h"
 #include "core/layout.h"
@@ -2294,6 +2295,45 @@ void test_pacman_rom(const std::string& path) {
 // Galaxian board, with a program and graphics written here (no ROM data):
 // the NMI, the tiles and their column scroll, a sprite, the player's shot,
 // the cabinet rules, the sound and save states.
+// The sound board: silent at rest, each sound starts and stops with its latch.
+void test_galaxian_sound() {
+    using S = ae::GalaxianSound;
+    std::printf("galaxian sound board\n");
+    auto rms = [](S& s, int n) {
+        double a = 0.0;
+        for (int i = 0; i < n; ++i) {
+            const double v = s.step();
+            a += v * v;
+        }
+        return std::sqrt(a / n);
+    };
+    S s;
+    s.reset();
+    check(rms(s, S::kRate / 2) < 1e-3, "silent at power on");
+    s.write(3, 1);
+    check(rms(s, S::kRate / 10) > 0.1, "HIT sounds the explosion");
+    s.write(3, 0);
+    check(rms(s, S::kRate / 4) > 0.05, "the explosion lets go slowly");
+    rms(s, 2 * S::kRate);
+    check(rms(s, S::kRate / 10) < 0.02, "the explosion ends");
+    s.reset();
+    s.write(5, 1);
+    check(rms(s, S::kRate / 5) > 0.05, "FIRE sounds the shot");
+    s.write(5, 0);
+    rms(s, 2 * S::kRate);
+    check(rms(s, S::kRate / 10) < 1e-3, "the shot ends");
+    s.reset();
+    s.write(0, 1);
+    check(rms(s, S::kRate) > 0.02, "FS1 sounds the swarm hum");
+    s.write(0, 0);
+    rms(s, S::kRate);
+    check(rms(s, S::kRate / 10) < 1e-3, "the hum stops");
+    s.reset();
+    s.write(S::kPitch, 0x80);
+    s.write(7, 1);
+    check(rms(s, S::kRate / 2) > 0.02, "the tone generator sounds");
+}
+
 void test_galaxian_synthetic() {
     std::printf("galaxian (synthetic)\n");
     using G = ae::Galaxian;
@@ -2464,6 +2504,7 @@ int main(int argc, char** argv) {
     test_pacman_dips();
     test_pacman_synthetic();
     test_galaxian_synthetic();
+    test_galaxian_sound();
     test_shift_register();
     test_interrupts();
     test_video_latch();
