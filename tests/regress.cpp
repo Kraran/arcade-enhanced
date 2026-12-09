@@ -10,6 +10,7 @@
 
 #include "core/games.h"
 #include "core/pacman.h"
+#include "core/pacman_motion.h"
 #include "core/launcher.h"
 #include "core/layout.h"
 #include "core/machine.h"
@@ -1611,6 +1612,153 @@ void test_pacman_events(ae::PacMan& p) {
     set(P::kTwoPlayers, 0); set(P::kPlayerUp, 0);
 }
 
+// Pac-Man's smooth motion: the sprites between their places of the last two
+// frames, on a 4 times finer grid; jumps shown as they are; off, the picture
+// of the board.
+void test_pacman_motion(ae::PacMan& p) {
+    std::printf("pacman smooth motion\n");
+    using P = ae::PacMan;
+    constexpr int K = ae::PacManMotion::kFactor;
+    const int W = P::kScreenWidth, H = P::kScreenHeight;
+    auto put = [&](int slot, int code, int colour, int row, int col) {
+        p.poke(uint16_t(0x4FF0 + slot * 2), uint8_t(code << 2));
+        p.poke(uint16_t(0x4FF1 + slot * 2), uint8_t(colour));
+        p.poke(uint16_t(0x5060 + slot * 2), uint8_t(row));
+        p.poke(uint16_t(0x5061 + slot * 2), uint8_t(col));
+    };
+    p.poke(P::kEnergizer, 0);
+    for (int i = 0; i < 8; ++i) put(i, 0, 0, 0, 0);
+    ae::PacManMotion m;
+    auto frame = [&] {
+        p.run_frame();
+        m.update(p);
+    };
+    auto mid = [&](double a) { return double(p.frame_count()) - 1.0 + a; };
+
+    // Linear: slot 2 goes 2 pixels in one frame (native x = 272 - column byte).
+    put(2, 1, 2, 120, 100);
+    frame();
+    check(!m.gliding(2), "first frame after reset: no glide");
+    put(2, 1, 2, 120, 98);
+    frame();
+    check(m.gliding(2), "2 pixels in a frame: it glides");
+    auto pl = m.places(mid(0.0), K);
+    check(pl[2][0] == (272 - 100) * K, "a = 0: where it was in the frame before");
+    pl = m.places(mid(0.5), K);
+    check(pl[2][0] == (272 - 99) * K, "a = 0.5: half way, on the finer grid");
+    pl = m.places(mid(0.25), K);
+    check(pl[2][0] == (272 - 100) * K + 2, "a = 0.25: half a pixel, two sub-steps");
+    pl = m.places(mid(1.0), K);
+    check(pl[2][0] == (272 - 98) * K && pl[2][1] == (120 - 31 + 1) * K, "a = 1: exactly where the game has it");
+    pl = m.places(double(p.frame_count()) + 3.0, K);
+    check(pl[2][0] == (272 - 98) * K, "never beyond its true place (one frame late at most)");
+    pl = m.places(mid(0.5), K);
+    check(pl[3][0] == (272 - 0) * K, "a sprite standing still stays put");
+
+    // Jumps: the tunnel (the column byte wraps), a far place.
+    put(2, 1, 2, 120, 1);
+    frame();
+    check(!m.gliding(2), "97 pixels in one frame: no glide");
+    put(2, 1, 2, 120, 255);
+    frame();
+    check(!m.gliding(2), "the tunnel, 0 to 255: no glide");
+    pl = m.places(mid(0.5), K);
+    check(pl[2][0] == (272 - 255) * K, "a jump is shown where it is at once");
+    put(2, 1, 2, 120, 252);
+    frame();
+    check(m.gliding(2), "after the tunnel, gliding again");
+    put(2, 1, 2, 128, 252);
+    frame();
+    check(m.gliding(2), "8 pixels: still a glide");
+    put(2, 1, 2, 137, 252);
+    frame();
+    check(!m.gliding(2), "9 pixels: a jump");
+
+    // Another thing in the slot: picture and colour both changed.
+    put(2, 3, 5, 138, 252);
+    frame();
+    check(!m.gliding(2), "code and colour changed: another object, no glide");
+    put(2, 4, 5, 139, 252);
+    frame();
+    check(m.gliding(2), "only the code changed (animation, direction): it glides");
+
+    // Energizer: the game swaps the slots of Pac-Man (5) and the red ghost (1).
+    put(1, 1, 1, 60, 60);  // red ghost
+    put(5, 1, 9, 100, 140); // Pac-Man
+    frame();
+    p.poke(P::kEnergizer, 1);
+    put(1, 1, 9, 100, 139); // Pac-Man, now in slot 1
+    put(5, 1, 1, 60, 61);   // the red ghost, in slot 5
+    frame();
+    check(m.gliding(1) && m.gliding(5), "slot swap: each character glides from its own place");
+    pl = m.places(mid(0.5), K);
+    // (slots 0-2 show one line lower: the swap moves the picture by a line, the glide too)
+    check(pl[1][0] == (272 - 140) * K + 2 && pl[1][1] == (100 - 31) * K + 2, "Pac-Man glides on from slot 5 to slot 1");
+    check(pl[5][0] == (272 - 60) * K - 2 && pl[5][1] == (60 - 31) * K + 2, "the red ghost from slot 1 to slot 5");
+    p.poke(P::kEnergizer, 0);
+    put(1, 1, 1, 60, 62);
+    put(5, 1, 9, 100, 138);
+    frame();
+    check(m.gliding(1) && m.gliding(5), "back to their own slots: still gliding");
+    pl = m.places(mid(0.5), K);
+    check(pl[5][0] == (272 - 139) * K + 2, "Pac-Man back in slot 5, from slot 1");
+
+    // State loaded, rewind: the next frame is not the one after.
+    m.reset();
+    put(2, 1, 2, 120, 100);
+    frame();
+    put(2, 1, 2, 120, 99);
+    frame();
+    check(m.gliding(2), "glides again after reset() and two frames");
+    const auto st = p.save_state();
+    frame();
+    p.load_state(st); // a frame back
+    m.update(p);
+    check(!m.gliding(2), "a frame back (rewind): no glide");
+
+    // The picture: with the true places, on the finer grid, the board's own
+    // picture enlarged; on the native grid, exactly render_rgb().
+    std::vector<uint32_t> own(size_t(W) * H), one(size_t(W) * H), big;
+    p.render_rgb(own.data());
+    P::Places places{};
+    const auto sp = p.sprites();
+    for (int i = 0; i < 8; ++i) places[size_t(i)] = {sp.native_x(i), sp.native_y(i)};
+    p.render_tiles_scaled(one.data(), 1);
+    p.render_sprites_scaled(one.data(), 1, places);
+    check(one == own, "k = 1, own places: exactly render_rgb()");
+    put(2, 1, 2, 120, 98);
+    frame();
+    p.render_rgb(own.data());
+    m.compose(p, double(p.frame_count()), K, big);
+    bool same = big.size() == size_t(W) * H * K * K;
+    for (int y = 0; same && y < H * K; ++y)
+        for (int x = 0; same && x < W * K; ++x)
+            same = big[size_t(y) * size_t(W * K) + size_t(x)] == own[size_t(y / K) * W + size_t(x / K)];
+    check(same, "a = 1: the board's picture, each pixel 4 x 4");
+    m.compose(p, mid(0.5), K, big);
+    bool moved = false;
+    for (int y = 0; !moved && y < H * K; ++y)
+        for (int x = 0; !moved && x < W * K; ++x)
+            moved = big[size_t(y) * size_t(W * K) + size_t(x)] != own[size_t(y / K) * W + size_t(x / K)];
+    check(moved, "half way: the gliding sprite is drawn elsewhere");
+    // Where the picture differs from the maze alone: the gliding sprite (from
+    // column byte 99 to 98). Half way, half a pixel before its place at a = 1.
+    {
+        std::vector<uint32_t> tiles(big.size()), at1;
+        p.render_tiles_scaled(tiles.data(), K);
+        m.compose(p, double(p.frame_count()), K, at1);
+        auto first_row = [&](const std::vector<uint32_t>& img) {
+            for (int y = 0; y < H * K; ++y)
+                for (int x = 0; x < W * K; ++x)
+                    if (img[size_t(y) * size_t(W * K) + size_t(x)] != tiles[size_t(y) * size_t(W * K) + size_t(x)]) return y;
+            return -1;
+        };
+        const int r1 = first_row(at1), rh = first_row(big);
+        check(r1 >= 0 && rh == r1 - K / 2, "half way of a 1 pixel step: the sprite drawn 2 sub-steps before its place");
+    }
+    for (int i = 0; i < 8; ++i) put(i, 0, 0, 0, 0);
+}
+
 void test_pacman_synthetic() {
     std::printf("pacman (synthetic)\n");
     std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
@@ -1736,6 +1884,7 @@ void test_pacman_synthetic() {
     }
     test_pacman_stereo(p);
     test_pacman_events(p);
+    test_pacman_motion(p);
 
     // Save state round trip.
     const auto st = p.save_state();

@@ -3,7 +3,7 @@
 //
 // usage: arcade_enhanced [options] [path/to/invaders.zip]
 //   --sync=auto|exact, --frame-delay=MS, --volume=0..100, --mono, --fullscreen, --no-vsync,
-//   --motion=on|off: smooth motion of the invaders, shots and saucer
+//   --motion=on|off: smooth motion (Space Invaders, Pac-Man)
 //   --perf-log: write the time spent per frame in each step, once a second
 //   --shot=FILE [--shot-after=SECONDS]: save a PNG of the window after a delay, then quit
 // Tests: AE_TEST_INPUT=FILE plays timed input lines (virtual gamepad and
@@ -20,6 +20,7 @@
 #include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
+#include "../core/pacman_motion.h"
 #include "../core/persistence.h"
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
@@ -442,6 +443,7 @@ struct App {
     std::unique_ptr<ae::Board> other_board;
     const ae::GameEntry* game = ae::find_game("invaders");
     bool invaders() const { return board == &machine; }
+    bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }
@@ -540,6 +542,8 @@ struct App {
     int texture_factor = 1;         // the game texture is (W x H) times this
     bool texture_linear = false;    // smoothed picture: filtered when resized
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
+    ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
+    std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
     Perf perf;
@@ -838,6 +842,7 @@ struct App {
             return false;
         }
         motion.reset();
+        pac_motion.reset();
         rewind.clear();
         audio.synth.reset();
         rom_loaded = true;
@@ -893,6 +898,7 @@ struct App {
         board->reset();
         skip_boot();
         motion.reset();
+        pac_motion.reset();
         rewind.clear();
         rewind_used = false;
         rules_changed = rules_differ_from_factory();
@@ -1337,6 +1343,7 @@ struct App {
         rewind_used = saved.rewind_used || (in_play && rewind_used);
         rules_changed = saved.rules_changed || (in_play && rules_changed);
         motion.reset();
+        pac_motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
@@ -1520,6 +1527,7 @@ struct App {
             pac_watch.reset();
             game_over.reset(*board);
             motion.reset();
+            pac_motion.reset();
         }
         if (!test_lines.empty())
             SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -1542,6 +1550,11 @@ struct App {
             rewind_used = true;
             notify(T("Retour arrière : cette partie ne comptera pas dans les records",
                      "Rewind: this game will not count for the best scores"));
+        }
+        if (pacman()) {
+            // Going backwards, the gliding has no sense: every frame is shown as it was.
+            pac_motion.reset();
+            pac_motion.update(static_cast<const ae::PacMan&>(*board));
         }
         if (invaders()) {
             take_mono();
@@ -1583,6 +1596,8 @@ struct App {
         if (inv) {
             take_mono();
             motion.update(machine, mono.data());
+        } else if (pacman()) {
+            pac_motion.update(static_cast<const ae::PacMan&>(*board));
         }
         if (game_running() && !launcher.busy()) rewind.push(board->save_state());
         if (shown) audio.push(*board, inv, pacer.emu_rate);
@@ -1655,8 +1670,8 @@ struct App {
 
     // The picture is placed between the last two emulated frames: timer
     // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
-    // Only Space Invaders' motion knows where its sprites go between frames.
-    bool interpolating() const { return invaders() && settings.smooth_motion && !pacer.locked && vsync; }
+    // Only the smooth motion (Space Invaders, Pac-Man) knows where the sprites go between frames.
+    bool interpolating() const { return (invaders() || pacman()) && settings.smooth_motion && !pacer.locked && vsync; }
     double display_time() const {
         const double f = double(board->frame_count());
         return interpolating() ? f - 1.0 + frame_alpha : f;
@@ -1700,10 +1715,20 @@ struct App {
     // afterglow is the only touch added.
     void upload_colour_frame() {
         const uint64_t t_img = SDL_GetTicksNS();
-        if (!ensure_game_texture(1, false)) return;
-        const size_t n = size_t(pic_w()) * size_t(pic_h());
+        // Pac-Man's smooth motion: a finer picture, the sprites between their
+        // last two places. A screenshot shows the true frame.
+        const bool gliding = pacman() && interpolating();
+        const int k = gliding ? ae::PacManMotion::kFactor : 1;
+        if (!ensure_game_texture(k, false)) return;
+        const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
         frame_rgb.resize(n);
-        board->render_rgb(frame_rgb.data());
+        if (gliding) {
+            const bool true_frame = capture_pending || !test_shot.empty();
+            pac_motion.compose(static_cast<const ae::PacMan&>(*board),
+                               true_frame ? double(board->frame_count()) : display_time(), k, frame_rgb);
+        } else {
+            board->render_rgb(frame_rgb.data());
+        }
         if (pixels.size() != n) {
             pixels.assign(n, 0);
             upload_all = true;
@@ -1713,7 +1738,7 @@ struct App {
         std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
-        SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * int(sizeof(uint32_t)));
+        SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * k * int(sizeof(uint32_t)));
         upload_all = false;
         const uint64_t t_end = SDL_GetTicksNS();
         perf.img_upload += t_end - t_up;
@@ -2429,6 +2454,7 @@ struct App {
         skip_boot();
         rules_changed = rules_differ_from_factory();
         motion.reset();
+        pac_motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
@@ -2619,13 +2645,14 @@ struct App {
             invaders_only(group_header(T("Version du jeu", "Game version"))),
             invaders_only({fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
              [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr}),
-            invaders_only({fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
+            // Both games: Space Invaders' sprites glide between their steps, Pac-Man's between two frames.
+            {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
              nullptr,
              [this](int) {
                  settings.smooth_motion = !settings.smooth_motion;
                  profile_touched();
              },
-             nullptr, nullptr}),
+             nullptr, nullptr},
             invaders_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
              nullptr,
              [this](int) {

@@ -159,7 +159,31 @@ public:
     // Picture x of a sprite centre to a position (clamped).
     static float stereo_position(float centre_x);
 
+    // The eight hardware sprites as the video hardware shows them now: code
+    // and flips (4FF0, even bytes), colour (4FF0, odd bytes) and the two
+    // coordinates (5060-506F). `swapped`: an energizer lasts, and the game
+    // has swapped Pac-Man's (5) and the red ghost's (1) slots.
+    struct Sprites {
+        std::array<uint8_t, 16> attr{};
+        std::array<uint8_t, 16> xy{};
+        bool swapped = false;
+        int code(int i) const { return attr[size_t(i) * 2] >> 2; }
+        int colour(int i) const { return attr[size_t(i) * 2 + 1] & 0x1F; }
+        // Top-left corner on the native raster (288 x 224, before the quarter turn).
+        int native_x(int i) const { return 272 - xy[size_t(i) * 2 + 1]; }
+        int native_y(int i) const { return xy[size_t(i) * 2] - 31 + (i <= 2 ? 1 : 0); }
+    };
+    Sprites sprites() const;
+    // Smooth motion: the picture `k` times larger (upright, kScreenWidth * k
+    // wide), the tiles from the RAM, the sprites at `place` (native top-left
+    // corners, in 1/k pixels). With k = 1 and the sprites' own places, the
+    // same picture as render_rgb().
+    using Places = std::array<std::array<int, 2>, 8>;
+    void render_tiles_scaled(uint32_t* out, int k) const;
+    void render_sprites_scaled(uint32_t* out, int k, const Places& place) const;
+
 private:
+    void render_tiles(uint32_t* native) const;
     uint8_t read(uint16_t addr);
     void write(uint16_t addr, uint8_t v);
     uint8_t in0() const;
