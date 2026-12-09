@@ -7,51 +7,45 @@ namespace ae {
 namespace {
 
 // Neighbours of (x, y), edges clamped:  A B C / D E F / G H I.
+template <class T>
 struct Around {
-    uint8_t a, b, c, d, e, f, g, h, i;
+    T a, b, c, d, e, f, g, h, i;
 };
 
-inline Around around(const uint8_t* s, int w, int h, int x, int y) {
+template <class T>
+inline Around<T> around(const T* s, int w, int h, int x, int y) {
     const int xl = std::max(x - 1, 0), xr = std::min(x + 1, w - 1);
-    const uint8_t* up = s + size_t(std::max(y - 1, 0)) * size_t(w);
-    const uint8_t* mid = s + size_t(y) * size_t(w);
-    const uint8_t* dn = s + size_t(std::min(y + 1, h - 1)) * size_t(w);
+    const T* up = s + size_t(std::max(y - 1, 0)) * size_t(w);
+    const T* mid = s + size_t(y) * size_t(w);
+    const T* dn = s + size_t(std::min(y + 1, h - 1)) * size_t(w);
     return {up[xl], up[x], up[xr], mid[xl], mid[x], mid[xr], dn[xl], dn[x], dn[xr]};
 }
 
-} // namespace
-
-int smooth_factor(int level) {
-    switch (level) {
-    case 1: return 2;
-    case 2: return 3;
-    case 3: return 4;
-    default: return 1;
-    }
-}
-
-void scale2x(const uint8_t* src, int w, int h, uint8_t* dst) {
+// The rules only ever compare pixels for equality, so they work the same on
+// bytes (the 1-bit pictures) and on 32-bit colours.
+template <class T>
+void scale2x_t(const T* src, int w, int h, T* dst) {
     // A copy with a one pixel border (edges repeated) avoids clamping in the loop.
     const size_t pw = size_t(w) + 2;
-    thread_local std::vector<uint8_t> pad;
+    thread_local std::vector<T> pad;
     pad.resize(pw * size_t(h + 2));
     for (int y = -1; y <= h; ++y) {
-        const uint8_t* row = src + size_t(std::clamp(y, 0, h - 1)) * size_t(w);
-        uint8_t* d = pad.data() + size_t(y + 1) * pw;
+        const T* row = src + size_t(std::clamp(y, 0, h - 1)) * size_t(w);
+        T* d = pad.data() + size_t(y + 1) * pw;
         d[0] = row[0];
         std::copy(row, row + w, d + 1);
         d[pw - 1] = row[w - 1];
     }
     const size_t ow = size_t(w) * 2;
     for (int y = 0; y < h; ++y) {
-        const uint8_t* up = pad.data() + size_t(y) * pw + 1;
-        const uint8_t* mid = up + pw;
-        const uint8_t* dn = mid + pw;
-        uint8_t* o0 = dst + size_t(y) * 2 * ow;
-        uint8_t* o1 = o0 + ow;
+        const T* up = pad.data() + size_t(y) * pw + 1;
+        const T* mid = up + pw;
+        const T* dn = mid + pw;
+        T* o0 = dst + size_t(y) * 2 * ow;
+        T* o1 = o0 + ow;
         for (int x = 0; x < w; ++x) {
-            const uint8_t b = up[x], d = mid[x - 1], e = mid[x], f = mid[x + 1], hh = dn[x];
-            uint8_t e0 = e, e1 = e, e2 = e, e3 = e;
+            const T b = up[x], d = mid[x - 1], e = mid[x], f = mid[x + 1], hh = dn[x];
+            T e0 = e, e1 = e, e2 = e, e3 = e;
             if (b != hh && d != f) {
                 if (d == b) e0 = d;
                 if (b == f) e1 = f;
@@ -66,14 +60,15 @@ void scale2x(const uint8_t* src, int w, int h, uint8_t* dst) {
     }
 }
 
-void scale3x(const uint8_t* src, int w, int h, uint8_t* dst) {
+template <class T>
+void scale3x_t(const T* src, int w, int h, T* dst) {
     const size_t ow = size_t(w) * 3;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
-            Around p = around(src, w, h, x, y);
-            uint8_t o9[9] = {p.e, p.e, p.e, p.e, p.e, p.e, p.e, p.e, p.e};
+            Around<T> p = around(src, w, h, x, y);
+            T o9[9] = {p.e, p.e, p.e, p.e, p.e, p.e, p.e, p.e, p.e};
             if (p.b != p.h && p.d != p.f) {
-                const uint8_t A = p.a, B = p.b, C = p.c, D = p.d, E = p.e, F = p.f, G = p.g, H = p.h, I = p.i;
+                const T A = p.a, B = p.b, C = p.c, D = p.d, E = p.e, F = p.f, G = p.g, H = p.h, I = p.i;
                 o9[0] = D == B ? D : E;
                 o9[1] = (D == B && E != C) || (B == F && E != A) ? B : E;
                 o9[2] = B == F ? F : E;
@@ -83,27 +78,47 @@ void scale3x(const uint8_t* src, int w, int h, uint8_t* dst) {
                 o9[7] = (D == H && E != I) || (H == F && E != G) ? H : E;
                 o9[8] = H == F ? F : E;
             }
-            uint8_t* o = dst + size_t(y) * 3 * ow + size_t(x) * 3;
+            T* o = dst + size_t(y) * 3 * ow + size_t(x) * 3;
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c) o[size_t(r) * ow + size_t(c)] = o9[r * 3 + c];
         }
 }
 
-void smooth(const uint8_t* src, int w, int h, int level, std::vector<uint8_t>& dst) {
+template <class T>
+void smooth_t(const T* src, int w, int h, int level, std::vector<T>& dst) {
     const int k = smooth_factor(level);
     dst.resize(size_t(w) * size_t(h) * size_t(k) * size_t(k));
     switch (level) {
-    case 1: scale2x(src, w, h, dst.data()); break;
-    case 2: scale3x(src, w, h, dst.data()); break;
+    case 1: scale2x_t(src, w, h, dst.data()); break;
+    case 2: scale3x_t(src, w, h, dst.data()); break;
     case 3: {
-        thread_local std::vector<uint8_t> mid;
+        thread_local std::vector<T> mid;
         mid.resize(size_t(w) * size_t(h) * 4);
-        scale2x(src, w, h, mid.data());
-        scale2x(mid.data(), w * 2, h * 2, dst.data());
+        scale2x_t(src, w, h, mid.data());
+        scale2x_t(mid.data(), w * 2, h * 2, dst.data());
         break;
     }
     default: std::copy(src, src + size_t(w) * size_t(h), dst.begin()); break;
     }
 }
+
+} // namespace
+
+int smooth_factor(int level) {
+    switch (level) {
+    case 1: return 2;
+    case 2: return 3;
+    case 3: return 4;
+    default: return 1;
+    }
+}
+
+void scale2x(const uint8_t* src, int w, int h, uint8_t* dst) { scale2x_t(src, w, h, dst); }
+void scale3x(const uint8_t* src, int w, int h, uint8_t* dst) { scale3x_t(src, w, h, dst); }
+void smooth(const uint8_t* src, int w, int h, int level, std::vector<uint8_t>& dst) { smooth_t(src, w, h, level, dst); }
+
+void scale2x(const uint32_t* src, int w, int h, uint32_t* dst) { scale2x_t(src, w, h, dst); }
+void scale3x(const uint32_t* src, int w, int h, uint32_t* dst) { scale3x_t(src, w, h, dst); }
+void smooth(const uint32_t* src, int w, int h, int level, std::vector<uint32_t>& dst) { smooth_t(src, w, h, level, dst); }
 
 } // namespace ae

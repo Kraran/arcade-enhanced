@@ -535,6 +535,7 @@ struct App {
     std::vector<uint32_t> row_colours;
     bool upload_all = true;         // the texture needs the whole picture
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
+    std::vector<uint32_t> smoothed_rgb; // colour frame after pixel smoothing (Pac-Man)
     std::vector<uint32_t> frame_rgb; // another game's picture, as its board draws it
     std::vector<uint32_t> trail;     // its afterglow
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
@@ -1716,18 +1717,30 @@ struct App {
     void upload_colour_frame() {
         const uint64_t t_img = SDL_GetTicksNS();
         // Pac-Man's smooth motion: a finer picture, the sprites between their
-        // last two places. A screenshot shows the true frame.
+        // last two places. A screenshot shows the true frame. The pixel
+        // smoothing (Scale2x/3x/4x on the colours) is the last step: on the
+        // game's own picture, or, while the sprites glide, on the maze and on
+        // each sprite apart, the sprites then placed on the finer grid.
+        const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
+        const int sf = ae::smooth_factor(level);
         const bool gliding = pacman() && interpolating();
-        const int k = gliding ? ae::PacManMotion::kFactor : 1;
-        if (!ensure_game_texture(k, false)) return;
+        const int k = sf > 1 ? sf : gliding ? ae::PacManMotion::kFactor : 1;
+        if (!ensure_game_texture(k, sf > 1)) return;
         const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
-        frame_rgb.resize(n);
+        const size_t n1 = size_t(pic_w()) * size_t(pic_h());
         if (gliding) {
             const bool true_frame = capture_pending || !test_shot.empty();
-            pac_motion.compose(static_cast<const ae::PacMan&>(*board),
-                               true_frame ? double(board->frame_count()) : display_time(), k, frame_rgb);
+            const double t = true_frame ? double(board->frame_count()) : display_time();
+            const auto& pac = static_cast<const ae::PacMan&>(*board);
+            if (sf > 1) pac_motion.compose_smooth(pac, t, level, frame_rgb);
+            else pac_motion.compose(pac, t, k, frame_rgb);
         } else {
+            frame_rgb.resize(n1);
             board->render_rgb(frame_rgb.data());
+            if (sf > 1) {
+                ae::smooth(frame_rgb.data(), pic_w(), pic_h(), level, smoothed_rgb);
+                frame_rgb.swap(smoothed_rgb);
+            }
         }
         if (pixels.size() != n) {
             pixels.assign(n, 0);
@@ -2667,7 +2680,7 @@ struct App {
                  profile_touched();
              },
              [this] { return settings.smooth_motion; }, nullptr}),
-            invaders_only({fixed(T("Lissage des pixels", "Pixel smoothing")),
+            {fixed(T("Lissage des pixels", "Pixel smoothing")),
              [this] {
                  static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
                  static const char* const en[] = {"Off", "Scale2x", "Scale3x", "Scale4x"};
@@ -2679,7 +2692,7 @@ struct App {
                  settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
                  profile_touched();
              },
-             nullptr, nullptr}),
+             nullptr, nullptr},
             {fixed(T("Rémanence", "Afterglow")),
              [this] { return level_text(settings.persistence); }, nullptr,
              [this](int dir) {

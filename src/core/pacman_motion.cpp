@@ -1,5 +1,7 @@
 #include "core/pacman_motion.h"
 
+#include "core/scale.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -73,6 +75,51 @@ void PacManMotion::compose(const PacMan& p, double t, int k, std::vector<uint32_
         return;
     }
     p.render_sprites_scaled(out.data(), k, places(t, k));
+}
+
+void PacManMotion::compose_smooth(const PacMan& p, double t, int level, std::vector<uint32_t>& out) {
+    const int f = smooth_factor(level);
+    const int W = PacMan::kScreenWidth, H = PacMan::kScreenHeight;
+    if (maze_frame_ != p.frame_count() || maze_level_ != level) {
+        maze_.resize(size_t(W) * size_t(H));
+        p.render_tiles_scaled(maze_.data(), 1);
+        smooth(maze_.data(), W, H, level, maze_smooth_);
+        maze_frame_ = p.frame_count();
+        maze_level_ = level;
+    }
+    out = maze_smooth_;
+    // Where each sprite is: the glide's place, or the game's own when nothing glides.
+    PacMan::Places place{};
+    if (frames_ == 0 || frame_ != p.frame_count()) {
+        const auto s = p.sprites();
+        for (int i = 0; i < 8; ++i) place[size_t(i)] = {s.native_x(i) * f, s.native_y(i) * f};
+    } else {
+        place = places(t, f);
+    }
+    constexpr uint32_t kClear = 0x01000000u; // the board's colours never use the top byte
+    const int ow = W * f, oh = H * f, sw = 16 * f;
+    std::vector<uint32_t>& small = sprite_, &big = sprite_smooth_;
+    small.resize(256);
+    for (int i = 7; i >= 0; --i) {
+        p.sprite_upright(i, small.data(), kClear);
+        smooth(small.data(), 16, 16, level, big);
+        for (int pass = 0; pass < 2; ++pass) {
+            // Native place (x, y) in 1/f pixels: the upright row is x, the column
+            // the picture's width minus y minus the sprite's. Rows 16 to 272 only.
+            const int row0 = place[size_t(i)][0] - (pass ? 256 * f : 0);
+            const int col0 = PacMan::kNativeHeight * f - place[size_t(i)][1] - sw;
+            for (int r = 0; r < sw; ++r) {
+                const int y = row0 + r;
+                if (y < 16 * f || y >= 272 * f || y >= oh) continue;
+                uint32_t* row = out.data() + size_t(y) * size_t(ow);
+                for (int c = 0; c < sw; ++c) {
+                    const int x = col0 + c;
+                    const uint32_t v = big[size_t(r) * size_t(sw) + size_t(c)];
+                    if (v != kClear && x >= 0 && x < ow) row[x] = v;
+                }
+            }
+        }
+    }
 }
 
 } // namespace ae
