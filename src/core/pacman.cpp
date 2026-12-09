@@ -464,6 +464,33 @@ PacMan::SoundPlaces PacMan::sound_places() const {
     return p;
 }
 
+PacManEvents PacManWatcher::update(const PacMan& pac) {
+    PacManEvents ev;
+    if (!pac.game_running()) {
+        valid_ = false;
+        return ev;
+    }
+    const uint8_t death = pac.peek(PacMan::kDeath), lives = pac.peek(PacMan::kLives),
+                  eaten = pac.peek(PacMan::kGhostsEaten), player = pac.peek(PacMan::kPlayerUp) & 1;
+    if (valid_ && player == player_) {
+        // The state of the dying animation is 0 while alive. The game decrements the lives
+        // at the end of the animation and ends when none are left: the last life is the one
+        // with a single left, for the other player too when two play.
+        if (death != 0 && death_ == 0) {
+            ev.death = true;
+            ev.last_life = lives == 1 && (pac.players() == 1 || pac.peek(PacMan::kOtherLives) == 0);
+        }
+        if (eaten > eaten_) ev.ghost_eaten = true; // back to 0 at each energizer
+        if (lives > lives_) ev.extra_life = true;  // lives only go up by the bonus life
+    }
+    valid_ = true;
+    death_ = death;
+    lives_ = lives;
+    eaten_ = eaten;
+    player_ = player;
+    return ev;
+}
+
 bool PacMan::game_running() const { return booted_ && peek(kState) == 3; }
 
 int PacMan::credits() const {

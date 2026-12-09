@@ -1512,6 +1512,105 @@ void test_pacman_dips() {
     check(q.dips.alt_names, "Board::set_pacman_dips sets Pac-Man's switches");
 }
 
+// Pac-Man's events for the vibration, the light bar and the flash: read from
+// the game's work RAM, edge triggered, silent in the attract mode.
+void test_pacman_events(ae::PacMan& p) {
+    std::printf("pacman events (vibration, light bar, flash)\n");
+    using P = ae::PacMan;
+    ae::PacManWatcher w;
+    auto set = [&](int addr, int v) { p.poke(uint16_t(addr), uint8_t(v)); };
+    auto none = [](const ae::PacManEvents& e) { return !e.death && !e.last_life && !e.ghost_eaten && !e.extra_life; };
+    auto play = [&](int lives, int players) {
+        set(P::kState, 3); set(P::kLives, lives); set(P::kDeath, 0); set(P::kGhostsEaten, 0);
+        set(P::kPlayerUp, 0); set(P::kTwoPlayers, players == 2 ? 1 : 0); set(P::kOtherLives, 0);
+        w.reset();
+        (void)w.update(p); // the first frame seen is only a starting point
+    };
+
+    // Attract mode: Pac-Man dies, eats a ghost, no event.
+    set(P::kState, 1); set(P::kLives, 1); set(P::kDeath, 0); set(P::kGhostsEaten, 0);
+    w.reset();
+    (void)w.update(p);
+    set(P::kDeath, 1); set(P::kGhostsEaten, 1);
+    check(none(w.update(p)), "attract mode: nothing, the demonstration does not vibrate");
+    set(P::kState, 3); // a game starts at once: still no event on its first frame
+    set(P::kDeath, 0); set(P::kGhostsEaten, 0); set(P::kLives, 3);
+    check(none(w.update(p)), "the first frame of a game is a starting point");
+
+    // A life lost: one event at the start of the animation, not at each frame of it.
+    play(3, 1);
+    set(P::kDeath, 1);
+    auto e = w.update(p);
+    check(e.death && !e.last_life && !e.ghost_eaten && !e.extra_life, "caught with lives left: a death");
+    set(P::kDeath, 2);
+    check(none(w.update(p)), "the animation going on: no second event");
+    set(P::kDeath, 5);
+    check(none(w.update(p)), "animation state 5: no event");
+    set(P::kDeath, 0); set(P::kLives, 2);
+    check(none(w.update(p)), "the lives go down at the end of the animation: no event");
+    set(P::kDeath, 3);
+    check(w.update(p).death, "a second death is a new event");
+
+    // The last life: one life left when caught.
+    play(1, 1);
+    set(P::kDeath, 1);
+    e = w.update(p);
+    check(e.death && e.last_life, "caught with one life: the last life, game over");
+    // Two players: the game goes on while the other one has lives.
+    play(1, 2);
+    set(P::kOtherLives, 2);
+    set(P::kDeath, 1);
+    e = w.update(p);
+    check(e.death && !e.last_life, "two players: not the end while the other has lives");
+    play(1, 2);
+    set(P::kOtherLives, 0);
+    set(P::kDeath, 1);
+    e = w.update(p);
+    check(e.death && e.last_life, "two players: the other one has none left either, game over");
+
+    // Ghosts: the count of eaten ones goes up, and goes back to 0 at the next energizer.
+    play(3, 1);
+    set(P::kGhostsEaten, 1);
+    e = w.update(p);
+    check(e.ghost_eaten && !e.death, "a ghost eaten");
+    check(none(w.update(p)), "the count staying: no second event");
+    set(P::kGhostsEaten, 2);
+    check(w.update(p).ghost_eaten, "the next ghost: a new event");
+    set(P::kGhostsEaten, 0);
+    check(none(w.update(p)), "the count back to 0: no event");
+    set(P::kGhostsEaten, 1);
+    check(w.update(p).ghost_eaten, "a ghost of the next energizer: an event");
+
+    // Bonus life.
+    play(2, 1);
+    set(P::kLives, 3);
+    e = w.update(p);
+    check(e.extra_life && !e.death, "lives going up: the bonus life");
+    set(P::kLives, 2);
+    check(none(w.update(p)), "lives going down: no event");
+
+    // The player up changes: the game swaps the lives, they are not an event.
+    play(1, 2);
+    set(P::kPlayerUp, 1); set(P::kLives, 3); set(P::kGhostsEaten, 3);
+    check(none(w.update(p)), "player change: the swapped lives and counts are not events");
+    set(P::kLives, 4);
+    check(w.update(p).extra_life, "the new player then wins a life: an event");
+
+    // A state loaded or a rewind: reset() makes the next frame a starting point.
+    play(3, 1);
+    w.reset();
+    set(P::kDeath, 4); set(P::kLives, 5); set(P::kGhostsEaten, 2);
+    check(none(w.update(p)), "after reset(): the first frame shows nothing");
+
+    // Not playing at all.
+    set(P::kState, 2);
+    check(none(w.update(p)), "the player screen: nothing");
+    set(P::kState, 0);
+    check(none(w.update(p)), "power on: nothing");
+    set(P::kState, 3); set(P::kDeath, 0); set(P::kLives, 0); set(P::kGhostsEaten, 0); set(P::kOtherLives, 0);
+    set(P::kTwoPlayers, 0); set(P::kPlayerUp, 0);
+}
+
 void test_pacman_synthetic() {
     std::printf("pacman (synthetic)\n");
     std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
@@ -1636,6 +1735,7 @@ void test_pacman_synthetic() {
         check(same, "mono: exactly the average of the frame's samples, as before the stereo");
     }
     test_pacman_stereo(p);
+    test_pacman_events(p);
 
     // Save state round trip.
     const auto st = p.save_state();
