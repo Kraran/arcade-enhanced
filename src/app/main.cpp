@@ -896,14 +896,14 @@ struct App {
     }
 
     void start_game() {
-        apply_settings_to_machine(); // the game reads its DIP switches while it boots
+        apply_settings_to_machine();
+        apply_cabinet_rules(); // the game reads its DIP switches while it boots
         board->reset();
         skip_boot();
         motion.reset();
         pac_motion.reset();
         rewind.clear();
         rewind_used = false;
-        rules_changed = rules_differ_from_factory();
         audio.synth.reset();
         last_port3 = 0;
         pac_watch.reset();
@@ -920,7 +920,9 @@ struct App {
     // the launcher inserts the coins and presses start for the player.
     void launch(int players) {
         last_players = players;
-        if (!game_started || game_running()) start_game();
+        // Rules changed in the menu since the board was reset: reset it, so
+        // that they apply to this game and its scores are judged by them.
+        if (!game_started || game_running() || rules_key() != applied_rules) start_game();
         rewind_used = false;
         launcher.request(players);
         paused = false;
@@ -936,18 +938,35 @@ struct App {
 
     void apply_settings_to_machine() {
         machine.dips.coin_info = false; // no "1 player 1 coin" table: coins are not the player's business
-        machine.dips.lives = settings.lives;
-        machine.dips.bonus_at_1000 = settings.bonus_at_1000;
         audio.synth.volume = float(settings.volume) / 100.0f;
         audio.synth.muted = settings.muted;
         audio.synth.stereo = float(settings.stereo) / 100.0f;
         board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
+    }
+
+    // The cabinet rules (DIP switches) are set on the board only when it is
+    // reset, never during play: Space Invaders reads its switches at each new
+    // game and Pac-Man only while it boots, so rules changed live would apply
+    // (Space Invaders) or not (Pac-Man) without rules_changed knowing it.
+    // applied_rules is what the board holds; launch() resets the board when
+    // the menu's rules are no longer those, so they apply to the next game.
+    std::string rules_key() const {
+        return std::to_string(settings.lives) + "/" + std::to_string(int(settings.bonus_at_1000)) + "/" +
+               std::to_string(settings.pac_lives) + "/" + std::to_string(settings.pac_bonus) + "/" +
+               std::to_string(int(settings.pac_hard)) + "/" + std::to_string(int(settings.pac_alt_names));
+    }
+    std::string applied_rules;
+    void apply_cabinet_rules() {
+        machine.dips.lives = settings.lives;
+        machine.dips.bonus_at_1000 = settings.bonus_at_1000;
         ae::PacManDips d;
         d.lives = settings.pac_lives;
         d.bonus = settings.pac_bonus;
         d.hard = settings.pac_hard;
         d.alt_names = settings.pac_alt_names;
         board->set_pacman_dips(d);
+        applied_rules = rules_key();
+        rules_changed = rules_differ_from_factory();
     }
 
     // Whether the cabinet rules chosen for this game differ from the factory
@@ -1318,11 +1337,6 @@ struct App {
         fs::create_directories(p.parent_path(), ec);
         return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed));
     }
-    // in_play: the load is asked from the pause menu, during a game. Then a
-    // game that already went back in time stays out of the best scores, even
-    // if the loaded state was saved before the rewind (otherwise loading an
-    // older state would wash the rewind away). Outside a game (home menu,
-    // "Resume last game", command line), the loaded state brings its own flag.
     // Autosave of the game in progress (kept for "Resume last game").
     void autosave() {
         if (!game_in_progress()) return;
@@ -1564,7 +1578,6 @@ struct App {
             motion.reset();
             motion.update(machine, mono.data());
             last_port3 = machine.sound_port3();
-            pac_watch.reset();
         }
         if (!interpolating()) upload_frame();
         ++stat_frames;
@@ -2462,10 +2475,10 @@ struct App {
     // Leaves the game for the home menu; "Resume last game" brings it back.
     void abandon_game() {
         autosave();
-        apply_settings_to_machine(); // the game reads its DIP switches while it boots
+        apply_settings_to_machine();
+        apply_cabinet_rules(); // the game reads its DIP switches while it boots
         board->reset();
         skip_boot();
-        rules_changed = rules_differ_from_factory();
         motion.reset();
         pac_motion.reset();
         rewind.clear();
