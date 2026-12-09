@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders et Pac-Man), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man et Galaxian), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders et Pac-Man jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man et Galaxian jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -18,7 +18,7 @@ Ces captures sont produites par le programme lui-même, sans ROM : elles ne mont
 Prérequis : CMake 3.20+, un compilateur C++20 (Visual Studio 2022, GCC 11+, Clang 14+) et Git.
 SDL3, SDL3_ttf (avec FreeType) et miniz sont téléchargés automatiquement au premier configure. Les polices du menu sont intégrées à l'exécutable : il n'y a rien d'autre à copier.
 
-Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip` ou `puckman.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
+Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip`, `puckman.zip` ou `galaxian.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`, `-DAE_GALAXIAN_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
 
 À la main (invite de commandes « Developer Command Prompt for VS 2022 ») :
 
@@ -40,7 +40,7 @@ cmake --build build -j
 
 Au premier lancement, le programme crée deux dossiers à côté de l'exécutable :
 
-- `roms` : mets-y les ROM des jeux, sous leur nom MAME : `invaders.zip` (ou les 4 puces), `pacman.zip`...
+- `roms` : mets-y les ROM des jeux, sous leur nom MAME : `invaders.zip` (ou les 4 puces), `pacman.zip`, `galaxian.zip`...
 - `save` : réglages (`settings.ini`, communs à tous les jeux) et un dossier par jeu (`save/invaders`, `save/pacman`...) avec ses dix meilleurs scores (`scores.txt`) et ses sauvegardes d'état.
 
 ## Choix du jeu
@@ -75,6 +75,18 @@ Commandes : stick à 4 directions (Haut, Bas, Gauche, Droite, réglables dans Co
 
 Avec la ROM, `cmake -DAE_PACMAN_ROM=<chemin de pacman.zip>` ajoute `regress_pacman` à ctest : démarrage (tests de mémoire), lanceur 1 et 2 joueurs sans crédit restant, son, perte d'une vie, fin de partie, record affiché et « CREDIT » masqué. Le meilleur score sauvegardé est réécrit dans la RAM du jeu et affiché sous HIGH SCORE (le jeu ne l'affiche lui-même que quand un score le dépasse).
 
+### Galaxian
+
+Pilote `src/core/galaxian.cpp` : Z80 à 3,072 MHz (le même cœur que Pac-Man), NMI à chaque retour de trame, 60,61 images/s, image de 256 x 224 tournée d'un quart de tour (224 x 256 à l'écran). Décor de 32 x 32 tuiles dont chaque colonne défile verticalement à part (les rangées d'aliens qui glissent de gauche à droite), 8 sprites de 16 x 16 (les trois premiers une ligne plus bas, les 16 premiers pixels de chaque ligne cachés, comme sur la carte), les tirs dessinés par le circuit (7 obus blancs, le missile jaune du joueur, 4 pixels de long, un seul de chaque sorte par ligne) et le champ d'étoiles (registre à décalage de 17 bits lu deux fois par pixel, une étoile là où ses 8 bits du haut valent 1 et le bas 0, sa couleur dans les 6 bits en dessous ; une rangée de 8 pixels sur deux, en alternance à chaque ligne ; le registre fait un pas de moins que sa période à chaque image, d'où la dérive des étoiles). Couleurs tirées de la PROM de palette (8 jeux de 4 couleurs). Jeux acceptés : `galaxian.zip` (Namco) ou `galaxianm.zip` (Midway), au format MAME.
+
+**Son** : la carte est analogique, il est donc reconstruit d'après le schéma, composant par composant, sans échantillons : le générateur de notes (compteur rechargé avec la hauteur écrite en `7800`, horloge à 1,536 MHz, ses bits QA, QC et QD mélangés selon VOL1 et VOL2) ; le bourdonnement de l'essaim (un convertisseur 4 bits écrit en `6004`-`6007` règle le courant qui charge un condensateur de 1 µF, dont la rampe module trois oscillateurs 555 FS1 à FS3) ; l'explosion (HIT : le bruit d'un registre de 17 bits, échantillonné à 7,92 kHz, à travers le filtre passe-bande de la carte vers 167 Hz, qui s'éteint en 0,4 s environ) ; le tir (FIRE : un 555 dont la tension de commande descend pendant le tir, avec un peu de bruit, et une enveloppe qui s'éteint en 0,1 s), puis les résistances du mélangeur final. C'est une approximation : la forme de chaque son suit le circuit, mais elle n'a été comparée à aucun enregistrement. Le son est mono, comme la borne (pas de réglage de stéréo).
+
+**Mémoire du jeu** (vérifiée avec la vraie ROM) : `4002` crédits, `4005` état (1 démo, 2 crédits insérés, 3 joueur 1 en jeu, 4 joueur 2), `400D` joueur en jeu, `400E` 2 joueurs, scores en BCD (`40A2`, `40A5`, octet faible d'abord), record `40A8`, `421D` vaisseaux du joueur en jeu, celui en cours compris (3 au départ). Le jeu teste sa mémoire environ 1,5 s à la mise sous tension (écran de caractères), sauté comme pour Pac-Man. Le record sauvegardé est réécrit dans la RAM et le jeu l'affiche lui-même sous HIGH SCORE. Le texte « CREDIT » en bas de l'écran est masqué : les crédits sont gérés par le lanceur.
+
+**Règles de la borne** (Options > Jeu, pour Galaxian) : vies 2 ou 3, vie bonus à 7000, 10 000, 12 000 ou 20 000 (octet lu en `7000` : bits 0-1 pour la vie bonus, bit 2 pour 3 vies), gardées par jeu dans `settings.ini` (`galaxian.gal_lives`, `galaxian.gal_bonus`). Par défaut : 3 vies, vie bonus à 7000, les réglages d'usine. Comme Pac-Man, le jeu ne lit ses interrupteurs qu'au démarrage : un changement s'applique au prochain lancement du jeu, et une partie jouée avec d'autres règles n'entre pas dans le tableau des meilleurs scores. Pas de mouvements fluides ni de poses intermédiaires pour Galaxian (le profil règle le lissage des pixels et la rémanence).
+
+Avec la ROM, `cmake -DAE_GALAXIAN_ROM=<chemin de galaxian.zip>` ajoute `regress_galaxian` à ctest : démarrage, lanceur 1 et 2 joueurs sans crédit restant, 3 vaisseaux au départ, son, perte d'un vaisseau, passage au joueur 2, fin de partie, record restauré gardé et « CREDIT » masqué. Sans ROM, `ae_regress` vérifie la carte avec un petit programme et des graphismes écrits pour l'occasion (NMI, tuiles et défilement par colonne, sprite, missile, son, sauvegardes d'état, interrupteurs).
+
 Tests sans ROM : `ae_regress` fait tourner un petit programme Z80 écrit pour l'occasion (interruptions IM 2, position des tuiles et des sprites, PROM, son, états, chargeur de ROM). Pour le Z80 : `cmake -DAE_Z80_TEST_DIR=<dossier avec zexdoc.com et zexall.com>` ajoute `z80_zexdoc` et `z80_zexall` à ctest.
 
 F8 ou F12 (hotkey + R3 à la manette) enregistre une capture d'écran en PNG, telle qu'affichée (menu, habillage et effet CRT compris), dans le dossier `captures` à côté de l'exécutable, créé à la première capture. Le nom donne la date et l'heure : `ArcadeEnhanced_2026-12-07_09-54-12.png`. F12 marche en partie, en pause et dans les menus.
@@ -101,7 +113,7 @@ F1 au clavier, hotkey + bouton du bas ou de droite, Start maintenu ou le bouton 
 | Accueil (hors partie) | 1 joueur, 2 joueurs, Reprendre la dernière partie, Charger l'état, Meilleurs scores, Options, Quitter ; sans ROM, « Charger une ROM » en tête |
 | Pause (en partie) | Continuer, Recommencer…, Sauver l'état, Charger l'état, Options, Abandonner la partie… (retour à l'accueil, la partie reste reprenable), Quitter… |
 | Meilleurs scores | Le tableau des 10, Effacer les scores… |
-| Options > Jeu | Version du jeu : profil (Original, Enhanced ou Personnalisé), mouvements fluides, poses intermédiaires, explosions animées, lissage des pixels, rémanence ; Règles de la borne : vies (3 à 6), vie bonus à 1000 ou 1500 points. Pour Pac-Man : profil (gardé par jeu), mouvements fluides, poses intermédiaires, lissage des pixels, rémanence, retour arrière et avance rapide, et ses propres règles de la borne (vies 1, 2, 3 ou 5 ; vie bonus à 10 000, 15 000, 20 000 ou aucune ; difficulté normale ou difficile ; noms des fantômes normaux ou alternatifs) |
+| Options > Jeu | Version du jeu : profil (Original, Enhanced ou Personnalisé), mouvements fluides, poses intermédiaires, explosions animées, lissage des pixels, rémanence ; Règles de la borne : vies (3 à 6), vie bonus à 1000 ou 1500 points. Pour Pac-Man : profil (gardé par jeu), mouvements fluides, poses intermédiaires, lissage des pixels, rémanence, retour arrière et avance rapide, et ses propres règles de la borne (vies 1, 2, 3 ou 5 ; vie bonus à 10 000, 15 000, 20 000 ou aucune ; difficulté normale ou difficile ; noms des fantômes normaux ou alternatifs). Pour Galaxian : profil, lissage des pixels, rémanence, retour arrière et avance rapide, règles de la borne (vies 2 ou 3 ; vie bonus à 7000, 10 000, 12 000 ou 20 000) |
 | Options > Image | Plein écran, mise à l'échelle (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs (six palettes), Effet CRT, Habillage (artwork) |
 | Options > Image > Effet CRT | Oui ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume (réglette), muet, largeur stéréo (réglette, 100 % par défaut, 0 = mono comme la borne ; Space Invaders et Pac-Man), sons du menu |
@@ -266,7 +278,7 @@ ae_cpu_tests dossier_des_tests          # tout, ~20 s
 ae_cpu_tests dossier_des_tests --quick  # sans 8080EXM
 ```
 
-`ae_headless` fait tourner un jeu sans fenêtre et peut sauver des captures (PPM) et le son (WAV). Le jeu est trouvé par le nom du fichier, sinon par son contenu, ou imposé avec `--game invaders|pacman`. Space Invaders : image noir et blanc comme la carte, son synthétisé et compte des sons déclenchés. Pac-Man : image en couleurs et son de la carte ; `--play` met une pièce, lance une partie et tourne le stick.
+`ae_headless` fait tourner un jeu sans fenêtre et peut sauver des captures (PPM) et le son (WAV). Le jeu est trouvé par le nom du fichier, sinon par son contenu, ou imposé avec `--game invaders|pacman|galaxian`. Space Invaders : image noir et blanc comme la carte, son synthétisé et compte des sons déclenchés. Pac-Man et Galaxian : image en couleurs et son de la carte ; `--play` met une pièce, lance une partie et tourne le stick (Pac-Man) ou va de gauche à droite en tirant (Galaxian).
 
 ```
 ae_headless invaders.zip --frames 2000 --play --shot 700:partie.ppm
@@ -307,6 +319,7 @@ src/core/            sans SDL : tout ce qui se teste sans fenêtre
   board.h, games.*     interface commune des jeux, catalogue, recherche des ROM
   i8080.*, machine.*   Space Invaders : CPU 8080, carte (ports, registre à décalage, interruptions)
   z80.*, pacman.*      Pac-Man : CPU Z80, carte (tuiles, sprites, PROM, son Namco)
+  galaxian.*           Galaxian : carte (tuiles à colonnes défilantes, sprites, tirs, étoiles, son analogique)
   sound.*, stereo.*    son synthétisé de Space Invaders, stéréo positionnelle (panoramique commun aux deux jeux)
   motion.*, scale.*, persistence.*   mouvements fluides, Scale2x/3x/4x, rémanence
   launcher.*, scoreboard.*, rewind.*  lanceur sans crédits, meilleurs scores, retour arrière

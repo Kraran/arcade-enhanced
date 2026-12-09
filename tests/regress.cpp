@@ -10,6 +10,7 @@
 
 #include "core/games.h"
 #include "core/pacman.h"
+#include "core/galaxian.h"
 #include "core/pacman_motion.h"
 #include "core/launcher.h"
 #include "core/layout.h"
@@ -1360,6 +1361,8 @@ void test_games() {
     check(sizes, "every game has a picture size and a frame rate");
     check(ae::game_for_rom_name("roms/PACMAN.ZIP") == ae::find_game("pacman"), "pacman.zip is Pac-Man's set");
     check(ae::game_for_rom_name("puckman.zip") == ae::find_game("pacman"), "puckman.zip too");
+    check(ae::game_for_rom_name("galaxian.zip") == ae::find_game("galaxian") && ae::find_game("galaxian")->available(),
+          "galaxian.zip is Galaxian's set");
     check(ae::game_for_rom_name("invaders") == &games.front(), "an invaders folder is Space Invaders'");
     check(ae::game_for_rom_name("other.zip") == nullptr, "an unknown name belongs to no game");
     auto b = games.front().make();
@@ -2288,10 +2291,179 @@ void test_pacman_rom(const std::string& path) {
     }
 }
 
+// Galaxian board, with a program and graphics written here (no ROM data):
+// the NMI, the tiles and their column scroll, a sprite, the player's shot,
+// the cabinet rules, the sound and save states.
+void test_galaxian_synthetic() {
+    std::printf("galaxian (synthetic)\n");
+    using G = ae::Galaxian;
+    ae::GalaxianDips d;
+    check(d.value() == 0x04, "factory rules: 3 lives, extra life at 7000");
+    d.lives = 2;
+    d.bonus = 20000;
+    check(d.value() == 0x03, "2 lives, extra life at 20000");
+    d.lives = 3;
+    d.bonus = 12000;
+    check(d.value() == 0x06, "3 lives, extra life at 12000");
+
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    const uint8_t prog[] = {
+        0x31, 0x00, 0x44,       // LD SP,4400h
+        0x3E, 0x01,             // LD A,1
+        0x32, 0x01, 0x70,       // LD (7001h),A  NMI on
+        0x76,                   // HALT
+        0x18, 0xFD,             // JR -3
+    };
+    std::copy(std::begin(prog), std::end(prog), img.begin());
+    const uint8_t nmi[] = {
+        0x21, 0x00, 0x40,       // LD HL,4000h
+        0x34,                   // INC (HL)
+        0x3E, 0x80,             // LD A,80h
+        0x32, 0x00, 0x78,       // LD (7800h),A  pitch
+        0x3E, 0x01,             // LD A,1
+        0x32, 0x07, 0x68,       // LD (6807h),A  VOL2
+        0xED, 0x45,             // RETN
+    };
+    std::copy(std::begin(nmi), std::end(nmi), img.begin() + 0x66);
+    for (int i = 8; i < 16; ++i) img[G::kGfx + size_t(i)] = img[G::kGfx + 0x800 + size_t(i)] = 0xFF; // tile 1: pen 3
+    for (int i = 32; i < 64; ++i) img[G::kGfx + size_t(i)] = img[G::kGfx + 0x800 + size_t(i)] = 0xFF; // sprite 1: pen 3
+    img[G::kColours + 3] = 0x07;     // colour 0, pen 3: full red
+    img[G::kColours + 4 + 3] = 0xC0; // colour 1, pen 3: full blue
+
+    G g;
+    g.load_image(img);
+    for (int f = 0; f < 10; ++f) g.run_frame();
+    check(g.peek(0x4000) == 9 || g.peek(0x4000) == 10, "one NMI per frame once enabled");
+    check(g.pitch() == 0x80 && (g.sound_latch() & 0x80), "sound writes reach the latches");
+    std::vector<float> snd(2 * 800, 0.0f);
+    g.mix_sound(snd.data(), 800, 48000);
+    float peak = 0.0f;
+    for (float v : snd) peak = std::max(peak, std::fabs(v));
+    check(peak > 0.01f && peak < 1.0f, "the tone generator sounds");
+
+    // Tile 1 at row 10, column 5: native x 40-47, lines 80-87 (rows 64-71).
+    g.poke(0x5000 + 10 * 32 + 5, 1);
+    // Sprite 0 (one line lower than given), code 1, colour 1 at x 100, lines 140-155.
+    g.poke(0x5840, 101);
+    g.poke(0x5841, 1);
+    g.poke(0x5842, 1);
+    g.poke(0x5843, 100);
+    // The player's shot (entry 7) on line 150, x 196-199.
+    g.poke(0x5860 + 7 * 4 + 1, uint8_t(0xFF - 150));
+    g.poke(0x5860 + 7 * 4 + 3, 55);
+    std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight);
+    g.render_rgb(px.data());
+    // Upright: native line y, x is at column 223 - (y - 16), row x.
+    auto at = [&](int x, int y) { return px[size_t(x) * G::kScreenWidth + size_t(223 - (y - 16))]; };
+    check(at(40, 80) == 0xFF0000u && at(47, 87) == 0xFF0000u && at(48, 80) == 0, "a tile, upright");
+    g.poke(0x5800 + 5 * 2, 8); // column 5 scrolled 8 lines
+    g.render_rgb(px.data());
+    check(at(40, 72) == 0xFF0000u && at(40, 80) == 0, "its column scrolls on its own");
+    check(at(100, 140) == 0x0000FFu && at(115, 155) == 0x0000FFu && at(116, 140) == 0, "a sprite");
+    check(at(196, 150) == 0xFFFF00u && at(199, 150) == 0xFFFF00u && at(200, 150) == 0, "the player's shot, yellow");
+
+    // Save states: the same frames after a load.
+    const std::vector<uint8_t> st = g.save_state();
+    for (int f = 0; f < 5; ++f) g.run_frame();
+    const uint8_t count = g.peek(0x4000);
+    G h;
+    h.load_image(img);
+    check(h.load_state(st), "a state loads");
+    for (int f = 0; f < 5; ++f) h.run_frame();
+    check(h.peek(0x4000) == count, "and runs on the same");
+    check(!h.load_state(std::vector<uint8_t>(10, 0)), "a short state is refused");
+    G q;
+    ae::GalaxianDips two;
+    two.lives = 2;
+    q.set_galaxian_dips(two);
+    check(q.dips.lives == 2, "Board::set_galaxian_dips sets Galaxian's switches");
+}
+
+void test_galaxian_rom(const std::string& path) {
+    std::printf("galaxian (ROM)\n");
+    for (int players = 1; players <= 2; ++players) {
+        ae::Galaxian p;
+        const ae::RomLoadResult r = p.load_roms(path);
+        check(r.ok, "Galaxian ROM loads");
+        if (!r.ok) return;
+        ae::Launcher l;
+        ae::GameOverWatch g;
+        g.reset(p);
+        int booted = -1, started = -1, over = -1, first_death = -1, second_up = -1;
+        bool false_over = false, leftover = false, sound = false, lives_ok = false;
+        int dir = 0;
+        uint32_t seed = 7;
+        std::vector<float> snd;
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            if (booted < 0 && !p.booting()) booted = f;
+            if (f == 480) l.request(players);
+            if (l.drive(p, p.inputs) == ae::Launcher::Result::Started) started = f;
+            if (f % 30 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            p.inputs.p1_left = dir == 0;
+            p.inputs.p1_right = dir == 1;
+            p.inputs.p1_fire = f % 12 < 3;
+            const int lives_before = p.lives();
+            p.run_frame();
+            if (started >= 0 && started + 60 == f) lives_ok = p.lives() == 3;
+            if (started >= 0 && first_death < 0 && p.current_player() == 0 && p.lives() == lives_before - 1) first_death = f;
+            if (started >= 0 && second_up < 0 && p.current_player() == 1) second_up = f;
+            if (started >= 0 && p.credits() != 0) leftover = true;
+            if (f == 420 && players == 1) {
+                // Attract mode: "CREDIT 0" at the bottom left, hidden.
+                std::vector<uint32_t> px(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight);
+                auto bottom_lit = [&] {
+                    p.render_rgb(px.data());
+                    int lit = 0;
+                    for (int y = 248; y < 256; ++y)
+                        for (int x = 0; x < 112; ++x) lit += px[size_t(y) * ae::Galaxian::kScreenWidth + size_t(x)] == 0x00DEFFu ? 1 : 0; // its cyan
+                    return lit;
+                };
+                p.hide_credit_text = false;
+                const int shown = bottom_lit();
+                p.hide_credit_text = true;
+                const int hidden = bottom_lit();
+                if (shown <= 20 || hidden != 0) std::printf("  CREDIT pixels: %d shown, %d hidden\n", shown, hidden);
+                check(shown > 20 && hidden == 0, "CREDIT 0 is in the attract mode and hidden");
+            }
+            if (f == 400 && players == 2) p.set_high_score(12340); // as the application restores it
+            if (started >= 0 && f < started + 600) {
+                snd.assign(2 * 800, 0.0f);
+                p.mix_sound(snd.data(), 800, 48000);
+                for (float s : snd) sound = sound || std::fabs(s) > 0.01f;
+            }
+            if (g.update(p)) {
+                if (started < 0) false_over = true;
+                else over = f;
+            }
+        }
+        char what[96];
+        std::snprintf(what, sizeof what, "%d player(s): power on tests over within 3 s", players);
+        check(booted > 0 && booted < 180, what);
+        check(!false_over, "no game over seen in the RAM tests");
+        std::snprintf(what, sizeof what, "%d player(s): game started within 4 s of the request", players);
+        check(started > 480 && started < 480 + 240, what);
+        check(!leftover, "no credit left once the game runs");
+        check(lives_ok, "3 ships at the start, the one in play included");
+        check(p.players() == players || over >= 0, "players counted");
+        check(sound, "the game makes sounds");
+        check(first_death > 0, "player 1 loses a ship");
+        if (players == 2) check(second_up > first_death, "then player 2 plays");
+        check(over > 0, "the game ends");
+        check(p.high_score() >= std::max(p.score(0), p.score(1)) && p.high_score() > 0, "high score follows the scores");
+        if (players == 2) check(p.high_score() >= 12340, "a restored high score is kept");
+        std::printf("  started %d, first death %d, over %d, scores %d / %d\n", started, first_death, over, p.score(0),
+                    p.score(1));
+    }
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_dips();
     test_pacman_synthetic();
+    test_galaxian_synthetic();
     test_shift_register();
     test_interrupts();
     test_video_latch();
@@ -2313,6 +2485,8 @@ int main(int argc, char** argv) {
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
         test_pacman_rom(args[1].substr(9));
+    } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
+        test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {
         test_rom(args[1]);
         test_launcher_rom(args[1]);

@@ -320,6 +320,29 @@ void test_pacman_rules() {
     check(bad.pac_lives == 3 && bad.pac_bonus == 10000 && bad.pac_hard, "unknown lives or bonus: the default, others kept");
 }
 
+void test_galaxian_rules() {
+    std::printf("Galaxian cabinet rules (per game)\n");
+    ae::Settings d;
+    check(d.gal_lives == 3 && d.gal_bonus == 7000, "defaults: 3 lives, bonus at 7000 (factory DIPs)");
+    ae::Settings s;
+    s.select_game("galaxian");
+    s.gal_lives = 2;
+    s.gal_bonus = 12000;
+    const auto p = dir() / "gal_rules.ini";
+    check(s.save(p), "saved");
+    const std::string text = read(p);
+    check(text.find("galaxian.gal_lives=2") != std::string::npos && text.find("galaxian.gal_bonus=12000") != std::string::npos,
+          "written with the galaxian. prefix");
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    check(b.gal_lives == 3 && b.gal_bonus == 7000, "Space Invaders is current: Galaxian's rules are not its own");
+    b.select_game("galaxian");
+    check(b.gal_lives == 2 && b.gal_bonus == 12000, "Galaxian gets its rules back");
+    ae::Settings bad = load_text("galaxian.gal_lives=5\ngalaxian.gal_bonus=15000\n");
+    bad.select_game("galaxian");
+    check(bad.gal_lives == 3 && bad.gal_bonus == 7000, "unknown lives or bonus: the default");
+}
+
 
 int main() {
     test_defaults();
@@ -329,6 +352,7 @@ int main() {
     test_unicode_path();
     test_profiles_per_game();
     test_pacman_rules();
+    test_galaxian_rules();
     std::error_code ec;
     fs::remove_all(dir(), ec);
     std::printf("%d checks, %d failed\n", checks, failures);

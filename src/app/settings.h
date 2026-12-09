@@ -55,6 +55,9 @@ struct Settings {
     int pac_bonus = 10000;   // extra life at 10000, 15000, 20000, or 0 for none
     bool pac_hard = false;   // difficulty: false normal, true hard
     bool pac_alt_names = false; // ghost names: false normal, true alternate
+    // Galaxian's cabinet rules, kept per game too.
+    int gal_lives = 3;       // 2 or 3
+    int gal_bonus = 7000;    // extra life at 7000, 10000, 12000 or 20000
     int rewind_seconds = 30;     // play kept for the rewind (hotkey + left): 0 (off), 10, 20, 30 or 60 s
     int fast_forward = 3;        // speed while fast forwarding (hotkey + right): 2, 3, 4 or 8 times
     int state_slot = 1;          // save state slot, 1..9 (hotkey + up/down, F6/F7)
@@ -105,7 +108,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 18> kGameKeys;
+    static const std::array<const char*, 20> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

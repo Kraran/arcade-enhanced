@@ -17,6 +17,7 @@
 
 #include "../core/games.h"
 #include "../core/pacman.h"
+#include "../core/galaxian.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
@@ -361,6 +362,8 @@ struct MenuItem {
     std::function<bool()> checked = {};        // the current choice among the page's lines
     bool invaders_only = false;                // Options > Game: a Space Invaders setting, hidden for the other games
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
+    bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
+    bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -953,7 +956,8 @@ struct App {
     std::string rules_key() const {
         return std::to_string(settings.lives) + "/" + std::to_string(int(settings.bonus_at_1000)) + "/" +
                std::to_string(settings.pac_lives) + "/" + std::to_string(settings.pac_bonus) + "/" +
-               std::to_string(int(settings.pac_hard)) + "/" + std::to_string(int(settings.pac_alt_names));
+               std::to_string(int(settings.pac_hard)) + "/" + std::to_string(int(settings.pac_alt_names)) + "/" +
+               std::to_string(settings.gal_lives) + "/" + std::to_string(settings.gal_bonus);
     }
     std::string applied_rules;
     void apply_cabinet_rules() {
@@ -965,6 +969,10 @@ struct App {
         d.hard = settings.pac_hard;
         d.alt_names = settings.pac_alt_names;
         board->set_pacman_dips(d);
+        ae::GalaxianDips gd;
+        gd.lives = settings.gal_lives;
+        gd.bonus = settings.gal_bonus;
+        board->set_galaxian_dips(gd);
         applied_rules = rules_key();
         rules_changed = rules_differ_from_factory();
     }
@@ -976,6 +984,7 @@ struct App {
         if (invaders()) return settings.lives != 3 || settings.bonus_at_1000;
         if (std::string_view(info().id) == "pacman")
             return settings.pac_lives != 3 || settings.pac_bonus != 10000 || settings.pac_hard || settings.pac_alt_names;
+        if (std::string_view(info().id) == "galaxian") return settings.gal_lives != 3 || settings.gal_bonus != 7000;
         return false;
     }
 
@@ -2123,6 +2132,50 @@ struct App {
             ui.circle(x1 - u * 1.0f, cy, u * 0.42f * pulse, c);
             return;
         }
+        if (std::string_view(g.id) == "galaxian") {
+            // A swarm of winged arrows over a few stars, one of them peeling
+            // off in a dive, and a ship firing up from the bottom.
+            auto wing = [&](float x, float y, float s, ae::Color col) {
+                ui.triangle({x - s, y - s * 0.35f}, {x, y + s * 0.45f}, {x - s * 0.25f, y - s * 0.1f}, col);
+                ui.triangle({x + s, y - s * 0.35f}, {x, y + s * 0.45f}, {x + s * 0.25f, y - s * 0.1f}, col);
+                ui.fill({x - s * 0.12f, y - s * 0.4f, s * 0.24f, s * 0.7f}, col);
+            };
+            for (int k = 0; k < 9; ++k) {
+                const float sx = r.x + r.w * float((k * 37 + 11) % 97) / 97.0f;
+                const float sy = r.y + r.h * float((k * 53 + 29) % 89) / 89.0f;
+                const float drift = lit ? float(std::fmod(t * 0.08 + k * 0.11, 1.0)) * r.h : 0.0f;
+                const float y = r.y + std::fmod(sy - r.y + drift, r.h);
+                ui.fill({sx, y, std::max(1.5f, u * 0.08f), std::max(1.5f, u * 0.08f)}, dim);
+            }
+            const float sway = lit ? float(std::sin(t * 1.6)) * u * 0.4f : 0.0f;
+            const float s = u * 0.42f;
+            for (int row = 0; row < 3; ++row) {
+                const int count = 3 + row * 2;
+                for (int col = 0; col < count; ++col) {
+                    const float x = cx + sway + (float(col) - float(count - 1) / 2.0f) * u * 1.1f;
+                    const float y = r.y + u * (1.5f + float(row) * 1.05f);
+                    if (row == 2 && col == count - 1 && lit) continue; // the one diving
+                    wing(x, y, s, row == 0 ? c : c.alpha(0.8f));
+                }
+            }
+            if (lit) {
+                // The diver: leaves the right of the last row on a loop down.
+                const float p = float(std::fmod(t * 0.5, 1.0));
+                const float x0 = cx + sway + 2.0f * u * 1.1f, y0 = r.y + u * 3.6f;
+                const float x = x0 + float(std::sin(p * 3.1416f * 1.5f)) * u * 1.6f;
+                const float y = y0 + p * (r.h - u * 4.5f);
+                wing(x, y, s, th.title);
+            }
+            const float shipx = cx + (lit ? float(std::sin(t * 1.1)) * u * 1.5f : 0.0f);
+            const float base = r.y + r.h - u * 0.9f;
+            ui.triangle({shipx - u * 0.6f, base}, {shipx + u * 0.6f, base}, {shipx, base - u * 0.9f}, c);
+            ui.fill({shipx - u * 0.06f, base - u * 1.15f, u * 0.12f, u * 0.3f}, c);
+            if (lit) {
+                const float sy = base - u * 1.4f - float(std::fmod(t * 2.5, 1.0)) * u * 3.5f;
+                ui.fill({shipx - u * 0.05f, sy, u * 0.1f, u * 0.4f}, th.title);
+            }
+            return;
+        }
         ui.ring(cx, cy, u * 2.5f, std::max(2.0f, u * 0.2f), c);
     }
 
@@ -2568,6 +2621,14 @@ struct App {
             m.pacman_only = true;
             return m;
         };
+        auto galaxian_only = [](MenuItem m) {
+            m.galaxian_only = true;
+            return m;
+        };
+        auto motion_only = [](MenuItem m) {
+            m.motion_only = true;
+            return m;
+        };
         auto sub = [this](const char* fr, const char* en, Page p) {
             MenuItem m{fixed(T(fr, en)), nullptr, [this, p] { push_page(p); }, nullptr, nullptr, nullptr};
             m.submenu = true;
@@ -2669,25 +2730,25 @@ struct App {
         g.title = T("Jeu", "Game");
         g.items = {
             invaders_only(group_header(T("Version du jeu", "Game version"))),
-            // Both games, each with its own profile (kept per game in settings.ini).
+            // Every game, each with its own profile (kept per game in settings.ini).
             {fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
              [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr},
-            // Both games: Space Invaders' sprites glide between their steps, Pac-Man's between two frames.
-            {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
+            // Space Invaders' sprites glide between their steps, Pac-Man's between two frames.
+            motion_only({fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
              nullptr,
              [this](int) {
                  settings.smooth_motion = !settings.smooth_motion;
                  profile_touched();
              },
-             nullptr, nullptr},
-            // Both games: the invaders and their shots; Pac-Man's death.
-            {fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
+             nullptr, nullptr}),
+            // The invaders and their shots; Pac-Man's death.
+            motion_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
              nullptr,
              [this](int) {
                  settings.invader_poses = !settings.invader_poses;
                  profile_touched();
              },
-             [this] { return settings.smooth_motion; }, nullptr},
+             [this] { return settings.smooth_motion; }, nullptr}),
             invaders_only({fixed(T("Explosions animées", "Animated explosions")),
              [this] { return on_off(settings.invader_explosions); }, nullptr,
              [this](int) {
@@ -2770,6 +2831,18 @@ struct App {
                  return settings.pac_alt_names ? std::string(T("Alternatifs", "Alternate")) : std::string(T("Normaux", "Normal"));
              },
              nullptr, [this](int) { settings.pac_alt_names = !settings.pac_alt_names; }, nullptr, nullptr}),
+            galaxian_only(group_header(T("Règles de la borne", "Cabinet rules"))),
+            galaxian_only({fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.gal_lives); }, nullptr,
+             [this](int) { settings.gal_lives = settings.gal_lives == 2 ? 3 : 2; }, nullptr, nullptr}),
+            galaxian_only({fixed(T("Vie bonus à", "Extra life at")), [this] { return std::to_string(settings.gal_bonus); },
+             nullptr,
+             [this](int dir) {
+                 static const int steps[] = {7000, 10000, 12000, 20000};
+                 int i = 0;
+                 while (i < 3 && steps[i] != settings.gal_bonus) ++i;
+                 settings.gal_bonus = steps[(i + (dir < 0 ? 3 : 1)) % 4];
+             },
+             nullptr, nullptr}),
             back_item(),
         };
         g.body = [this]() -> std::string {
@@ -2792,10 +2865,12 @@ struct App {
             return note;
         };
         // The profile and the motion are Space Invaders' own; the cabinet rules
-        // (its DIP switches) exist for Space Invaders and for Pac-Man.
+        // (its DIP switches) exist for Space Invaders, Pac-Man and Galaxian.
         const bool is_pacman = !invaders() && std::string_view(info().id) == "pacman";
+        const bool is_galaxian = !invaders() && std::string_view(info().id) == "galaxian";
         std::erase_if(g.items, [&](const MenuItem& m) {
-            return (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman);
+            return (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
+                   (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman);
         });
         if (!invaders()) {
             // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -2816,7 +2891,7 @@ struct App {
                 };
             else
                 g.body = nullptr;
-            if (!is_pacman) g.note = nullptr;
+            if (!is_pacman && !is_galaxian) g.note = nullptr; // no cabinet rules
         }
 
         auto& d = pages[size_t(Page::Picture)];

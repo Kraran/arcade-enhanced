@@ -80,10 +80,11 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 18> Settings::kGameKeys = {
+const std::array<const char*, 20> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
+    "gal_lives", "gal_bonus",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
 };
@@ -102,6 +103,8 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"pac_bonus", std::to_string(pac_bonus)},
         {"pac_hard", pac_hard ? "1" : "0"},
         {"pac_alt_names", pac_alt_names ? "1" : "0"},
+        {"gal_lives", std::to_string(gal_lives)},
+        {"gal_bonus", std::to_string(gal_bonus)},
         {"profile", profile_name(profile)},
         {"smoothing", std::to_string(smoothing)},
         {"smooth_motion", smooth_motion ? "1" : "0"},
@@ -125,6 +128,8 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "pac_bonus") pac_bonus = n == 0 || n == 10000 || n == 15000 || n == 20000 ? n : 10000;
     else if (k == "pac_hard") pac_hard = to_bool(v);
     else if (k == "pac_alt_names") pac_alt_names = to_bool(v);
+    else if (k == "gal_lives") gal_lives = n == 2 || n == 3 ? n : 3;
+    else if (k == "gal_bonus") gal_bonus = n == 7000 || n == 10000 || n == 12000 || n == 20000 ? n : 7000;
     else if (k == "profile") profile = v == "original" ? ProfileOriginal : v == "enhanced" ? ProfileEnhanced : ProfileManual;
     else if (k == "smoothing") smoothing = std::clamp(n, 0, 3);
     else if (k == "smooth_motion") smooth_motion = to_bool(v);
