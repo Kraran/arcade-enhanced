@@ -1874,6 +1874,138 @@ void test_pacman_motion(ae::PacMan& p) {
     for (int i = 0; i < 8; ++i) put(i, 0, 0, 0, 0);
 }
 
+// Pac-Man's in-between poses: its death pictures (codes 34-3F) morph into
+// each other, pixel by pixel on the game's grid, as Space Invaders' poses.
+void test_pacman_poses(std::vector<uint8_t> img) {
+    std::printf("pacman in-between poses (death)\n");
+    using P = ae::PacMan;
+    // Death pictures: 34 a full square, 35 a smaller shape, 36 another one.
+    const size_t base = P::kGfx + 0x1000;
+    for (int i = 0; i < 64; ++i) img[base + 0x34 * 64 + size_t(i)] = 0xFF;
+    for (int i = 0; i < 16; ++i) img[base + 0x35 * 64 + size_t(i)] = 0xFF;
+    for (int i = 16; i < 24; ++i) img[base + 0x36 * 64 + size_t(i)] = 0xFF;
+    for (int i = 0; i < 64; ++i) img[base + 0x10 * 64 + size_t(i)] = 0x0F; // Pac-Man alive (code 10)
+    P p;
+    p.load_image(img);
+    for (int f = 0; f < 10; ++f) p.run_frame();
+    ae::PacManMotion m;
+    const uint32_t clear = ae::PacManMotion::kClear;
+    auto put = [&](int slot, int code, int colour, int row, int col) {
+        p.poke(uint16_t(0x4FF0 + slot * 2), uint8_t(code << 2));
+        p.poke(uint16_t(0x4FF1 + slot * 2), uint8_t(colour));
+        p.poke(uint16_t(0x5060 + slot * 2), uint8_t(row));
+        p.poke(uint16_t(0x5061 + slot * 2), uint8_t(col));
+    };
+    auto frame = [&] {
+        p.run_frame();
+        m.update(p);
+    };
+    auto picture = [&](int slot) {
+        std::array<uint32_t, 256> a{};
+        p.sprite_upright(slot, a.data(), clear);
+        return a;
+    };
+    auto lit = [&](const std::array<uint32_t, 256>& a) {
+        int n = 0;
+        for (uint32_t v : a) n += v != clear;
+        return n;
+    };
+    for (int i = 0; i < 8; ++i) put(i, 0, 0, 0, 0);
+    p.poke(P::kEnergizer, 0);
+    p.poke(P::kDeath, 0);
+    put(5, 0x10, 2, 120, 100);
+    frame();
+    const double now0 = double(p.frame_count());
+    check(!m.posing(now0), "alive: no pose");
+    // Caught: the game shows its first death picture (a change from the
+    // living Pac-Man: not morphed), then the next ones.
+    p.poke(P::kDeath, 5);
+    put(5, 0x34, 2, 120, 100);
+    frame();
+    check(!m.posing(double(p.frame_count())), "alive to the first death picture: shown as it is");
+    const auto full = picture(5);
+    for (int i = 0; i < 59; ++i) frame(); // the first picture stays a second
+    put(5, 0x35, 2, 120, 100);
+    frame();
+    const auto small = picture(5);
+    const double f1 = double(p.frame_count());
+    check(m.posing(f1), "the next death picture: a pose is morphed");
+    std::array<uint32_t, 256> a{};
+    check(m.pose(f1 - 1.0, a.data(), clear) == 5 && a == full, "a = 0: the old picture, in Pac-Man's slot");
+    check(m.pose(f1 + 6.5, a.data(), clear) == 5 && a != full && a != small, "half way: a pose between the two");
+    check(lit(a) <= lit(full) && lit(a) >= lit(small), "half way: between the two in size");
+    bool coloured = true;
+    for (uint32_t v : a) coloured = coloured && (v == clear || v == small[std::find_if(small.begin(), small.end(), [&](uint32_t s) { return s != clear; }) - small.begin()]);
+    check(coloured, "the in-between pose has the new picture's colour");
+    check(m.pose(f1 + 13.999, a.data(), clear) == 5, "15 frames for the step that follows the first");
+    check(!m.posing(f1 + 14.0) && m.pose(f1 + 14.0, a.data(), clear) == -1, "then the game's picture");
+    // The next step: the rhythm of the last one.
+    for (int i = 0; i < 14; ++i) frame();
+    put(5, 0x36, 2, 120, 100);
+    frame();
+    const double f2 = double(p.frame_count());
+    check(m.posing(f2) && m.posing(f2 + 13.9) && !m.posing(f2 + 14.0), "the next step lasts as long as the last one was shown (15)");
+    m.pose(f2 + 14.0 - 1e-9, a.data(), clear);
+    check(a == picture(5), "at the end of the morph: exactly the new picture");
+
+    // Off, or no pose running: the compose is the board's picture.
+    std::vector<uint32_t> on, off;
+    m.compose(p, f2 + 3.0, 1, off, false);
+    std::vector<uint32_t> own(size_t(P::kScreenWidth) * P::kScreenHeight);
+    p.render_rgb(own.data());
+    check(off == own, "poses off: the board's picture, bit for bit");
+    m.compose(p, f2 + 3.0, 1, on, true);
+    check(on != own, "poses on, during a morph: the picture changes");
+    m.compose(p, f2 + 20.0, 1, on, true);
+    check(on == own, "poses on, after the morph: the board's picture");
+    // With the pixel smoothing: the pose is smoothed too.
+    std::vector<uint32_t> s_on, s_off;
+    m.compose_smooth(p, f2 + 3.0, 1, s_on, true);
+    m.compose_smooth(p, f2 + 3.0, 1, s_off, false);
+    check(s_on.size() == own.size() * 4 && s_on != s_off, "smoothing: the pose shows on the smoothed picture");
+
+    // Not a death: state 0 (intermissions, attract), or not death pictures.
+    m.reset();
+    p.poke(P::kDeath, 0);
+    put(5, 0x34, 2, 120, 100);
+    frame();
+    put(5, 0x35, 2, 120, 100);
+    frame();
+    check(!m.posing(double(p.frame_count())), "death pictures with 4DA5 = 0: no pose");
+    p.poke(P::kDeath, 5);
+    put(5, 0x10, 2, 120, 100);
+    frame();
+    put(5, 0x34, 2, 120, 100);
+    frame();
+    check(!m.posing(double(p.frame_count())), "from a living picture: no pose");
+    put(2, 0x34, 2, 60, 60);
+    frame();
+    put(2, 0x35, 2, 60, 60);
+    frame();
+    check(!m.posing(double(p.frame_count())), "another slot (a ghost) with these codes: no pose");
+    // Energizer: Pac-Man is in slot 1.
+    p.poke(P::kEnergizer, 1);
+    put(2, 0, 0, 0, 0);
+    put(5, 0, 0, 0, 0);
+    put(1, 0x34, 2, 120, 100);
+    frame();
+    put(1, 0x35, 2, 120, 100);
+    frame();
+    check(m.posing(double(p.frame_count())) && m.pose(double(p.frame_count()), a.data(), clear) == 1,
+          "energizer: Pac-Man's pose in slot 1");
+    // A rewind or a state: the pose stops.
+    const auto st = p.save_state();
+    frame();
+    p.load_state(st);
+    m.update(p);
+    check(!m.posing(double(p.frame_count())), "a frame back: no pose");
+    put(1, 0x36, 2, 120, 100);
+    frame();
+    check(m.posing(double(p.frame_count())), "and the next step morphs again");
+    m.reset();
+    check(!m.posing(double(p.frame_count())), "reset(): no pose");
+}
+
 void test_pacman_synthetic() {
     std::printf("pacman (synthetic)\n");
     std::vector<uint8_t> img(ae::PacMan::kImageSize, 0);
@@ -2000,6 +2132,7 @@ void test_pacman_synthetic() {
     test_pacman_stereo(p);
     test_pacman_events(p);
     test_pacman_motion(p);
+    test_pacman_poses(img);
 
     // Save state round trip.
     const auto st = p.save_state();

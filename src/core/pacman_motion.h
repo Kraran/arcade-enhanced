@@ -8,7 +8,10 @@
 
 #include "pacman.h"
 
+#include <array>
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace ae {
@@ -18,7 +21,12 @@ public:
     static constexpr int kFactor = 4;  // sub-steps per pixel
     static constexpr int kMaxStep = 8; // farther in one frame: a jump (tunnel, new level, another use of the slot)
 
-    void reset() { frames_ = 0; }
+    void reset() {
+        frames_ = 0;
+        morph_.active = false;
+        pac_code_ = -1;
+        dying_step_ = false;
+    }
     // After every emulated frame.
     void update(const PacMan& p);
 
@@ -29,17 +37,50 @@ public:
     // Whether slot i glides between the last two frames (false: shown where it is).
     bool gliding(int i) const { return frames_ >= 2 && from_[size_t(i)] >= 0; }
 
-    // The picture, k times larger, upright (kScreenWidth * k wide).
-    void compose(const PacMan& p, double t, int k, std::vector<uint32_t>& out);
+    // In-between poses of Pac-Man's death (the pictures 34-3F the game shows
+    // for about 15 frames each): when the game shows the next picture, every
+    // lit pixel of the old one travels to a pixel of the new one, as Space
+    // Invaders' poses, over the time the last picture was shown. Pixels stay
+    // on the game's grid; the colour is the new picture's.
+    // Whether a pose is being morphed at display time t.
+    bool posing(double t) const { return morph_.active && t < morph_.m0 + morph_.dur; }
+    // The in-between pose at time t into `out` (upright 16 x 16, `clear`
+    // transparent): the slot it replaces, or -1.
+    int pose(double t, uint32_t* out, uint32_t clear);
+
+    // The picture, k times larger, upright (kScreenWidth * k wide). `poses`:
+    // with the in-between poses (off: the pictures the game shows).
+    void compose(const PacMan& p, double t, int k, std::vector<uint32_t>& out, bool poses = false);
 
     // The same with the pixel smoothing (Scale2x / Scale3x / Scale4x, `level`
     // 1-3 as scale.h): the picture smoothing_factor times larger. The maze is
     // smoothed as the board draws it; each sprite is smoothed on its own
     // (against the transparent background) and placed on the finer grid, so
     // that it can glide in steps of 1/factor pixel.
-    void compose_smooth(const PacMan& p, double t, int level, std::vector<uint32_t>& out);
+    void compose_smooth(const PacMan& p, double t, int level, std::vector<uint32_t>& out, bool poses = false);
+
+    static constexpr uint32_t kClear = 0x01000000u; // the board's colours never use the top byte
 
 private:
+    struct Morph {
+        bool active = false;
+        int slot = 0;                    // Pac-Man's slot in the latest frame
+        std::array<uint32_t, 256> from{}, to{};
+        double m0 = 0, dur = 1;
+    } morph_;
+    // Pac-Man's last picture (upright), its code, and when it last changed.
+    std::array<uint32_t, 256> pac_img_{};
+    int pac_code_ = -1;
+    uint64_t pac_changed_ = 0;
+    bool dying_step_ = false; // the last change was a step of the death
+    struct Trip {
+        int8_t fx, fy, tx, ty;
+    };
+    std::map<std::string, std::vector<Trip>> trips_;
+    void update_pose(const PacMan& p, uint64_t f);
+    const std::vector<Trip>& trips(const std::array<uint32_t, 256>& from, const std::array<uint32_t, 256>& to);
+    std::array<uint32_t, 256> pose_img_{};
+
     PacMan::Sprites prev_{}, cur_{};
     uint64_t frame_ = 0; // frame_count() of cur_
     int frames_ = 0;     // frames seen since reset() (up to 2)

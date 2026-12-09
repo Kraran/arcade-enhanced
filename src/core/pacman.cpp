@@ -418,7 +418,8 @@ void PacMan::render_tiles_scaled(uint32_t* out, int k) const {
     }
 }
 
-void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place) const {
+void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place, int pose_slot, const uint32_t* pose,
+                                   uint32_t clear) const {
     // As render_rgb(), on the finer grid: sprites 7 to 0, each again 256
     // pixels to the left, hidden by the two leftmost and rightmost tile
     // columns. A native pixel (nx, ny) is the upright one (223 - ny, nx).
@@ -441,9 +442,15 @@ void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place) co
                 const int ux_a = std::max(ux_lo, 0), ux_b = std::min(ux_hi, ow - 1);
                 if (ux_a > ux_b) continue;
                 for (int x = 0; x < 16; ++x) {
-                    const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - x : x)]] & 0x0F;
-                    if (!pen) continue;
-                    const uint32_t c = palette_[size_t(pen)];
+                    uint32_t c;
+                    if (pose && i == pose_slot) {
+                        c = pose[size_t(x) * 16 + size_t(15 - y)]; // upright: row x, column 15 - y
+                        if (c == clear) continue;
+                    } else {
+                        const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - x : x)]] & 0x0F;
+                        if (!pen) continue;
+                        c = palette_[size_t(pen)];
+                    }
                     const int nx_a = std::max(x0 + x * k, clip0), nx_b = std::min(x0 + x * k + k, clip1);
                     for (int uy = std::max(nx_a, 0); uy < nx_b && uy < oh; ++uy) {
                         uint32_t* row = out + size_t(uy) * size_t(ow);
