@@ -311,10 +311,7 @@ void PacMan::print_high_score() {
     }
 }
 
-void PacMan::render_rgb(uint32_t* out) const {
-    // Native raster, palette lookups as XRGB.
-    static thread_local std::vector<uint32_t> native;
-    native.assign(size_t(kNativeWidth) * kNativeHeight, 0);
+void PacMan::render_tiles(uint32_t* native) const {
     const uint8_t* lut = rom_.data() + kLookup;
 
     // "CREDIT" and its number, on one of the two bottom rows (upright),
@@ -355,6 +352,14 @@ void PacMan::render_rgb(uint32_t* out) const {
                 for (int x = 0; x < 8; ++x) dst[x] = palette_[lut[colour * 4 + px[y * 8 + x]] & 0x0F];
             }
         }
+}
+
+void PacMan::render_rgb(uint32_t* out) const {
+    // Native raster, palette lookups as XRGB.
+    static thread_local std::vector<uint32_t> native;
+    native.assign(size_t(kNativeWidth) * kNativeHeight, 0);
+    const uint8_t* lut = rom_.data() + kLookup;
+    render_tiles(native.data());
 
     // Sprites 7 to 0, the first on top. The first three show one line lower
     // on this board. Each is drawn again 256 pixels to the left, and the two
@@ -387,6 +392,67 @@ void PacMan::render_rgb(uint32_t* out) const {
     for (int uy = 0; uy < kScreenHeight; ++uy)
         for (int ux = 0; ux < kScreenWidth; ++ux)
             out[size_t(uy) * kScreenWidth + size_t(ux)] = native[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
+}
+
+PacMan::Sprites PacMan::sprites() const {
+    Sprites s;
+    std::copy(ram_.begin() + 0xFF0, ram_.begin() + 0x1000, s.attr.begin());
+    s.xy = sprite_xy_;
+    s.swapped = booted_ && peek(kEnergizer) != 0;
+    return s;
+}
+
+void PacMan::render_tiles_scaled(uint32_t* out, int k) const {
+    // The native raster turned upright, each pixel a k x k block.
+    static thread_local std::vector<uint32_t> native;
+    native.assign(size_t(kNativeWidth) * kNativeHeight, 0);
+    render_tiles(native.data());
+    const size_t ow = size_t(kScreenWidth) * size_t(k);
+    for (int uy = 0; uy < kScreenHeight; ++uy) {
+        uint32_t* row = out + size_t(uy) * size_t(k) * ow;
+        for (int ux = 0; ux < kScreenWidth; ++ux) {
+            const uint32_t c = native[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
+            std::fill(row + size_t(ux) * size_t(k), row + size_t(ux + 1) * size_t(k), c);
+        }
+        for (int j = 1; j < k; ++j) std::copy(row, row + ow, row + size_t(j) * ow);
+    }
+}
+
+void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place) const {
+    // As render_rgb(), on the finer grid: sprites 7 to 0, each again 256
+    // pixels to the left, hidden by the two leftmost and rightmost tile
+    // columns. A native pixel (nx, ny) is the upright one (223 - ny, nx).
+    const uint8_t* lut = rom_.data() + kLookup;
+    const int ow = kScreenWidth * k, oh = kScreenHeight * k;
+    const int clip0 = 16 * k, clip1 = 272 * k;
+    for (int i = 7; i >= 0; --i) {
+        const uint8_t attr = ram_[0xFF0 + size_t(i) * 2];
+        const int colour = ram_[0xFF0 + size_t(i) * 2 + 1] & 0x1F;
+        const int code = attr >> 2;
+        const bool fx = attr & 1, fy = attr & 2;
+        const uint8_t* px = &sprites_[size_t(code) * 256];
+        for (int pass = 0; pass < 2; ++pass) {
+            const int x0 = place[size_t(i)][0] - (pass ? 256 * k : 0), y0 = place[size_t(i)][1];
+            for (int y = 0; y < 16; ++y) {
+                const int srcy = fy ? 15 - y : y;
+                // Native rows y0 + y*k .. +k: upright columns.
+                const int ny0 = y0 + y * k;
+                const int ux_hi = kNativeHeight * k - 1 - ny0, ux_lo = ux_hi - k + 1;
+                const int ux_a = std::max(ux_lo, 0), ux_b = std::min(ux_hi, ow - 1);
+                if (ux_a > ux_b) continue;
+                for (int x = 0; x < 16; ++x) {
+                    const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - x : x)]] & 0x0F;
+                    if (!pen) continue;
+                    const uint32_t c = palette_[size_t(pen)];
+                    const int nx_a = std::max(x0 + x * k, clip0), nx_b = std::min(x0 + x * k + k, clip1);
+                    for (int uy = std::max(nx_a, 0); uy < nx_b && uy < oh; ++uy) {
+                        uint32_t* row = out + size_t(uy) * size_t(ow);
+                        for (int ux = ux_a; ux <= ux_b; ++ux) row[ux] = c;
+                    }
+                }
+            }
+        }
+    }
 }
 
 void PacMan::mix_sound(float* out, int frames, int rate) {

@@ -49,6 +49,7 @@ add_library(ae_core STATIC
     src/core/persistence.cpp
     src/core/layout.cpp
     src/core/motion.cpp
+    src/core/pacman_motion.cpp
     src/core/launcher.cpp
     src/core/scoreboard.cpp
     src/core/rewind.cpp
