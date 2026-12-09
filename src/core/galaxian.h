@@ -8,6 +8,7 @@
 #pragma once
 
 #include "board.h"
+#include "galaxian_sound.h"
 #include "z80.h"
 
 #include <array>
@@ -138,25 +139,11 @@ private:
         uint8_t value;
     };
     std::vector<SoundWrite> sound_writes_;
-    // The sound circuit as mix_sound() last left it.
-    struct Analog {
-        std::array<uint8_t, 8> latch{};
-        uint8_t lfo = 0, pitch = 0xFF;
-        double tone_phase = 0.0;   // steps of the 4-bit tone counter, fractional
-        int tone_count = 0;        // the counter (0-15)
-        double ramp = 1.0 / 3.0;   // swarm hum: the 555's capacitor, in units of 5 V
-        std::array<double, 3> fs_phase{};  // the three swarm oscillators, 0-1
-        double fs_lp = 0.0;        // their mixing capacitor
-        uint32_t lfsr = 0;         // the noise generator
-        double noise_clock = 0.0;
-        int noise = 0;             // latched noise bit
-        double hit_env = 0.0;      // explosion: its capacitor
-        double bp1 = 0.0, bp2 = 0.0; // explosion: band-pass filter
-        double fire_cv = 0.0;      // shot: falling control voltage (0-1)
-        double fire_env = 0.0;     // shot: its capacitor
-        double fire_phase = 0.0;   // shot: the 555, 0-1
-        double dc = 0.0;           // output coupling capacitor
-    } an_;
+    // The sound board, and the latches as the frame began.
+    GalaxianSound snd_;
+    std::array<uint8_t, 8> snd_latch_{};
+    uint8_t snd_lfo_ = 0, snd_pitch_ = 0xFF;
+    double snd_step_ = 0.0; // fraction of a board sample left over
 };
 
 } // namespace ae

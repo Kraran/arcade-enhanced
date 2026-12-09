@@ -40,6 +40,7 @@ add_library(ae_core STATIC
     src/core/z80.cpp
     src/core/pacman.cpp
     src/core/galaxian.cpp
+    src/core/galaxian_sound.cpp
     src/core/machine.cpp
     src/core/games.cpp
     src/core/rom.cpp

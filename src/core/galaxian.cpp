@@ -92,7 +92,9 @@ uint32_t star_colour(int c) {
     return uint32_t(r << 16 | g << 8 | b);
 }
 
-constexpr double kPi = 3.14159265358979323846;
+// Board volts to full scale: matches MAME's level, the loudest explosions just
+// reaching full scale; in play about as loud as Pac-Man.
+constexpr double kSoundGain = 0.8;
 
 } // namespace
 
@@ -169,7 +171,11 @@ void Galaxian::reset() {
     cycle_debt_ = 0;
     frames_ = 0;
     sound_writes_.clear();
-    an_ = Analog{};
+    snd_.reset();
+    snd_latch_.fill(0);
+    snd_lfo_ = 0;
+    snd_pitch_ = 0xFF;
+    snd_step_ = 0.0;
 }
 
 uint8_t Galaxian::peek(uint16_t addr) const {
@@ -270,9 +276,9 @@ uint8_t Galaxian::in1() const {
 
 void Galaxian::run_frame() {
     // Sound writes are kept for mix_sound() with the latches as the frame began.
-    an_.latch = sound_;
-    an_.lfo = lfo_;
-    an_.pitch = pitch_;
+    snd_latch_ = sound_;
+    snd_lfo_ = lfo_;
+    snd_pitch_ = pitch_;
     sound_writes_.clear();
 
     // The vertical blank starts the frame: its NMI runs the game, and the
@@ -408,132 +414,38 @@ void Galaxian::render_rgb(uint32_t* out) const {
             out[size_t(uy) * kScreenWidth + size_t(ux)] = native[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
 }
 
-// The sound board, approximated from its schematics (values of the Namco
-// board): every source as a voltage, mixed through the board's resistors.
+// The sound board (GalaxianSound) runs at its own rate, replaying the frame's
+// writes at their cycle; each output sample averages the board samples it covers.
 void Galaxian::mix_sound(float* out, int frames, int rate) {
     if (frames <= 0 || rate <= 0) return;
-    const double dt = 1.0 / rate;
+    for (int k = 0; k < 8; ++k) snd_.write(k, snd_latch_[size_t(k)]);
+    snd_.write(GalaxianSound::kLfo, snd_lfo_);
+    snd_.write(GalaxianSound::kPitch, snd_pitch_);
+    const double per = double(GalaxianSound::kRate) / rate;
+    const int total = int(std::lround(GalaxianSound::kRate / kRefreshHz));
+    int done = 0;
     size_t next = 0;
-    Analog& a = an_;
-
-    // Swarm hum: a 4-bit resistor DAC sets the current charging a 1 uF
-    // capacitor between 1/3 and 2/3 of 5 V; that ramp is the control
-    // voltage of three 555 oscillators (FS1-FS3).
-    auto dac = [](uint8_t bits) {
-        static constexpr double g[4] = {1.0 / 1000e3, 1.0 / 470e3, 1.0 / 220e3, 1.0 / 100e3};
-        double num = 4.4 / 15e3, den = 1.0 / 15e3 + 1.0 / 330e3;
-        for (int k = 0; k < 4; ++k) {
-            den += g[k];
-            if (bits >> k & 1) num += 4.0 * g[k];
-        }
-        return num / den;
-    };
-    static constexpr double kFsA[3] = {100e3, 100e3, 100e3}, kFsB[3] = {470e3, 330e3, 220e3};
-    constexpr double kFsC = 0.01e-6;
-    const double ln2 = std::log(2.0);
-    const double fs_lp_k = 1.0 - std::exp(-dt / (3.33e3 * 0.1e-6));
-    const double hit_decay = std::exp(-dt / ((150e3 + 22e3) * 2.2e-6));
-    const double fire_rc = std::exp(-dt / (2.2e3 * 47e-6));
-    const double fire_decay = std::exp(-dt / (100e3 * 1e-6));
-    const double dc_k = std::exp(-dt / 0.008); // output coupling, ~20 Hz
-    // Explosion band-pass (multiple feedback op-amp): ~167 Hz, Q ~2.5.
-    const double bp_f = 2.0 * std::sin(kPi * std::min(167.0 / rate, 0.25));
-    const double bp_q = 1.0 / 2.47;
-
     for (int j = 0; j < frames; ++j) {
-        const int cyc = int(int64_t(j) * kCyclesPerFrame / frames);
-        while (next < sound_writes_.size() && sound_writes_[next].cycle <= cyc) {
-            const SoundWrite& w = sound_writes_[next++];
-            if (w.reg < 8) a.latch[w.reg] = w.value;
-            else if (w.reg == 8) a.lfo = w.value;
-            else a.pitch = w.value;
-        }
-
-        // Tone generator: a counter reloaded with the pitch, clocked at
-        // 1.536 MHz, steps a 4-bit counter whose bits are mixed (QA always,
-        // QC louder with VOL1, QD with VOL2). 0xFF stops it.
-        if (a.pitch != 0xFF) {
-            a.tone_phase += 1536000.0 / (256 - a.pitch) * dt;
-            const double whole = std::floor(a.tone_phase);
-            a.tone_phase -= whole;
-            a.tone_count = int((a.tone_count + int64_t(whole)) & 15);
-        }
-        const int qa = a.tone_count & 1, qc = a.tone_count >> 2 & 1, qd = a.tone_count >> 3 & 1;
-
-        // Swarm hum.
-        const double i_charge = std::max(0.0, dac(a.lfo) - 0.7) / 100e3;
-        a.ramp += i_charge / 1e-6 * dt / 5.0;
-        if (a.ramp >= 2.0 / 3.0) a.ramp = 1.0 / 3.0 + (a.ramp - 2.0 / 3.0);
-        const double cv = std::clamp(a.ramp * 5.0 * 1.4255 - 1.064, 0.3, 4.7);
-        double fs_sum = 0.0;
-        for (int k = 0; k < 3; ++k) {
-            if (!a.latch[size_t(k)]) {
-                a.fs_phase[size_t(k)] = 0.0;
-                continue;
+        snd_step_ += per;
+        int n = int(snd_step_);
+        snd_step_ -= n;
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i, ++done) {
+            const int cyc = int(int64_t(done) * kCyclesPerFrame / total);
+            while (next < sound_writes_.size() && sound_writes_[next].cycle <= cyc) {
+                const SoundWrite& w = sound_writes_[next++];
+                snd_.write(w.reg, w.value);
             }
-            const double th = (kFsA[k] + kFsB[k]) * kFsC * std::log((5.0 - cv / 2) / (5.0 - cv));
-            const double tl = kFsB[k] * kFsC * ln2;
-            double& p = a.fs_phase[size_t(k)];
-            p += dt / (th + tl);
-            p -= std::floor(p);
-            if (p < th / (th + tl)) fs_sum += 4.5;
+            sum += snd_.step();
         }
-        a.fs_lp += (fs_sum / 3.0 - a.fs_lp) * fs_lp_k;
-
-        // Tone and hum through the first resistor mixer (33 k, 22 k, 10 k
-        // with VOL1, 15 k with VOL2, 5.1 k).
-        double num = 4.0 * (qa / 33e3 + qc / 22e3) + a.fs_lp / 5.1e3;
-        double den = 1.0 / 33e3 + 1.0 / 22e3 + 1.0 / 5.1e3;
-        if (a.latch[6]) {
-            num += 4.0 * qc / 10e3;
-            den += 1.0 / 10e3;
-        }
-        if (a.latch[7]) {
-            num += 4.0 * qd / 15e3;
-            den += 1.0 / 15e3;
-        }
-        const double pre = num / den;
-
-        // Noise: a 17-bit shift register, sampled at 7.92 kHz.
-        a.noise_clock += 7920.0 * dt;
-        while (a.noise_clock >= 1.0) {
-            a.noise_clock -= 1.0;
-            const uint32_t fb = ~((a.lfsr >> 4) ^ (a.lfsr >> 16)) & 1;
-            a.lfsr = ((a.lfsr << 1) | fb) & 0x1FFFF;
-            a.noise = int(fb);
-        }
-
-        // Explosion (HIT): the noise charges a 2.2 uF capacitor while HIT is
-        // set, which then slowly lets go; a band-pass filter makes the rumble.
-        if (a.latch[3]) a.hit_env = 1.0;
-        else a.hit_env *= hit_decay;
-        const double hit_in = a.noise ? 4.0 * a.hit_env : 0.0;
-        const double high = hit_in - a.bp2 - bp_q * a.bp1;
-        a.bp1 += bp_f * high;
-        a.bp2 += bp_f * a.bp1;
-        const double hit = a.bp1 * 1.57 * bp_q;
-
-        // Shot (FIRE): a 555 whose control voltage falls from about 3.3 V
-        // while FIRE is held (47 uF through 2.2 k), with some noise, gates a
-        // 1 uF capacitor charged by FIRE that lets go through 100 k.
-        const bool fire = a.latch[5];
-        a.fire_cv = fire ? a.fire_cv * fire_rc : 1.0 - (1.0 - a.fire_cv) * fire_rc;
-        const double fvc = std::clamp(0.18 * 4.0 * a.noise + 0.82 * 4.0 * a.fire_cv, 0.2, 4.7);
-        const double fth = 32e3 * 0.01e-6 * std::log((5.0 - fvc / 2) / (5.0 - fvc));
-        const double ftl = 22e3 * 0.01e-6 * ln2;
-        a.fire_phase += dt / (fth + ftl);
-        a.fire_phase -= std::floor(a.fire_phase);
-        const bool gate = a.fire_phase < fth / (fth + ftl);
-        if (fire && gate) a.fire_env = 4.0;
-        else a.fire_env *= fire_decay;
-        const double shot = gate ? a.fire_env : 0.0;
-
-        // Final resistor mixer (5.1 k, 1.3 k, 2.2 k), then the coupling capacitor.
-        const double mix = (pre / 5.1e3 + hit / 1.32e3 + shot / 2.2e3) / (1.0 / 5.1e3 + 1.0 / 1.32e3 + 1.0 / 2.2e3);
-        a.dc = mix + (a.dc - mix) * dc_k;
-        const float v = float((mix - a.dc) * 0.35);
+        const float v = n ? float(sum / n * kSoundGain) : 0.0f;
         out[2 * j] += v;
         out[2 * j + 1] += v;
+    }
+    // Keep the latches for a later call within the same frame.
+    while (next < sound_writes_.size()) {
+        const SoundWrite& w = sound_writes_[next++];
+        snd_.write(w.reg, w.value);
     }
 }
 
