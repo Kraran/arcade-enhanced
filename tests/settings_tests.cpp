@@ -231,6 +231,58 @@ void test_unicode_path() {
 
 } // namespace
 
+void test_profiles_per_game() {
+    std::printf("profiles kept for each game\n");
+    const fs::path p = dir() / "profiles.ini";
+    // An old file: the profile and the picture settings were shared.
+    {
+        std::ofstream f(p);
+        f << "profile=original\nsmoothing=0\nsmooth_motion=0\ninvader_poses=0\ninvader_explosions=0\npersistence=0\n";
+    }
+    ae::Settings s;
+    check(s.load(p), "old file loads");
+    check(s.profile == ae::ProfileOriginal && !s.smooth_motion && s.persistence == 0, "Space Invaders: Original");
+    s.select_game("pacman");
+    s.apply_profile();
+    check(s.profile == ae::ProfileOriginal && !s.smooth_motion && !s.invader_poses && s.persistence == 0,
+          "Pac-Man starts with the shared profile of before: Original");
+    // Pac-Man goes to Enhanced: Space Invaders stays Original.
+    s.profile = ae::ProfileEnhanced;
+    s.apply_profile();
+    check(s.smooth_motion && s.invader_poses && s.persistence == 2, "Pac-Man: Enhanced, every improvement");
+    s.select_game("invaders");
+    s.apply_profile();
+    check(s.profile == ae::ProfileOriginal && !s.smooth_motion && s.persistence == 0, "Space Invaders: still Original");
+    // Space Invaders goes to Custom; Pac-Man keeps Enhanced.
+    s.profile = ae::ProfileManual;
+    s.persistence = 5;
+    s.select_game("pacman");
+    s.apply_profile();
+    check(s.profile == ae::ProfileEnhanced && s.persistence == 2, "Pac-Man: still Enhanced");
+    check(s.save(p), "saved");
+    ae::Settings b;
+    check(b.load(p), "loaded again");
+    check(b.active_game == "invaders" && b.profile == ae::ProfileManual && b.persistence == 5, "Space Invaders: Custom, 5");
+    b.select_game("pacman");
+    b.apply_profile();
+    check(b.profile == ae::ProfileEnhanced && b.persistence == 2 && b.smooth_motion, "Pac-Man: Enhanced after a round trip");
+    // Pac-Man: a line changed by hand makes it Custom; the explosions of Space Invaders do not count.
+    b.smooth_motion = false;
+    check(!b.profile_matches(), "Pac-Man: a changed line, no longer the profile");
+    b.smooth_motion = true;
+    b.invader_explosions = false;
+    check(b.profile_matches(), "Pac-Man: the explosions of Space Invaders are not part of its profile");
+    b.profile = ae::ProfileOriginal;
+    b.apply_profile();
+    check(!b.smooth_motion && !b.invader_poses && b.smoothing == 0 && b.persistence == 0, "Pac-Man: Original, all off");
+    check(b.profile_matches(), "Pac-Man: Original matches");
+    // The cabinet rules are not touched by the profiles.
+    b.pac_lives = 5;
+    b.profile = ae::ProfileEnhanced;
+    b.apply_profile();
+    check(b.pac_lives == 5, "the cabinet rules stay as they are");
+}
+
 void test_pacman_rules() {
     std::printf("Pac-Man cabinet rules (per game)\n");
     ae::Settings d;
@@ -275,6 +327,7 @@ int main() {
     test_old_keys();
     test_invalid_values();
     test_unicode_path();
+    test_profiles_per_game();
     test_pacman_rules();
     std::error_code ec;
     fs::remove_all(dir(), ec);

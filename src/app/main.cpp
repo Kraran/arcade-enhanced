@@ -812,6 +812,7 @@ struct App {
         rules_changed = false;
         launcher.cancel();
         settings.select_game(g.info->id);
+        settings.apply_profile(); // the profile of this game
         settings.last_game = g.info->id;
         scoreboard.set_max_score(g.info->max_score);
         load_scores();
@@ -2442,12 +2443,7 @@ struct App {
     void profile_touched() {
         if (rom_loaded) upload_frame();
         if (settings.profile == ae::ProfileManual) return;
-        ae::Settings ref = settings;
-        ref.apply_profile();
-        if (ref.smoothing != settings.smoothing || ref.smooth_motion != settings.smooth_motion ||
-            ref.invader_poses != settings.invader_poses || ref.invader_explosions != settings.invader_explosions ||
-            ref.persistence != settings.persistence)
-            settings.profile = ae::ProfileManual;
+        if (!settings.profile_matches()) settings.profile = ae::ProfileManual;
     }
     MenuItem load_state_item() {
         return {fixed(T("Charger l'état", "Load state")), nullptr,
@@ -2660,8 +2656,9 @@ struct App {
         g.title = T("Jeu", "Game");
         g.items = {
             invaders_only(group_header(T("Version du jeu", "Game version"))),
-            invaders_only({fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
-             [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr}),
+            // Both games, each with its own profile (kept per game in settings.ini).
+            {fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
+             [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr},
             // Both games: Space Invaders' sprites glide between their steps, Pac-Man's between two frames.
             {fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
              nullptr,
@@ -2788,7 +2785,24 @@ struct App {
             return (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman);
         });
         if (!invaders()) {
-            g.body = nullptr;
+            // Pac-Man: the same profiles, without the explosions of Space Invaders.
+            if (is_pacman)
+                g.body = [this]() -> std::string {
+                    if (settings.profile == ae::ProfileOriginal)
+                        return T("Original : comme sur la borne, pas de mouvements fluides, de poses intermédiaires, "
+                                 "de lissage ni de rémanence.",
+                                 "Original: as on the cabinet, no smooth motion, in-between poses, smoothing or "
+                                 "afterglow.");
+                    if (settings.profile == ae::ProfileEnhanced)
+                        return T("Enhanced : toutes les améliorations de Pac-Man sur des pixels nets. Change une ligne "
+                                 "pour passer en Personnalisé.",
+                                 "Enhanced: every Pac-Man improvement on crisp pixels. Change a line to switch to "
+                                 "Custom.");
+                    return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
+                             "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
+                };
+            else
+                g.body = nullptr;
             if (!is_pacman) g.note = nullptr;
         }
 
@@ -5260,7 +5274,6 @@ int main(int argc, char** argv) {
     if (app.cmd.frame_delay_ms) app.settings.frame_delay_ms = *app.cmd.frame_delay_ms;
     if (app.cmd.volume) app.settings.volume = *app.cmd.volume;
     app.settings.apply_profile();
-    if (app.cmd.motion) app.settings.smooth_motion = *app.cmd.motion;
     app.file_dialog_event = SDL_RegisterEvents(1);
 
     // A 16:9 window sized from the screen, like the game's side-panel layout expects.
@@ -5323,6 +5336,7 @@ int main(int argc, char** argv) {
     // The last game picked is the one behind the selection screen.
     const ae::GameEntry* last = ae::find_game(app.settings.last_game);
     app.select_board(last && last->available() ? *last : ae::game_catalogue().front());
+    if (app.cmd.motion) app.settings.smooth_motion = *app.cmd.motion; // after the game's profile
     // A ROM given on the command line starts at once; otherwise the game
     // selection screen opens.
     if (app.cmd.rom.empty() || !app.open_rom_file(app.cmd.rom)) app.open_selector();
