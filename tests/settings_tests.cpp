@@ -343,6 +343,32 @@ void test_galaxian_rules() {
     check(bad.gal_lives == 3 && bad.gal_bonus == 7000, "unknown lives or bonus: the default");
 }
 
+void test_galaxian_stars() {
+    std::printf("Galaxian star field (per game, set by the profile)\n");
+    ae::Settings s;
+    check(s.gal_stars, "default: the parallax sky (Enhanced)");
+    s.select_game("galaxian");
+    s.profile = ae::ProfileOriginal;
+    s.apply_profile();
+    check(!s.gal_stars, "Original: the board's stars");
+    s.profile = ae::ProfileEnhanced;
+    s.apply_profile();
+    check(s.gal_stars && s.profile_matches(), "Enhanced: the parallax sky");
+    s.gal_stars = false;
+    check(!s.profile_matches(), "the board's stars by hand: no longer Enhanced");
+    const auto p = dir() / "gal_stars.ini";
+    check(s.save(p), "saved");
+    check(read(p).find("galaxian.gal_stars=0") != std::string::npos, "written with the galaxian. prefix");
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    b.select_game("galaxian");
+    check(!b.gal_stars, "Galaxian gets its choice back");
+    ae::Settings inv;
+    inv.profile = ae::ProfileOriginal;
+    inv.apply_profile();
+    check(inv.profile_matches(), "Space Invaders' profile ignores the Galaxian sky");
+}
+
 
 int main() {
     test_defaults();
@@ -353,6 +379,7 @@ int main() {
     test_profiles_per_game();
     test_pacman_rules();
     test_galaxian_rules();
+    test_galaxian_stars();
     std::error_code ec;
     fs::remove_all(dir(), ec);
     std::printf("%d checks, %d failed\n", checks, failures);

@@ -6,7 +6,7 @@
 # expect GAME invaders
 # expect ITEMS page=3 title=Jeu n=14: Version du jeu | Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
 # expect GAME galaxian
-# expect ITEMS page=3 title=Jeu n=11: Profil | Mouvements fluides | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
+# expect ITEMS page=3 title=Jeu n=12: Profil | Mouvements fluides | Lissage des pixels | Rémanence | Fond étoilé | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
 # Options > Sound: Galaxian places its sounds, so it has the stereo.
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command

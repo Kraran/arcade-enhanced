@@ -331,7 +331,7 @@ void Galaxian::render_native(uint32_t* native) const {
 
     // Stars, behind everything, on every other 8-pixel group (alternating
     // each line).
-    if (stars_on_) {
+    if (stars_on_ && draw_stars) {
         const std::vector<uint8_t>& stars = star_table();
         for (int row = 0; row < kNativeHeight; ++row) {
             const int y = row + kFirstLine;
@@ -460,6 +460,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         const Galaxian* board = nullptr;
         uint64_t frame = ~uint64_t(0);
         int k = 0, level = -1;
+        bool stars_drawn = false;
         std::vector<uint32_t> stars; // native k-times, kClear where none
         std::vector<Strip> strips;
     } cache;
@@ -467,6 +468,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     for (int col = 0; col < 32; ++col)
         if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
     bool same = cache.board == this && cache.frame == frames_ && cache.k == k && cache.level == level &&
+                cache.stars_drawn == (stars_on_ && draw_stars) &&
                 cache.strips.size() == bounds.size();
     for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
     if (!same) {
@@ -474,8 +476,9 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         cache.frame = frames_;
         cache.k = k;
         cache.level = level;
+        cache.stars_drawn = stars_on_ && draw_stars;
         cache.stars.clear();
-        if (stars_on_) {
+        if (stars_on_ && draw_stars) {
             layer.assign(size_t(kNativeWidth) * kNativeHeight, kClear);
             const std::vector<uint8_t>& stars = star_table();
             for (int row = 0; row < kNativeHeight; ++row) {

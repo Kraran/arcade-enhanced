@@ -23,6 +23,7 @@
 #include "../core/motion.h"
 #include "../core/pacman_motion.h"
 #include "../core/galaxian_motion.h"
+#include "../core/starfield.h"
 #include "../core/persistence.h"
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
@@ -435,6 +436,12 @@ struct App {
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* texture = nullptr;
     SDL_Texture* upscaled = nullptr; // sharp scaling: integer upscale, then smooth to the final size
+    // Galaxian's parallax sky, drawn under the game at the screen's resolution.
+    ae::ParallaxStars sky;
+    SDL_Texture* sky_texture = nullptr;
+    int sky_w = 0, sky_h = 0;
+    std::vector<uint32_t> sky_pixels;
+    uint64_t sky_ticks = 0; // when the sky last followed the ship
     int upscaled_w = 0, upscaled_h = 0;
     // Every gamepad plugged in is opened; the last one used drives the game,
     // vibrates and gives its glyphs to the menus.
@@ -744,7 +751,10 @@ struct App {
     // True while the game is drawn into an artwork screen: like MAME, the
     // screen is added to what the layout drew before it.
     bool artwork_screen = false;
-    bool game_added() const { return artwork_screen; }
+    // The game added over what is under it: the artwork's screen, or
+    // Galaxian's parallax sky (black adds nothing).
+    bool game_added() const { return artwork_screen || parallax_sky(); }
+    bool parallax_sky() const { return galaxian() && settings.gal_stars && game_started; }
 
     bool artwork_active() const {
         return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
@@ -1778,6 +1788,7 @@ struct App {
     // afterglow is the only touch added.
     void upload_colour_frame() {
         const uint64_t t_img = SDL_GetTicksNS();
+        if (galaxian()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
         // Pac-Man's smooth motion: a finer picture, the sprites between their
         // last two places. A screenshot shows the true frame. The pixel
         // smoothing (Scale2x/3x/4x on the colours) is the last step: on the
@@ -2844,6 +2855,15 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr},
+            // Galaxian: the board's stars, or a parallax sky in the style of Swarm Attack.
+            galaxian_only({fixed(T("Fond étoilé", "Star field")),
+             [this] { return std::string(settings.gal_stars ? T("Parallaxe", "Parallax") : T("Original", "Original")); },
+             nullptr,
+             [this](int) {
+                 settings.gal_stars = !settings.gal_stars;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
             group_header(T("Retour arrière et avance rapide", "Rewind and fast forward")),
             {fixed(T("Retour arrière", "Rewind")),
              [this] { return settings.rewind_seconds ? std::to_string(settings.rewind_seconds) + " s" : on_off(false); },
@@ -2961,9 +2981,9 @@ struct App {
             else if (is_galaxian)
                 g.body = [this]() -> std::string {
                     if (settings.profile == ae::ProfileOriginal)
-                        return T("Original : comme sur la borne, pas de mouvements fluides, de lissage ni de "
-                                 "rémanence.",
-                                 "Original: as on the cabinet, no smooth motion, smoothing or afterglow.");
+                        return T("Original : comme sur la borne, pas de mouvements fluides, de lissage, de "
+                                 "rémanence ni de fond en parallaxe.",
+                                 "Original: as on the cabinet, no smooth motion, smoothing, afterglow or parallax sky.");
                     if (settings.profile == ae::ProfileEnhanced)
                         return T("Enhanced : toutes les améliorations de Galaxian sur des pixels nets. Change une "
                                  "ligne pour passer en Personnalisé.",
@@ -3694,8 +3714,40 @@ struct App {
         else if (cut > 0.0f) ui.frame_shape(r, cut, th.panel_border, t, ae::Frame::Line, 0.0f);
     }
 
+    // Galaxian's star field, replaced by a parallax sky in the style of
+    // Swarm Attack: shown when the game shows its stars, scrolling with the
+    // game's time (still in a pause, backwards in a rewind), sliding sideways
+    // against the ship.
+    void draw_sky(const SDL_FRect& g) {
+        const auto& gal = static_cast<const ae::Galaxian&>(*board);
+        const uint64_t now = SDL_GetTicksNS();
+        const double dt = sky_ticks && !paused && !in_menu ? double(now - sky_ticks) / 1e9 : 0.0;
+        sky_ticks = now;
+        if (!gal.stars_on()) return;
+        sky.set_time(display_time() / ae::Galaxian::kRefreshHz);
+        sky.steer(gal.sound_places().ship, std::min(dt, 0.1));
+        const int w = std::max(1, int(std::lround(g.w))), h = std::max(1, int(std::lround(g.h)));
+        if (!sky_texture || w != sky_w || h != sky_h) {
+            if (sky_texture) SDL_DestroyTexture(sky_texture);
+            sky_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            sky_w = w;
+            sky_h = h;
+            if (!sky_texture) return;
+            SDL_SetTextureScaleMode(sky_texture, SDL_SCALEMODE_NEAREST);
+        }
+        int out_w = 0, out_h = 0;
+        SDL_GetCurrentRenderOutputSize(renderer, &out_w, &out_h);
+        sky_pixels.resize(size_t(w) * size_t(h));
+        sky.render(sky_pixels.data(), w, h, ae::ParallaxStars::texel_scale(out_h));
+        SDL_UpdateTexture(sky_texture, nullptr, sky_pixels.data(), w * int(sizeof(uint32_t)));
+        SDL_SetTextureBlendMode(sky_texture, SDL_BLENDMODE_NONE);
+        const SDL_FRect dst{std::round(g.x), std::round(g.y), float(w), float(h)};
+        SDL_RenderTexture(renderer, sky_texture, nullptr, &dst);
+    }
+
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
+        if (parallax_sky()) draw_sky(g);
         if (settings.crt) {
             ae::CrtParams p;
             p.scanlines = settings.crt_scanlines;
