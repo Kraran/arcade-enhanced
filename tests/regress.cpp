@@ -2746,6 +2746,9 @@ void test_astdelux_rom(const std::string& path) {
         ae::AsteroidsWatcher watch;
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, lives_lost = 0, prev_lives = -1, prev_player = -1;
         double fire_left = 0.0, fire_right = 0.0, fire_wrong = 0.0;
+        // Smooth motion: the objects placed at their exact (1/8 unit) place,
+        // never far from where the display list puts them.
+        int smooth_frames = 0, smooth_moved = 0, smooth_far = 0, smooth_size = 0;
         for (int f = 0; f < 60 * 600 && over < 0; ++f) {
             if (f == 300) {
                 attract_lines = a.lines_drawn();
@@ -2796,6 +2799,27 @@ void test_astdelux_rom(const std::string& path) {
                     }
                 }
             }
+            if (a.game_running()) {
+                const ae::VectorList raw = *a.vectors();
+                for (float alpha : {1.0f, 0.5f}) {
+                    const ae::VectorList& sm = *a.smooth_vectors(alpha);
+                    if (sm.size() != raw.size()) {
+                        ++smooth_size;
+                        continue;
+                    }
+                    bool moved = false;
+                    for (size_t i = 0; i < raw.size(); ++i) {
+                        const float dx = sm[i].x0 - raw[i].x0, dy = sm[i].y0 - raw[i].y0;
+                        if (dx != 0.0f || dy != 0.0f) moved = true;
+                        if (std::fabs(dx) > (alpha < 1.0f ? 13.0f : 1.0f) || std::fabs(dy) > (alpha < 1.0f ? 13.0f : 1.0f))
+                            ++smooth_far;
+                    }
+                    if (alpha == 1.0f) {
+                        ++smooth_frames;
+                        smooth_moved += moved;
+                    }
+                }
+            }
             if (started >= 0 && f == started + 120) lives_ok = a.lives() == 3;
             if (a.game_running() && a.score(0) > 0) scored = true;
             if (players == 2 && second_up < 0 && a.game_running() && a.current_player() == 1) second_up = f;
@@ -2811,6 +2835,11 @@ void test_astdelux_rom(const std::string& path) {
         check(energy > 1.0, "the game makes sound");
         if (players == 2) check(second_up >= 0, "the second player gets a turn");
         check(shots > 20, "the player's shots seen");
+        std::printf("  smooth motion: %d of %d frames placed finer, %d lines far, %d size errors\n", smooth_moved,
+                    smooth_frames, smooth_far, smooth_size);
+        check(smooth_size == 0, "smooth motion keeps every line");
+        check(smooth_moved > smooth_frames / 2, "smooth motion places the objects finer than the display list");
+        check(smooth_far == 0, "smooth motion stays near the display list (1 unit, half a 24-unit step between frames)");
         std::printf("  ships lost %d, deaths seen %d, bonus %d, shots %d, shots left/right/wrong %.0f/%.0f/%.0f\n", lives_lost,
                     deaths, bonus, shots, fire_left, fire_right, fire_wrong);
         check(deaths >= 3 * players && deaths == lives_lost, "each ship lost seen once");
