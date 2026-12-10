@@ -9,6 +9,8 @@
 // Not supported: params and repeats, disks, text, LEDs, other rotations.
 #pragma once
 
+#include <functional>
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -70,6 +72,7 @@ struct Item {
     Blend blend = Blend::Alpha;
     bool flip = false;   // rotated 180 degrees
     std::string collection;
+    std::string name; // an output's name (MAME's lamps: "lamp0"...), its state
     std::string inputtag;
     uint32_t inputmask = 0;
     bool inputraw = false;
@@ -97,7 +100,11 @@ bool parse(const std::string& text, Layout& out, std::string& error);
 Rect extent(const View& v, const std::vector<std::string>& hidden);
 
 // State of an element item for the given port value (MAME inputmask/inputraw).
-int item_state(const Item& it, const Element& e, uint32_t port);
+// The state an item's element shows: its input bits (inputtag / inputmask
+// over `port`), or its output (`output` gives -1 for none), else its
+// default.
+int item_state(const Item& it, const Element& e, uint32_t port,
+               const std::function<int(const std::string&)>& output = {});
 
 } // namespace layout
 

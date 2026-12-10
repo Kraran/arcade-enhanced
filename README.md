@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian et Asteroids Deluxe), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian et Asteroids Deluxe jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -122,6 +122,23 @@ Premier jeu vectoriel. Pilote `src/core/astdelux.cpp` : 6502 à 1,512 MHz (`src/
 **Cadre** : l'artwork MAME du jeu suffit pour un écran 21:9. Avec le cadrage « Jeu » (par défaut), la vue de la borne (`Upright_Artwork`, première du fichier) montre le décor de fond, le filtre bleu-vert de l'écran et les colonnes du cadre de chaque côté, jusqu'aux bords d'un écran 2560 x 1080 ; la vue `Hausjam_Artwork` (cadre 16:9) aussi.
 
 Avec la ROM, `cmake -DAE_ASTDELUX_ROM=<chemin de astdelux.zip>` ajoute `regress_astdelux` à ctest : démonstration dessinée, textes de crédits cachés, lanceur 1 et 2 joueurs, 3 vaisseaux, points marqués, son, tour du joueur 2, fin de partie, tirs et vaisseaux perdus signalés chacun une fois, dernier vaisseau signalé une fois, tir entendu du côté du vaisseau, score écrit dans l'EAROM après les initiales, tableau trié, EAROM gardée d'un lancement à l'autre, états rejoués à l'identique. Sans ROM, `ae_regress` vérifie le DVG (vecteur long, découpe au bord), le tracé (ligne allumée, sombre ailleurs, halo), le POKEY (hauteur d'une note pure) et la poussée. Pour le 6502 : `ae_m6502_tests` vérifie les cycles, et `cmake -DAE_6502_TEST_DIR=<dossier avec 6502_functional_test.bin>` ajoute `m6502_functional`.
+
+### Lunar Lander
+
+Deuxième jeu vectoriel (ROM MAME `llander`, rev 2, vérifiée par SHA-1). Pilote `src/core/llander.cpp`, sur les mêmes pièces qu'Asteroids Deluxe : 6502 à 1,512 MHz, NMI à 246 Hz (3 kHz / 12), générateur vectoriel DVG. Le programme trace une image toutes les 6 NMI, soit environ 41 images par seconde : c'est la cadence de la borne. Pas de RAMSEL ni de POKEY : 256 octets de RAM, un levier de poussée analogique lu en `0x2C00` (0 à 254), un verrou de lampes en `0x3200` (les quatre missions et le bouton de sélection).
+
+**Son** (`src/core/lander_sound.cpp`) : tout est analogique, porté du modèle discret de MAME nœud par nœud, à 48 kHz. Bruit à 12 kHz (registre à décalage de 16 bits), filtre RC, volume de la poussée en 8 pas écrits par le programme, passe-bande à 89,5 Hz puis passe-bas à 560 Hz ; l'explosion ajoute le bruit sans le passe-bande ; deux bips carrés à 3 et 6 kHz.
+
+**Missions** : le menu d'accueil propose les quatre missions de la borne (Entraînement, Cadet, Prime, Commandant). Le lanceur met une pièce (750 unités de carburant), appuie sur le bouton de sélection jusqu'à ce que la lampe de la mission voulue s'allume, puis sur le départ. Le bouton de départ rejoue la dernière mission choisie. Le panneau latéral montre le carburant restant et la mission à la place des vies et des joueurs ; la partie se termine quand il n'y a plus de carburant. Le jeu ne garde pas de meilleur score : c'est le tableau des dix meilleurs de l'application, avec les initiales.
+
+**Commandes** : rotation gauche/droite, poussée (haut, ou B à la manette), abandon (bas, ou X : la borne remonte le module en brûlant beaucoup de carburant). La poussée est un levier : à la manette, la gâchette droite ou le stick gauche poussé vers le haut le placent directement (plus on appuie, plus il pousse) ; la touche ou le bouton de poussée le monte tant qu'il est tenu et le laisse redescendre une fois lâché, en un tiers de seconde dans chaque sens, si bien qu'une pression brève donne une poussée légère.
+
+**Cadre** : l'artwork MAME du jeu (`llander.zip`) a des lampes nommées (`lamp0` à `lamp4`) que l'application allume d'après le verrou de la borne : la mission choisie s'éclaire sous l'écran comme sur le panneau de la borne.
+
+Mémoire de travail lue par l'application (vérifiée sur la ROM rev 2) : état `0x02` (`0x10` en partie, `0x08` sinon), score `0xA4` (2 octets BCD, octet bas en premier), carburant `0xAD` (idem). Lampes : bit 3 Entraînement, 2 Cadet, 1 Prime, 0 Commandant, 4 sélection.
+
+Avec la ROM, `cmake -DAE_LLANDER_ROM=<chemin de llander.zip>` ajoute `regress_llander` à ctest (`build.cmd` le fait seul quand `build\Release\roms\llander.zip` existe) : 41 images par seconde, les quatre missions lancées, carburant brûlé selon le levier, crashs, fin de partie, états sauvegardés.
+
 
 Tests sans ROM : `ae_regress` fait tourner un petit programme Z80 écrit pour l'occasion (interruptions IM 2, position des tuiles et des sprites, PROM, son, états, chargeur de ROM). Pour le Z80 : `cmake -DAE_Z80_TEST_DIR=<dossier avec zexdoc.com et zexall.com>` ajoute `z80_zexdoc` et `z80_zexall` à ctest.
 

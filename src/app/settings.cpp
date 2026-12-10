@@ -85,8 +85,8 @@ void Settings::apply_profile() {
         smooth_motion = true;
         invader_poses = true;
         invader_explosions = true;
-        // Asteroids Deluxe: no afterglow by default (Franck), the lines stay crisp.
-        persistence = active_game == "astdelux" ? 0 : 2;
+        // The vector games: no afterglow by default (Franck), the lines stay crisp.
+        persistence = active_game == "astdelux" || active_game == "llander" ? 0 : 2;
         gal_stars = true;
         ast_halo = true;
         ast_flame = true;

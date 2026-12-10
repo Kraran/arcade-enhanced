@@ -107,7 +107,7 @@ layout::Rect Artwork::opening(const layout::View& v, const Options& o) {
             continue;
         const layout::Element* e = lay_.element(it.element);
         if (!e) continue;
-        const int state = layout::item_state(it, *e, o.port);
+        const int state = layout::item_state(it, *e, o.port, o.output);
         for (const auto& part : e->parts) {
             if (part.state >= 0 && part.state != state) continue;
             if (part.kind == layout::Component::Box) continue;
@@ -244,7 +244,7 @@ std::array<float, 3> Artwork::screen_tint(const Options& o) const {
         if (cx < it.bounds.x || cx > it.bounds.right() || cy < it.bounds.y || cy > it.bounds.bottom()) continue;
         const layout::Element* e = lay_.element(it.element);
         if (!e) continue;
-        const int state = layout::item_state(it, *e, o.port);
+        const int state = layout::item_state(it, *e, o.port, o.output);
         for (const auto& part : e->parts) {
             if (part.state >= 0 && part.state != state) continue;
             if (part.kind != layout::Component::Box) continue; // a picture: no single colour
@@ -433,7 +433,7 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
         }
         const layout::Element* e = lay_.element(it.element);
         if (!e) continue;
-        const int state = layout::item_state(it, *e, o.port);
+        const int state = layout::item_state(it, *e, o.port, o.output);
         layout::Item placed = it;
         placed.bounds = place(it.bounds);
         for (const auto& part : e->parts) {
