@@ -1970,10 +1970,18 @@ struct App {
             if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
             lines = board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
         }
-        // Asteroids Deluxe: a pulsing halo around the shield, a livelier thrust flame.
-        if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame)) {
+        // Asteroids Deluxe: colours, a pulsing halo around the shield, a livelier thrust flame.
+        if (astdelux() && game_started) {
+            auto& ast = static_cast<ae::AsteroidsDeluxe&>(*board);
+            ast.colors = settings.ast_colors;
+            std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
+            if (artwork_active()) tint = artwork.screen_tint(artwork_options());
+            ast.set_screen_tint(tint[0], tint[1], tint[2]);
+        }
+        if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame || settings.ast_colors)) {
             const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
             halo_lines = *lines;
+            ast.colorize(halo_lines);
             if (settings.ast_flame)
                 ast.add_thrust_flame(halo_lines, interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f);
             if (settings.ast_halo && ast.shield_on())
@@ -3065,6 +3073,14 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr}),
+            astdelux_only({fixed(T("Couleurs", "Colours")),
+             [this] { return std::string(settings.ast_colors ? T("Enhanced", "Enhanced") : T("Blanc original", "Original white")); },
+             nullptr,
+             [this](int) {
+                 settings.ast_colors = !settings.ast_colors;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
             astdelux_only({fixed(T("Flamme du réacteur", "Thrust flame")),
              [this] { return std::string(settings.ast_flame ? T("Vivante", "Lively") : T("Originale", "Original")); }, nullptr,
              [this](int) {
@@ -3950,10 +3966,7 @@ struct App {
 
     // The game inside the artwork view: the screen rectangle comes from the
     // layout, the rest of the region shows the backdrop, bezel and overlay.
-    void draw_artwork() {
-        const ae::Theme& th = ui.th();
-        const SDL_FRect region = layout.region, saved = layout.game;
-        ui.fill(region, ae::Color{0, 0, 0, 255});
+    ae::Artwork::Options artwork_options() const {
         ae::Artwork::Options o;
         o.view = settings.artwork_view;
         o.hidden = split_list(settings.artwork_hidden);
@@ -3962,6 +3975,14 @@ struct App {
         o.margin = float(settings.artwork_margin) / 100.0f;
         o.fill_sides = settings.artwork_fill_sides;
         o.port = dip_port();
+        return o;
+    }
+
+    void draw_artwork() {
+        const ae::Theme& th = ui.th();
+        const SDL_FRect region = layout.region, saved = layout.game;
+        ui.fill(region, ae::Color{0, 0, 0, 255});
+        const ae::Artwork::Options o = artwork_options();
         SDL_FRect shown = saved;
         artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {
             layout.game = s;

@@ -785,7 +785,8 @@ void AsteroidsDeluxe::add_shield_halo(VectorList& lines, double seconds) const {
                     for (int k = 0; k < kSides; ++k) {
                         const float a0 = kTau * float(k) / kSides + trim, a1 = kTau * float(k + 1) / kSides - trim;
                         lines.push_back({cx + radius * std::cos(a0), cy + radius * std::sin(a0), cx + radius * std::cos(a1),
-                                         cy + radius * std::sin(a1), intensity, 0x8FD8FFu, origin});
+                                         cy + radius * std::sin(a1), intensity, 0xFFFFFF, origin});
+                        paint(lines.back(), 0x8FD8FFu);
                     }
                 };
                 ring(r + 2.5f, 0.30f + 0.25f * pulse);
