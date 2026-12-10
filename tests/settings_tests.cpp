@@ -266,6 +266,13 @@ void test_profiles_per_game() {
     b.select_game("pacman");
     b.apply_profile();
     check(b.profile == ae::ProfileEnhanced && b.persistence == 2 && b.smooth_motion, "Pac-Man: Enhanced after a round trip");
+    {
+        ae::Settings v;
+        v.select_game("astdelux");
+        v.profile = ae::ProfileEnhanced;
+        v.apply_profile();
+        check(v.persistence == 4 && v.profile_matches(), "Asteroids Deluxe: Enhanced, the vector phosphor's afterglow 4");
+    }
     // Pac-Man: a line changed by hand makes it Custom; the explosions of Space Invaders do not count.
     b.smooth_motion = false;
     check(!b.profile_matches(), "Pac-Man: a changed line, no longer the profile");

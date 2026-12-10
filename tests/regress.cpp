@@ -2684,6 +2684,30 @@ void test_vector_synthetic() {
         check(out[size_t(76) * w + 200] != 0, "renderer: the glow spreads beside the line");
         r.render({}, 1000, 750, out.data(), w, h, st);
         check(std::all_of(out.begin(), out.end(), [](uint32_t v) { return v == 0; }), "renderer: cleared when nothing is drawn");
+        // The phosphor's afterglow fades with time: two drawings 1/120 s
+        // apart leave what one 1/60 s later does; none at all for a redraw
+        // of the same moment; blue dies out first.
+        st.glow = 0.0f;
+        st.afterglow = 4;
+        const size_t at = size_t(80) * w + 200;
+        auto after = [&](std::initializer_list<float> dts) {
+            std::vector<uint32_t> trail;
+            st.dt = 1.0f / 60.0f;
+            r.render(lines, 1000, 750, out.data(), w, h, st, &trail);
+            for (float dt : dts) {
+                st.dt = dt;
+                r.render({}, 1000, 750, out.data(), w, h, st, &trail);
+            }
+            return out[at];
+        };
+        const uint32_t lit = after({}), one = after({1.0f / 60.0f}), two = after({1.0f / 120.0f, 1.0f / 120.0f}),
+                       still = after({0.0f});
+        const int g1 = int((one >> 8) & 0xFF), g2 = int((two >> 8) & 0xFF);
+        check(g1 > 40 && g1 < int((lit >> 8) & 0xFF) && std::abs(g1 - g2) <= 3,
+              "renderer: the afterglow fades with time, not drawings");
+        check(still == lit, "renderer: no fading without time");
+        check((one & 0xFF) < ((one >> 16) & 0xFF), "renderer: the afterglow turns warmer (blue fades first)");
+        st.afterglow = 0;
     }
     {
         ae::Pokey pk(ae::AsteroidsDeluxe::kCpuClockHz, 10000.0, 15e-9, 5.0);

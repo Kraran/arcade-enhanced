@@ -231,7 +231,16 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
     // The phosphor's afterglow, as apply_persistence: each channel keeps the
     // brighter of the new pixel and the previous one faded.
     const bool fade = style.afterglow > 0 && trail;
-    const uint32_t decay = fade ? uint32_t(persistence_decay(style.afterglow) * 256.0f + 0.5f) : 0;
+    // The level's decay per 1/60 s (persistence.h) as a time constant; red,
+    // green and blue fade at their own pace (blue fastest).
+    uint32_t decay[3] = {0, 0, 0}; // per channel, 1/256 steps: blue, green, red (byte order)
+    if (fade) {
+        const float tau = -1.0f / (60.0f * std::log(persistence_decay(style.afterglow)));
+        const float dt = std::clamp(style.dt, 0.0f, 0.25f);
+        const float share[3] = {0.7f, 0.9f, 1.0f};
+        for (int c = 0; c < 3; ++c)
+            decay[c] = uint32_t(std::clamp(std::exp(-dt / (tau * share[c])), 0.0f, 1.0f) * 256.0f + 0.5f);
+    }
     if (trail && trail->size() != size_t(w) * size_t(h)) trail->assign(size_t(w) * size_t(h), 0);
     const bool white = mul[0] == mul[1] && mul[1] == mul[2];
     const size_t step1 = gw > 1 ? size_t(ch) : 0;
@@ -303,10 +312,10 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
                     continue;
                 }
                 uint32_t mix = 0;
-                for (int sh = 0; sh < 24; sh += 8) {
-                    const uint32_t c = (cur >> sh) & 0xFF;
-                    const uint32_t old_c = (((old >> sh) & 0xFF) * decay) >> 8;
-                    mix |= std::max(c, old_c) << sh;
+                for (int c = 0, sh = 0; c < 3; ++c, sh += 8) {
+                    const uint32_t now = (cur >> sh) & 0xFF;
+                    const uint32_t old_c = std::min(255u, (((old >> sh) & 0xFF) * decay[c]) >> 8);
+                    mix |= std::max(now, old_c) << sh;
                 }
                 o[x] = mix;
                 tr[x] = mix;

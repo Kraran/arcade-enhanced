@@ -23,11 +23,17 @@ public:
         float dot_gain = 2.5f;  // a dot (the beam standing still) is that much brighter
         uint32_t tint = 0xFFFFFF; // monitor colour, multiplied with each line's own
         int afterglow = 0;      // phosphor persistence level (persistence.h), 0 off; needs a trail
+        // Seconds since the picture in the trail was drawn: the afterglow
+        // fades with time, the same at any refresh rate (0: no fading, a
+        // redraw of the same moment).
+        float dt = 1.0f / 60.0f;
     };
 
     // Draws `lines` (in a picture of pic_w x pic_h units) into `out`, w x h
     // XRGB8888 pixels, which it fills entirely. With an afterglow, `trail`
-    // keeps the last output (as apply_persistence does). The work is split
+    // keeps the last output: each pixel keeps the brighter of the new light
+    // and the old one faded like a white (P4) phosphor, whose blue dies out
+    // first: the trails turn a little warmer as they fade. The work is split
     // in bands of rows over the CPU's cores.
     void render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h, const Style& style,
                 std::vector<uint32_t>* trail = nullptr);
