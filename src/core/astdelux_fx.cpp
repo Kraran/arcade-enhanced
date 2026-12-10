@@ -20,6 +20,16 @@ namespace ae {
 
 namespace {
 constexpr float kPi = 3.14159265f;
+// An explosion's colour: yellow, then orange, then red as it dies (0..1).
+uint32_t ember(float u) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    const float g = u < 0.5f ? 226.0f - (226.0f - 140.0f) * u * 2.0f : 140.0f - (140.0f - 58.0f) * (u - 0.5f) * 2.0f;
+    const float b = u < 0.5f ? 122.0f - (122.0f - 46.0f) * u * 2.0f : 46.0f - (46.0f - 34.0f) * (u - 0.5f) * 2.0f;
+    return 0xFF0000u | uint32_t(std::lround(g)) << 8 | uint32_t(std::lround(b));
+}
+constexpr uint32_t kShipColor = 0x8CEBFFu, kShipShotColor = 0xB8F8FFu, kSaucerColor = 0x6CFF7Au;
+constexpr uint32_t kSaucerShotColor = 0xFF5A6Eu, kMineColor = 0xFF5AF0u;
+
 bool all_dots(const VectorList& v, size_t begin, size_t end) {
     for (size_t j = begin; j < end; ++j)
         if (v[j].x0 != v[j].x1 || v[j].y0 != v[j].y1) return false;
@@ -254,6 +264,7 @@ void AsteroidsDeluxe::draw_bursts(float alpha) {
         const float c = std::cos(ang) * k, sn = std::sin(ang) * k;
         const float hx = s.hx * c - s.hy * sn, hy = s.hx * sn + s.hy * c;
         smooth_.push_back({x - hx, y - hy, x + hx, y + hy, s.intensity * fade, 0xFFFFFF, 0});
+        paint(smooth_.back(), ember(u));
     }
 }
 
@@ -358,7 +369,10 @@ void AsteroidsDeluxe::add_thrust_flame(VectorList& lines, float alpha) const {
         const float t = alpha - 1.0f;
         const float x = s.x + s.vx * t, y = s.y + s.vy * t;
         const float k = 1.0f - (float(s.age) + alpha) / float(s.life);
-        if (k > 0.0f) lines.push_back({x, y, x, y, 0.25f + 0.5f * k, 0xFFC27Au, 0});
+        if (k > 0.0f) {
+            lines.push_back({x, y, x, y, 0.25f + 0.5f * k, 0xFFFFFF, 0});
+            paint(lines.back(), 0xFFC27Au);
+        }
     }
     if (!f.found || f.end > shown_.size() || f.end > lines.size()) return;
     // The ship's lines may be moved (smooth motion): the same move here.
@@ -375,7 +389,8 @@ void AsteroidsDeluxe::add_thrust_flame(VectorList& lines, float alpha) const {
     const float shape = alpha < 0.5f ? f.len_before : f.len, wob = alpha < 0.5f ? f.wob_before : f.wob;
     const float len = (8.0f + 10.0f * shape) * level;
     auto line = [&](float x0, float y0, float x1, float y1, float i, uint32_t rgb) {
-        lines.push_back({x0, y0, x1, y1, i * std::min(1.0f, level * 1.5f), rgb, origin});
+        lines.push_back({x0, y0, x1, y1, i * std::min(1.0f, level * 1.5f), 0xFFFFFF, origin});
+        paint(lines.back(), rgb);
     };
     auto at = [&](float back, float across) {
         return std::pair<float, float>{mx - f.fx * back + sx * across, my - f.fy * back + sy * across};
@@ -399,6 +414,61 @@ void AsteroidsDeluxe::add_thrust_flame(VectorList& lines, float alpha) const {
         const auto t1 = at(len * 0.75f, left ? 5.0f : -5.0f);
         line(left ? ax : bx, left ? ay : by, t1.first, t1.second, 0.55f, 0xFF7A30u);
     }
+}
+
+// Colours.
+void AsteroidsDeluxe::set_screen_tint(float r, float g, float b) {
+    tint_[0] = std::clamp(r, 0.0f, 1.0f);
+    tint_[1] = std::clamp(g, 0.0f, 1.0f);
+    tint_[2] = std::clamp(b, 0.0f, 1.0f);
+}
+
+void AsteroidsDeluxe::paint(VectorLine& l, uint32_t rgb) const {
+    if (!colors) {
+        l.rgb = 0xFFFFFF;
+        return;
+    }
+    // The colour as seen through the tint: divided by it, its strongest
+    // channel full; then as bright, through the tint, as a white line.
+    constexpr float kLum[3] = {0.2126f, 0.7152f, 0.0722f};
+    float c[3] = {float(rgb >> 16 & 0xFF) / 255.0f, float(rgb >> 8 & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f};
+    float top = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        c[i] /= std::max(tint_[i], 0.2f);
+        top = std::max(top, c[i]);
+    }
+    if (top <= 0.0f) return;
+    float lum = 0.0f, white = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        c[i] /= top;
+        lum += kLum[i] * c[i] * tint_[i];
+        white += kLum[i] * tint_[i];
+    }
+    l.rgb = uint32_t(std::lround(c[0] * 255.0f)) << 16 | uint32_t(std::lround(c[1] * 255.0f)) << 8 |
+            uint32_t(std::lround(c[2] * 255.0f));
+    l.intensity *= std::clamp(white / std::max(lum, 1e-3f), 1.0f, 3.0f);
+}
+
+void AsteroidsDeluxe::colorize(VectorList& lines) const {
+    if (!colors) return;
+    auto burst = [](uint8_t st) { return ember(float(int(st) - 0xA0) / float(0xFF - 0xA0)); };
+    for (const Group& g : groups_) {
+        if (g.end > lines.size() || g.end > shown_.size()) continue;
+        const uint8_t st = history_[size_t(g.k)].status[size_t(g.object)];
+        uint32_t rgb = 0;
+        if (g.object == kShip) rgb = (st & 0x80) ? burst(st) : kShipColor;
+        else if (g.object == kSaucer) rgb = (st & 0x80) ? burst(st) : kSaucerColor;
+        else if (g.object >= kSaucerShot && g.object < kShipShot) rgb = kSaucerShotColor;
+        else if (g.object >= kShipShot) rgb = kShipShotColor;
+        else if (st & 0x80) rgb = burst(st);
+        else if (st & 0x40) rgb = kMineColor;
+        if (!rgb) continue; // the rocks stay white
+        for (size_t j = g.begin; j < g.end; ++j) paint(lines[j], rgb);
+    }
+    // The exploding ship's pieces, each drawn from its own move.
+    const uint8_t ship = peek(kStatus + kShip);
+    for (const auto& [line, k] : piece_lines_)
+        if (line < lines.size() && line < shown_.size()) paint(lines[line], (ship & 0x80) ? burst(ship) : ember(0.5f));
 }
 
 } // namespace ae

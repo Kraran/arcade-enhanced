@@ -183,6 +183,7 @@ ROWS = [
 ["Parallaxe", "Parallax", "Paralaje", "Paralaxe", "Parallaxe", "Parallasse", "Parallakse", "Parallax", "Parallakse", "Paralaksa", "Параллакс", "Parallax", "Paralaks"],
 ["Poussée", "Thrust", "Empuje", "Propulsão", "Schub", "Spinta", "Fremdrift", "Stuwkracht", "Fremdrift", "Ciąg", "Тяга", "Dragkraft", "İtki"],
 ["Bouclier", "Shield", "Escudo", "Escudo", "Schild", "Scudo", "Skjold", "Schild", "Skjold", "Tarcza", "Щит", "Sköld", "Kalkan"],
+["Blanc original", "Original white", "Blanco original", "Branco original", "Originalweiß", "Bianco originale", "Original hvid", "Origineel wit", "Original hvit", "Oryginalna biel", "Исходный белый", "Originalvitt", "Orijinal beyaz"],
 ["Flamme du réacteur", "Thrust flame", "Llama del reactor", "Chama do reator", "Triebwerksflamme", "Fiamma del reattore", "Motorflamme", "Motorvlam", "Motorflamme", "Płomień silnika", "Пламя двигателя", "Motorlåga", "Motor alevi"],
 ["Vivante", "Lively", "Viva", "Viva", "Lebendig", "Viva", "Levende", "Levendig", "Levende", "Żywy", "Живое", "Levande", "Canlı"],
 ["Originale", "Original", "Original", "Original", "Original", "Originale", "Original", "Origineel", "Original", "Oryginalny", "Оригинал", "Original", "Orijinal"],

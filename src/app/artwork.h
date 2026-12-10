@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
@@ -36,6 +37,9 @@ public:
     // Returns false when the view is missing (nothing drawn).
     bool draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
               const std::function<void(const SDL_FRect&)>& screen);
+    // The colour the view's multiply overlays lay over the middle of its
+    // screen (1, 1, 1 when none): a vector game's colours go through it.
+    std::array<float, 3> screen_tint(const Options& o) const;
     void release(); // textures only
     void close();
 

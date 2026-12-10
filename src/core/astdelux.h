@@ -134,6 +134,17 @@ public:
     // smooth_vectors (or vectors) gave, alpha its place between frames.
     void add_thrust_flame(VectorList& lines, float alpha) const;
     bool thrusting() const { return flame_.thrust; }
+    // Colours (astdelux_fx.cpp): the ship light cyan, its shots paler, the
+    // saucer green and its shots red, the mines (death star pieces, status
+    // bit 6) magenta, and explosions yellow turning orange then red as they
+    // die. Off: the game's white everywhere, the flame and halo included.
+    bool colors = false;
+    // The colour the artwork lays over the screen (a multiply overlay): the
+    // colours are chosen through it, so they still read as themselves.
+    void set_screen_tint(float r, float g, float b);
+    // Colours the game's lines of `lines` (vectors() or smooth_vectors()),
+    // before anything else is added to it.
+    void colorize(VectorList& lines) const;
     int pieces_smoothed() const { return pieces_smoothed_; }
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
@@ -311,6 +322,10 @@ private:
     uint32_t flame_seed_ = 777;
     float flame_random();
     void update_flame();
+    float tint_[3] = {1.0f, 1.0f, 1.0f};
+    // Sets a line's colour, its brightness raised to that of a white line
+    // (a colour lights fewer of the phosphor's channels), through the tint.
+    void paint(VectorLine& l, uint32_t rgb) const;
     bool piece_place(const Piece& p, double t, float& x, float& y) const;
     void spin_points(const Spin& s, float t, float* out) const;
     VectorList smooth_;

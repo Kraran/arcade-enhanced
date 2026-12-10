@@ -2826,6 +2826,47 @@ void test_astdelux_flame(const std::string& path) {
     check(game_shown == 0, "the game's own flame lines are only hidden, never moved");
 }
 
+void test_astdelux_colors(const std::string& path) {
+    std::printf("asteroids deluxe colours (ROM)\n");
+    ae::AsteroidsDeluxe a;
+    if (!a.load_roms(path).ok) return;
+    ae::Launcher l;
+    int tinted = 0, white_off = 0, frames = 0, dimmer = 0;
+    for (int f = 0; f < 1500; ++f) {
+        if (f == 300) l.request(1);
+        if (f < 600) l.drive(a, a.inputs);
+        else {
+            a.inputs = {};
+            a.inputs.p1_fire = f % 8 < 2;
+            a.inputs.p1_left = (f / 30) % 3 == 0;
+        }
+        a.run_frame();
+        if (f < 620 || !a.game_running()) continue;
+        ++frames;
+        a.colors = false; // the explosion shards take their colour when drawn
+        const ae::VectorList base = *a.smooth_vectors(1.0f);
+        ae::VectorList off = base;
+        a.set_screen_tint(0.5333f, 1.0f, 1.0f);
+        a.colorize(off);
+        for (size_t j = 0; j < off.size(); ++j)
+            if (off[j].rgb != 0xFFFFFF || off[j].intensity != base[j].intensity) ++white_off;
+        ae::VectorList on = base;
+        a.colors = true;
+        a.colorize(on);
+        bool any = false;
+        for (size_t j = 0; j < on.size(); ++j) {
+            if (on[j].rgb != 0xFFFFFF) any = true;
+            if (on[j].intensity < base[j].intensity) ++dimmer;
+        }
+        tinted += any;
+    }
+    a.colors = false;
+    std::printf("  %d frames in play, coloured lines on %d\n", frames, tinted);
+    check(frames > 0 && tinted >= frames * 9 / 10, "colours on: the ship and the other objects take their colour");
+    check(white_off == 0, "colours off: every line stays the original white");
+    check(dimmer == 0, "a coloured line is never dimmer than the white one");
+}
+
 void test_astdelux_rom(const std::string& path) {
     std::printf("asteroids deluxe (ROM)\n");
     for (int players = 1; players <= 2; ++players) {
@@ -3050,6 +3091,7 @@ int main(int argc, char** argv) {
         test_astdelux_rom(args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
+        test_astdelux_colors(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {

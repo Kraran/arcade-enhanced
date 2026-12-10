@@ -233,6 +233,29 @@ SDL_Texture* Artwork::texture(SDL_Renderer* r, const layout::Component& c) {
     return t;
 }
 
+std::array<float, 3> Artwork::screen_tint(const Options& o) const {
+    std::array<float, 3> t{1.0f, 1.0f, 1.0f};
+    const layout::View* v = lay_.view(o.view);
+    if (!v || !v->has_screen) return t;
+    const float cx = v->screen.x + v->screen.w / 2, cy = v->screen.y + v->screen.h / 2;
+    for (const layout::Item& it : v->items) {
+        if (it.screen || it.blend != layout::Blend::Multiply) continue;
+        if (!it.collection.empty() && std::find(o.hidden.begin(), o.hidden.end(), it.collection) != o.hidden.end()) continue;
+        if (cx < it.bounds.x || cx > it.bounds.right() || cy < it.bounds.y || cy > it.bounds.bottom()) continue;
+        const layout::Element* e = lay_.element(it.element);
+        if (!e) continue;
+        const int state = layout::item_state(it, *e, o.port);
+        for (const auto& part : e->parts) {
+            if (part.state >= 0 && part.state != state) continue;
+            if (part.kind != layout::Component::Box) continue; // a picture: no single colour
+            t[0] *= part.color.r * it.color.r;
+            t[1] *= part.color.g * it.color.g;
+            t[2] *= part.color.b * it.color.b;
+        }
+    }
+    return t;
+}
+
 bool Artwork::draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
                    const std::function<void(const SDL_FRect&)>& screen) {
     SDL_FRect drawn{};
