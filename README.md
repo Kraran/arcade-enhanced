@@ -135,7 +135,7 @@ Deuxième jeu vectoriel (ROM MAME `llander`, rev 2, vérifiée par SHA-1). Pilot
 
 **Cadre** : l'artwork MAME du jeu (`llander.zip`) a des lampes nommées (`lamp0` à `lamp4`) que l'application allume d'après le verrou de la borne : la mission choisie s'éclaire sous l'écran comme sur le panneau de la borne.
 
-Mémoire de travail lue par l'application (vérifiée sur la ROM rev 2) : état `0x02` (`0x10` en partie, `0x08` sinon), score `0xA4` (2 octets BCD, octet bas en premier), carburant `0xAD` (idem). Lampes : bit 3 Entraînement, 2 Cadet, 1 Prime, 0 Commandant, 4 sélection.
+Mémoire de travail lue par l'application (vérifiée sur la ROM rev 2) : phase `0x22` (0 démonstration ou fin de partie, `0x20` choix de la mission, `0x40` en vol, `0x80` posé ou écrasé ; `0x02`, qui y ressemblait, est le cap du module), score `0xA4` (2 octets BCD, octet bas en premier), carburant `0xAD` (idem). Lampes : bit 3 Entraînement, 2 Cadet, 1 Prime, 0 Commandant, 4 sélection.
 
 Avec la ROM, `cmake -DAE_LLANDER_ROM=<chemin de llander.zip>` ajoute `regress_llander` à ctest (`build.cmd` le fait seul quand `build\Release\roms\llander.zip` existe) : 41 images par seconde, les quatre missions lancées, carburant brûlé selon le levier, crashs, fin de partie, états sauvegardés.
 
