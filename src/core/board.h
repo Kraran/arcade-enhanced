@@ -77,6 +77,11 @@ public:
     // application to draw at the window's size (render_rgb() then gives a
     // plain picture only). nullptr for raster games.
     virtual const VectorList* vectors() const { return nullptr; }
+    // The lines with the moving objects where they really are, finer than
+    // the vector generator's whole units, and, with `alpha` below 1, placed
+    // between the last frame (alpha 1) and the one before (0): the smooth
+    // motion of the vector games. Default: the lines as drawn.
+    virtual const VectorList* smooth_vectors(float alpha) { (void)alpha; return vectors(); }
     // The sound of the last frame: `frames` stereo samples at `rate` Hz,
     // interleaved, added to `out`. Boards whose sound the application
     // synthesizes itself (see Machine) leave it silent.

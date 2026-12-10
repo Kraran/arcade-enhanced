@@ -102,6 +102,7 @@ public:
     // without the application's renderer and for the tests.
     void render_rgb(uint32_t* out) const override;
     const VectorList* vectors() const override { return &shown_; }
+    const VectorList* smooth_vectors(float alpha) override;
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
 
@@ -191,6 +192,19 @@ private:
         float ch[4]; // the POKEY's channels alone, for the stereo
     };
     void update_places();
+    void keep_positions();
+    // The objects' places (1/8 DVG units) at the end of the last three
+    // frames (0 the last), and whether each was there (status not 0), with
+    // the player whose page it was: the display list of a frame shows the
+    // places the frame before left (its absolute moves are those, rounded
+    // down to whole units).
+    struct Places {
+        std::array<int32_t, kObjects> x{}, y{};
+        std::array<bool, kObjects> on{};
+        int player = -1;
+    };
+    std::array<Places, 3> history_{};
+    VectorList smooth_;
     std::array<float, kSources> place_{}, pan_{};
     std::array<float, 4> ch_dc_{};
     float env_real_ = 0.0f, env_alone_ = 0.0f; // levels of the real POKEY output and of its channels summed

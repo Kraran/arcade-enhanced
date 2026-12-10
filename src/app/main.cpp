@@ -1855,9 +1855,9 @@ struct App {
 
     // The picture is placed between the last two emulated frames: timer
     // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
-    // Only the smooth motion (Space Invaders, Pac-Man, Galaxian) knows where things go between frames.
+    // Only the smooth motion (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe) knows where things go between frames.
     bool interpolating() const {
-        return (invaders() || pacman() || galaxian()) && settings.smooth_motion && !pacer.locked && vsync;
+        return (invaders() || pacman() || galaxian() || astdelux()) && settings.smooth_motion && !pacer.locked && vsync;
     }
     double display_time() const {
         const double f = double(board->frame_count());
@@ -1943,8 +1943,17 @@ struct App {
         perf.img_upload += SDL_GetTicksNS() - t_up;
     }
 
+    // A vector game's lines to draw: with the smooth motion, the objects at
+    // their exact places (and between the last two frames when the display
+    // is not locked to the game).
+    const ae::VectorList* vector_lines() {
+        if (!board->vectors()) return nullptr;
+        if (!settings.smooth_motion || !game_started) return board->vectors();
+        return board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
+    }
+
     void upload_colour_frame() {
-        if (const ae::VectorList* lines = board->vectors()) {
+        if (const ae::VectorList* lines = vector_lines()) {
             upload_vector_frame(*lines);
             return;
         }
@@ -3143,7 +3152,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian) ||
+                   (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux()) ||
                    (m.poses_only && !invaders() && !is_pacman);
         });
         if (!invaders()) {
@@ -3183,9 +3192,9 @@ struct App {
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
                     if (settings.profile == ae::ProfileEnhanced)
-                        return T("Enhanced : lignes nettes à la résolution de l'écran, halo et rémanence. Change "
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, halo et rémanence. Change "
                                  "une ligne pour passer en Personnalisé.",
-                                 "Enhanced: sharp lines at the screen's resolution, glow and afterglow. Change a line "
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, glow and afterglow. Change a line "
                                  "to switch to Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
@@ -3965,7 +3974,7 @@ struct App {
 
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
-        if (const ae::VectorList* lines = board->vectors()) {
+        if (const ae::VectorList* lines = vector_lines()) {
             // Redrawn when the picture's size on the screen changes.
             const int w = std::max(1, int(std::lround(g.w))), h = std::max(1, int(std::lround(g.h)));
             if (w != vec_target_w || h != vec_target_h) {

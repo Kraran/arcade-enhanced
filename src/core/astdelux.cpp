@@ -275,6 +275,77 @@ void AsteroidsDeluxe::run_frame() {
     }
     ++frames_;
     update_places();
+    keep_positions();
+}
+
+void AsteroidsDeluxe::keep_positions() {
+    history_[2] = history_[1];
+    history_[1] = history_[0];
+    Places& p = history_[0];
+    p.player = booted_ ? current_player() : -1;
+    for (int i = 0; i < kObjects; ++i) {
+        p.on[size_t(i)] = booted_ && peek(uint16_t(kStatus + i)) != 0;
+        p.x[size_t(i)] = peek(uint16_t(kXHigh + i)) * 256 + peek(uint16_t(kXLow + i));
+        p.y[size_t(i)] = peek(uint16_t(kYHigh + i)) * 256 + peek(uint16_t(kYLow + i));
+    }
+}
+
+// Each group of lines that starts at an absolute move (VectorLine::origin)
+// where an object stood at the end of a recent frame, rounded down, is that
+// object: moved by the part of a unit the rounding lost, and with alpha < 1
+// back towards where it was one frame earlier. Text and other groups are
+// left as they are. A jump (wrapping around the screen, a new object, the
+// other player's turn) is not glided.
+const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
+    smooth_ = shown_;
+    if (!booted_) return &smooth_;
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    constexpr int32_t kMaxStep = 8 * 24; // farther in a frame: a jump (1/8 units)
+    size_t i = 0;
+    while (i < smooth_.size()) {
+        const uint32_t origin = smooth_[i].origin;
+        size_t end = i;
+        while (end < smooth_.size() && smooth_[end].origin == origin) ++end;
+        const int ox = int(origin & 0xFFFF), oy = int(origin >> 16);
+        float dx = 0.0f, dy = 0.0f;
+        bool found = false;
+        // The display list shows the places of the frame before (history 1);
+        // when the game is late, those of an older or newer frame.
+        for (int k : {1, 0, 2}) {
+            const Places& p = history_[size_t(k)];
+            if (p.player < 0) continue;
+            for (int obj = 0; obj < kObjects && !found; ++obj) {
+                if (!p.on[size_t(obj)]) continue;
+                const int32_t x = p.x[size_t(obj)], y = p.y[size_t(obj)];
+                if ((x >> 3) != ox || (y >> 3) + 128 != oy) continue;
+                found = true;
+                float ex = float(x) / 8.0f, ey = float(y) / 8.0f + 128.0f;
+                if (alpha < 1.0f && k < 2) {
+                    const Places& q = history_[size_t(k + 1)];
+                    const int32_t px = q.x[size_t(obj)], py = q.y[size_t(obj)];
+                    if (q.player == p.player && q.on[size_t(obj)] && std::abs(px - x) <= kMaxStep &&
+                        std::abs(py - y) <= kMaxStep) {
+                        ex = (float(px) + float(x - px) * alpha) / 8.0f;
+                        ey = (float(py) + float(y - py) * alpha) / 8.0f + 128.0f;
+                    }
+                }
+                dx = ex - float(ox);
+                dy = ey - float(oy);
+            }
+            if (found) break;
+        }
+        if (found && (dx != 0.0f || dy != 0.0f)) {
+            // DVG units (y up) to picture units (y down).
+            for (size_t j = i; j < end; ++j) {
+                smooth_[j].x0 += dx;
+                smooth_[j].x1 += dx;
+                smooth_[j].y0 -= dy;
+                smooth_[j].y1 -= dy;
+            }
+        }
+        i = end;
+    }
+    return &smooth_;
 }
 
 float AsteroidsDeluxe::object_x(int i) const {
