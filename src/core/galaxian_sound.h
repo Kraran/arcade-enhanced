@@ -31,6 +31,10 @@ public:
     // One sample of the board's output, in volts after the coupling
     // capacitor (about -1 to 1).
     float step();
+    // The same, split by source (their sum is step()'s sample): the tone
+    // generator, the swarm hum, the explosion and the shot.
+    static constexpr int kTone = 0, kHum = 1, kHit = 2, kShot = 3, kVoices = 4;
+    void step(float* voices);
 
 private:
     struct Astable555 {
@@ -72,7 +76,7 @@ private:
 
     // Final mixer: the shot's series capacitor, the output coupling.
     double fire_hp_ = 0.0;
-    double amp_cap_ = 0.0;
+    std::array<double, 4> amp_cap_{}; // per source
 };
 
 } // namespace ae

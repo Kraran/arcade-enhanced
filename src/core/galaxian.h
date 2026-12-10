@@ -1,8 +1,8 @@
 // Emulation of the 1979 Namco "Galaxian" board: Z80 at 3.072 MHz, a 32 x 32
 // tile playfield whose columns scroll one by one, eight 16 x 16 sprites,
 // eight shots drawn by the hardware, the star field and the analog sound
-// (a tone generator, the swarm hum, the shot and the explosion), the last
-// one approximated from the schematics.
+// (GalaxianSound: a tone generator, the swarm hum, the shot and the
+// explosion), each source placed in the stereo field where it comes from.
 // Original implementation for Arcade Enhanced. No ROM data is embedded
 // here: the player supplies the ROM set, only its checksums are listed.
 #pragma once
@@ -23,6 +23,35 @@ struct GalaxianDips {
     int lives = 3;       // 2 or 3
     int bonus = 7000;    // 7000, 10000, 12000 or 20000
     uint8_t value() const; // the IN2 byte the game reads
+};
+
+// What happens in the game, seen from its work RAM and sound latches between
+// two frames, for the vibration, the light bar and the flash of the application.
+struct GalaxianEvents {
+    bool shot = false;       // the player fires
+    bool death = false;      // the player's ship blows up
+    bool last_life = false;  // ... and it was the last ship of the game
+    bool extra_life = false; // the bonus ship
+    bool any() const { return shot || death || extra_life; }
+};
+
+class Galaxian;
+
+// Watches a Galaxian from frame to frame. Nothing is reported while no game is
+// played (the attract mode), on the first frame seen after reset() (a state
+// loaded, a rewind) or when the player up changes.
+class GalaxianWatcher {
+public:
+    void reset() {
+        valid_ = false;
+        reloading_ = false;
+    }
+    GalaxianEvents update(const Galaxian& g);
+
+private:
+    bool valid_ = false;
+    bool reloading_ = false; // the ships were cleared for the other player's
+    uint8_t latch_ = 0, lives_ = 0, player_ = 0;
 };
 
 class Galaxian : public Board {
@@ -53,6 +82,10 @@ public:
     static constexpr uint16_t kScore2 = 0x40A5;
     static constexpr uint16_t kHiScore = 0x40A8;
     static constexpr uint16_t kLives = 0x421D;       // ships of the player up, the one in play included
+    static constexpr uint16_t kSavedLives1 = 0x4195; // player 1's ships, kept there while player 2 plays
+    static constexpr uint16_t kSavedLives2 = 0x41B5; // player 2's, while player 1 plays
+    static constexpr int kSwarmFirstColumn = 4, kSwarmLastColumn = 12; // tile columns of the swarm
+    static constexpr int kShipColumn = 26;           // the player's ship: tiles of columns 26-29, moved by their scroll
 
     Galaxian();
 
@@ -73,6 +106,24 @@ public:
     void mix_sound(float* out, int frames, int rate) override;
     // Read by the game at power on only: they take effect at the next reset().
     void set_galaxian_dips(const GalaxianDips& d) override { dips = d; }
+    void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
+
+    // Stereo. The board is mono; each of its four sources is placed where
+    // what makes it is on the screen: the shot and the explosion (the
+    // player's ship blowing up) at the ship, the swarm hum at the middle of
+    // the aliens still in the swarm, the tone generator (tunes, aliens hit,
+    // the dives) in the middle. Positions from -1 (left) to 1 (right).
+    struct SoundPlaces {
+        std::array<float, GalaxianSound::kVoices> voice{}; // where each source is heard
+        float ship = 0.0f;
+        float swarm = 0.0f;
+        int aliens = 0; // aliens counted in the swarm (0: none, the hum then in the middle)
+    };
+    SoundPlaces sound_places() const;
+    // Centre x of the player's ship, upright, in picture pixels.
+    float ship_centre_x() const;
+    // Picture x to a position (clamped): the ship's centre goes from 5 to 216.
+    static float stereo_position(float centre_x);
 
     bool game_running() const override;
     int credits() const override;
@@ -96,6 +147,24 @@ public:
     // HIT, -, FIRE, VOL1, VOL2), the swarm hum speed (4 bits) and the pitch
     // of the tone generator (0xFF: silent).
     uint8_t sound_latch() const;
+
+    // Smooth motion (GalaxianMotion). Where the moving things are, as the
+    // object RAM gives them (column scrolls, sprite and shot coordinates),
+    // as reals: between two frames they are in between.
+    struct Placement {
+        std::array<double, 32> scroll{};          // each tile column
+        std::array<double, 8> sprite_y{}, sprite_x{}; // sprite bytes 0 and 3
+        std::array<double, 8> shot_y{}, shot_x{};     // shot bytes 1 and 3
+    };
+    static Placement placement_of(const std::array<uint8_t, 0x100>& obj);
+    const std::array<uint8_t, 0x100>& object_ram() const { return obj_; }
+    static constexpr uint32_t kClear = 0x01000000u; // a transparent pixel (the colours never use the top byte)
+    // The picture, upright, k times larger (kScreenWidth * k wide), the
+    // moving things at `pl` on a grid 1/k pixel fine. `level` 1-3: each
+    // layer smoothed (Scale2x/3x/4x as scale.h, k must be its factor): the
+    // stars, each group of tile columns scrolling together, each sprite.
+    // Stars and tiles are this frame's.
+    void render_scaled(uint32_t* out, int k, const Placement& pl, int level) const;
     uint8_t lfo() const { return lfo_; }
     uint8_t pitch() const { return pitch_; }
     bool stars_on() const { return stars_on_; }
@@ -144,6 +213,9 @@ private:
     std::array<uint8_t, 8> snd_latch_{};
     uint8_t snd_lfo_ = 0, snd_pitch_ = 0xFF;
     double snd_step_ = 0.0; // fraction of a board sample left over
+    float stereo_ = 1.0f;   // 0 mono, 1 full width
+    float ship_x_ = 111.5f; // the ship's centre when last seen
+    std::array<float, GalaxianSound::kVoices> pan_{}, pan_to_{}; // where each source is, gliding to pan_to_
 };
 
 } // namespace ae

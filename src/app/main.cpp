@@ -22,6 +22,7 @@
 #include "../core/machine.h"
 #include "../core/motion.h"
 #include "../core/pacman_motion.h"
+#include "../core/galaxian_motion.h"
 #include "../core/persistence.h"
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
@@ -364,6 +365,7 @@ struct MenuItem {
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
+    bool poses_only = false;                   // Options > Game: in-between poses (Space Invaders, Pac-Man)
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -447,6 +449,7 @@ struct App {
     const ae::GameEntry* game = ae::find_game("invaders");
     bool invaders() const { return board == &machine; }
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
+    bool galaxian() const { return !invaders() && std::string_view(board->info().id) == "galaxian"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }
@@ -498,6 +501,7 @@ struct App {
     uint64_t pad_dir_repeat_at = 0;
     uint8_t last_port3 = 0;
     ae::PacManWatcher pac_watch; // Pac-Man's events, as Space Invaders' sound port 3 gives its own
+    ae::GalaxianWatcher gal_watch; // and Galaxian's
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
     int vibration_item = -1;                   // the vibration slider in the Controls page
     float slider_drag_x0 = 0, slider_drag_x1 = 0;
@@ -547,6 +551,7 @@ struct App {
     bool texture_linear = false;    // smoothed picture: filtered when resized
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
+    ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
@@ -848,6 +853,7 @@ struct App {
         }
         motion.reset();
         pac_motion.reset();
+        gal_motion.reset();
         rewind.clear();
         audio.synth.reset();
         rom_loaded = true;
@@ -905,11 +911,13 @@ struct App {
         skip_boot();
         motion.reset();
         pac_motion.reset();
+        gal_motion.reset();
         rewind.clear();
         rewind_used = false;
         audio.synth.reset();
         last_port3 = 0;
         pac_watch.reset();
+        gal_watch.reset();
         game_started = true;
         paused = false;
         launcher.cancel();
@@ -1369,10 +1377,12 @@ struct App {
         rules_changed = saved.rules_changed || (in_play && rules_changed);
         motion.reset();
         pac_motion.reset();
+        gal_motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
         pac_watch.reset();
+        gal_watch.reset();
         game_started = true;
         if (board->high_score() < best_score()) board->set_high_score(best_score());
         game_over.reset(*board);
@@ -1550,9 +1560,13 @@ struct App {
             audio.synth.reset();
             last_port3 = machine.sound_port3();
             pac_watch.reset();
+        gal_watch.reset();
+            gal_watch.reset();
             game_over.reset(*board);
             motion.reset();
             pac_motion.reset();
+            gal_motion.reset();
+        gal_motion.reset();
         }
         if (!test_lines.empty())
             SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -1579,6 +1593,8 @@ struct App {
         if (pacman()) {
             // Going backwards, the gliding has no sense: every frame is shown as it was.
             pac_motion.reset();
+            gal_motion.reset();
+        gal_motion.reset();
             pac_motion.update(static_cast<const ae::PacMan&>(*board));
         }
         if (invaders()) {
@@ -1622,6 +1638,8 @@ struct App {
             motion.update(machine, mono.data());
         } else if (pacman()) {
             pac_motion.update(static_cast<const ae::PacMan&>(*board));
+        } else if (galaxian()) {
+            gal_motion.update(static_cast<const ae::Galaxian&>(*board));
         }
         if (game_running() && !launcher.busy()) rewind.push(board->save_state());
         if (shown) audio.push(*board, inv, pacer.emu_rate);
@@ -1677,7 +1695,26 @@ struct App {
     // Pac-Man's events, read from its work RAM, as Space Invaders' sound port 3
     // gives theirs: Pac-Man caught (the last life: stronger and longer), a
     // ghost eaten, the bonus life.
+    // Galaxian: the shot, the ship blowing up, the bonus ship, as Space Invaders.
+    void on_galaxian_events() {
+        const auto ev = gal_watch.update(static_cast<const ae::Galaxian&>(*board));
+        if (!ev.any()) return;
+        if (!test_lines.empty())
+            SDL_Log("GALAXIAN f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                    int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
+        if (ev.shot) rumble(Rumble::Shot);
+        if (ev.death) {
+            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+            flash_light(ev.last_life ? 1.6 : 0.8);
+        }
+        if (ev.extra_life) flash = 1.0f;
+    }
+
     void on_pacman_events() {
+        if (galaxian()) {
+            on_galaxian_events();
+            return;
+        }
         if (std::string_view(info().id) != "pacman") return;
         const auto ev = pac_watch.update(static_cast<const ae::PacMan&>(*board));
         if (!ev.any()) return;
@@ -1694,8 +1731,10 @@ struct App {
 
     // The picture is placed between the last two emulated frames: timer
     // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
-    // Only the smooth motion (Space Invaders, Pac-Man) knows where the sprites go between frames.
-    bool interpolating() const { return (invaders() || pacman()) && settings.smooth_motion && !pacer.locked && vsync; }
+    // Only the smooth motion (Space Invaders, Pac-Man, Galaxian) knows where things go between frames.
+    bool interpolating() const {
+        return (invaders() || pacman() || galaxian()) && settings.smooth_motion && !pacer.locked && vsync;
+    }
     double display_time() const {
         const double f = double(board->frame_count());
         return interpolating() ? f - 1.0 + frame_alpha : f;
@@ -1747,6 +1786,29 @@ struct App {
         const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
         const int sf = ae::smooth_factor(level);
         const bool gliding = pacman() && interpolating();
+        // Galaxian's: everything that moves, each layer smoothed on its own.
+        if (galaxian() && interpolating()) {
+            const bool true_shot = capture_pending || !test_shot.empty();
+            const double tg = true_shot ? double(board->frame_count()) : display_time();
+            const int kg = ae::GalaxianMotion::factor(level);
+            if (!ensure_game_texture(kg, sf > 1)) return;
+            gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
+            const size_t ng = frame_rgb.size();
+            if (pixels.size() != ng) {
+                pixels.assign(ng, 0);
+                upload_all = true;
+            }
+            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail);
+            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
+            const uint64_t t_up = SDL_GetTicksNS();
+            perf.img_colour += t_up - t_img;
+            SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * kg * int(sizeof(uint32_t)));
+            upload_all = false;
+            const uint64_t t_end = SDL_GetTicksNS();
+            perf.img_upload += t_end - t_up;
+            perf.image += t_end - t_img;
+            return;
+        }
         // Pac-Man's in-between poses (its death), with the smooth motion, as
         // Space Invaders': also at 60 Hz, one step per frame. Not in a screenshot.
         const bool true_frame = capture_pending || !test_shot.empty();
@@ -2534,10 +2596,12 @@ struct App {
         skip_boot();
         motion.reset();
         pac_motion.reset();
+        gal_motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
         pac_watch.reset();
+        gal_watch.reset();
         launcher.cancel();
         game_over.reset(*board);
         pending_entries.clear();
@@ -2623,6 +2687,10 @@ struct App {
         };
         auto galaxian_only = [](MenuItem m) {
             m.galaxian_only = true;
+            return m;
+        };
+        auto poses_only = [](MenuItem m) {
+            m.poses_only = true;
             return m;
         };
         auto motion_only = [](MenuItem m) {
@@ -2733,7 +2801,7 @@ struct App {
             // Every game, each with its own profile (kept per game in settings.ini).
             {fixed(T("Profil", "Profile")), [this] { return profile_name(settings.profile); }, nullptr,
              [this](int dir) { set_profile((settings.profile + (dir < 0 ? 2 : 1)) % 3); }, nullptr, nullptr},
-            // Space Invaders' sprites glide between their steps, Pac-Man's between two frames.
+            // Space Invaders' sprites glide between their steps, Pac-Man's and Galaxian's between two frames.
             motion_only({fixed(T("Mouvements fluides", "Smooth motion")), [this] { return on_off(settings.smooth_motion); },
              nullptr,
              [this](int) {
@@ -2742,7 +2810,7 @@ struct App {
              },
              nullptr, nullptr}),
             // The invaders and their shots; Pac-Man's death.
-            motion_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
+            poses_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
              nullptr,
              [this](int) {
                  settings.invader_poses = !settings.invader_poses;
@@ -2870,7 +2938,8 @@ struct App {
         const bool is_galaxian = !invaders() && std::string_view(info().id) == "galaxian";
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman);
+                   (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian) ||
+                   (m.poses_only && !invaders() && !is_pacman);
         });
         if (!invaders()) {
             // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -2885,6 +2954,20 @@ struct App {
                         return T("Enhanced : toutes les améliorations de Pac-Man sur des pixels nets. Change une ligne "
                                  "pour passer en Personnalisé.",
                                  "Enhanced: every Pac-Man improvement on crisp pixels. Change a line to switch to "
+                                 "Custom.");
+                    return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
+                             "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
+                };
+            else if (is_galaxian)
+                g.body = [this]() -> std::string {
+                    if (settings.profile == ae::ProfileOriginal)
+                        return T("Original : comme sur la borne, pas de mouvements fluides, de lissage ni de "
+                                 "rémanence.",
+                                 "Original: as on the cabinet, no smooth motion, smoothing or afterglow.");
+                    if (settings.profile == ae::ProfileEnhanced)
+                        return T("Enhanced : toutes les améliorations de Galaxian sur des pixels nets. Change une "
+                                 "ligne pour passer en Personnalisé.",
+                                 "Enhanced: every Galaxian improvement on crisp pixels. Change a line to switch to "
                                  "Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
@@ -3097,6 +3180,13 @@ struct App {
         auto& s = pages[size_t(Page::Sound)];
         s.title = T("Son", "Sound");
         s.body = [this] {
+            if (galaxian())
+                return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, le bourdonnement "
+                                     "de l'essaim du centre des aliens restants. Les notes restent au centre. "
+                                     "Mono : comme la borne.",
+                                     "Stereo: the shot and the ship's explosion come from where it is, the swarm's hum "
+                                     "from the middle of the aliens left. Tones stay in the middle. "
+                                     "Mono: as the cabinet."));
             if (!invaders())
                 return std::string(T("Stéréo : les bruits de Pac-Man (pastilles, fruit, fantôme mangé, mort) viennent "
                                      "de sa place, la sirène du centre des fantômes. Les musiques restent au centre. "
@@ -3125,9 +3215,10 @@ struct App {
              [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
             back_item(),
         };
-        // Positional stereo: Space Invaders (synthesized sound) and Pac-Man (its voices).
-        // A board that does not place its sounds gets no such setting.
-        if (!invaders() && std::string_view(info().id) != "pacman") {
+        // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
+        // voices) and Galaxian (its four sources). A board that does not place
+        // its sounds gets no such setting.
+        if (!invaders() && !pacman() && !galaxian()) {
             s.items.erase(s.items.begin() + 2);
             s.body = nullptr;
         }

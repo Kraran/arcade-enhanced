@@ -12,6 +12,7 @@
 #include "core/pacman.h"
 #include "core/galaxian.h"
 #include "core/galaxian_sound.h"
+#include "core/galaxian_motion.h"
 #include "core/pacman_motion.h"
 #include "core/launcher.h"
 #include "core/layout.h"
@@ -2432,6 +2433,12 @@ void test_galaxian_rom(const std::string& path) {
         int booted = -1, started = -1, over = -1, first_death = -1, second_up = -1;
         bool false_over = false, leftover = false, sound = false, lives_ok = false;
         int dir = 0;
+        // The application's touches: events, stereo, smooth motion.
+        ae::GalaxianWatcher watch;
+        ae::GalaxianMotion motion;
+        int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, glides = 0;
+        double left_shot = 0.0, right_shot = 0.0;
+        std::vector<uint32_t> pic_a(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight), pic_b(pic_a.size());
         uint32_t seed = 7;
         std::vector<float> snd;
         for (int f = 0; f < 60 * 400 && over < 0; ++f) {
@@ -2448,6 +2455,38 @@ void test_galaxian_rom(const std::string& path) {
             const int lives_before = p.lives();
             p.run_frame();
             if (started >= 0 && started + 60 == f) lives_ok = p.lives() == 3;
+            {
+                const ae::GalaxianEvents ev = watch.update(p);
+                shots += ev.shot;
+                deaths += ev.death;
+                last_lives += ev.last_life;
+                bonus += ev.extra_life;
+                motion.update(p);
+                if (p.game_running()) {
+                    const int x = int(p.ship_centre_x());
+                    ship_min = std::min(ship_min, x);
+                    ship_max = std::max(ship_max, x);
+                }
+                if (f % 7 == 0 && started >= 0) {
+                    p.render_rgb(pic_a.data());
+                    p.render_scaled(pic_b.data(), 1, ae::Galaxian::placement_of(p.object_ram()), 0);
+                    mismatch += pic_a != pic_b;
+                    const auto half = motion.placement(double(p.frame_count()) - 0.5);
+                    for (double s : half.scroll) glides += s != std::floor(s);
+                }
+                if (players == 1 && started >= 0 && (p.sound_latch() & 0x20) && p.game_running()) {
+                    p.set_stereo(1.0f);
+                    snd.assign(2 * 800, 0.0f);
+                    p.mix_sound(snd.data(), 800, 48000);
+                    double l = 0, r = 0;
+                    for (size_t i = 0; i < 800; ++i) {
+                        l += double(snd[2 * i]) * snd[2 * i];
+                        r += double(snd[2 * i + 1]) * snd[2 * i + 1];
+                    }
+                    if (p.ship_centre_x() < 60) left_shot += l - r;
+                    if (p.ship_centre_x() > 160) right_shot += r - l;
+                }
+            }
             if (started >= 0 && first_death < 0 && p.current_player() == 0 && p.lives() == lives_before - 1) first_death = f;
             if (started >= 0 && second_up < 0 && p.current_player() == 1) second_up = f;
             if (started >= 0 && p.credits() != 0) leftover = true;
@@ -2496,6 +2535,18 @@ void test_galaxian_rom(const std::string& path) {
         if (players == 2) check(p.high_score() >= 12340, "a restored high score is kept");
         std::printf("  started %d, first death %d, over %d, scores %d / %d\n", started, first_death, over, p.score(0),
                     p.score(1));
+        std::printf("  events: %d shots, %d deaths, %d last, %d bonus; ship x %d-%d; %d glides\n", shots, deaths,
+                    last_lives, bonus, ship_min, ship_max, glides);
+        check(shots > 10, "shots reported (vibration)");
+        check(deaths == 3 * players + bonus, "every ship lost reported once");
+        check(last_lives == 1, "the last ship of the game reported once");
+        check(ship_max - ship_min > 150, "the ship's place follows the joystick");
+        check(mismatch == 0, "the scaled picture at 1x is the board's own");
+        check(glides > 0, "the swarm or the ship glides between two frames");
+        if (players == 1) {
+            if (left_shot <= 0.0 || right_shot <= 0.0) std::printf("  shot energy left %g right %g\n", left_shot, right_shot);
+            check(left_shot > 0.0 && right_shot > 0.0, "the shot is heard on the ship's side");
+        }
     }
 }
 
