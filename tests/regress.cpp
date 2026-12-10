@@ -2749,6 +2749,9 @@ void test_astdelux_rom(const std::string& path) {
         // Smooth motion: the objects placed at their exact (1/8 unit) place,
         // never far from where the display list puts them.
         int smooth_frames = 0, smooth_moved = 0, smooth_far = 0, smooth_size = 0, max_shards = 0;
+        double seam = 0.0, inner = 0.0, last_left = 0.0;
+        int seam_n = -1;
+        long inner_n = 0;
         for (int f = 0; f < 60 * 600 && over < 0; ++f) {
             if (f == 300) {
                 attract_lines = a.lines_drawn();
@@ -2774,8 +2777,19 @@ void test_astdelux_rom(const std::string& path) {
             a.run_frame();
             std::fill(snd.begin(), snd.end(), 0.0f);
             a.mix_sound(snd.data(), 800, 48000);
-            if (a.game_running())
+            if (a.game_running()) {
                 for (float v : snd) energy += double(v) * v;
+                // The step from the frame before to this frame's first sample
+                // is like the steps inside the frame (no click at the seams).
+                if (seam_n >= 0) {
+                    seam += std::fabs(double(snd[0]) - last_left);
+                    ++seam_n;
+                    for (int i = 1; i < 800; ++i) inner += std::fabs(double(snd[size_t(2 * i)]) - snd[size_t(2 * i - 2)]);
+                    inner_n += 799;
+                }
+                seam_n = std::max(seam_n, 0);
+            }
+            last_left = snd[size_t(2 * 799)];
             {
                 const ae::AsteroidsEvents ev = watch.update(a);
                 shots += ev.shot;
@@ -2838,6 +2852,9 @@ void test_astdelux_rom(const std::string& path) {
         check(scored, "shooting asteroids scores");
         check(over >= 0, "the game ends");
         check(energy > 1.0, "the game makes sound");
+        std::printf("  sound: mean step %.5f at the frame seams, %.5f inside\n", seam / std::max(1, seam_n),
+                    inner / double(std::max(1L, inner_n)));
+        check(seam / std::max(1, seam_n) < 1.5 * inner / double(std::max(1L, inner_n)), "no clicks where frames join");
         if (players == 2) check(second_up >= 0, "the second player gets a turn");
         check(shots > 20, "the player's shots seen");
         std::printf("  smooth motion: %d of %d frames placed finer, %d lines far, %d size errors\n", smooth_moved,
