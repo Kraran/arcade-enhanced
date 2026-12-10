@@ -368,6 +368,7 @@ struct MenuItem {
     bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe)
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
+    bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
     bool poses_only = false;                   // Options > Game: in-between poses (Space Invaders, Pac-Man)
     bool raster_only = false;                  // Options > Game: pixel settings, hidden for the vector games
@@ -1100,11 +1101,13 @@ struct App {
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
     // Vibration of the gamepad or joystick, scaled by the Vibration setting.
-    enum class Rumble { Shot, Death, GameOver, Test };
+    enum class Rumble { Shot, Death, GameOver, Test, Shield };
+    double rumble_busy_until = 0.0, shield_rumble_next = 0.0;
     void rumble(Rumble kind) {
         float low = 1.0f, high = 1.0f;
         uint32_t ms = 500;
         switch (kind) {
+        case Rumble::Shield: low = 0.16f; high = 0.0f; ms = 160; break;   // soft hum, renewed while the shield is up
         case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short
         case Rumble::Death: ms = 800; break;                              // very strong
         case Rumble::GameOver: ms = 1600; break;                          // last cannon: very strong, longer
@@ -1114,6 +1117,7 @@ struct App {
         const float k = std::sqrt(float(std::clamp(settings.rumble, 0, 100)) / 100.0f);
         auto level = [k](float v) { return uint16_t(std::lround(std::clamp(v * k, 0.0f, 1.0f) * 65535.0f)); };
         const uint16_t lo = level(low), hi = level(high);
+        if (kind != Rumble::Shield) rumble_busy_until = seconds() + ms / 1000.0;
         if (!test_lines.empty()) SDL_Log("RUMBLE kind=%d low=%u high=%u ms=%u", int(kind), lo, hi, ms);
         if (lo == 0 && hi == 0) return;
         if (pad) SDL_RumbleGamepad(pad, lo, hi, ms);
@@ -1818,7 +1822,14 @@ struct App {
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events() {
-        const auto ev = ast_watch.update(static_cast<const ae::AsteroidsDeluxe&>(*board));
+        const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
+        // The shield: a soft hum, renewed while it is up (after a stronger shake).
+        const double now = seconds();
+        if (ast.shield_on() && now >= rumble_busy_until && now >= shield_rumble_next) {
+            rumble(Rumble::Shield);
+            shield_rumble_next = now + 0.1;
+        }
+        const auto ev = ast_watch.update(ast);
         if (!ev.any()) return;
         if (!test_lines.empty())
             SDL_Log("ASTEROIDS f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
@@ -1954,10 +1965,23 @@ struct App {
     // is not locked to the game).
     const ae::VectorList* vector_lines() {
         if (!board->vectors()) return nullptr;
-        if (!settings.smooth_motion || !game_started) return board->vectors();
-        if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
-        return board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
+        const ae::VectorList* lines = board->vectors();
+        if (settings.smooth_motion && game_started) {
+            if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
+            lines = board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
+        }
+        // Asteroids Deluxe: a pulsing halo around the shield.
+        if (astdelux() && settings.ast_halo && game_started) {
+            const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
+            if (ast.shield_on()) {
+                halo_lines = *lines;
+                ast.add_shield_halo(halo_lines, display_time() / ae::AsteroidsDeluxe::kRefreshHz);
+                return &halo_lines;
+            }
+        }
+        return lines;
     }
+    ae::VectorList halo_lines;
 
     void upload_colour_frame() {
         if (const ae::VectorList* lines = vector_lines()) {
@@ -2886,6 +2910,10 @@ struct App {
             m.galaxian_only = true;
             return m;
         };
+        auto astdelux_only = [](MenuItem m) {
+            m.astdelux_only = true;
+            return m;
+        };
         auto raster_only = [](MenuItem m) {
             m.raster_only = true;
             return m;
@@ -3029,6 +3057,15 @@ struct App {
                  profile_touched();
              },
              [this] { return settings.smooth_motion; }, nullptr}),
+            // Asteroids Deluxe's shield: a pulsing halo (profile), its energy beside the game.
+            astdelux_only({fixed(T("Halo du bouclier", "Shield halo")), [this] { return on_off(settings.ast_halo); }, nullptr,
+             [this](int) {
+                 settings.ast_halo = !settings.ast_halo;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
+            astdelux_only({fixed(T("Jauge du bouclier", "Shield gauge")), [this] { return on_off(settings.ast_gauge); },
+             nullptr, [this](int) { settings.ast_gauge = !settings.ast_gauge; }, nullptr, nullptr}),
             raster_only({fixed(T("Lissage des pixels", "Pixel smoothing")),
              [this] {
                  static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
@@ -3163,7 +3200,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux()) ||
+                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux()) ||
                    (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux());
         });
         if (!invaders()) {
@@ -3203,9 +3240,9 @@ struct App {
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
                     if (settings.profile == ae::ProfileEnhanced)
-                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo, sans "
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo du bouclier, halo, sans "
                                  "rémanence. Change une ligne pour passer en Personnalisé.",
-                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, animated explosions, glow, no "
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, animated explosions, shield halo, glow, no "
                                  "afterglow. Change a line to switch to Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
@@ -3859,6 +3896,7 @@ struct App {
         ui.fill(g, ae::Color{0, 0, 0, 255});
         if (game_started) {
             draw_game_texture();
+            draw_shield_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
             bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
             if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
             if (paused && !in_menu)
@@ -3924,6 +3962,7 @@ struct App {
             draw_game_texture();
             artwork_screen = false;
         });
+        draw_shield_gauge(shown, region);
         bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
         if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
         if (paused && !in_menu)
@@ -3937,6 +3976,71 @@ struct App {
         draw_bezel_frame(region, cut);
         if (settings.show_stats) draw_stats();
         layout.game = saved;
+    }
+
+    // Asteroids Deluxe: the shield's energy, a vertical gauge in the band at
+    // the right of the game (within 16:9 of the game's height), drawn like
+    // the bezel's side bands: white rails and bars, orange lights; it
+    // glows with the shield's colour while the shield is up.
+    float gauge_shown = 1.0f;
+    void draw_shield_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
+        if (!astdelux() || !settings.ast_gauge || !board->game_running()) return;
+        const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
+        const float target = ast.shield_energy();
+        gauge_shown += (target - gauge_shown) * 0.2f;
+        if (std::fabs(target - gauge_shown) < 0.002f) gauge_shown = target;
+        const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
+        const float band = right - (g.x + g.w);
+        if (band < ui.px(26)) return;
+        const float w = std::clamp(band * 0.22f, ui.px(12), ui.px(34));
+        const float cx = g.x + g.w + band / 2, h = g.h * 0.5f, top = g.y + (g.h - h) / 2 - w * 0.6f;
+        const float t = std::max(1.0f, ui.px(2)), rail = w / 2 + ui.px(6);
+        const ae::Color white{235, 235, 235, 255}, orange{255, 92, 28, 255}, dim{62, 22, 8, 255};
+        const ae::Color cyan{143, 216, 255, 255}, red{255, 48, 40, 255};
+        const double now = seconds();
+        const bool up = ast.shield_on();
+        const float pulse = 0.5f + 0.5f * float(std::sin(now * 1.6 * 6.2831853));
+        // A dark backing, so it reads on any art.
+        ui.fill({cx - rail - ui.px(10), top - w * 1.4f, 2 * (rail + ui.px(10)), h + w * 3.6f}, ae::Color{0, 0, 0, 200});
+        // The rails and, above, three bars across, as on the bezel.
+        ui.fill({cx - rail - t, top - w * 0.9f, t, h + w * 1.1f}, white);
+        ui.fill({cx + rail, top - w * 0.9f, t, h + w * 1.1f}, white);
+        for (int k = 0; k < 3; ++k)
+            ui.fill({cx - rail - ui.px(8), top - w * 0.9f - float(k) * ui.px(6) - t, 2 * rail + ui.px(16), t}, white);
+        // The lights, bottom up: one per twentieth of the energy.
+        constexpr int kLights = 20;
+        const float gap = std::max(1.0f, ui.px(3)), lh = (h - gap * (kLights - 1)) / kLights;
+        const float lit = gauge_shown * kLights;
+        const bool low = target < 0.2f && target > 0.0f;
+        const bool blink = low && std::fmod(now * 3.0, 1.0) < 0.5;
+        for (int i = 0; i < kLights; ++i) {
+            const SDL_FRect r{cx - w / 2, top + h - float(i + 1) * lh - float(i) * gap, w, lh};
+            ui.fill(r, dim);
+            const float k = std::clamp(lit - float(i), 0.0f, 1.0f);
+            if (k <= 0.0f) continue;
+            ae::Color c = low ? (blink ? red : orange) : orange;
+            if (up) c = ae::Color{255, uint8_t(92 + 70 * pulse), uint8_t(28 + 60 * pulse), 255};
+            ui.fill(r, c.alpha(k));
+        }
+        if (up) {
+            const float m = ui.px(4);
+            ui.outline({cx - w / 2 - m, top - m, w + 2 * m, h + 2 * m}, cyan.alpha(0.35f + 0.6f * pulse), t);
+        }
+        // Under it, the shield's sign in an orange box, as the bezel's signs.
+        const float box = w + ui.px(10), by = top + h + w * 0.7f;
+        ui.outline({cx - box / 2, by, box, box}, orange, std::max(1.0f, ui.px(3)));
+        auto octagon = [&](float r, ae::Color c) {
+            SDL_FPoint p[8];
+            for (int i = 0; i < 8; ++i) {
+                const float a = 6.2831853f * (float(i) + 0.5f) / 8.0f;
+                p[i] = {cx + r * std::cos(a), by + box / 2 + r * std::sin(a)};
+            }
+            ui.polygon(p, 8, c);
+        };
+        octagon(box * 0.36f, up ? cyan : orange);
+        octagon(box * 0.36f - std::max(1.0f, ui.px(3)), ae::Color{0, 0, 0, 255});
+        const float s = box * 0.14f, sy = by + box / 2;
+        ui.triangle({cx + s * 1.3f, sy}, {cx - s, sy - s * 0.9f}, {cx - s, sy + s * 0.9f}, up ? cyan : orange);
     }
 
     // Corner size of the game frame and the bezel: the theme's panel corners,

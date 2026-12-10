@@ -2752,6 +2752,41 @@ void test_vector_synthetic() {
     }
 }
 
+// The shield (RAM 0x73, energy 0x2EF): up while held, the energy going
+// down, the halo drawn around the game's octagon only while it is up.
+void test_astdelux_shield(const std::string& path) {
+    std::printf("asteroids deluxe shield (ROM)\n");
+    ae::AsteroidsDeluxe a;
+    if (!a.load_roms(path).ok) return;
+    ae::Launcher l;
+    int up = 0, halos = 0, stray = 0;
+    float first = -1.0f, last = 0.0f;
+    for (int f = 0; f < 1000; ++f) {
+        if (f == 300) l.request(1);
+        if (f < 600) l.drive(a, a.inputs);
+        else {
+            a.inputs = {};
+            a.inputs.p1_button3 = f >= 700 && f < 800;
+        }
+        a.run_frame();
+        if (f < 600) continue;
+        ae::VectorList v = *a.vectors();
+        const size_t n = v.size();
+        a.add_shield_halo(v, f / 60.0);
+        if (a.shield_on()) {
+            ++up;
+            if (first < 0.0f) first = a.shield_energy();
+            last = a.shield_energy();
+            if (v.size() > n) ++halos;
+        } else if (v.size() != n) ++stray;
+    }
+    std::printf("  shield up %d frames, halo on %d, energy %.3f -> %.3f\n", up, halos, double(first), double(last));
+    check(up >= 95 && up <= 100, "the shield is up while its button is held");
+    check(halos >= up - 10, "the halo goes round the shield");
+    check(stray == 0, "no halo without the shield");
+    check(first > 0.99f && last < first - 0.07f && last > first - 0.12f, "the shield's energy goes down a quarter a frame");
+}
+
 void test_astdelux_rom(const std::string& path) {
     std::printf("asteroids deluxe (ROM)\n");
     for (int players = 1; players <= 2; ++players) {
@@ -2974,6 +3009,7 @@ int main(int argc, char** argv) {
         test_pacman_rom(args[1].substr(9));
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
         test_astdelux_rom(args[1].substr(11));
+        test_astdelux_shield(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {
