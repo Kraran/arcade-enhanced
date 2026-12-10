@@ -3,6 +3,7 @@ version of it made by an image AI, whose centre was redrawn.
 
 usage: python merge_bezel.py original.png widened.jpg out.png [out_width]
                              [--hole X,Y,W,H,R] [--rim WIDTH,GREY]
+                             [--surround X,Y,W,H,R]
 The original is scaled to the widened picture's height and centred. On
 each side, the join follows a seam through the darkest pixels of both
 pictures (dynamic programming, like seam carving), so no planet or star
@@ -13,7 +14,9 @@ Prints the placement of the original in the output (for the .lay file).
 original's pixels (corner radius R), to hug the game picture; the rest of
 the old opening becomes black bezel. --rim draws a thin grey line, of that
 width in the original's pixels, around the new opening, so its rounded
-corners show against a black game.
+corners show against a black game. --surround blackens a rounded rectangle
+around the opening (original's pixels, corner radius R): where the black
+around the screen meets the art, the join gets round corners.
 """
 import sys
 import numpy as np
@@ -30,6 +33,7 @@ for i, a in enumerate(sys.argv):
         opts[name] = [float(x) for x in v.split(",")]
 hole = opts.get("hole")
 rim = opts.get("rim")
+surround = opts.get("surround")
 orig = Image.open(args[0]).convert("RGBA")
 wide = Image.open(args[1]).convert("RGB")
 out_w = int(args[3]) if len(args) > 3 else 4096
@@ -111,6 +115,21 @@ a = alpha[..., None]
 orgb = np.where(a > 0, o[..., :3], 0.0)
 region[..., :3] = region[..., :3] * (1 - k) + orgb * k
 region[..., 3:4] = 1 - k * (1 - a)
+def rounded_sd(x, y, w, h, r):
+    """Signed distance (output pixels) to a rounded rectangle, negative inside."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32) + 0.5
+    qx = np.abs(xx - (x + w / 2)) - (w / 2 - r)
+    qy = np.abs(yy - (y + h / 2)) - (h / 2 - r)
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+
+
+if surround:
+    # Black inside the rounded rectangle, the art outside; the opening
+    # keeps its transparency.
+    f = ow / orig_w0
+    sd2 = rounded_sd(surround[0] * f + bx, surround[1] * f, surround[2] * f, surround[3] * f, surround[4] * f)
+    inside = np.clip(0.5 - sd2 / max(1.5, W / 1500), 0, 1)[..., None]
+    out[..., :3] *= 1 - inside
 if hole:
     # The new opening, in output pixels: see-through inside, bezel outside,
     # with a soft edge of a few pixels. The added bezel is black.
