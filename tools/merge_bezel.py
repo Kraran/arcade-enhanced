@@ -2,7 +2,8 @@
 version of it made by an image AI, whose centre was redrawn.
 
 usage: python merge_bezel.py original.png widened.jpg out.png [out_width]
-                             [--hole X,Y,W,H,R]
+                             [--hole X,Y,W,H,R] [--rim WIDTH,GREY]
+                             [--surround X,Y,W,H,R]
 The original is scaled to the widened picture's height and centred. On
 each side, the join follows a seam through the darkest pixels of both
 pictures (dynamic programming, like seam carving), so no planet or star
@@ -11,20 +12,28 @@ Prints the placement of the original in the output (for the .lay file).
 
 --hole cuts a new screen opening, a rounded rectangle given in the
 original's pixels (corner radius R), to hug the game picture; the rest of
-the old opening becomes black bezel.
+the old opening becomes black bezel. --rim draws a thin grey line, of that
+width in the original's pixels, around the new opening, so its rounded
+corners show against a black game. --surround blackens a rounded rectangle
+around the opening (original's pixels, corner radius R): where the black
+around the screen meets the art, the join gets round corners.
 """
 import sys
 import numpy as np
 from PIL import Image, ImageFilter
 
-args = [a for a in sys.argv[1:] if not a.startswith("--hole")]
-hole = None
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+opts = {}
 for i, a in enumerate(sys.argv):
-    if a.startswith("--hole"):
-        v = a.split("=", 1)[1] if "=" in a else sys.argv[i + 1]
-        hole = [float(x) for x in v.split(",")]
-        if "=" not in a:
+    if a.startswith("--"):
+        name, _, v = a[2:].partition("=")
+        if not v:
+            v = sys.argv[i + 1]
             args.remove(v)
+        opts[name] = [float(x) for x in v.split(",")]
+hole = opts.get("hole")
+rim = opts.get("rim")
+surround = opts.get("surround")
 orig = Image.open(args[0]).convert("RGBA")
 wide = Image.open(args[1]).convert("RGB")
 out_w = int(args[3]) if len(args) > 3 else 4096
@@ -106,6 +115,21 @@ a = alpha[..., None]
 orgb = np.where(a > 0, o[..., :3], 0.0)
 region[..., :3] = region[..., :3] * (1 - k) + orgb * k
 region[..., 3:4] = 1 - k * (1 - a)
+def rounded_sd(x, y, w, h, r):
+    """Signed distance (output pixels) to a rounded rectangle, negative inside."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32) + 0.5
+    qx = np.abs(xx - (x + w / 2)) - (w / 2 - r)
+    qy = np.abs(yy - (y + h / 2)) - (h / 2 - r)
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+
+
+if surround:
+    # Black inside the rounded rectangle, the art outside; the opening
+    # keeps its transparency.
+    f = ow / orig_w0
+    sd2 = rounded_sd(surround[0] * f + bx, surround[1] * f, surround[2] * f, surround[3] * f, surround[4] * f)
+    inside = np.clip(0.5 - sd2 / max(1.5, W / 1500), 0, 1)[..., None]
+    out[..., :3] *= 1 - inside
 if hole:
     # The new opening, in output pixels: see-through inside, bezel outside,
     # with a soft edge of a few pixels. The added bezel is black.
@@ -122,6 +146,13 @@ if hole:
     new = np.maximum(old, edge)
     out[..., :3] = np.where(new > 0, out[..., :3] * old / np.maximum(new, 1e-6), 0.0)
     out[..., 3:4] = new
+    if rim:
+        # A line just outside the opening, soft on both sides.
+        rw = rim[0] * f
+        grey = rim[1] / 255.0
+        line = (np.clip(sd / soft + 0.5, 0, 1) * np.clip((rw - sd) / soft + 0.5, 0, 1))[..., None]
+        out[..., :3] = out[..., :3] * (1 - line) + grey * line
+        out[..., 3:4] = np.maximum(out[..., 3:4], line)
     print(f"opening {hole[0]:.0f},{hole[1]:.0f} {hole[2]:.0f}x{hole[3]:.0f} radius {hole[4]:.0f} (original pixels)")
 Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(args[2], optimize=True)
 print(f"output {W}x{H}; original at x {bx}, width {ow}")
