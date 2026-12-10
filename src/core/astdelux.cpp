@@ -291,8 +291,7 @@ void AsteroidsDeluxe::run_frame() {
 }
 
 void AsteroidsDeluxe::keep_positions() {
-    history_[2] = history_[1];
-    history_[1] = history_[0];
+    for (size_t k = history_.size() - 1; k > 0; --k) history_[k] = history_[k - 1];
     Places& p = history_[0];
     p.player = booted_ ? current_player() : -1;
     for (int i = 0; i < kObjects; ++i) {
@@ -317,7 +316,7 @@ void AsteroidsDeluxe::match_groups() {
         const int ox = int(origin & 0xFFFF), oy = int(origin >> 16);
         // The display list shows the places of the frame before (history 1);
         // when the game is late, those of an older or newer frame.
-        for (int k : {1, 0, 2}) {
+        for (int k : {1, 0, 2, 3, 4}) {
             const Places& p = history_[size_t(k)];
             if (p.player < 0) continue;
             int found = -1;
@@ -326,6 +325,34 @@ void AsteroidsDeluxe::match_groups() {
             if (found >= 0) {
                 groups_.push_back({i, end, found, k});
                 break;
+            }
+        }
+        if (groups_.empty() || groups_.back().begin != i) {
+            // The game, late, drew a rock between two of its places: the
+            // nearest rock with the same picture size, a few units away.
+            // Its lines must lie around the origin, as a rock's do (not text).
+            const float cx = float(ox - kLeftX), cy = float(kTopY - oy);
+            float reach = 0.0f;
+            for (size_t j = i; j < end; ++j)
+                reach = std::max({reach, std::hypot(shown_[j].x0 - cx, shown_[j].y0 - cy),
+                                  std::hypot(shown_[j].x1 - cx, shown_[j].y1 - cy)});
+            int best = -1, best_d = 9;
+            for (int k : {1, 0}) {
+                const Places& p = history_[size_t(k)];
+                if (p.player < 0) continue;
+                for (int obj = 0; obj < kRocks; ++obj) {
+                    const std::vector<float>& ref = spins_[size_t(obj)].ref;
+                    if (!p.on[size_t(obj)] || ref.size() != (end - i) * 4) continue;
+                    float size = 0.0f;
+                    for (size_t j = 0; j + 1 < ref.size(); j += 2) size = std::max(size, std::hypot(ref[j], ref[j + 1]));
+                    if (reach > size * 1.2f + 2.0f) continue;
+                    const int d = std::max(std::abs((p.x[size_t(obj)] >> 3) - ox), std::abs((p.y[size_t(obj)] >> 3) + 128 - oy));
+                    if (d < best_d) best_d = d, best = obj;
+                }
+                if (best >= 0) {
+                    groups_.push_back({i, end, best, k, false});
+                    break;
+                }
             }
         }
         i = end;
@@ -374,48 +401,88 @@ void AsteroidsDeluxe::update_spins() {
             s.changed = 1;
             continue;
         }
-        if (same_rock && g.object < kRocks) {
-            ++spin_stats_.steps;
-            // Where the turn stood, as the frame before showed it.
-            const float t = s.period > 0 ? std::min(1.0f, float(s.age) / float(s.period)) : 1.0f;
-            std::vector<float> from(now.size());
-            spin_points(s, t, from.data());
-            // The rotation from that to the new picture.
+        if (same_rock && g.object < kRocks && !s.ref.empty()) {
+            // The new picture as a turn of the rock's first one.
             double dot = 0.0, cross = 0.0;
             for (size_t j = 0; j + 1 < now.size(); j += 2) {
-                dot += double(from[j]) * now[j] + double(from[j + 1]) * now[j + 1];
-                cross += double(from[j]) * now[j + 1] - double(from[j + 1]) * now[j];
+                dot += double(s.ref[j]) * now[j] + double(s.ref[j + 1]) * now[j + 1];
+                cross += double(s.ref[j]) * now[j + 1] - double(s.ref[j + 1]) * now[j];
             }
-            const float a = float(std::atan2(cross, dot));
+            const float fit = float(std::atan2(cross, dot));
             float worst = 0.0f, radius = 0.0f;
-            const float c = std::cos(a), sn = std::sin(a);
+            const float c = std::cos(fit), sn = std::sin(fit);
             for (size_t j = 0; j + 1 < now.size(); j += 2) {
-                const float rx = from[j] * c - from[j + 1] * sn, ry = from[j] * sn + from[j + 1] * c;
+                const float rx = s.ref[j] * c - s.ref[j + 1] * sn, ry = s.ref[j] * sn + s.ref[j + 1] * c;
                 worst = std::max(worst, std::hypot(rx - now[j], ry - now[j + 1]));
                 radius = std::max(radius, std::hypot(now[j], now[j + 1]));
             }
+            // The turn since the last picture, near the angle it had.
+            float delta = std::remainder(fit - s.target, 2.0f * kSpinPi);
+            // The game turns its rocks in 32 steps: a fit within 3 degrees of
+            // a whole number of steps is that number (the pictures are
+            // rounded to whole units, their fitted angles a little off).
+            const float steps = std::round(delta / kSpinStep);
+            if (steps != 0.0f && std::fabs(delta - steps * kSpinStep) < 0.052f) delta = steps * kSpinStep;
             // The game's pictures are turned copies rounded to whole units:
             // up to 3 units off on the big rocks.
-            if (std::fabs(a) < 0.61f && worst <= 2.0f + 0.15f * radius) {
-                s.period = std::clamp(s.changed >= 0 ? s.age : 6, 2, 16);
-                s.from = std::move(from);
+            const bool fits = worst <= 3.0f + 0.25f * radius;
+            if (steps == 0.0f && fits) {
+                // Not turned: cut by the screen's edge. Its turn goes on.
                 s.to = std::move(now);
-                s.angle = a;
+                continue;
+            }
+            ++spin_stats_.steps;
+            if (std::fabs(delta) < 0.61f && fits) {
+                // Its pace: steps of one size, every few frames (8 or 4, the
+                // game sometimes late then early: the average is kept).
+                if (s.changed >= 0) {
+                    const float took = std::clamp(float(s.age), 2.0f, 16.0f);
+                    s.frames = s.frames <= 0.0f ? took : s.frames * 0.75f + took * 0.25f;
+                }
+                s.step = delta;
+                s.target += delta;
+                s.to = std::move(now);
                 s.age = 0;
                 s.changed = 1;
                 ++spin_stats_.turned;
                 continue;
             }
         }
+        // A new picture that is not a turn: the rock starts again from it,
+        // keeping its pace if it is the same rock (same lines).
+        const float pace = s.player == player ? s.frames : 0.0f;
         s = Spin{};
+        s.frames = pace;
+        if (g.object < kRocks && !dots) s.ref = now; // the picture the rock turns from
         s.to = std::move(now);
         s.player = player;
         s.angle = 0.0f;
         s.age = 0;
         s.changed = -1; // the first picture: no step measured yet
     }
-    for (int r = 0; r < kSpins; ++r)
-        if (!seen[size_t(r)]) spins_[size_t(r)] = Spin{};
+    // Each rock's shown angle runs at its steady pace, a step behind the game
+    // (never more than two behind nor one ahead): no stop when the game
+    // draws a picture late, then the next one early.
+    for (int r = 0; r < kRocks; ++r) {
+        Spin& s = spins_[size_t(r)];
+        s.shown_before = s.shown;
+        if (s.ref.empty() || s.changed < 0) {
+            s.shown = s.shown_before = s.target;
+            continue;
+        }
+        const float pace = s.step / std::max(2.0f, s.frames > 0.0f ? s.frames : 6.0f);
+        const float lo = s.target - 2.0f * s.step, hi = s.target + s.step;
+        s.shown += pace;
+        if (s.step > 0.0f) s.shown = std::clamp(s.shown, lo, hi);
+        else s.shown = std::clamp(s.shown, hi, lo);
+    }
+    // A rock missing from one or two display lists (the game late, two
+    // objects at one place) keeps its turn.
+    for (int r = 0; r < kSpins; ++r) {
+        Spin& s = spins_[size_t(r)];
+        if (seen[size_t(r)]) s.missing = 0;
+        else if (++s.missing > 2 || player != s.player || !history_[0].on[size_t(r)]) s = Spin{};
+    }
 }
 
 // The turning rock's line ends at `t` (0 the picture it left, 1 the new one):
@@ -453,7 +520,7 @@ const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
         const size_t obj = size_t(g.object);
         const int32_t x = p.x[obj], y = p.y[obj];
         float ex = float(x) / 8.0f, ey = float(y) / 8.0f + 128.0f;
-        if (alpha < 1.0f && g.k < 2) {
+        if (alpha < 1.0f && g.k + 1 < int(history_.size())) {
             const Places& q = history_[size_t(g.k + 1)];
             const int32_t px = q.x[obj], py = q.y[obj];
             if (q.player == p.player && q.on[obj] && std::abs(px - x) <= kMaxStep && std::abs(py - y) <= kMaxStep) {
@@ -461,8 +528,22 @@ const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
                 ey = (float(py) + float(y - py) * alpha) / 8.0f + 128.0f;
             }
         }
-        const float dx = ex - float(ox), dy = ey - float(oy);
-        if (g.object < kSpins && !spins_[obj].from.empty()) {
+        // Inexact match: drawn where the game drew it.
+        const float dx = g.exact ? ex - float(ox) : 0.0f, dy = g.exact ? ey - float(oy) : 0.0f;
+        if (g.object < kRocks && !spins_[obj].ref.empty() && spins_[obj].changed >= 0 &&
+            spins_[obj].ref.size() == (g.end - g.begin) * 4) {
+            // The rock's first picture, turned to its shown angle.
+            const Spin& s = spins_[obj];
+            const float ang = s.shown_before + (s.shown - s.shown_before) * alpha;
+            const float c = std::cos(ang), sn = std::sin(ang);
+            const float cx = float(ox - kLeftX), cy = float(kTopY - oy);
+            for (size_t j = g.begin, n = 0; j < g.end; ++j, n += 4) {
+                smooth_[j].x0 = cx + s.ref[n] * c - s.ref[n + 1] * sn;
+                smooth_[j].y0 = cy + s.ref[n] * sn + s.ref[n + 1] * c;
+                smooth_[j].x1 = cx + s.ref[n + 2] * c - s.ref[n + 3] * sn;
+                smooth_[j].y1 = cy + s.ref[n + 2] * sn + s.ref[n + 3] * c;
+            }
+        } else if (g.object < kSpins && !spins_[obj].from.empty()) {
             const Spin& s = spins_[obj];
             if (s.to.size() == (g.end - g.begin) * 4) {
                 const float t = std::min(1.0f, (float(s.age) + alpha) / float(s.period));
