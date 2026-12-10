@@ -1,5 +1,7 @@
 #include "core/astdelux.h"
 
+#include "core/stereo.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -68,6 +70,7 @@ void AsteroidsDeluxe::reset() {
     next_nmi_ = kCyclesPerNmi;
     dvg_done_ = 0;
     frames_ = 0;
+    booted_ = false;
     earom_addr_ = earom_in_ = earom_out_ = 0;
     earom_ctrl_ = 0;
     drawing_.clear();
@@ -217,6 +220,9 @@ void AsteroidsDeluxe::earom_control(uint8_t v) {
 }
 
 void AsteroidsDeluxe::dvg_go() {
+    // The program draws once its RAM test (which writes each byte's own
+    // address in it) is over: from then on, the work RAM means something.
+    booted_ = true;
     drawing_.clear();
     const int clocks = dvg_.run(
         [](const void* ctx, uint16_t off) {
@@ -245,6 +251,8 @@ void AsteroidsDeluxe::step_sound(int n) {
         if (++sound_phase_ < kSoundDivider) continue;
         Sample s;
         s.pokey = pokey_sum_ / float(kSoundDivider);
+        const std::array<float, 4>& solo = pokey_.channel_levels();
+        for (int c = 0; c < 4; ++c) s.ch[c] = solo[size_t(c)];
         analog_.step(s.thrust, s.explosion);
         samples_.push_back(s);
         sound_phase_ = 0;
@@ -266,6 +274,70 @@ void AsteroidsDeluxe::run_frame() {
         step_sound(n);
     }
     ++frames_;
+    update_places();
+}
+
+float AsteroidsDeluxe::object_x(int i) const {
+    return float(peek(uint16_t(kXHigh + i)) * 256 + peek(uint16_t(kXLow + i))) / 8.0f;
+}
+
+// Each sound's place: the player's shots and the thrust where the ship is,
+// the saucer's hum and shots where the saucer is, the explosion where the
+// last object blew up (the game starts its sound as the object's status gets
+// bit 7), the beat in the middle. A place is kept when its object goes.
+void AsteroidsDeluxe::update_places() {
+    if (!game_running()) {
+        place_.fill(0.0f);
+        last_status_.fill(0);
+        return;
+    }
+    const uint8_t ship = peek(kStatus + kShip);
+    if (ship != 0 && !(ship & 0x80)) place_[kFire] = place_[kThrust] = stereo_position(object_x(kShip));
+    const uint8_t saucer = peek(kStatus + kSaucer);
+    if (saucer != 0 && !(saucer & 0x80)) place_[kSaucerFire] = place_[kSaucerHum] = stereo_position(object_x(kSaucer));
+    float sum = 0.0f;
+    int n = 0;
+    for (int i = 0; i <= kSaucer; ++i) {
+        const uint8_t st = peek(uint16_t(kStatus + i));
+        if ((st & 0x80) && !(last_status_[size_t(i)] & 0x80)) {
+            sum += stereo_position(object_x(i));
+            ++n;
+        }
+    }
+    for (int i = 0; i < kObjects; ++i) last_status_[size_t(i)] = peek(uint16_t(kStatus + i));
+    if (n) place_[kExplosion] = sum / float(n);
+    place_[kBeat] = 0.0f;
+}
+
+AsteroidsEvents AsteroidsWatcher::update(const AsteroidsDeluxe& a) {
+    AsteroidsEvents ev;
+    const uint8_t ship = a.peek(AsteroidsDeluxe::kStatus + AsteroidsDeluxe::kShip);
+    const uint8_t lives = uint8_t(a.lives());
+    const uint8_t player = uint8_t(a.current_player());
+    uint8_t shots[4];
+    for (int i = 0; i < 4; ++i) shots[i] = a.peek(uint16_t(AsteroidsDeluxe::kStatus + AsteroidsDeluxe::kShipShot + i));
+    if (!a.game_running()) {
+        valid_ = false;
+        return ev;
+    }
+    if (valid_ && player == player_) {
+        for (int i = 0; i < 4; ++i) ev.shot = ev.shot || (shots[i] != 0 && shots_[i] == 0);
+        // The ship's status gets bit 7 as it blows up, the ship count drops then.
+        if ((ship & 0x80) && !(ship_ & 0x80) && ship_ != 0) {
+            ev.death = true;
+            const int other = a.players() == 2 ? a.peek(player ? AsteroidsDeluxe::kLives1 : AsteroidsDeluxe::kLives2) : 0;
+            ev.last_life = lives == 0 && other == 0;
+        }
+        // A bonus ship comes while the ship flies (the count is set as a
+        // game or a turn starts, with no ship yet).
+        ev.extra_life = lives > lives_ && ship_ != 0 && !(ship_ & 0x80);
+    }
+    valid_ = true;
+    ship_ = ship;
+    lives_ = lives;
+    player_ = player;
+    std::copy(shots, shots + 4, shots_);
+    return ev;
 }
 
 void AsteroidsDeluxe::render_rgb(uint32_t* out) const {
@@ -286,11 +358,12 @@ void AsteroidsDeluxe::render_rgb(uint32_t* out) const {
 }
 
 void AsteroidsDeluxe::mix_sound(float* out, int frames, int rate) {
-    (void)rate;
-    if (frames <= 0 || samples_.empty()) return;
+    if (frames <= 0 || rate <= 0 || samples_.empty()) return;
     // The frame's samples stretched over the frames asked for.
     const double step = double(samples_.size()) / frames;
     const size_t last = samples_.size() - 1;
+    const bool mono = stereo_ <= 0.0f;
+    const float glide = std::min(1.0f, 1.0f / (kPanGlideSeconds * float(rate)));
     for (int j = 0; j < frames; ++j) {
         const double pos = (j + 0.5) * step - 0.5;
         const size_t i0 = size_t(std::clamp(pos, 0.0, double(last)));
@@ -298,12 +371,43 @@ void AsteroidsDeluxe::mix_sound(float* out, int frames, int rate) {
         const float f = float(std::clamp(pos - double(i0), 0.0, 1.0));
         const Sample& a = samples_[i0];
         const Sample& b = samples_[i1];
-        const float pk = a.pokey + (b.pokey - a.pokey) * f;
+        auto lerp = [f](float x, float y) { return x + (y - x) * f; };
+        const float pk = lerp(a.pokey, b.pokey);
         dc_ += (pk - dc_) * 0.0005f; // the resting level drifts out (a coupling capacitor)
-        const float analog = (a.thrust + (b.thrust - a.thrust) * f) + (a.explosion + (b.explosion - a.explosion) * f);
-        const float v = ((dc_ - pk) * kPokeyGain + analog * kAnalogGain) * kMasterGain;
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        const float thrust = lerp(a.thrust, b.thrust) * kAnalogGain * kMasterGain;
+        const float boom = lerp(a.explosion, b.explosion) * kAnalogGain * kMasterGain;
+        float ch[4];
+        for (int c = 0; c < 4; ++c) {
+            const float v = lerp(a.ch[c], b.ch[c]);
+            ch_dc_[size_t(c)] += (v - ch_dc_[size_t(c)]) * 0.0005f;
+            ch[c] = (v - ch_dc_[size_t(c)]) * kPokeyGain * kMasterGain;
+        }
+        if (mono) { // as the board
+            const float v = (dc_ - pk) * kPokeyGain * kMasterGain + thrust + boom;
+            out[2 * j] += v;
+            out[2 * j + 1] += v;
+            continue;
+        }
+        // The channels alone add up a little louder than the chip's real
+        // output stage (its resistors do not add linearly): scaled to the
+        // real level, followed over 20 ms.
+        const float real = dc_ - pk, alone = ch[0] + ch[1] + ch[2] + ch[3];
+        const float follow = std::min(1.0f, 1.0f / (0.02f * float(rate)));
+        env_real_ += (std::fabs(real * kPokeyGain * kMasterGain) - env_real_) * follow;
+        env_alone_ += (std::fabs(alone) - env_alone_) * follow;
+        const float k = env_alone_ > 1e-6f ? std::clamp(env_real_ / env_alone_, 0.5f, 1.5f) : 1.0f;
+        // Each source at its place, with constant power; a move glides.
+        const float src[kSources] = {ch[0] * k, ch[1] * k, ch[2] * k, ch[3] * k, thrust, boom};
+        float left = 0.0f, right = 0.0f;
+        for (int k = 0; k < kSources; ++k) {
+            pan_[size_t(k)] += (place_[size_t(k)] - pan_[size_t(k)]) * glide;
+            float g[2];
+            pan_gains(pan_[size_t(k)] * stereo_, g);
+            left += src[k] * g[0];
+            right += src[k] * g[1];
+        }
+        out[2 * j] += left;
+        out[2 * j + 1] += right;
     }
 }
 
@@ -313,18 +417,18 @@ namespace {
 int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
 } // namespace
 
-bool AsteroidsDeluxe::game_running() const { return frames_ >= 2 && peek(kPlayers) != 0; }
-int AsteroidsDeluxe::credits() const { return frames_ >= 2 ? std::min<int>(peek(kCredits), 99) : 0; }
+bool AsteroidsDeluxe::game_running() const { return booted_ && peek(kPlayers) != 0; }
+int AsteroidsDeluxe::credits() const { return booted_ ? std::min<int>(peek(kCredits), 99) : 0; }
 int AsteroidsDeluxe::players() const { return peek(kPlayers) == 2 ? 2 : 1; }
 int AsteroidsDeluxe::current_player() const { return (latch_ & 0x10) ? 1 : 0; }
 
 int AsteroidsDeluxe::score(int player) const {
-    if (frames_ < 2) return 0;
+    if (!booted_) return 0;
     const uint16_t a = player ? kScore2 : kScore1;
     return bcd(peek(uint16_t(a + 2))) * 10000 + bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(a));
 }
 
-int AsteroidsDeluxe::lives() const { return frames_ >= 2 ? peek(current_player() ? kLives2 : kLives1) : 0; }
+int AsteroidsDeluxe::lives() const { return booted_ ? peek(current_player() ? kLives2 : kLives1) : 0; }
 
 std::vector<ScoreEntry> AsteroidsDeluxe::score_table() const {
     std::vector<ScoreEntry> out;
@@ -417,6 +521,7 @@ bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     // The picture: the display list as the memory holds it.
     dvg_go();
     dvg_done_ = 0;
+    booted_ = frames_ >= 3; // a state saved during the RAM test
     return true;
 }
 

@@ -12,11 +12,38 @@
 #include "pokey.h"
 #include "vector.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
 
 namespace ae {
+
+// What happens in the game, seen from its work RAM between two frames, for
+// the vibration and the light bar of the application.
+struct AsteroidsEvents {
+    bool shot = false;       // the player fires
+    bool death = false;      // the player's ship blows up
+    bool last_life = false;  // ... and it was the last ship of the game
+    bool extra_life = false; // a bonus ship
+    bool any() const { return shot || death || extra_life; }
+};
+
+class AsteroidsDeluxe;
+
+// Watches an Asteroids Deluxe from frame to frame. Nothing is reported while
+// no game is played, on the first frame after reset() (a state loaded, a
+// rewind) or when the player up changes.
+class AsteroidsWatcher {
+public:
+    void reset() { valid_ = false; }
+    AsteroidsEvents update(const AsteroidsDeluxe& a);
+
+private:
+    bool valid_ = false;
+    uint8_t ship_ = 0, lives_ = 0, player_ = 0;
+    uint8_t shots_[4] = {};
+};
 
 class AsteroidsDeluxe : public Board {
 public:
@@ -45,6 +72,14 @@ public:
     static constexpr uint16_t kScore2 = 0x65;
     static constexpr uint16_t kLives1 = 0x6F;   // ships, the one in play included
     static constexpr uint16_t kLives2 = 0x70;
+    // The current player's objects (the page at 0x200, swapped with RAMSEL):
+    // a status byte each (0 free, bit 7 set while it blows up), then
+    // tables of 33 with the speeds and the position (high and low bytes, in
+    // 1/8 of the DVG's units: x 0..1023, y 128..895 once added 128).
+    static constexpr uint16_t kStatus = 0x200;
+    static constexpr int kObjects = 0x21;
+    static constexpr int kShip = 0x19, kSaucer = 0x1A, kSaucerShot = 0x1B, kShipShot = 0x1D; // indices
+    static constexpr uint16_t kXHigh = 0x263, kYHigh = 0x284, kXLow = 0x2A5, kYLow = 0x2C6;
     // The EAROM holds the high score table: entries of 7 bytes (score BCD
     // low byte first, three letters, a check byte), best first.
     static constexpr int kEaromEntry = 7;
@@ -78,7 +113,7 @@ public:
     int lives() const override;
     int high_score() const override;
     void set_high_score(int score) override;
-    bool booting() const override { return frames_ < 2; }
+    bool booting() const override { return !booted_; }
     // The game has its own high score table, with the initials, which it
     // keeps in its EAROM: the application saves that memory, and shows the
     // table instead of asking for initials itself.
@@ -105,6 +140,17 @@ public:
     bool dvg_busy() const;
     uint8_t latch() const { return latch_; }
     int lines_drawn() const { return int(shown_.size()); }
+    const Pokey& pokey() const { return pokey_; }
+
+    // An object's place in DVG units (x 0..1023), and as a stereo position
+    // (-1 left .. 1 right).
+    float object_x(int index) const;
+    static float stereo_position(float dvg_x) { return std::clamp((dvg_x - 512.0f) / 480.0f, -1.0f, 1.0f); }
+    // Where each sound is (-1..1): the POKEY's four channels (player shots,
+    // saucer shots, saucer, beat), the thrust and the explosion. Updated
+    // every frame from the work RAM.
+    enum Source { kFire, kSaucerFire, kSaucerHum, kBeat, kThrust, kExplosion, kSources };
+    const std::array<float, kSources>& sound_places() const { return place_; }
 
 private:
     uint8_t read(uint16_t addr);
@@ -124,6 +170,7 @@ private:
     uint64_t next_nmi_ = 0;
     uint64_t dvg_done_ = 0;             // the DVG halts at this cycle
     uint64_t frames_ = 0;
+    bool booted_ = false; // the first display list drawn (the RAM test over)
 
     // EAROM: address and data latches, control lines.
     std::array<uint8_t, 64> earom_{};
@@ -141,7 +188,13 @@ private:
     float pokey_sum_ = 0.0f;
     struct Sample {
         float pokey, thrust, explosion;
+        float ch[4]; // the POKEY's channels alone, for the stereo
     };
+    void update_places();
+    std::array<float, kSources> place_{}, pan_{};
+    std::array<float, 4> ch_dc_{};
+    float env_real_ = 0.0f, env_alone_ = 0.0f; // levels of the real POKEY output and of its channels summed
+    std::array<uint8_t, kObjects> last_status_{};
     std::vector<Sample> samples_; // this frame's, at kSoundRate
     double mix_pos_ = 0.0;        // read position in samples_ for mix_sound
     float dc_ = 0.98f;            // the POKEY's resting level, removed
