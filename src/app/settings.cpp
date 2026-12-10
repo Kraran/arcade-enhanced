@@ -96,7 +96,7 @@ std::map<std::string, std::string> Settings::game_values() const {
     return {
         {"artwork", artwork ? "1" : "0"},
         {"artwork_view", artwork_view},
-        {"artwork_zoom", artwork_zoom ? "1" : "0"},
+        {"artwork_zoom", std::to_string(artwork_zoom)},
         {"artwork_hidden", artwork_hidden},
         {"artwork_screen_size", std::to_string(artwork_screen_size)},
         {"artwork_frame", std::to_string(artwork_margin)},
@@ -122,7 +122,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     const int n = std::atoi(v.c_str());
     if (k == "artwork") artwork = to_bool(v);
     else if (k == "artwork_view") artwork_view = v;
-    else if (k == "artwork_zoom") artwork_zoom = to_bool(v);
+    else if (k == "artwork_zoom") artwork_zoom = std::clamp(n, 0, 2);
     else if (k == "artwork_hidden") artwork_hidden = v;
     else if (k == "artwork_screen_size") artwork_screen_size = std::clamp(n, 60, 100);
     else if (k == "artwork_frame") artwork_margin = std::clamp(n, 0, 20);
