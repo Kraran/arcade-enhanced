@@ -13,6 +13,7 @@
 #include "core/galaxian.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
+#include "core/starfield.h"
 #include "core/pacman_motion.h"
 #include "core/launcher.h"
 #include "core/layout.h"
@@ -2335,6 +2336,42 @@ void test_galaxian_sound() {
     check(rms(s, S::kRate / 2) > 0.02, "the tone generator sounds");
 }
 
+// Galaxian's parallax sky (in the style of Swarm Attack's).
+void test_parallax_stars() {
+    std::printf("parallax star field\n");
+    ae::ParallaxStars s;
+    int counts[3] = {};
+    for (const auto& st : s.stars()) ++counts[st.layer];
+    check(counts[0] == 740 && counts[1] == 470 && counts[2] == 170, "740, 470 and 170 stars on the three planes");
+    s.set_time(1.0);
+    check(s.scroll()[0] == 60 && s.scroll()[1] == 120 && s.scroll()[2] == 180, "1, 2 and 3 pixels per frame at 60 Hz");
+    s.set_time(0.0);
+    for (int i = 0; i < 300; ++i) s.steer(1.0f, 1.0 / 60.0);
+    check(s.drift()[0] == 14 && s.drift()[1] == 30 && s.drift()[2] == 52, "ship at the right: the planes slide 14, 30, 52");
+    ae::ParallaxStars a, b;
+    const int w = 300, h = 300;
+    std::vector<uint32_t> pa(size_t(w) * h), pb(pa.size());
+    a.set_time(10.0);
+    b.set_time(10.0 + 1.0 / 60.0);
+    a.render(pa.data(), w, h, 1);
+    b.render(pb.data(), w, h, 1);
+    // The far plane's lone faint dots move one line down in a frame.
+    int lit = 0, moved = 0;
+    for (int y = 0; y + 3 < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (pa[size_t(y) * w + size_t(x)] == ae::ParallaxStars::kBackground) continue;
+            ++lit;
+            moved += pb[size_t(y + 1) * w + size_t(x)] != ae::ParallaxStars::kBackground;
+        }
+    check(lit > 50 && moved > lit / 3, "stars scroll down");
+    std::vector<uint32_t> p2(size_t(w * 2) * size_t(h * 2));
+    a.render(p2.data(), w * 2, h * 2, 2);
+    check(p2[0] == pa[0] && p2[1] == pa[0] && p2[size_t(w * 2)] == pa[0], "texels doubled on a 4K screen");
+    check(ae::ParallaxStars::texel_scale(1080) == 1 && ae::ParallaxStars::texel_scale(1440) == 1 &&
+              ae::ParallaxStars::texel_scale(2160) == 2,
+          "one texel per pixel up to 1440 lines, doubled at 2160");
+}
+
 void test_galaxian_synthetic() {
     std::printf("galaxian (synthetic)\n");
     using G = ae::Galaxian;
@@ -2556,6 +2593,7 @@ int main(int argc, char** argv) {
     test_pacman_synthetic();
     test_galaxian_synthetic();
     test_galaxian_sound();
+    test_parallax_stars();
     test_shift_register();
     test_interrupts();
     test_video_latch();

@@ -139,6 +139,9 @@ public:
     // The application handles the coins: "CREDIT n" at the bottom of the
     // screen is not drawn.
     bool hide_credit_text = true;
+    // false: the board's star field is not drawn (the application draws its
+    // own behind the picture); stars_on() still tells when the game shows it.
+    bool draw_stars = true;
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);

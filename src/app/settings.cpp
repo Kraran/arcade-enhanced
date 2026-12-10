@@ -59,7 +59,8 @@ bool Settings::profile_matches() const {
     Settings ref = *this;
     ref.apply_profile();
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
-           ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions);
+           ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
+           (active_game != "galaxian" || ref.gal_stars == gal_stars);
 }
 
 void Settings::apply_profile() {
@@ -70,6 +71,7 @@ void Settings::apply_profile() {
         invader_poses = false;
         invader_explosions = false;
         persistence = 0;
+        gal_stars = false;
     } else if (profile == ProfileEnhanced) {
         // Every improvement on, on square pixels (Franck prefers them unsmoothed).
         smoothing = 0;
@@ -77,16 +79,17 @@ void Settings::apply_profile() {
         invader_poses = true;
         invader_explosions = true;
         persistence = 2;
+        gal_stars = true;
     }
 }
 
-const std::array<const char*, 20> Settings::kGameKeys = {
+const std::array<const char*, 21> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus",
     // The picture profile and the settings it decides: each game has its own.
-    "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
+    "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -111,6 +114,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"invader_poses", invader_poses ? "1" : "0"},
         {"invader_explosions", invader_explosions ? "1" : "0"},
         {"persistence", std::to_string(persistence)},
+        {"gal_stars", gal_stars ? "1" : "0"},
     };
 }
 
@@ -136,6 +140,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "invader_poses") invader_poses = to_bool(v);
     else if (k == "invader_explosions") invader_explosions = to_bool(v);
     else if (k == "persistence") persistence = std::clamp(n, 0, 10);
+    else if (k == "gal_stars") gal_stars = to_bool(v);
 }
 
 void Settings::select_game(const std::string& id) {
