@@ -727,7 +727,7 @@ struct App {
 
     // The view chosen when none is saved: a widened one (its name says
     // "wide" or "21:9", like the 21:9 bezels made for wide screens) fills
-    // today's screens; otherwise the first one, as MAME does.
+    // the screens of today; otherwise the first one, as MAME does.
     std::string default_artwork_view() const {
         const std::vector<std::string> names = artwork.view_names();
         for (const auto& n : names) {
