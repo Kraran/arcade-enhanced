@@ -2,19 +2,33 @@
 version of it made by an image AI, whose centre was redrawn.
 
 usage: python merge_bezel.py original.png widened.jpg out.png [out_width]
+                             [--hole X,Y,W,H,R]
 The original is scaled to the widened picture's height and centred. On
 each side, the join follows a seam through the darkest pixels of both
 pictures (dynamic programming, like seam carving), so no planet or star
 is cut in half, then is softened over a few pixels.
 Prints the placement of the original in the output (for the .lay file).
+
+--hole cuts a new screen opening, a rounded rectangle given in the
+original's pixels (corner radius R), to hug the game picture; the rest of
+the old opening becomes black bezel.
 """
 import sys
 import numpy as np
 from PIL import Image, ImageFilter
 
-orig = Image.open(sys.argv[1]).convert("RGBA")
-wide = Image.open(sys.argv[2]).convert("RGB")
-out_w = int(sys.argv[4]) if len(sys.argv) > 4 else 4096
+args = [a for a in sys.argv[1:] if not a.startswith("--hole")]
+hole = None
+for i, a in enumerate(sys.argv):
+    if a.startswith("--hole"):
+        v = a.split("=", 1)[1] if "=" in a else sys.argv[i + 1]
+        hole = [float(x) for x in v.split(",")]
+        if "=" not in a:
+            args.remove(v)
+orig = Image.open(args[0]).convert("RGBA")
+wide = Image.open(args[1]).convert("RGB")
+out_w = int(args[3]) if len(args) > 3 else 4096
+orig_w0 = orig.width
 W = out_w
 H = int(round(wide.height * W / wide.width))
 wide = wide.resize((W, H), Image.LANCZOS)
@@ -92,6 +106,23 @@ a = alpha[..., None]
 orgb = np.where(a > 0, o[..., :3], 0.0)
 region[..., :3] = region[..., :3] * (1 - k) + orgb * k
 region[..., 3:4] = 1 - k * (1 - a)
-Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(sys.argv[3], optimize=True)
+if hole:
+    # The new opening, in output pixels: see-through inside, bezel outside,
+    # with a soft edge of a few pixels. The added bezel is black.
+    f = ow / orig_w0
+    hx, hy, hw, hh, hr = hole[0] * f + bx, hole[1] * f, hole[2] * f, hole[3] * f, hole[4] * f
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32) + 0.5
+    cx, cy = hx + hw / 2, hy + hh / 2
+    qx = np.abs(xx - cx) - (hw / 2 - hr)
+    qy = np.abs(yy - cy) - (hh / 2 - hr)
+    sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - hr
+    soft = max(1.5, W / 1500)
+    edge = np.clip(sd / soft + 0.5, 0, 1)[..., None]
+    old = out[..., 3:4]
+    new = np.maximum(old, edge)
+    out[..., :3] = np.where(new > 0, out[..., :3] * old / np.maximum(new, 1e-6), 0.0)
+    out[..., 3:4] = new
+    print(f"opening {hole[0]:.0f},{hole[1]:.0f} {hole[2]:.0f}x{hole[3]:.0f} radius {hole[4]:.0f} (original pixels)")
+Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(args[2], optimize=True)
 print(f"output {W}x{H}; original at x {bx}, width {ow}")
 print(f"seam left x {bx + left.min()}-{bx + left.max()}, right x {bx + right.min()}-{bx + right.max()}, cost {cost[np.arange(H), left].sum():.1f} / {cost[np.arange(H), right].sum():.1f}")
