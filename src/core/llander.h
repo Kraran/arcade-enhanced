@@ -11,6 +11,7 @@
 #include "vector.h"
 
 #include <array>
+#include <utility>
 #include <cstdint>
 #include <vector>
 
@@ -46,6 +47,11 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     const VectorList* vectors() const override { return &shown_; }
+    // The lines between the last two pictures (alpha 0 the one before, 1
+    // the last): each object (lines after the same absolute move) glides
+    // from where it was to where it is, the lander at its exact place in
+    // RAM (1/64 units). Jumps (a new view, a zoom) are not glided.
+    const VectorList* smooth_vectors(float alpha) override;
     void mix_sound(float* out, int frames, int rate) override;
 
     bool game_running() const override;
@@ -73,6 +79,11 @@ public:
     static constexpr uint16_t kPhase = 0x22;
     static constexpr uint16_t kScore = 0xA4;  // 2 bytes BCD, low byte first
     static constexpr uint16_t kFuel = 0xAD;   // 2 bytes BCD, low byte first
+    // The lander's place on the screen in 1/64 DVG units, 2 bytes low
+    // first (>> 6: the absolute move the game draws it from), in the
+    // normal and in the close (zoomed) view.
+    static constexpr uint16_t kLanderX = 0x07;
+    static constexpr uint16_t kLanderY = 0x09;
 
     // The thrust lever, 0 (none) to 254 (full), read by the program at
     // 0x2C00 (a pedal in MAME: the circuit never reaches 255). Set from
@@ -90,6 +101,8 @@ public:
     // 2 cadet, 1 prime, 0 command mission.
     uint8_t lamps() const { return lamps_; }
     int lines_drawn() const { return int(shown_.size()); }
+    // The lander's place (1/64 DVG units) when the last picture was started.
+    std::pair<int, int> lander_place() const { return {place_.x, place_.y}; }
     uint64_t dvg_starts() const { return dvg_starts_; }
     const LanderSound& sound() const { return sound_; }
 
@@ -115,6 +128,15 @@ private:
 
     Dvg dvg_;
     VectorList drawing_, shown_;
+    // Smooth motion: the picture before shown_ (drawn the frame before),
+    // the lander's exact places (1/64 units) when both were drawn.
+    VectorList before_, smooth_;
+    struct Place {
+        uint16_t x = 0, y = 0;
+    };
+    Place place_, place_before_;
+    uint64_t go_frame_ = 0, go_frame_before_ = 0;
+    bool before_ok_ = false;
 
     LanderSound sound_;
     double sound_left_ = 0.0; // CPU cycles until the next sample

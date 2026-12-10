@@ -2928,6 +2928,11 @@ void test_llander_rom(const std::string& path) {
     double thrust_energy = 0.0;
     std::vector<float> snd(2 * 800);
     uint8_t last_sound = 0;
+    // Smooth motion: frames flown, frames where something glides, lines
+    // off their place, the lander between its two places.
+    int flown = 0, glides = 0, lander_glides = 0, off_place = 0, not_between = 0, lander_wrong = 0, too_far = 0;
+    std::pair<int, int> place_before{-1, -1};
+    uint64_t drawn_before = 0; // pictures started the frame before
     for (int f = 0; f < 41 * 240 && over < 0; ++f) {
         if (started < 0) {
             if (l.drive(a, a.inputs) == ae::Launcher::Result::Started) {
@@ -2944,7 +2949,9 @@ void test_llander_rom(const std::string& path) {
             if (t == 82) fuel_after_full = a.fuel();
             if (t == 123) fuel_after_half = a.fuel();
         }
+        const uint64_t drawn_now = a.dvg_starts();
         a.run_frame();
+        const uint64_t drawn = a.dvg_starts() - drawn_now;
         std::fill(snd.begin(), snd.end(), 0.0f);
         a.mix_sound(snd.data(), 800, 48000);
         const uint8_t s = a.sound().latch();
@@ -2956,7 +2963,47 @@ void test_llander_rom(const std::string& path) {
         }
         last_sound = s;
         if (started >= 0 && !a.game_running() && f > started + 10) over = f;
+        if (started >= 0 && (a.peek(ae::LunarLander::kPhase) & 0x40)) {
+            ++flown;
+            const ae::VectorList shown = *a.vectors();
+            const ae::VectorList v0 = *a.smooth_vectors(0.0f), v1 = *a.smooth_vectors(1.0f), vh = *a.smooth_vectors(0.5f);
+            bool glided = false;
+            const auto place = a.lander_place();
+            const uint32_t lander = uint32_t(place.second >> 6) << 16 | uint32_t(place.first >> 6);
+            bool lander_checked = false;
+            for (size_t i = 0; i < shown.size() && i < v1.size(); ++i) {
+                // At 1, the last picture (the lander within a unit: its exact place).
+                if (std::fabs(v1[i].x0 - shown[i].x0) >= 1.0f || std::fabs(v1[i].y0 - shown[i].y0) >= 1.0f) ++off_place;
+                if (std::fabs((v0[i].x0 + v1[i].x0) / 2 - vh[i].x0) > 0.01f || std::fabs((v0[i].y0 + v1[i].y0) / 2 - vh[i].y0) > 0.01f)
+                    ++not_between;
+                const float d = std::fabs(v0[i].x0 - v1[i].x0) + std::fabs(v0[i].y0 - v1[i].y0);
+                if (d > 0.25f) glided = true;
+                if (d > 48.0f) ++too_far;
+                // At 0, the lander where it was the frame before (when it did not jump).
+                // (Some frames the game draws nothing, the next one twice: no glide there.)
+                if (shown[i].origin == lander && !lander_checked && place_before.first >= 0 && drawn == 1 && drawn_before == 1 &&
+                    std::abs(place.first - place_before.first) <= 24 * 64 && std::abs(place.second - place_before.second) <= 24 * 64) {
+                    lander_checked = true;
+                    ++lander_glides;
+                    const float ex = float(place_before.first - place.first) / 64.0f;
+                    const float ey = float(place_before.second - place.second) / 64.0f;
+                    const float bx = v1[i].x0 - shown[i].x0, by = v1[i].y0 - shown[i].y0; // exact place - drawn place
+                    if (std::fabs(v0[i].x0 - shown[i].x0 - bx - ex) > 0.01f || std::fabs(v0[i].y0 - shown[i].y0 - by + ey) > 0.01f)
+                        ++lander_wrong;
+                }
+            }
+            if (glided) ++glides;
+            place_before = place;
+        } else {
+            place_before = {-1, -1};
+        }
+        drawn_before = drawn;
     }
+    std::printf("  smooth motion: %d frames flown, %d glide, %d lander checked; %d lines off, %d not between, %d lander wrong, %d too far\n",
+                flown, glides, lander_glides, off_place, not_between, lander_wrong, too_far);
+    check(flown > 400 && glides > flown * 9 / 10, "smooth motion: the lander and the view glide between frames");
+    check(off_place == 0 && not_between == 0 && too_far == 0, "smooth motion: from the picture before to the last one");
+    check(lander_glides > flown / 2 && lander_wrong == 0, "smooth motion: the lander glides from its exact place before");
     const int full = fuel_at_start - fuel_after_full, half = fuel_after_full - fuel_after_half;
     std::printf("  started %d, fuel %d: full thrust 1 s used %d, half %d; crashes %d, score %d, over at %d\n", started,
                 fuel_at_start, full, half, crashes, a.score(0), over);

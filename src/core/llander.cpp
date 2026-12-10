@@ -66,6 +66,9 @@ void LunarLander::reset() {
     booted_ = false;
     drawing_.clear();
     shown_.clear();
+    before_.clear();
+    before_ok_ = false;
+    go_frame_ = go_frame_before_ = 0;
     sound_.reset();
     sound_left_ = 0.0;
     samples_.clear();
@@ -170,7 +173,106 @@ void LunarLander::dvg_go() {
         l.y1 = float(kTopY) - l.y1;
     }
     shown_.swap(drawing_);
+    // drawing_ now holds the picture before, kept for the smooth motion.
+    before_.swap(drawing_);
+    before_ok_ = go_frame_ != 0 && go_frame_ == frames_; // drawn the frame before
+    place_before_ = place_;
+    place_ = {uint16_t(peek(kLanderX) | peek(kLanderX + 1) << 8), uint16_t(peek(kLanderY) | peek(kLanderY + 1) << 8)};
+    go_frame_before_ = go_frame_;
+    go_frame_ = frames_ + 1;
     dvg_done_ = cpu_.cycles + uint64_t(clocks / 8);
+}
+
+namespace {
+
+// A 12-bit DVG coordinate as a signed number (the game draws its terrain
+// from places left of the screen, 0xFFA for -6).
+int signed12(uint32_t v) {
+    v &= 0xFFF;
+    return v >= 0x800 ? int(v) - 0x1000 : int(v);
+}
+
+struct Group {
+    size_t begin, end;
+    int x, y; // the absolute move (DVG units)
+};
+
+std::vector<Group> groups_of(const VectorList& lines) {
+    std::vector<Group> out;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (out.empty() || lines[i].origin != lines[out.back().begin].origin)
+            out.push_back({i, i, signed12(lines[i].origin), signed12(lines[i].origin >> 16)});
+        out.back().end = i + 1;
+    }
+    return out;
+}
+
+} // namespace
+
+const VectorList* LunarLander::smooth_vectors(float alpha) {
+    smooth_ = shown_;
+    if (!booted_ || go_frame_ != frames_) return &smooth_; // nothing new this frame
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    constexpr int kMaxStep = 24; // farther in a frame: a jump, not glided
+    const std::vector<Group> now = groups_of(shown_);
+    const std::vector<Group> then = before_ok_ ? groups_of(before_) : std::vector<Group>{};
+    // The lander: drawn from its place in RAM (>> 6), both frames.
+    const int lx = place_.x >> 6, ly = place_.y >> 6;
+    const int bx = place_before_.x >> 6, by = place_before_.y >> 6;
+    bool lander_before = false;
+    for (const Group& g : then)
+        if (g.x == bx && g.y == by) lander_before = true;
+    // Objects of the picture before that are still in place (texts, scores,
+    // the lander's place) are not matched to another one.
+    std::vector<bool> taken(then.size(), false);
+    for (size_t k = 0; k < then.size(); ++k)
+        for (const Group& g : now)
+            if (g.x == then[k].x && g.y == then[k].y) taken[k] = true;
+    for (const Group& g : now) {
+        float dx = 0.0f, dy = 0.0f; // DVG units, added to the game's place
+        if (g.x == lx && g.y == ly) {
+            // The lander at its exact place, between the two frames.
+            float ex = float(place_.x) / 64.0f, ey = float(place_.y) / 64.0f;
+            const float px = float(place_before_.x) / 64.0f, py = float(place_before_.y) / 64.0f;
+            if (lander_before && std::fabs(ex - px) <= kMaxStep && std::fabs(ey - py) <= kMaxStep) {
+                ex = px + (ex - px) * alpha;
+                ey = py + (ey - py) * alpha;
+            }
+            dx = ex - float(lx);
+            dy = ey - float(ly);
+        } else {
+            bool same = false;
+            int best = -1, best_d = kMaxStep * 2 + 1;
+            const int n = int(g.end - g.begin);
+            for (size_t k = 0; k < then.size(); ++k) {
+                const Group& t = then[k];
+                if (t.x == g.x && t.y == g.y) {
+                    same = true;
+                    break;
+                }
+                const int m = int(t.end - t.begin);
+                const int ddx = std::abs(t.x - g.x), ddy = std::abs(t.y - g.y);
+                if (taken[k] || ddx > kMaxStep || ddy > kMaxStep || std::abs(m - n) > std::max(2, n / 4)) continue;
+                if (ddx + ddy < best_d) {
+                    best_d = ddx + ddy;
+                    best = int(k);
+                }
+            }
+            if (!same && best >= 0) {
+                dx = float(then[size_t(best)].x - g.x) * (1.0f - alpha);
+                dy = float(then[size_t(best)].y - g.y) * (1.0f - alpha);
+            }
+        }
+        if (dx == 0.0f && dy == 0.0f) continue;
+        // DVG units (y up) to picture units (y down).
+        for (size_t j = g.begin; j < g.end; ++j) {
+            smooth_[j].x0 += dx;
+            smooth_[j].x1 += dx;
+            smooth_[j].y0 -= dy;
+            smooth_[j].y1 -= dy;
+        }
+    }
+    return &smooth_;
 }
 
 void LunarLander::step_sound(int n) {
@@ -340,6 +442,8 @@ bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     const uint64_t done = dvg_done_;
     dvg_go();
     dvg_done_ = done;
+    before_ok_ = false; // no picture before: nothing glides
+    go_frame_ = 0;
     booted_ = frames_ >= 3;
     return true;
 }
