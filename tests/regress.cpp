@@ -2748,7 +2748,7 @@ void test_astdelux_rom(const std::string& path) {
         double fire_left = 0.0, fire_right = 0.0, fire_wrong = 0.0;
         // Smooth motion: the objects placed at their exact (1/8 unit) place,
         // never far from where the display list puts them.
-        int smooth_frames = 0, smooth_moved = 0, smooth_far = 0, smooth_size = 0;
+        int smooth_frames = 0, smooth_moved = 0, smooth_far = 0, smooth_size = 0, max_shards = 0;
         for (int f = 0; f < 60 * 600 && over < 0; ++f) {
             if (f == 300) {
                 attract_lines = a.lines_drawn();
@@ -2803,10 +2803,12 @@ void test_astdelux_rom(const std::string& path) {
                 const ae::VectorList raw = *a.vectors();
                 for (float alpha : {1.0f, 0.5f}) {
                     const ae::VectorList& sm = *a.smooth_vectors(alpha);
-                    if (sm.size() != raw.size()) {
+                    // Explosions add their shards after the game's lines.
+                    if (sm.size() < raw.size()) {
                         ++smooth_size;
                         continue;
                     }
+                    max_shards = std::max(max_shards, int(sm.size() - raw.size()));
                     bool moved = false;
                     for (size_t i = 0; i < raw.size(); ++i) {
                         const float dx = sm[i].x0 - raw[i].x0, dy = sm[i].y0 - raw[i].y0;
@@ -2840,12 +2842,15 @@ void test_astdelux_rom(const std::string& path) {
         check(shots > 20, "the player's shots seen");
         std::printf("  smooth motion: %d of %d frames placed finer, %d lines far, %d size errors\n", smooth_moved,
                     smooth_frames, smooth_far, smooth_size);
-        check(smooth_size == 0, "smooth motion keeps every line");
+        check(smooth_size == 0, "smooth motion keeps every line of the game");
         check(smooth_moved > smooth_frames / 2, "smooth motion places the objects finer than the display list");
         check(smooth_far == 0, "smooth motion stays near the display list");
         const ae::AsteroidsDeluxe::SpinStats spin = a.spin_stats();
         std::printf("  rocks: %d picture steps, %d turned smoothly\n", spin.steps, spin.turned);
         check(spin.steps > 100 && spin.turned >= spin.steps * 8 / 10, "the rocks' turns smoothed (80 % of their steps at least)");
+        std::printf("  explosions: up to %d shards at once, %d ship piece lines placed\n", max_shards, a.pieces_smoothed());
+        check(max_shards >= 10, "hit rocks break into shards");
+        check(a.pieces_smoothed() > 20 * players, "the ship's pieces placed on their lines");
         std::printf("  ships lost %d, deaths seen %d, bonus %d, shots %d, shots left/right/wrong %.0f/%.0f/%.0f\n", lives_lost,
                     deaths, bonus, shots, fire_left, fire_right, fire_wrong);
         check(deaths >= 3 * players && deaths == lives_lost, "each ship lost seen once");

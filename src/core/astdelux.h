@@ -109,6 +109,12 @@ public:
         int steps = 0, turned = 0;
     };
     SpinStats spin_stats() const { return spin_stats_; }
+    // Explosions (with smooth_vectors, astdelux_fx.cpp): the game's dots fade
+    // out, a hit rock or saucer breaks into shards that fly off turning and
+    // fade, a spark at each hit, the ship's pieces glide and turn.
+    bool explosions = true;
+    int shards_alive() const { return int(shards_.size()); }
+    int pieces_smoothed() const { return pieces_smoothed_; }
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
 
@@ -207,6 +213,7 @@ private:
     struct Places {
         std::array<int32_t, kObjects> x{}, y{};
         std::array<bool, kObjects> on{};
+        std::array<uint8_t, kObjects> status{};
         int player = -1;
     };
     std::array<Places, 3> history_{};
@@ -221,6 +228,7 @@ private:
     // A rock's turn between two of the game's pictures (update_spins): line
     // ends relative to its place (x0 y0 x1 y1 per line), picture units.
     static constexpr int kRocks = 0x19;
+    static constexpr int kSpins = 0x1B; // rocks, ship (unused), saucer
     struct Spin {
         std::vector<float> from, to; // from empty: no turn, `to` as it is
         float angle = 0.0f;          // radians, from -> to
@@ -229,9 +237,34 @@ private:
         int changed = -1;            // -1 until a step was measured
         int player = -1;
     };
-    std::array<Spin, kRocks> spins_{};
+    std::array<Spin, kSpins> spins_{};
     SpinStats spin_stats_;
     void update_spins();
+    // A flying line: centre, half of its length (x, y), speed, turn.
+    struct Shard {
+        float x, y, hx, hy, vx, vy, turn, angle = 0.0f;
+        float intensity;
+        int age = 0, life;
+    };
+    std::vector<Shard> shards_;
+    // A piece of the exploding ship (its own absolute move each frame): its
+    // places fitted by a straight line, for the whole frames it showed.
+    struct Piece {
+        double n = 0, st = 0, stt = 0, sx = 0, stx = 0, sy = 0, sty = 0;
+        float lx = 0, ly = 0; // its line, relative to its start
+        float turn = 0.0f;
+        int first = 0, last = 0;
+    };
+    std::vector<Piece> pieces_;
+    std::vector<std::pair<size_t, int>> piece_lines_; // shown_ line -> piece
+    std::array<VectorList, kSpins> outline_{};          // each live object's last lines
+    uint32_t fx_seed_ = 12345;
+    int fx_clock_ = 0, pieces_smoothed_ = 0;
+    float fx_random();
+    void clear_bursts();
+    void update_bursts();
+    void draw_bursts(float alpha);
+    bool piece_place(const Piece& p, double t, float& x, float& y) const;
     void spin_points(const Spin& s, float t, float* out) const;
     VectorList smooth_;
     std::array<float, kSources> place_{}, pan_{};

@@ -45,6 +45,7 @@ add_library(ae_core STATIC
     src/core/parallel.cpp
     src/core/asteroids_sound.cpp
     src/core/astdelux.cpp
+    src/core/astdelux_fx.cpp
     src/core/pacman.cpp
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp

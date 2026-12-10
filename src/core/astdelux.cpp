@@ -65,6 +65,7 @@ void AsteroidsDeluxe::load_image(const std::vector<uint8_t>& image) {
 void AsteroidsDeluxe::reset() {
     spins_.fill(Spin{});
     groups_.clear();
+    clear_bursts();
     ram_.fill(0);
     vram_.fill(0);
     latch_ = 0;
@@ -280,6 +281,7 @@ void AsteroidsDeluxe::run_frame() {
     keep_positions();
     match_groups();
     update_spins();
+    update_bursts();
 }
 
 void AsteroidsDeluxe::keep_positions() {
@@ -288,7 +290,8 @@ void AsteroidsDeluxe::keep_positions() {
     Places& p = history_[0];
     p.player = booted_ ? current_player() : -1;
     for (int i = 0; i < kObjects; ++i) {
-        p.on[size_t(i)] = booted_ && peek(uint16_t(kStatus + i)) != 0;
+        p.status[size_t(i)] = booted_ ? peek(uint16_t(kStatus + i)) : 0;
+        p.on[size_t(i)] = p.status[size_t(i)] != 0;
         p.x[size_t(i)] = peek(uint16_t(kXHigh + i)) * 256 + peek(uint16_t(kXLow + i));
         p.y[size_t(i)] = peek(uint16_t(kYHigh + i)) * 256 + peek(uint16_t(kYLow + i));
     }
@@ -332,10 +335,10 @@ void AsteroidsDeluxe::match_groups() {
 // exactly at the end of each step, one step late; any other change is shown
 // at once.
 void AsteroidsDeluxe::update_spins() {
-    std::array<bool, kRocks> seen{};
+    std::array<bool, kSpins> seen{};
     const int player = history_[0].player;
     for (const Group& g : groups_) {
-        if (g.object >= kRocks || seen[size_t(g.object)]) continue;
+        if (g.object >= kSpins || g.object == kShip || seen[size_t(g.object)]) continue;
         seen[size_t(g.object)] = true;
         Spin& s = spins_[size_t(g.object)];
         const uint32_t origin = shown_[g.begin].origin;
@@ -349,7 +352,23 @@ void AsteroidsDeluxe::update_spins() {
         ++s.age;
         if (s.player == player && now == s.to) continue;
         const bool same_rock = s.player == player && !s.to.empty() && now.size() == s.to.size();
-        if (same_rock) {
+        // An explosion: the game's dots, farther apart every few frames,
+        // glide there (no turn).
+        bool dots = true;
+        for (size_t j = 0; j + 3 < now.size() && dots; j += 4) dots = now[j] == now[j + 2] && now[j + 1] == now[j + 3];
+        if (same_rock && dots) {
+            const float t = s.period > 0 ? std::min(1.0f, float(s.age) / float(s.period)) : 1.0f;
+            std::vector<float> from(now.size());
+            spin_points(s, t, from.data());
+            s.period = std::clamp(s.changed >= 0 ? s.age : 2, 1, 8);
+            s.from = std::move(from);
+            s.to = std::move(now);
+            s.angle = 0.0f;
+            s.age = 0;
+            s.changed = 1;
+            continue;
+        }
+        if (same_rock && g.object < kRocks) {
             ++spin_stats_.steps;
             // Where the turn stood, as the frame before showed it.
             const float t = s.period > 0 ? std::min(1.0f, float(s.age) / float(s.period)) : 1.0f;
@@ -389,7 +408,7 @@ void AsteroidsDeluxe::update_spins() {
         s.age = 0;
         s.changed = -1; // the first picture: no step measured yet
     }
-    for (int r = 0; r < kRocks; ++r)
+    for (int r = 0; r < kSpins; ++r)
         if (!seen[size_t(r)]) spins_[size_t(r)] = Spin{};
 }
 
@@ -437,7 +456,7 @@ const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
             }
         }
         const float dx = ex - float(ox), dy = ey - float(oy);
-        if (g.object < kRocks && !spins_[obj].from.empty()) {
+        if (g.object < kSpins && !spins_[obj].from.empty()) {
             const Spin& s = spins_[obj];
             if (s.to.size() == (g.end - g.begin) * 4) {
                 const float t = std::min(1.0f, (float(s.age) + alpha) / float(s.period));
@@ -462,6 +481,7 @@ const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
             }
         }
     }
+    if (explosions) draw_bursts(alpha);
     return &smooth_;
 }
 
@@ -711,6 +731,7 @@ bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     dvg_done_ = 0;
     booted_ = frames_ >= 3; // a state saved during the RAM test
     spins_.fill(Spin{});
+    clear_bursts();
     return true;
 }
 

@@ -365,6 +365,7 @@ struct MenuItem {
     std::function<std::string()> value_flag = {}; // language id: a flag before the value
     std::function<bool()> checked = {};        // the current choice among the page's lines
     bool invaders_only = false;                // Options > Game: a Space Invaders setting, hidden for the other games
+    bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe)
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
@@ -1949,6 +1950,7 @@ struct App {
     const ae::VectorList* vector_lines() {
         if (!board->vectors()) return nullptr;
         if (!settings.smooth_motion || !game_started) return board->vectors();
+        if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
         return board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
     }
 
@@ -2867,6 +2869,10 @@ struct App {
             m.invaders_only = true;
             return m;
         };
+        auto explosions_only = [](MenuItem m) {
+            m.explosions_only = true;
+            return m;
+        };
         auto pacman_only = [](MenuItem m) {
             m.pacman_only = true;
             return m;
@@ -3011,7 +3017,7 @@ struct App {
                  profile_touched();
              },
              [this] { return settings.smooth_motion; }, nullptr}),
-            invaders_only({fixed(T("Explosions animées", "Animated explosions")),
+            explosions_only({fixed(T("Explosions animées", "Animated explosions")),
              [this] { return on_off(settings.invader_explosions); }, nullptr,
              [this](int) {
                  settings.invader_explosions = !settings.invader_explosions;
@@ -3153,7 +3159,7 @@ struct App {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
                    (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux()) ||
-                   (m.poses_only && !invaders() && !is_pacman);
+                   (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux());
         });
         if (!invaders()) {
             // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -3192,10 +3198,10 @@ struct App {
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
                     if (settings.profile == ae::ProfileEnhanced)
-                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, halo et rémanence. Change "
-                                 "une ligne pour passer en Personnalisé.",
-                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, glow and afterglow. Change a line "
-                                 "to switch to Custom.");
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo et "
+                                 "rémanence. Change une ligne pour passer en Personnalisé.",
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, animated explosions, glow and "
+                                 "afterglow. Change a line to switch to Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
                 };
