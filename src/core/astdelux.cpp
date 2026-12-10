@@ -10,6 +10,20 @@ namespace ae {
 
 namespace {
 
+// Whether two pictures (x0 y0 x1 y1 per line) join their lines the same way:
+// a rock's outline, closed, is not another rock's or a cut one.
+bool same_links(const std::vector<float>& a, const std::vector<float>& b) {
+    if (a.size() != b.size()) return false;
+    const size_t n = a.size();
+    for (size_t j = 0; j + 4 < n; j += 4) {
+        const size_t k = j + 4;
+        const bool ja = std::hypot(a[j + 2] - a[k], a[j + 3] - a[k + 1]) < 0.5f;
+        const bool jb = std::hypot(b[j + 2] - b[k], b[j + 3] - b[k + 1]) < 0.5f;
+        if (ja != jb) return false;
+    }
+    return true;
+}
+
 const std::vector<RomSet>& rom_sets() {
     static const std::vector<RomSet> sets = {
         {"astdelux",
@@ -396,12 +410,13 @@ void AsteroidsDeluxe::update_spins() {
             s.period = std::clamp(s.changed >= 0 ? s.age : 2, 1, 8);
             s.from = std::move(from);
             s.to = std::move(now);
+            s.ref.clear(); // exploded: no outline to turn any more
             s.angle = 0.0f;
             s.age = 0;
             s.changed = 1;
             continue;
         }
-        if (same_rock && g.object < kRocks && !s.ref.empty()) {
+        if (same_rock && g.object < kRocks && !s.ref.empty() && same_links(now, s.ref)) {
             // The new picture as a turn of the rock's first one.
             double dot = 0.0, cross = 0.0;
             for (size_t j = 0; j + 1 < now.size(); j += 2) {
