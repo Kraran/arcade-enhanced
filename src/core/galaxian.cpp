@@ -183,6 +183,8 @@ void Galaxian::reset() {
     pan_to_.fill(0.0f);
     ship_x_ = 111.5f;
     divers_ = 0.0f;
+    boom_ = 0.0f;
+    boom_on_ = false;
 }
 
 uint8_t Galaxian::peek(uint16_t addr) const {
@@ -306,6 +308,8 @@ void Galaxian::run_frame() {
     ship_x_ = ship_centre_x();
     const SoundPlaces places = sound_places();
     divers_ = places.divers;
+    boom_ = places.boom;
+    boom_on_ = places.booming;
     pan_to_ = places.voice;
 }
 
@@ -703,25 +707,42 @@ Galaxian::SoundPlaces Galaxian::sound_places() const {
         }
     }
     if (p.aliens > 0) p.swarm = stereo_position(sum / float(p.aliens));
-    // The aliens out of the swarm are sprites; codes 1C-1F are explosions.
+    // The aliens out of the swarm are sprites; codes 1C-1F are an alien
+    // blowing up (in the swarm or diving).
     // A sprite's top row as drawn (the first three one line lower), its
     // centre upright at x = 223 - (row + 7.5). Half out at the top or the
     // bottom (x byte under 8 or over 248), it is going round: not counted.
     sum = 0.0f;
+    float boom_sum = 0.0f;
+    int booms = 0;
     for (int i = 0; i < 8; ++i) {
         const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
-        const int code = s[1] & 0x3F;
-        if (code >= 0x1C && code <= 0x1F) continue;
         const int row = int(uint8_t(240 - (s[0] - (i < 3 ? 1 : 0)))) - kFirstLine;
         if (row <= -16 || row >= kNativeHeight || s[3] < 8 || s[3] > 248) continue;
-        sum += float(kNativeHeight - 1) - (float(row) + 7.5f);
-        ++p.diving;
+        const float x = float(kNativeHeight - 1) - (float(row) + 7.5f);
+        const int code = s[1] & 0x3F;
+        if (code >= 0x1C && code <= 0x1F) {
+            boom_sum += x;
+            ++booms;
+        } else {
+            sum += x;
+            ++p.diving;
+        }
     }
     p.divers = p.diving > 0 ? stereo_position(sum / float(p.diving)) : divers_;
     // The dive whistle: the tone on, both volume latches (6, 7) off; the
     // tunes and the aliens hit set one of them.
     p.whistle = pitch_ != 0xFF && !sound_[6] && !sound_[7];
-    p.voice[GalaxianSound::kTone] = p.whistle ? p.divers : 0.0f;
+    // An alien hit: its tune starts with the explosion and lasts a little
+    // longer, until the tone stops or whistles.
+    if (booms > 0) {
+        p.boom = stereo_position(boom_sum / float(booms));
+        p.booming = true;
+    } else {
+        p.boom = boom_;
+        p.booming = boom_on_ && pitch_ != 0xFF && !p.whistle;
+    }
+    p.voice[GalaxianSound::kTone] = p.whistle ? p.divers : p.booming ? p.boom : 0.0f;
     p.voice[GalaxianSound::kHum] = p.swarm;
     p.voice[GalaxianSound::kHit] = p.ship;
     p.voice[GalaxianSound::kShot] = p.ship;
