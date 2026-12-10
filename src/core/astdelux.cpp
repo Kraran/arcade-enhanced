@@ -63,6 +63,8 @@ void AsteroidsDeluxe::load_image(const std::vector<uint8_t>& image) {
 }
 
 void AsteroidsDeluxe::reset() {
+    spins_.fill(Spin{});
+    groups_.clear();
     ram_.fill(0);
     vram_.fill(0);
     latch_ = 0;
@@ -276,6 +278,8 @@ void AsteroidsDeluxe::run_frame() {
     ++frames_;
     update_places();
     keep_positions();
+    match_groups();
+    update_spins();
 }
 
 void AsteroidsDeluxe::keep_positions() {
@@ -292,58 +296,171 @@ void AsteroidsDeluxe::keep_positions() {
 
 // Each group of lines that starts at an absolute move (VectorLine::origin)
 // where an object stood at the end of a recent frame, rounded down, is that
-// object: moved by the part of a unit the rounding lost, and with alpha < 1
-// back towards where it was one frame earlier. Text and other groups are
-// left as they are. A jump (wrapping around the screen, a new object, the
-// other player's turn) is not glided.
-const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
-    smooth_ = shown_;
-    if (!booted_) return &smooth_;
-    alpha = std::clamp(alpha, 0.0f, 1.0f);
-    constexpr int32_t kMaxStep = 8 * 24; // farther in a frame: a jump (1/8 units)
+// object. Found once per frame, after the frame's display list.
+void AsteroidsDeluxe::match_groups() {
+    groups_.clear();
+    if (!booted_) return;
     size_t i = 0;
-    while (i < smooth_.size()) {
-        const uint32_t origin = smooth_[i].origin;
+    while (i < shown_.size()) {
+        const uint32_t origin = shown_[i].origin;
         size_t end = i;
-        while (end < smooth_.size() && smooth_[end].origin == origin) ++end;
+        while (end < shown_.size() && shown_[end].origin == origin) ++end;
         const int ox = int(origin & 0xFFFF), oy = int(origin >> 16);
-        float dx = 0.0f, dy = 0.0f;
-        bool found = false;
         // The display list shows the places of the frame before (history 1);
         // when the game is late, those of an older or newer frame.
         for (int k : {1, 0, 2}) {
             const Places& p = history_[size_t(k)];
             if (p.player < 0) continue;
-            for (int obj = 0; obj < kObjects && !found; ++obj) {
-                if (!p.on[size_t(obj)]) continue;
-                const int32_t x = p.x[size_t(obj)], y = p.y[size_t(obj)];
-                if ((x >> 3) != ox || (y >> 3) + 128 != oy) continue;
-                found = true;
-                float ex = float(x) / 8.0f, ey = float(y) / 8.0f + 128.0f;
-                if (alpha < 1.0f && k < 2) {
-                    const Places& q = history_[size_t(k + 1)];
-                    const int32_t px = q.x[size_t(obj)], py = q.y[size_t(obj)];
-                    if (q.player == p.player && q.on[size_t(obj)] && std::abs(px - x) <= kMaxStep &&
-                        std::abs(py - y) <= kMaxStep) {
-                        ex = (float(px) + float(x - px) * alpha) / 8.0f;
-                        ey = (float(py) + float(y - py) * alpha) / 8.0f + 128.0f;
-                    }
-                }
-                dx = ex - float(ox);
-                dy = ey - float(oy);
+            int found = -1;
+            for (int obj = 0; obj < kObjects && found < 0; ++obj)
+                if (p.on[size_t(obj)] && (p.x[size_t(obj)] >> 3) == ox && (p.y[size_t(obj)] >> 3) + 128 == oy) found = obj;
+            if (found >= 0) {
+                groups_.push_back({i, end, found, k});
+                break;
             }
-            if (found) break;
         }
-        if (found && (dx != 0.0f || dy != 0.0f)) {
+        i = end;
+    }
+}
+
+// A rock is drawn from one of the game's pre-turned pictures, the next one
+// every few frames (4 or 8 mostly): it turns in steps. Each rock's picture
+// is followed: when it changes for a turned copy of itself (same lines, a
+// rotation of under 35 degrees around the rock's place, within 2 units plus
+// 15 % of its size), the next frames turn it from the picture shown to the
+// new one over the time the last step took. The game's pictures are shown
+// exactly at the end of each step, one step late; any other change is shown
+// at once.
+void AsteroidsDeluxe::update_spins() {
+    std::array<bool, kRocks> seen{};
+    const int player = history_[0].player;
+    for (const Group& g : groups_) {
+        if (g.object >= kRocks || seen[size_t(g.object)]) continue;
+        seen[size_t(g.object)] = true;
+        Spin& s = spins_[size_t(g.object)];
+        const uint32_t origin = shown_[g.begin].origin;
+        const float cx = float(int(origin & 0xFFFF) - kLeftX), cy = float(kTopY - int(origin >> 16));
+        std::vector<float> now;
+        now.reserve((g.end - g.begin) * 4);
+        for (size_t j = g.begin; j < g.end; ++j) {
+            const VectorLine& l = shown_[j];
+            now.insert(now.end(), {l.x0 - cx, l.y0 - cy, l.x1 - cx, l.y1 - cy});
+        }
+        ++s.age;
+        if (s.player == player && now == s.to) continue;
+        const bool same_rock = s.player == player && !s.to.empty() && now.size() == s.to.size();
+        if (same_rock) {
+            ++spin_stats_.steps;
+            // Where the turn stood, as the frame before showed it.
+            const float t = s.period > 0 ? std::min(1.0f, float(s.age) / float(s.period)) : 1.0f;
+            std::vector<float> from(now.size());
+            spin_points(s, t, from.data());
+            // The rotation from that to the new picture.
+            double dot = 0.0, cross = 0.0;
+            for (size_t j = 0; j + 1 < now.size(); j += 2) {
+                dot += double(from[j]) * now[j] + double(from[j + 1]) * now[j + 1];
+                cross += double(from[j]) * now[j + 1] - double(from[j + 1]) * now[j];
+            }
+            const float a = float(std::atan2(cross, dot));
+            float worst = 0.0f, radius = 0.0f;
+            const float c = std::cos(a), sn = std::sin(a);
+            for (size_t j = 0; j + 1 < now.size(); j += 2) {
+                const float rx = from[j] * c - from[j + 1] * sn, ry = from[j] * sn + from[j + 1] * c;
+                worst = std::max(worst, std::hypot(rx - now[j], ry - now[j + 1]));
+                radius = std::max(radius, std::hypot(now[j], now[j + 1]));
+            }
+            // The game's pictures are turned copies rounded to whole units:
+            // up to 3 units off on the big rocks.
+            if (std::fabs(a) < 0.61f && worst <= 2.0f + 0.15f * radius) {
+                s.period = std::clamp(s.changed >= 0 ? s.age : 6, 2, 16);
+                s.from = std::move(from);
+                s.to = std::move(now);
+                s.angle = a;
+                s.age = 0;
+                s.changed = 1;
+                ++spin_stats_.turned;
+                continue;
+            }
+        }
+        s = Spin{};
+        s.to = std::move(now);
+        s.player = player;
+        s.angle = 0.0f;
+        s.age = 0;
+        s.changed = -1; // the first picture: no step measured yet
+    }
+    for (int r = 0; r < kRocks; ++r)
+        if (!seen[size_t(r)]) spins_[size_t(r)] = Spin{};
+}
+
+// The turning rock's line ends at `t` (0 the picture it left, 1 the new one):
+// each picture turned towards the other, blended, so both ends are exact.
+void AsteroidsDeluxe::spin_points(const Spin& s, float t, float* out) const {
+    if (s.from.empty() || t >= 1.0f) {
+        std::copy(s.to.begin(), s.to.end(), out);
+        return;
+    }
+    const float a0 = s.angle * t, a1 = -s.angle * (1.0f - t);
+    const float c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+    for (size_t j = 0; j + 1 < s.to.size(); j += 2) {
+        const float fx = s.from[j] * c0 - s.from[j + 1] * s0, fy = s.from[j] * s0 + s.from[j + 1] * c0;
+        const float tx = s.to[j] * c1 - s.to[j + 1] * s1, ty = s.to[j] * s1 + s.to[j + 1] * c1;
+        out[j] = fx + (tx - fx) * t;
+        out[j + 1] = fy + (ty - fy) * t;
+    }
+}
+
+// Each object moved by the part of a unit the rounding lost, and with
+// alpha < 1 back towards where it was one frame earlier; rocks turned
+// smoothly (update_spins). Text and other groups are left as they are. A
+// jump (wrapping around the screen, a new object, the other player's turn)
+// is not glided.
+const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
+    smooth_ = shown_;
+    if (!booted_) return &smooth_;
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    constexpr int32_t kMaxStep = 8 * 24; // farther in a frame: a jump (1/8 units)
+    std::vector<float> pts;
+    for (const Group& g : groups_) {
+        const uint32_t origin = smooth_[g.begin].origin;
+        const int ox = int(origin & 0xFFFF), oy = int(origin >> 16);
+        const Places& p = history_[size_t(g.k)];
+        const size_t obj = size_t(g.object);
+        const int32_t x = p.x[obj], y = p.y[obj];
+        float ex = float(x) / 8.0f, ey = float(y) / 8.0f + 128.0f;
+        if (alpha < 1.0f && g.k < 2) {
+            const Places& q = history_[size_t(g.k + 1)];
+            const int32_t px = q.x[obj], py = q.y[obj];
+            if (q.player == p.player && q.on[obj] && std::abs(px - x) <= kMaxStep && std::abs(py - y) <= kMaxStep) {
+                ex = (float(px) + float(x - px) * alpha) / 8.0f;
+                ey = (float(py) + float(y - py) * alpha) / 8.0f + 128.0f;
+            }
+        }
+        const float dx = ex - float(ox), dy = ey - float(oy);
+        if (g.object < kRocks && !spins_[obj].from.empty()) {
+            const Spin& s = spins_[obj];
+            if (s.to.size() == (g.end - g.begin) * 4) {
+                const float t = std::min(1.0f, (float(s.age) + alpha) / float(s.period));
+                pts.resize(s.to.size());
+                spin_points(s, t, pts.data());
+                const float cx = float(ox - kLeftX), cy = float(kTopY - oy);
+                for (size_t j = g.begin, n = 0; j < g.end; ++j, n += 4) {
+                    smooth_[j].x0 = cx + pts[n];
+                    smooth_[j].y0 = cy + pts[n + 1];
+                    smooth_[j].x1 = cx + pts[n + 2];
+                    smooth_[j].y1 = cy + pts[n + 3];
+                }
+            }
+        }
+        if (dx != 0.0f || dy != 0.0f) {
             // DVG units (y up) to picture units (y down).
-            for (size_t j = i; j < end; ++j) {
+            for (size_t j = g.begin; j < g.end; ++j) {
                 smooth_[j].x0 += dx;
                 smooth_[j].x1 += dx;
                 smooth_[j].y0 -= dy;
                 smooth_[j].y1 -= dy;
             }
         }
-        i = end;
     }
     return &smooth_;
 }
@@ -593,6 +710,7 @@ bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     dvg_go();
     dvg_done_ = 0;
     booted_ = frames_ >= 3; // a state saved during the RAM test
+    spins_.fill(Spin{});
     return true;
 }
 

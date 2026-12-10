@@ -2811,7 +2811,10 @@ void test_astdelux_rom(const std::string& path) {
                     for (size_t i = 0; i < raw.size(); ++i) {
                         const float dx = sm[i].x0 - raw[i].x0, dy = sm[i].y0 - raw[i].y0;
                         if (dx != 0.0f || dy != 0.0f) moved = true;
-                        if (std::fabs(dx) > (alpha < 1.0f ? 13.0f : 1.0f) || std::fabs(dy) > (alpha < 1.0f ? 13.0f : 1.0f))
+                        // Rocks turn one step late: up to a step's turn (35
+                        // degrees) of their size (under 40 units) farther.
+                        if (std::fabs(dx) > (alpha < 1.0f ? 13.0f : 1.0f) + 24.0f ||
+                            std::fabs(dy) > (alpha < 1.0f ? 13.0f : 1.0f) + 24.0f)
                             ++smooth_far;
                     }
                     if (alpha == 1.0f) {
@@ -2839,7 +2842,10 @@ void test_astdelux_rom(const std::string& path) {
                     smooth_frames, smooth_far, smooth_size);
         check(smooth_size == 0, "smooth motion keeps every line");
         check(smooth_moved > smooth_frames / 2, "smooth motion places the objects finer than the display list");
-        check(smooth_far == 0, "smooth motion stays near the display list (1 unit, half a 24-unit step between frames)");
+        check(smooth_far == 0, "smooth motion stays near the display list");
+        const ae::AsteroidsDeluxe::SpinStats spin = a.spin_stats();
+        std::printf("  rocks: %d picture steps, %d turned smoothly\n", spin.steps, spin.turned);
+        check(spin.steps > 100 && spin.turned >= spin.steps * 8 / 10, "the rocks' turns smoothed (80 % of their steps at least)");
         std::printf("  ships lost %d, deaths seen %d, bonus %d, shots %d, shots left/right/wrong %.0f/%.0f/%.0f\n", lives_lost,
                     deaths, bonus, shots, fire_left, fire_right, fire_wrong);
         check(deaths >= 3 * players && deaths == lives_lost, "each ship lost seen once");
