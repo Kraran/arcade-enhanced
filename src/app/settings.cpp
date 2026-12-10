@@ -81,7 +81,8 @@ void Settings::apply_profile() {
         smooth_motion = true;
         invader_poses = true;
         invader_explosions = true;
-        persistence = 2;
+        // A vector monitor's phosphor: longer, warmer trails (vector_render).
+        persistence = active_game == "astdelux" ? 4 : 2;
         gal_stars = true;
         vector_glow = 5;
     }

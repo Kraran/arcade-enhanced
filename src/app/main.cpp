@@ -1908,6 +1908,7 @@ struct App {
     // afterglow is the only touch added.
     // A vector game: its lines drawn at the size the picture has on the
     // screen (the last size drawn), so they stay sharp at any resolution.
+    uint64_t vec_drawn_ns = 0; // when the vector picture was last drawn (afterglow)
     void upload_vector_frame(const ae::VectorList& lines) {
         const uint64_t t_img = SDL_GetTicksNS();
         int w = vec_target_w, h = vec_target_h;
@@ -1936,6 +1937,10 @@ struct App {
         ae::VectorRenderer::Style style;
         style.glow = float(settings.vector_glow) * 0.07f;
         style.afterglow = settings.persistence;
+        // The afterglow fades with the time since the last drawing.
+        const uint64_t now_ns = SDL_GetTicksNS();
+        style.dt = vec_drawn_ns ? float(double(now_ns - vec_drawn_ns) * 1e-9) : 1.0f / 60.0f;
+        vec_drawn_ns = now_ns;
         vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
