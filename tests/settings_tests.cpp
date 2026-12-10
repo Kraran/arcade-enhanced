@@ -272,13 +272,16 @@ void test_profiles_per_game() {
         v.profile = ae::ProfileEnhanced;
         v.apply_profile();
         check(v.persistence == 0 && v.profile_matches(), "Asteroids Deluxe: Enhanced, no afterglow by default");
-        check(v.ast_halo && v.ast_gauge, "Asteroids Deluxe: Enhanced, the shield's halo and gauge");
+        check(v.ast_halo && v.ast_gauge && v.ast_flame, "Asteroids Deluxe: Enhanced, the shield's halo and gauge, the lively flame");
         v.ast_halo = false;
         check(!v.profile_matches(), "Asteroids Deluxe: no halo, no longer Enhanced");
         v.ast_gauge = false;
         v.profile = ae::ProfileOriginal;
         v.apply_profile();
-        check(!v.ast_halo && !v.ast_gauge && v.profile_matches(), "Asteroids Deluxe: Original, no halo; the gauge is apart");
+        check(!v.ast_halo && !v.ast_flame && !v.ast_gauge && v.profile_matches(), "Asteroids Deluxe: Original, no halo, the game's flame; the gauge is apart");
+        v.ast_flame = true;
+        check(!v.profile_matches(), "Asteroids Deluxe: the lively flame alone, no longer Original");
+        v.ast_flame = false;
         v.select_game("invaders");
         v.select_game("astdelux");
         check(!v.ast_gauge && !v.ast_halo, "Asteroids Deluxe: its shield settings kept for it");

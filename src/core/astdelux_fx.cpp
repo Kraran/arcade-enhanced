@@ -37,6 +37,8 @@ void AsteroidsDeluxe::clear_bursts() {
     pieces_.clear();
     piece_lines_.clear();
     for (VectorList& o : outline_) o.clear();
+    sparks_.clear();
+    flame_ = Flame{};
 }
 
 bool AsteroidsDeluxe::piece_place(const Piece& p, double t, float& x, float& y) const {
@@ -252,6 +254,150 @@ void AsteroidsDeluxe::draw_bursts(float alpha) {
         const float c = std::cos(ang) * k, sn = std::sin(ang) * k;
         const float hx = s.hx * c - s.hy * sn, hy = s.hx * sn + s.hy * c;
         smooth_.push_back({x - hx, y - hy, x + hx, y + hy, s.intensity * fade, 0xFFFFFF, 0});
+    }
+}
+
+
+// The thrust flame. The game draws a small V behind the ship (two lines from
+// its rear corners to a point 4 units back) on some frames while the thrust
+// is on (the thrust sound's latch bit). Here the flame is drawn every frame,
+// from the ship's own rear corners (the two points of its picture farthest
+// back on each side of its heading, RAM 0x79), its length and shape drawn
+// anew each frame, and sparks fly off its tip.
+float AsteroidsDeluxe::flame_random() {
+    flame_seed_ = flame_seed_ * 1664525u + 1013904223u;
+    return float(flame_seed_ >> 8) / float(1u << 24);
+}
+
+void AsteroidsDeluxe::update_flame() {
+    Flame& f = flame_;
+    f.found = false;
+    f.game_flame.clear();
+    const uint8_t ship = booted_ ? peek(kStatus + kShip) : 0;
+    const bool alive = game_running() && ship != 0 && !(ship & 0x80);
+    const Group* g = nullptr;
+    for (const Group& x : groups_)
+        if (x.object == kShip) g = &x;
+    if (alive && g && g->end - g->begin >= 8) {
+        const float a = float(peek(kHeading)) * 2.0f * kPi / 256.0f;
+        f.fx = std::cos(a);
+        f.fy = -std::sin(a);
+        const uint32_t origin = shown_[g->begin].origin;
+        const float cx = float(int(origin & 0xFFFF) - kLeftX), cy = float(kTopY - int(origin >> 16));
+        // The rear corners: on each side, the point farthest back.
+        float best_a = 1e9f, best_b = 1e9f, rear = 1e9f;
+        for (size_t j = g->begin; j < g->end; ++j)
+            for (int e = 0; e < 2; ++e) {
+                const float px = (e ? shown_[j].x1 : shown_[j].x0) - cx, py = (e ? shown_[j].y1 : shown_[j].y0) - cy;
+                const float along = px * f.fx + py * f.fy, side = -px * f.fy + py * f.fx;
+                if (side >= 3.0f && along < best_a) best_a = along, f.ax = px, f.ay = py;
+                if (side <= -3.0f && along < best_b) best_b = along, f.bx = px, f.by = py;
+                if (std::fabs(side) >= 3.0f) rear = std::min(rear, along);
+            }
+        if (best_a < 1e8f && best_b < 1e8f) {
+            f.found = true;
+            f.begin = g->begin;
+            f.end = g->end;
+            // The game's flame: lines reaching behind the rear, near the axis.
+            for (size_t j = g->begin; j < g->end; ++j) {
+                for (int e = 0; e < 2; ++e) {
+                    const float px = (e ? shown_[j].x1 : shown_[j].x0) - cx, py = (e ? shown_[j].y1 : shown_[j].y0) - cy;
+                    const float along = px * f.fx + py * f.fy, side = -px * f.fy + py * f.fx;
+                    if (along < rear - 1.5f && std::fabs(side) < 2.5f) {
+                        f.game_flame.push_back(j);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    f.thrust = alive && (latch_ & 0x08) && f.found;
+    f.level_before = f.level;
+    f.level = std::clamp(f.level + (f.thrust ? 0.34f : -0.25f), 0.0f, 1.0f);
+    if (!alive) f.level = f.level_before = 0.0f;
+    // A new shape each frame: mostly long, now and then a short gasp.
+    f.len_before = f.len;
+    f.wob_before = f.wob;
+    const float r = flame_random();
+    f.len = r < 0.15f ? 0.35f + 0.2f * flame_random() : 0.65f + 0.35f * flame_random();
+    f.wob = (flame_random() - 0.5f) * 2.0f;
+    f.side = flame_random();
+    // Sparks: from the tip, backwards, with the ship's own speed.
+    for (Spark& s : sparks_) {
+        s.x += s.vx;
+        s.y += s.vy;
+        ++s.age;
+    }
+    std::erase_if(sparks_, [](const Spark& s) { return s.age >= s.life; });
+    if (f.thrust && f.found && flame_random() < 0.55f && sparks_.size() < 24) {
+        const uint32_t origin = shown_[f.begin].origin;
+        const float cx = float(int(origin & 0xFFFF) - kLeftX), cy = float(kTopY - int(origin >> 16));
+        const Places& now = history_[0];
+        const Places& before = history_[1];
+        float vx = 0.0f, vy = 0.0f;
+        if (now.player == before.player && before.on[size_t(kShip)]) {
+            vx = float(now.x[size_t(kShip)] - before.x[size_t(kShip)]) / 8.0f;
+            vy = -float(now.y[size_t(kShip)] - before.y[size_t(kShip)]) / 8.0f;
+            if (std::fabs(vx) > 8.0f || std::fabs(vy) > 8.0f) vx = vy = 0.0f; // wrapped around
+        }
+        const float len = (8.0f + 10.0f * f.len) * f.level;
+        const float mx = (f.ax + f.bx) / 2.0f, my = (f.ay + f.by) / 2.0f;
+        const float speed = 1.4f + 1.6f * flame_random(), spread = (flame_random() - 0.5f) * 1.2f;
+        sparks_.push_back({cx + mx - f.fx * len, cy + my - f.fy * len,
+                           vx - f.fx * speed - f.fy * spread, vy - f.fy * speed + f.fx * spread, 0,
+                           8 + int(10.0f * flame_random())});
+    }
+}
+
+void AsteroidsDeluxe::add_thrust_flame(VectorList& lines, float alpha) const {
+    const Flame& f = flame_;
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    const float level = f.level_before + (f.level - f.level_before) * alpha;
+    // Sparks: dots, fading, where they are between the last two frames.
+    for (const Spark& s : sparks_) {
+        const float t = alpha - 1.0f;
+        const float x = s.x + s.vx * t, y = s.y + s.vy * t;
+        const float k = 1.0f - (float(s.age) + alpha) / float(s.life);
+        if (k > 0.0f) lines.push_back({x, y, x, y, 0.25f + 0.5f * k, 0xFFC27Au, 0});
+    }
+    if (!f.found || f.end > shown_.size() || f.end > lines.size()) return;
+    // The ship's lines may be moved (smooth motion): the same move here.
+    if (lines[f.begin].origin != shown_[f.begin].origin) return;
+    const float dx = lines[f.begin].x0 - shown_[f.begin].x0, dy = lines[f.begin].y0 - shown_[f.begin].y0;
+    if (level <= 0.0f) return;
+    for (size_t j : f.game_flame) lines[j].intensity = 0.0f;
+    const uint32_t origin = shown_[f.begin].origin;
+    const float cx = float(int(origin & 0xFFFF) - kLeftX) + dx, cy = float(kTopY - int(origin >> 16)) + dy;
+    const float ax = cx + f.ax, ay = cy + f.ay, bx = cx + f.bx, by = cy + f.by;
+    const float mx = (ax + bx) / 2.0f, my = (ay + by) / 2.0f;
+    const float sx = -f.fy, sy = f.fx; // across the ship
+    // The flicker jumps from frame to frame, as a flame does.
+    const float shape = alpha < 0.5f ? f.len_before : f.len, wob = alpha < 0.5f ? f.wob_before : f.wob;
+    const float len = (8.0f + 10.0f * shape) * level;
+    auto line = [&](float x0, float y0, float x1, float y1, float i, uint32_t rgb) {
+        lines.push_back({x0, y0, x1, y1, i * std::min(1.0f, level * 1.5f), rgb, origin});
+    };
+    auto at = [&](float back, float across) {
+        return std::pair<float, float>{mx - f.fx * back + sx * across, my - f.fy * back + sy * across};
+    };
+    // The outer flame: from each corner, out and in to a tip that sways.
+    const auto p1 = at(len * 0.4f, 3.4f + 0.8f * wob), p2 = at(len * 0.4f, -3.4f + 0.8f * wob);
+    const auto tip = at(len, 1.6f * wob);
+    line(ax, ay, p1.first, p1.second, 0.85f, 0xFFA048u);
+    line(p1.first, p1.second, tip.first, tip.second, 0.85f, 0xFFA048u);
+    line(tip.first, tip.second, p2.first, p2.second, 0.85f, 0xFFA048u);
+    line(p2.first, p2.second, bx, by, 0.85f, 0xFFA048u);
+    // The hot core: shorter, nearly white.
+    const float cax = ax + (mx - ax) * 0.5f, cay = ay + (my - ay) * 0.5f;
+    const float cbx = bx + (mx - bx) * 0.5f, cby = by + (my - by) * 0.5f;
+    const auto core = at(len * 0.55f, 0.5f * wob);
+    line(cax, cay, core.first, core.second, 1.0f, 0xFFF2D0u);
+    line(core.first, core.second, cbx, cby, 1.0f, 0xFFF2D0u);
+    // Now and then a tongue licks out on one side.
+    if (f.side > 0.55f) {
+        const bool left = f.side > 0.78f;
+        const auto t1 = at(len * 0.75f, left ? 5.0f : -5.0f);
+        line(left ? ax : bx, left ? ay : by, t1.first, t1.second, 0.55f, 0xFF7A30u);
     }
 }
 

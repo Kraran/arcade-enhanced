@@ -302,6 +302,7 @@ void AsteroidsDeluxe::run_frame() {
     match_groups();
     update_spins();
     update_bursts();
+    update_flame();
 }
 
 void AsteroidsDeluxe::keep_positions() {

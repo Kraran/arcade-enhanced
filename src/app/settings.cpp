@@ -63,7 +63,7 @@ bool Settings::profile_matches() const {
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
            (active_game != "galaxian" || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow &&
-           (active_game != "astdelux" || ref.ast_halo == ast_halo);
+           (active_game != "astdelux" || (ref.ast_halo == ast_halo && ref.ast_flame == ast_flame));
 }
 
 void Settings::apply_profile() {
@@ -76,6 +76,7 @@ void Settings::apply_profile() {
         persistence = 0;
         gal_stars = false;
         ast_halo = false;
+        ast_flame = false;
         vector_glow = 3; // the tube's own bloom
     } else if (profile == ProfileEnhanced) {
         // Every improvement on, on square pixels (Franck prefers them unsmoothed).
@@ -87,18 +88,19 @@ void Settings::apply_profile() {
         persistence = active_game == "astdelux" ? 0 : 2;
         gal_stars = true;
         ast_halo = true;
+        ast_flame = true;
         vector_glow = 5;
     }
 }
 
-const std::array<const char*, 24> Settings::kGameKeys = {
+const std::array<const char*, 25> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus", "ast_gauge",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars",
-    "vector_glow", "ast_halo",
+    "vector_glow", "ast_halo", "ast_flame",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -126,6 +128,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"gal_stars", gal_stars ? "1" : "0"},
         {"vector_glow", std::to_string(vector_glow)},
         {"ast_halo", ast_halo ? "1" : "0"},
+        {"ast_flame", ast_flame ? "1" : "0"},
         {"ast_gauge", ast_gauge ? "1" : "0"},
     };
 }
@@ -155,6 +158,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "gal_stars") gal_stars = to_bool(v);
     else if (k == "vector_glow") vector_glow = std::clamp(n, 0, 10);
     else if (k == "ast_halo") ast_halo = to_bool(v);
+    else if (k == "ast_flame") ast_flame = to_bool(v);
     else if (k == "ast_gauge") ast_gauge = to_bool(v);
 }
 

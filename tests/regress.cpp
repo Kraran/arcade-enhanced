@@ -2787,6 +2787,45 @@ void test_astdelux_shield(const std::string& path) {
     check(first > 0.99f && last < first - 0.07f && last > first - 0.12f, "the shield's energy goes down a quarter a frame");
 }
 
+// The thrust flame: drawn on every frame of thrust (the game's own on some
+// only, hidden then), gone a few frames after the thrust stops.
+void test_astdelux_flame(const std::string& path) {
+    std::printf("asteroids deluxe flame (ROM)\n");
+    ae::AsteroidsDeluxe a;
+    if (!a.load_roms(path).ok) return;
+    ae::Launcher l;
+    int held = 0, drawn = 0, after = 0, game_shown = 0;
+    for (int f = 0; f < 900; ++f) {
+        if (f == 300) l.request(1);
+        if (f < 600) l.drive(a, a.inputs);
+        else {
+            a.inputs = {};
+            a.inputs.p1_button2 = f >= 700 && f < 760;
+            a.inputs.p1_left = f >= 690 && (f / 10) % 2 == 0;
+        }
+        a.run_frame();
+        if (f < 705) continue;
+        ae::VectorList v = *a.smooth_vectors(1.0f);
+        const size_t n = v.size();
+        a.add_thrust_flame(v, 1.0f);
+        size_t added = 0;
+        for (size_t j = n; j < v.size(); ++j) added += v[j].origin != 0; // the flame, not the sparks
+        if (f < 760) {
+            ++held;
+            if (added >= 6) ++drawn;
+            if (n > 10 && a.vectors()->size() == n) {
+                // The game's V (a line ending 4 units behind the ship), hidden.
+                for (size_t j = 0; j < n; ++j)
+                    if (v[j].intensity > 0.0f && (*a.vectors())[j].intensity != v[j].intensity) ++game_shown;
+            }
+        } else if (f >= 770 && added > 0) ++after;
+    }
+    std::printf("  thrust %d frames, flame drawn on %d, still burning after %d\n", held, drawn, after);
+    check(drawn >= held - 3, "the flame burns on every frame of thrust");
+    check(after == 0, "the flame dies down once the thrust stops");
+    check(game_shown == 0, "the game's own flame lines are only hidden, never moved");
+}
+
 void test_astdelux_rom(const std::string& path) {
     std::printf("asteroids deluxe (ROM)\n");
     for (int players = 1; players <= 2; ++players) {
@@ -3010,6 +3049,7 @@ int main(int argc, char** argv) {
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
         test_astdelux_rom(args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
+        test_astdelux_flame(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {
