@@ -11,11 +11,6 @@
 
 namespace ae {
 
-struct ScoreEntry {
-    std::string initials; // three capital letters, or "---" (record kept from before the table)
-    int score = 0;
-};
-
 class Scoreboard {
 public:
     static constexpr int kSize = 10;

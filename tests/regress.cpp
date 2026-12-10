@@ -10,6 +10,7 @@
 
 #include "core/games.h"
 #include "core/pacman.h"
+#include "core/astdelux.h"
 #include "core/galaxian.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
@@ -22,6 +23,9 @@
 #include "core/rewind.h"
 #include "core/rom.h"
 #include "core/persistence.h"
+#include "core/pokey.h"
+#include "core/vector.h"
+#include "core/vector_render.h"
 #include "core/scale.h"
 #include "core/scoreboard.h"
 #include "core/state_file.h"
@@ -2626,12 +2630,195 @@ void test_galaxian_rom(const std::string& path) {
     }
 }
 
+// The vector pieces without a ROM: the DVG's display list, the renderer,
+// the POKEY's tones and the thrust noise.
+void test_vector_synthetic() {
+    std::printf("vectors (synthetic)\n");
+    {
+        // LABS (512, 512) scale 0; VCTR scale 9, dx +256, intensity 12;
+        // SVEC; HALT.
+        std::vector<uint8_t> mem(0x100, 0);
+        auto put = [&](int pc, uint16_t w) {
+            mem[size_t(pc * 2)] = uint8_t(w);
+            mem[size_t(pc * 2 + 1)] = uint8_t(w >> 8);
+        };
+        put(0, 0xA200);
+        put(1, 0x0200);
+        put(2, 0x9000);
+        put(3, 0xC100);
+        put(4, 0xB000);
+        ae::Dvg dvg;
+        std::vector<ae::VectorLine> out;
+        const int clocks = dvg.run([](const void* c, uint16_t a) { return (*static_cast<const std::vector<uint8_t>*>(c))[a & 0xFF]; },
+                                   &mem, out);
+        check(out.size() == 1, "DVG: one line drawn");
+        if (out.size() == 1) {
+            const ae::VectorLine& l = out[0];
+            check(l.x0 == 512 && l.y0 == 512 && l.x1 == 768 && l.y1 == 512, "DVG: long vector of 256 at scale 9");
+            check(std::abs(l.intensity - 12.0f / 15.0f) < 1e-5f, "DVG: intensity from the vector");
+        }
+        check(clocks > 8 * 1024, "DVG: the vector takes its time");
+        // A list running to the left edge is clipped there.
+        put(1, 0x0010);
+        put(3, 0xC500); // dx -256 from x 16
+        out.clear();
+        dvg.run([](const void* c, uint16_t a) { return (*static_cast<const std::vector<uint8_t>*>(c))[a & 0xFF]; }, &mem, out);
+        check(out.size() == 1 && std::min(out[0].x0, out[0].x1) == 0.0f, "DVG: clipped at the edge of the picture");
+    }
+    {
+        ae::VectorRenderer r;
+        ae::VectorList lines = {{100, 200, 900, 200, 1.0f, 0xFFFFFF}};
+        const int w = 400, h = 300;
+        std::vector<uint32_t> out(size_t(w) * h);
+        ae::VectorRenderer::Style st;
+        r.render(lines, 1000, 750, out.data(), w, h, st);
+        const uint32_t on = out[size_t(80) * w + 200], off = out[size_t(250) * w + 200], end = out[size_t(80) * w + 390];
+        check((on & 0xFF) > 150, "renderer: the line is lit");
+        check(off == 0, "renderer: dark far from the line");
+        check((end & 0xFF) < (on & 0xFF) / 4, "renderer: the line stops at its end");
+        st.glow = 0.0f;
+        r.render(lines, 1000, 750, out.data(), w, h, st);
+        check(out[size_t(70) * w + 200] == 0, "renderer: no glow, nothing beside the line");
+        st.glow = 1.0f;
+        r.render(lines, 1000, 750, out.data(), w, h, st);
+        check(out[size_t(76) * w + 200] != 0, "renderer: the glow spreads beside the line");
+        r.render({}, 1000, 750, out.data(), w, h, st);
+        check(std::all_of(out.begin(), out.end(), [](uint32_t v) { return v == 0; }), "renderer: cleared when nothing is drawn");
+    }
+    {
+        ae::Pokey pk(ae::AsteroidsDeluxe::kCpuClockHz, 10000.0, 15e-9, 5.0);
+        pk.write(8, 0);       // AUDCTL: 64 kHz base
+        pk.write(15, 3);      // SKCTL: running
+        pk.write(0, 40);      // AUDF1
+        pk.write(1, 0xAF);    // AUDC1: pure tone, volume 15
+        float lo = 1.0f, hi = 0.0f;
+        int flips = 0;
+        float prev = 0.0f;
+        for (int i = 0; i < 151200; ++i) { // 0.1 s
+            const float v = pk.step();
+            if (i > 20000) {
+                lo = std::min(lo, v);
+                hi = std::max(hi, v);
+                if ((v > 0.8f) != (prev > 0.8f)) ++flips;
+            }
+            prev = v;
+        }
+        check(hi - lo > 0.1f, "POKEY: a pure tone swings");
+        const double hz = flips / 2.0 / ((151200 - 20000) / ae::AsteroidsDeluxe::kCpuClockHz);
+        const double want = ae::AsteroidsDeluxe::kCpuClockHz / 28.0 / (2.0 * (40 + 1));
+        check(std::abs(hz - want) < want * 0.05, "POKEY: tone at the divider's pitch");
+    }
+    {
+        ae::AsteroidsSound a(ae::AsteroidsDeluxe::kSoundRate);
+        double off = 0.0, on = 0.0;
+        for (int i = 0; i < 20000; ++i) {
+            float t, e;
+            a.set_thrust(i >= 10000);
+            a.step(t, e);
+            (i < 10000 ? off : on) += double(t) * t;
+        }
+        check(off < 1e-6 && on > 1e-4, "thrust noise only while thrusting");
+    }
+}
+
+void test_astdelux_rom(const std::string& path) {
+    std::printf("asteroids deluxe (ROM)\n");
+    for (int players = 1; players <= 2; ++players) {
+        ae::AsteroidsDeluxe a;
+        const ae::RomLoadResult r = a.load_roms(path);
+        check(r.ok, "Asteroids Deluxe ROM loads");
+        if (!r.ok) return;
+        ae::Launcher l;
+        int started = -1, over = -1, attract_lines = 0, second_up = -1;
+        bool lives_ok = false, scored = false, credit_text = true, credit_shown = false;
+        double energy = 0.0;
+        std::vector<float> snd(size_t(2 * 800));
+        uint32_t seed = 11;
+        int dir = 0;
+        for (int f = 0; f < 60 * 600 && over < 0; ++f) {
+            if (f == 300) {
+                attract_lines = a.lines_drawn();
+                credit_text = std::any_of(a.vectors()->begin(), a.vectors()->end(), [](const ae::VectorLine& v) {
+                    return v.origin == ae::AsteroidsDeluxe::kCreditsText || v.origin == ae::AsteroidsDeluxe::kCoinageText;
+                });
+                a.hide_credit_text = false;
+            }
+            if (f == 301)
+                credit_shown = std::count_if(a.vectors()->begin(), a.vectors()->end(), [](const ae::VectorLine& v) {
+                    return v.origin == ae::AsteroidsDeluxe::kCreditsText || v.origin == ae::AsteroidsDeluxe::kCoinageText;
+                }) > 40;
+            if (f == 360) l.request(players);
+            if (l.drive(a, a.inputs) == ae::Launcher::Result::Started) started = f;
+            if (f % 20 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 4;
+            }
+            a.inputs.p1_left = dir == 0;
+            a.inputs.p1_right = dir == 1;
+            a.inputs.p1_button2 = dir == 2 && f % 40 < 10; // thrust, a little
+            a.inputs.p1_fire = f % 8 < 2;
+            a.run_frame();
+            a.mix_sound(snd.data(), 800, 48000);
+            if (a.game_running())
+                for (float v : snd) energy += double(v) * v;
+            if (started >= 0 && f == started + 120) lives_ok = a.lives() == 3;
+            if (a.game_running() && a.score(0) > 0) scored = true;
+            if (players == 2 && second_up < 0 && a.game_running() && a.current_player() == 1) second_up = f;
+            if (started >= 0 && f > started + 60 && !a.game_running()) over = f;
+        }
+        check(attract_lines > 50, "the attract mode draws its vectors");
+        check(!credit_text && credit_shown, "the coinage and credit texts hidden in attract mode");
+        check(started >= 0, "the launcher starts a game");
+        check(a.players() == 0 || over >= 0, "players back to 0 after the game");
+        check(lives_ok, "3 ships at the start, the one in play included");
+        check(scored, "shooting asteroids scores");
+        check(over >= 0, "the game ends");
+        check(energy > 1.0, "the game makes sound");
+        if (players == 2) check(second_up >= 0, "the second player gets a turn");
+        // The game asks for initials (shield confirms each letter), then
+        // writes its table to the EAROM, best first.
+        const int final_score = a.score(0);
+        for (int u = 0; u < 900; ++u) {
+            a.inputs = {};
+            a.inputs.p1_button3 = (u >= 300 && u < 310) || (u >= 360 && u < 370) || (u >= 420 && u < 430);
+            a.run_frame();
+        }
+        const std::vector<ae::ScoreEntry> t = a.score_table();
+        // (With two players, both enter initials in turn: checked alone.)
+        if (players == 1)
+            check(!t.empty() && std::any_of(t.begin(), t.end(), [&](const ae::ScoreEntry& e) { return e.score == final_score; }),
+                  "the game writes the score in its EAROM table");
+        bool sorted = true;
+        for (size_t i = 1; i < t.size(); ++i) sorted = sorted && t[i - 1].score >= t[i].score;
+        check(sorted, "the table is best first");
+        // The EAROM goes through nvram() and back.
+        ae::AsteroidsDeluxe b;
+        b.load_roms(path);
+        check(b.set_nvram(a.nvram()) && b.high_score() == a.high_score(), "the EAROM survives a restart");
+    }
+    {
+        // Save states replay exactly, display list included.
+        ae::AsteroidsDeluxe a;
+        a.load_roms(path);
+        for (int f = 0; f < 400; ++f) a.run_frame();
+        const std::vector<uint8_t> st = a.save_state();
+        for (int f = 0; f < 200; ++f) a.run_frame();
+        std::vector<uint32_t> p1(size_t(ae::AsteroidsDeluxe::kScreenWidth) * ae::AsteroidsDeluxe::kScreenHeight), p2(p1.size());
+        a.render_rgb(p1.data());
+        check(a.load_state(st), "state loads");
+        for (int f = 0; f < 200; ++f) a.run_frame();
+        a.render_rgb(p2.data());
+        check(p1 == p2, "a loaded state replays the same frames");
+    }
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_dips();
     test_pacman_synthetic();
     test_galaxian_synthetic();
     test_galaxian_sound();
+    test_vector_synthetic();
     test_parallax_stars();
     test_shift_register();
     test_interrupts();
@@ -2654,6 +2841,8 @@ int main(int argc, char** argv) {
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
         test_pacman_rom(args[1].substr(9));
+    } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
+        test_astdelux_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {

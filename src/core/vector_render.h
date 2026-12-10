@@ -1,0 +1,41 @@
+// Draws a vector game's lines (vector.h) at any size, as a vector monitor
+// shows them: thin anti-aliased lines whose light adds up where they cross,
+// brighter dots where the beam stops (the shots), a soft glow around them,
+// and a gentle roll-off instead of a hard clip when it all gets bright. It
+// makes no attempt to copy a raster picture: it is drawn at the window's own
+// resolution, for every vector game (Asteroids Deluxe first).
+#pragma once
+
+#include "core/vector.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class VectorRenderer {
+public:
+    struct Style {
+        float width = 0.0f;     // line width in output pixels; 0: from the picture height
+        float glow = 0.35f;     // halo around the lines, 0 (none) to 1
+        float gain = 1.0f;      // overall brightness
+        float dot_gain = 2.5f;  // a dot (the beam standing still) is that much brighter
+        uint32_t tint = 0xFFFFFF; // monitor colour, multiplied with each line's own
+    };
+
+    // Draws `lines` (in a picture of pic_w x pic_h units) into `out`, w x h
+    // XRGB8888 pixels, which it fills entirely.
+    void render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h, const Style& style);
+
+private:
+    void line(float x0, float y0, float x1, float y1, const float* rgb, float half_width);
+    std::vector<float> acc_;   // linear light, one value (all lines of one colour) or RGB per pixel
+    std::vector<float> small_; // the glow, at a quarter of the size
+    std::vector<float> tmp_, row_;
+    std::vector<int> col_x0_;
+    std::vector<float> col_w_;
+    std::vector<int> dirty_;   // rows touched last time (cleared at the next call)
+    int w_ = 0, h_ = 0, ch_ = 1;
+};
+
+} // namespace ae

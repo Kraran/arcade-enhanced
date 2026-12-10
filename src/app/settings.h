@@ -12,7 +12,8 @@ namespace ae {
 
 // Up and Down come last, so that older settings files keep their order;
 // only the games with a 4-way stick use them.
-enum class Action { Left, Right, Fire, Coin, Start1, Start2, Up, Down, Count };
+// Thrust and Shield: the extra buttons of Asteroids Deluxe's cabinet.
+enum class Action { Left, Right, Fire, Coin, Start1, Start2, Up, Down, Thrust, Shield, Count };
 constexpr int kActionCount = int(Action::Count);
 
 // Buttons of a plain joystick (one SDL does not know as a gamepad: arcade
@@ -73,6 +74,7 @@ struct Settings {
     bool invader_explosions = true; // animated explosions: invaders, cannon, saucer (with smooth_motion)
     bool invader_poses = true;   // in-between poses of the invaders and their shots (with smooth_motion)
     int persistence = 0;         // phosphor afterglow: 0 (off) to 10
+    int vector_glow = 5;         // vector games: halo around the lines, 0 (off) to 10; set by the profile
     bool artwork = true;         // MAME artwork around the game, when one is found
     std::string artwork_view;    // view of the .lay file (empty: the first one)
     int artwork_zoom = 2;        // 0 the whole view, 1 fit the screen opening, 2 fit the game (art just above and below)
@@ -109,7 +111,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 21> kGameKeys;
+    static const std::array<const char*, 22> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

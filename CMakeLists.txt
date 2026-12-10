@@ -38,6 +38,12 @@ FetchContent_MakeAvailable(miniz)
 add_library(ae_core STATIC
     src/core/i8080.cpp
     src/core/z80.cpp
+    src/core/m6502.cpp
+    src/core/pokey.cpp
+    src/core/vector.cpp
+    src/core/vector_render.cpp
+    src/core/asteroids_sound.cpp
+    src/core/astdelux.cpp
     src/core/pacman.cpp
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp
@@ -82,6 +88,9 @@ if(AE_BUILD_TOOLS)
     add_executable(ae_z80_tests tests/z80_tests.cpp)
     target_link_libraries(ae_z80_tests PRIVATE ae_core)
 
+    add_executable(ae_m6502_tests tests/m6502_tests.cpp)
+    target_link_libraries(ae_m6502_tests PRIVATE ae_core)
+
     add_executable(ae_regress tests/regress.cpp src/app/lang.cpp src/app/lang_text.cpp)
     target_link_libraries(ae_regress PRIVATE ae_core miniz)
 
@@ -99,6 +108,10 @@ if(AE_BUILD_TOOLS)
     if(AE_GALAXIAN_ROM)
         add_test(NAME regress_galaxian COMMAND ae_regress --galaxian=${AE_GALAXIAN_ROM})
     endif()
+    set(AE_ASTDELUX_ROM "" CACHE FILEPATH "The user's astdelux.zip, for the Asteroids Deluxe tests (never committed)")
+    if(AE_ASTDELUX_ROM)
+        add_test(NAME regress_astdelux COMMAND ae_regress --astdelux=${AE_ASTDELUX_ROM})
+    endif()
     set(AE_CPU_TEST_DIR "" CACHE PATH "Directory holding TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM")
     if(AE_CPU_TEST_DIR)
         add_test(NAME cpu_quick COMMAND ae_cpu_tests ${AE_CPU_TEST_DIR} --quick)
@@ -108,6 +121,12 @@ if(AE_BUILD_TOOLS)
     if(AE_Z80_TEST_DIR)
         add_test(NAME z80_zexdoc COMMAND ae_z80_tests ${AE_Z80_TEST_DIR} --quick)
         add_test(NAME z80_zexall COMMAND ae_z80_tests ${AE_Z80_TEST_DIR})
+    endif()
+    # 6502: the cycle counts always, Klaus Dormann's functional test when given.
+    add_test(NAME m6502_cycles COMMAND ae_m6502_tests)
+    set(AE_6502_TEST_DIR "" CACHE PATH "Directory holding 6502_functional_test.bin (Klaus Dormann's 6502 test)")
+    if(AE_6502_TEST_DIR)
+        add_test(NAME m6502_functional COMMAND ae_m6502_tests ${AE_6502_TEST_DIR})
     endif()
 endif()
 

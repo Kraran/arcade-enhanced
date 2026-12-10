@@ -15,7 +15,7 @@ namespace ae {
 
 namespace {
 
-const char* kActionKey[kActionCount] = {"left", "right", "fire", "coin", "start1", "start2", "up", "down"};
+const char* kActionKey[kActionCount] = {"left", "right", "fire", "coin", "start1", "start2", "up", "down", "thrust", "shield"};
 const char* kJoyRoleKey[kJoyRoleCount] = {"fire", "start1", "start2", "back", "menu"};
 
 bool to_bool(const std::string& v) { return v == "1" || v == "true" || v == "yes"; }
@@ -38,10 +38,12 @@ SDL_GamepadButton pad_button_from_string(const std::string& s) {
 void Settings::reset_controls() {
     keys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE,
             SDL_SCANCODE_5,    SDL_SCANCODE_1,     SDL_SCANCODE_2,
-            SDL_SCANCODE_UP,   SDL_SCANCODE_DOWN};
+            SDL_SCANCODE_UP,   SDL_SCANCODE_DOWN,  SDL_SCANCODE_UP,
+            SDL_SCANCODE_DOWN};
     buttons = {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,
                SDL_GAMEPAD_BUTTON_BACK,      SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_NORTH,
-               SDL_GAMEPAD_BUTTON_DPAD_UP,   SDL_GAMEPAD_BUTTON_DPAD_DOWN};
+               SDL_GAMEPAD_BUTTON_DPAD_UP,   SDL_GAMEPAD_BUTTON_DPAD_DOWN,  SDL_GAMEPAD_BUTTON_EAST,
+               SDL_GAMEPAD_BUTTON_WEST};
     // Trigger and thumb button of most sticks, then the usual Select / Start
     // places of generic USB pads (buttons 9 and 10, counted from 1).
     joy_buttons = {0, 9, 8, 1, 9};
@@ -60,7 +62,7 @@ bool Settings::profile_matches() const {
     ref.apply_profile();
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
-           (active_game != "galaxian" || ref.gal_stars == gal_stars);
+           (active_game != "galaxian" || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow;
 }
 
 void Settings::apply_profile() {
@@ -72,6 +74,7 @@ void Settings::apply_profile() {
         invader_explosions = false;
         persistence = 0;
         gal_stars = false;
+        vector_glow = 3; // the tube's own bloom
     } else if (profile == ProfileEnhanced) {
         // Every improvement on, on square pixels (Franck prefers them unsmoothed).
         smoothing = 0;
@@ -80,16 +83,18 @@ void Settings::apply_profile() {
         invader_explosions = true;
         persistence = 2;
         gal_stars = true;
+        vector_glow = 5;
     }
 }
 
-const std::array<const char*, 21> Settings::kGameKeys = {
+const std::array<const char*, 22> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars",
+    "vector_glow",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -115,6 +120,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"invader_explosions", invader_explosions ? "1" : "0"},
         {"persistence", std::to_string(persistence)},
         {"gal_stars", gal_stars ? "1" : "0"},
+        {"vector_glow", std::to_string(vector_glow)},
     };
 }
 
@@ -141,6 +147,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "invader_explosions") invader_explosions = to_bool(v);
     else if (k == "persistence") persistence = std::clamp(n, 0, 10);
     else if (k == "gal_stars") gal_stars = to_bool(v);
+    else if (k == "vector_glow") vector_glow = std::clamp(n, 0, 10);
 }
 
 void Settings::select_game(const std::string& id) {

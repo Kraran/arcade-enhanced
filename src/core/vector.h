@@ -1,0 +1,43 @@
+// What a vector game draws: lines (and dots, lines of no length) on its
+// monitor, in the picture's own units (0..info().width, 0..info().height,
+// y down), with their brightness and colour. A vector board fills a list
+// of them each frame; VectorRenderer (vector_render.h) draws them at the
+// size of the window.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+struct VectorLine {
+    float x0, y0, x1, y1;
+    float intensity; // 0..1
+    uint32_t rgb;    // 0xRRGGBB at full intensity
+    // Where the display list last moved the beam to an absolute place
+    // (y << 16 | x, the generator's units): lines drawn after the same move
+    // belong to the same object, a line of text for instance.
+    uint32_t origin = 0;
+};
+
+using VectorList = std::vector<VectorLine>;
+
+// Atari's Digital Vector Generator (DVG, Asteroids, Asteroids Deluxe, Lunar
+// Lander): a small processor that runs a display list from vector memory
+// (long and short vectors, absolute moves, subroutines, halt). Its
+// coordinates go from 0 to 1023, y up; it draws nothing where a counter's
+// bit 10 is set. Original implementation from the instruction set; the
+// vector lengths follow the 7497 rate multipliers as MAME's model does
+// (avgdvg.cpp, BSD-3-Clause), so the end points are the same.
+class Dvg {
+public:
+    // Reads a byte of vector memory, `offset` from its start (0..0x1FFF).
+    using Reader = uint8_t (*)(const void* ctx, uint16_t offset);
+
+    // Runs the display list from its start until HALT (or a runaway limit),
+    // appending the lines to `out` in DVG units (0..1023, y up). Returns the
+    // time it takes on the board, in 12.096 MHz clocks.
+    int run(Reader read, const void* ctx, std::vector<VectorLine>& out);
+};
+
+} // namespace ae

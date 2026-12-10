@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/rom.h"
+#include "core/vector.h"
 
 #include <cstdint>
 #include <string>
@@ -14,6 +15,12 @@
 namespace ae {
 
 struct PacManDips;   // Pac-Man's cabinet rules (pacman.h)
+
+// One line of a high score table.
+struct ScoreEntry {
+    std::string initials; // three capital letters, or "---" (record kept from before the table)
+    int score = 0;
+};
 struct GalaxianDips; // Galaxian's (galaxian.h)
 
 // Logical inputs, independent from keyboard or gamepad. A game reads the
@@ -26,6 +33,10 @@ struct Inputs {
     bool p2_left = false, p2_right = false, p2_fire = false;
     bool p1_up = false, p1_down = false;
     bool p2_up = false, p2_down = false;
+    // More buttons, for the cabinets that have them (Asteroids Deluxe:
+    // thrust and shields).
+    bool p1_button2 = false, p1_button3 = false;
+    bool p2_button2 = false, p2_button3 = false;
     bool tilt = false;
 };
 
@@ -62,6 +73,10 @@ public:
 
     // The last frame, upright, info().width x info().height XRGB8888 pixels.
     virtual void render_rgb(uint32_t* out) const = 0;
+    // Vector games: the lines of the last frame, in picture units, for the
+    // application to draw at the window's size (render_rgb() then gives a
+    // plain picture only). nullptr for raster games.
+    virtual const VectorList* vectors() const { return nullptr; }
     // The sound of the last frame: `frames` stereo samples at `rate` Hz,
     // interleaved, added to `out`. Boards whose sound the application
     // synthesizes itself (see Machine) leave it silent.
@@ -95,6 +110,17 @@ public:
     // The program still tests or clears its RAM after power on: nothing may
     // be written into it yet (the restored high score waits).
     virtual bool booting() const { return false; }
+
+    // Games that keep their own high score table, initials included, in a
+    // memory that survives power off (EAROM, NVRAM): its contents for the
+    // save folder, and the table read from it. Empty for the others (the
+    // application then keeps the table and asks for the initials).
+    virtual std::vector<ScoreEntry> score_table() const { return {}; }
+    virtual std::vector<uint8_t> nvram() const { return {}; }
+    virtual bool set_nvram(const std::vector<uint8_t>& data) {
+        (void)data;
+        return false;
+    }
 };
 
 } // namespace ae

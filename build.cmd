@@ -54,8 +54,8 @@ echo CMake : %CMAKE_EXE%
 
 rem --- 2. Configurer si le dossier build n'existe pas encore (ou sur demande) ---
 rem ROM des tests de jeu (jamais versionnees) : invaders.zip pour Space Invaders,
-rem pacman.zip ou puckman.zip pour Pac-Man, galaxian.zip pour Galaxian, dans
-rem build\Release\roms.
+rem pacman.zip ou puckman.zip pour Pac-Man, galaxian.zip pour Galaxian,
+rem astdelux.zip pour Asteroids Deluxe, dans build\Release\roms.
 set "AE_ROM_FILE="
 if exist "build\Release\roms\invaders.zip" set "AE_ROM_FILE=%CD%\build\Release\roms\invaders.zip"
 set "AE_PACMAN_FILE="
@@ -63,6 +63,8 @@ if exist "build\Release\roms\puckman.zip" set "AE_PACMAN_FILE=%CD%\build\Release
 if exist "build\Release\roms\pacman.zip" set "AE_PACMAN_FILE=%CD%\build\Release\roms\pacman.zip"
 set "AE_GALAXIAN_FILE="
 if exist "build\Release\roms\galaxian.zip" set "AE_GALAXIAN_FILE=%CD%\build\Release\roms\galaxian.zip"
+set "AE_ASTDELUX_FILE="
+if exist "build\Release\roms\astdelux.zip" set "AE_ASTDELUX_FILE=%CD%\build\Release\roms\astdelux.zip"
 
 if "%AE_RECONFIG%"=="1" goto configure
 if not exist "build\CMakeCache.txt" goto configure
@@ -75,9 +77,13 @@ if not defined AE_PACMAN_FILE goto check_galaxian
 findstr /b /r /c:"AE_PACMAN_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Pac-Man trouvee : reconfiguration pour ses tests.& goto configure
 :check_galaxian
-if not defined AE_GALAXIAN_FILE goto build
+if not defined AE_GALAXIAN_FILE goto check_astdelux
 findstr /b /r /c:"AE_GALAXIAN_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Galaxian trouvee : reconfiguration pour ses tests.& goto configure
+:check_astdelux
+if not defined AE_ASTDELUX_FILE goto build
+findstr /b /r /c:"AE_ASTDELUX_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 echo ROM Asteroids Deluxe trouvee : reconfiguration pour ses tests.& goto configure
 goto build
 
 :configure
@@ -87,12 +93,14 @@ set "AE_PACMAN_ARG="
 if defined AE_PACMAN_FILE set AE_PACMAN_ARG="-DAE_PACMAN_ROM=%AE_PACMAN_FILE%"
 set "AE_GALAXIAN_ARG="
 if defined AE_GALAXIAN_FILE set AE_GALAXIAN_ARG="-DAE_GALAXIAN_ROM=%AE_GALAXIAN_FILE%"
+set "AE_ASTDELUX_ARG="
+if defined AE_ASTDELUX_FILE set AE_ASTDELUX_ARG="-DAE_ASTDELUX_ROM=%AE_ASTDELUX_FILE%"
 rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
 set "AE_ARCH_ARG="
 if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
 echo.
 echo === Configuration ===
-"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG%
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG%
 if errorlevel 1 goto failed
 
 rem --- 3. Compiler en Release ---
