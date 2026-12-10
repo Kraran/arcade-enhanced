@@ -42,6 +42,7 @@ add_library(ae_core STATIC
     src/core/pokey.cpp
     src/core/vector.cpp
     src/core/vector_render.cpp
+    src/core/parallel.cpp
     src/core/asteroids_sound.cpp
     src/core/astdelux.cpp
     src/core/pacman.cpp
@@ -68,7 +69,9 @@ add_library(ae_core STATIC
     src/core/path_utf8.cpp
     src/core/zip_reader.cpp)
 target_include_directories(ae_core PUBLIC src)
+find_package(Threads REQUIRED)
 target_link_libraries(ae_core PRIVATE miniz)
+target_link_libraries(ae_core PUBLIC Threads::Threads) # the vector renderer's workers
 if(WIN32)
     target_link_libraries(ae_core PUBLIC shell32) # CommandLineToArgvW
 endif()

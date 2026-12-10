@@ -1908,8 +1908,8 @@ struct App {
         frame_rgb.resize(n);
         ae::VectorRenderer::Style style;
         style.glow = float(settings.vector_glow) * 0.07f;
-        vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style);
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), n, settings.persistence, trail);
+        style.afterglow = settings.persistence;
+        vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), w * int(sizeof(uint32_t)));
@@ -3261,9 +3261,9 @@ struct App {
         crt_page.items = {
             {fixed(T("Effet CRT", "CRT look")), [this] { return on_off(settings.crt); }, nullptr,
              [this](int) { settings.crt = !settings.crt; }, nullptr, nullptr},
-            level_item("Lignes de balayage", "Scanlines", &ae::Settings::crt_scanlines),
-            level_item("Phosphore", "Phosphor mask", &ae::Settings::crt_mask),
-            level_item("Halo", "Glow", &ae::Settings::crt_glow),
+            raster_only(level_item("Lignes de balayage", "Scanlines", &ae::Settings::crt_scanlines)),
+            raster_only(level_item("Phosphore", "Phosphor mask", &ae::Settings::crt_mask)),
+            raster_only(level_item("Halo", "Glow", &ae::Settings::crt_glow)),
             level_item("Écran bombé", "Curvature", &ae::Settings::crt_curve),
             level_item("Vignettage", "Vignette", &ae::Settings::crt_vignette),
             {fixed(T("Valeurs par défaut", "Defaults")), nullptr,
@@ -3279,6 +3279,9 @@ struct App {
              nullptr, [this] { return settings.crt; }, nullptr},
             back_item(),
         };
+        // A vector monitor has no scanlines nor phosphor stripes, and the
+        // lines have their own glow: only the curve and the vignette.
+        std::erase_if(crt_page.items, [&](const MenuItem& m) { return m.raster_only && is_vector; });
         crt_page.note = [this] {
             return std::string(T("Chaque effet de 0 à 10, visible en direct", "Each effect from 0 to 10, live preview"));
         };
@@ -3942,6 +3945,16 @@ struct App {
                 SDL_RenderTexture(renderer, texture, nullptr, &g);
                 return;
             }
+            // The CRT look of a vector monitor: the texture is already at
+            // the picture's size on the screen; only the curve and vignette.
+            ae::CrtParams p;
+            p.scanlines = p.mask = p.glow = 0;
+            p.curve = settings.crt_curve;
+            p.vignette = settings.crt_vignette;
+            p.additive = game_added();
+            p.factor = 1;
+            crt.draw(renderer, texture, vec_tex_w, vec_tex_h, g, p);
+            return;
         }
         if (parallax_sky()) draw_sky(g);
         if (settings.crt) {

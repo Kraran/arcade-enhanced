@@ -15,6 +15,7 @@ struct CrtParams {
     int curve = 3;    // curved screen
     int vignette = 4; // darker edges
     bool additive = false; // add the picture over what is already drawn (a background)
+    int factor = 0;        // working copy at this multiple of the picture; 0: 3 to 8, from the screen
 };
 
 class Crt {
@@ -30,7 +31,7 @@ private:
     SDL_Texture* big_ = nullptr;   // game upscaled by an integer factor, scanlines and mask applied
     SDL_Texture* half_ = nullptr;  // blurred copies for the glow
     SDL_Texture* quarter_ = nullptr;
-    SDL_Texture* mask_ = nullptr;  // 3x1 RGB stripes
+    SDL_Texture* mask_ = nullptr;  // RGB stripes, one column each, repeated over a tile
     int mask_level_ = -1;
     int factor_ = 0, w_ = 0, h_ = 0;
 };
