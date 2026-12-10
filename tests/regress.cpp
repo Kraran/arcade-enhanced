@@ -2475,6 +2475,7 @@ void test_galaxian_rom(const std::string& path) {
         ae::GalaxianMotion motion;
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, glides = 0;
         double left_shot = 0.0, right_shot = 0.0;
+        int whistle_left = 0, whistle_right = 0, tone_wrong = 0;
         std::vector<uint32_t> pic_a(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight), pic_b(pic_a.size());
         uint32_t seed = 7;
         std::vector<float> snd;
@@ -2500,6 +2501,14 @@ void test_galaxian_rom(const std::string& path) {
                 bonus += ev.extra_life;
                 motion.update(p);
                 if (p.game_running()) {
+                    // The dive whistle where the diving aliens are; tunes in the middle.
+                    const ae::Galaxian::SoundPlaces sp = p.sound_places();
+                    const float tone = sp.voice[ae::GalaxianSound::kTone];
+                    if (sp.whistle && sp.diving > 0) {
+                        whistle_left += sp.divers < -0.3f;
+                        whistle_right += sp.divers > 0.3f;
+                    }
+                    tone_wrong += tone != (sp.whistle ? sp.divers : 0.0f);
                     const int x = int(p.ship_centre_x());
                     ship_min = std::min(ship_min, x);
                     ship_max = std::max(ship_max, x);
@@ -2574,6 +2583,8 @@ void test_galaxian_rom(const std::string& path) {
                     p.score(1));
         std::printf("  events: %d shots, %d deaths, %d last, %d bonus; ship x %d-%d; %d glides\n", shots, deaths,
                     last_lives, bonus, ship_min, ship_max, glides);
+        std::printf("  dive whistle frames: %d left, %d right\n", whistle_left, whistle_right);
+        check(whistle_left > 0 && whistle_right > 0 && tone_wrong == 0, "the dive whistle follows the diving aliens");
         check(shots > 10, "shots reported (vibration)");
         check(deaths == 3 * players + bonus, "every ship lost reported once");
         check(last_lives == 1, "the last ship of the game reported once");

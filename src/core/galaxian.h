@@ -111,13 +111,17 @@ public:
     // Stereo. The board is mono; each of its four sources is placed where
     // what makes it is on the screen: the shot and the explosion (the
     // player's ship blowing up) at the ship, the swarm hum at the middle of
-    // the aliens still in the swarm, the tone generator (tunes, aliens hit,
-    // the dives) in the middle. Positions from -1 (left) to 1 (right).
+    // the aliens still in the swarm, the tone generator in the middle for
+    // the tunes and the aliens hit, and with the diving aliens while it
+    // whistles their dive. Positions from -1 (left) to 1 (right).
     struct SoundPlaces {
         std::array<float, GalaxianSound::kVoices> voice{}; // where each source is heard
         float ship = 0.0f;
         float swarm = 0.0f;
         int aliens = 0; // aliens counted in the swarm (0: none, the hum then in the middle)
+        float divers = 0.0f;
+        int diving = 0;       // aliens out of the swarm on the screen (0: none, divers where last seen)
+        bool whistle = false; // the tone generator whistles a dive
     };
     SoundPlaces sound_places() const;
     // Centre x of the player's ship, upright, in picture pixels.
@@ -218,6 +222,7 @@ private:
     double snd_step_ = 0.0; // fraction of a board sample left over
     float stereo_ = 1.0f;   // 0 mono, 1 full width
     float ship_x_ = 111.5f; // the ship's centre when last seen
+    float divers_ = 0.0f;   // the diving aliens' position when last seen
     std::array<float, GalaxianSound::kVoices> pan_{}, pan_to_{}; // where each source is, gliding to pan_to_
 };
 
