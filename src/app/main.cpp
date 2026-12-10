@@ -3202,10 +3202,10 @@ struct App {
         s.body = [this] {
             if (galaxian())
                 return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, le bourdonnement "
-                                     "de l'essaim du centre des aliens restants. Le sifflement des piqués suit les aliens qui plongent, les autres notes restent au centre. "
+                                     "de l'essaim du centre des aliens restants. Le sifflement des piqués suit les aliens qui plongent, un alien touché s'entend là où il explose, les musiques restent au centre. "
                                      "Mono : comme la borne.",
                                      "Stereo: the shot and the ship's explosion come from where it is, the swarm's hum "
-                                     "from the middle of the aliens left. The dive whistle follows the diving aliens, other tones stay in the middle. "
+                                     "from the middle of the aliens left. The dive whistle follows the diving aliens, a hit alien is heard where it blows up, tunes stay in the middle. "
                                      "Mono: as the cabinet."));
             if (!invaders())
                 return std::string(T("Stéréo : les bruits de Pac-Man (pastilles, fruit, fantôme mangé, mort) viennent "
