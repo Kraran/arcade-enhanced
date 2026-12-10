@@ -3145,8 +3145,12 @@ struct App {
              },
              [this] { return artwork_active(); }, nullptr},
             {fixed(T("Cadrage", "Framing")),
-             [this] { return std::string(settings.artwork_zoom ? T("Écran", "Screen") : T("Vue entière", "Whole view")); },
-             nullptr, [this](int) { settings.artwork_zoom = !settings.artwork_zoom; },
+             [this] {
+                 return std::string(settings.artwork_zoom >= 2   ? T("Jeu", "Game")
+                                    : settings.artwork_zoom == 1 ? T("Écran", "Screen")
+                                                                 : T("Vue entière", "Whole view"));
+             },
+             nullptr, [this](int dir) { settings.artwork_zoom = (settings.artwork_zoom + (dir < 0 ? 2 : 1)) % 3; },
              [this] { return artwork_active(); }, nullptr},
             {fixed(T("Taille de l'écran", "Screen size")),
              [this] { return std::to_string(settings.artwork_screen_size) + " %"; }, nullptr,
@@ -3157,7 +3161,7 @@ struct App {
             {fixed(T("Cadre en haut et en bas", "Frame above and below")),
              [this] { return std::to_string(settings.artwork_margin) + " %"; }, nullptr,
              [this](int dir) { settings.artwork_margin = std::clamp(settings.artwork_margin + dir, 0, 20); },
-             [this] { return artwork_active() && settings.artwork_zoom; }, nullptr},
+             [this] { return artwork_active() && settings.artwork_zoom > 0; }, nullptr},
             {fixed(T("Prolonger sur les côtés", "Extend at the sides")),
              [this] {
                  static const char* const fr[] = {"Non", "Flou", "Miroir"};

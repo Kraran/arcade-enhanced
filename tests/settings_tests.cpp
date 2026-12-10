@@ -103,7 +103,7 @@ void test_round_trip() {
     a.persistence = 9;
     a.artwork = false;
     a.artwork_view = "Upright_Artwork";
-    a.artwork_zoom = false;
+    a.artwork_zoom = 1;
     a.artwork_screen_size = 77;
     a.artwork_margin = 11;
     a.artwork_fill_sides = 2;
@@ -136,7 +136,7 @@ void test_round_trip() {
     check(b.integer_scale && b.smoothing == 2 && b.renderer == "direct3d11" && !b.smooth_motion && !b.invader_poses &&
               !b.invader_explosions && b.persistence == 9,
           "scaling and motion");
-    check(!b.artwork && b.artwork_view == "Upright_Artwork" && !b.artwork_zoom && b.artwork_screen_size == 77 &&
+    check(!b.artwork && b.artwork_view == "Upright_Artwork" && b.artwork_zoom == 1 && b.artwork_screen_size == 77 &&
               b.artwork_margin == 11 && b.artwork_fill_sides == 2 && b.artwork_hidden == "Bezel|Overlay",
           "artwork");
     check(b.crt && b.crt_scanlines == 1 && b.crt_mask == 2 && b.crt_glow == 3 && b.crt_curve == 9 && b.crt_vignette == 10,

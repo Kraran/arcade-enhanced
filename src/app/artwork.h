@@ -26,9 +26,9 @@ public:
     struct Options {
         std::string view;
         std::vector<std::string> hidden; // collections not drawn
-        bool zoom = true;                // fit the screen area, art around it
+        int zoom = 2;                    // 0 whole view, 1 fit the screen opening, 2 fit the game itself
         float screen_size = 1.0f;        // game size within the visible screen opening (0.88 = 88 %)
-        float margin = 0.0f;             // with zoom: art kept above and below the opening (0.06 = 6 % per side)
+        float margin = 0.0f;             // with zoom: art kept above and below (0.06 = 6 % per side)
         int fill_sides = 0;              // empty space at the sides: 0 left black, 1 blurred art, 2 mirrored edges
         uint32_t port = 0;               // drives element states (inputtag)
     };

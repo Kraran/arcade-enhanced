@@ -376,9 +376,10 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
     const float sz = std::clamp(o.screen_size, 0.3f, 1.0f);
     const layout::Rect game{open.x + open.w * (1 - sz) / 2, open.y + open.h * (1 - sz) / 2, open.w * sz,
                             open.h * sz};
-    // View units to pixels: the whole visible view, or the screen opening.
-    layout::Rect src = o.zoom ? open : layout::extent(*v, o.hidden);
-    if (o.zoom && o.margin > 0.0f) {
+    // View units to pixels: the whole visible view, the screen opening, or
+    // the game itself (only a little art above and below it).
+    layout::Rect src = o.zoom >= 2 ? game : o.zoom == 1 ? open : layout::extent(*v, o.hidden);
+    if (o.zoom > 0 && o.margin > 0.0f) {
         const float m = src.h * o.margin;
         src = {src.x, src.y - m, src.w, src.h + 2 * m};
     }
