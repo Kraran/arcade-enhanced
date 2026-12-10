@@ -2772,7 +2772,7 @@ void test_astdelux_rom(const std::string& path) {
         double fire_left = 0.0, fire_right = 0.0, fire_wrong = 0.0;
         // Smooth motion: the objects placed at their exact (1/8 unit) place,
         // never far from where the display list puts them.
-        int smooth_frames = 0, smooth_moved = 0, smooth_far = 0, smooth_size = 0, max_shards = 0;
+        int smooth_frames = 0, smooth_moved = 0, smooth_far = 0, smooth_size = 0, smooth_open = 0, max_shards = 0;
         double seam = 0.0, inner = 0.0, last_left = 0.0;
         int seam_n = -1;
         long inner_n = 0;
@@ -2856,6 +2856,13 @@ void test_astdelux_rom(const std::string& path) {
                         if (std::fabs(dx) > (alpha < 1.0f ? 13.0f : 1.0f) + 24.0f ||
                             std::fabs(dy) > (alpha < 1.0f ? 13.0f : 1.0f) + 24.0f)
                             ++smooth_far;
+                        // Lines the game joins stay joined (a rock stays closed).
+                        if (i + 1 < raw.size() && raw[i + 1].origin == raw[i].origin &&
+                            (raw[i].x0 != raw[i].x1 || raw[i].y0 != raw[i].y1) && // dots: explosions
+                            (raw[i + 1].x0 != raw[i + 1].x1 || raw[i + 1].y0 != raw[i + 1].y1) &&
+                            std::hypot(raw[i].x1 - raw[i + 1].x0, raw[i].y1 - raw[i + 1].y0) < 0.01f &&
+                            std::hypot(sm[i].x1 - sm[i + 1].x0, sm[i].y1 - sm[i + 1].y0) > 0.5f)
+                            ++smooth_open;
                     }
                     if (alpha == 1.0f) {
                         ++smooth_frames;
@@ -2886,6 +2893,7 @@ void test_astdelux_rom(const std::string& path) {
         check(smooth_size == 0, "smooth motion keeps every line of the game");
         check(smooth_moved > smooth_frames / 2, "smooth motion places the objects finer than the display list");
         check(smooth_far == 0, "smooth motion stays near the display list");
+        check(smooth_open == 0, "smooth motion keeps the rocks' outlines closed");
         const ae::AsteroidsDeluxe::SpinStats spin = a.spin_stats();
         std::printf("  rocks: %d picture steps, %d turned smoothly\n", spin.steps, spin.turned);
         check(spin.steps > 100 && spin.turned >= spin.steps * 8 / 10, "the rocks' turns smoothed (80 % of their steps at least)");
