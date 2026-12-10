@@ -725,6 +725,19 @@ struct App {
         if (rom_loaded) upload_frame();
     }
 
+    // The view chosen when none is saved: a widened one (its name says
+    // "wide" or "21:9", like the 21:9 bezels made for wide screens) fills
+    // today's screens; otherwise the first one, as MAME does.
+    std::string default_artwork_view() const {
+        const std::vector<std::string> names = artwork.view_names();
+        for (const auto& n : names) {
+            std::string low = n;
+            std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
+        }
+        return names.front();
+    }
+
     bool load_artwork(const std::string& path) {
         if (path.empty()) {
             artwork.close();
@@ -739,7 +752,7 @@ struct App {
             rebuild_pending = true;
             return false;
         }
-        if (!artwork.view(settings.artwork_view)) select_artwork_view(artwork.view_names().front());
+        if (!artwork.view(settings.artwork_view)) select_artwork_view(default_artwork_view());
         artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
                          T(" vues", " views");
         SDL_Log("artwork: %s", path.c_str());
