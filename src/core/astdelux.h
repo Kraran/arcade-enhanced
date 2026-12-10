@@ -272,6 +272,8 @@ private:
     float env_real_ = 0.0f, env_alone_ = 0.0f; // levels of the real POKEY output and of its channels summed
     std::array<uint8_t, kObjects> last_status_{};
     std::vector<Sample> samples_; // this frame's, at kSoundRate
+    std::array<Sample, 2> prev_{}; // the last two of the frame before (for mix_sound)
+    bool prev_ok_ = false;
     double mix_pos_ = 0.0;        // read position in samples_ for mix_sound
     float dc_ = 0.98f;            // the POKEY's resting level, removed
     float stereo_ = 1.0f;
