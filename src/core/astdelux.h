@@ -81,6 +81,8 @@ public:
     // let go or empty; its energy, 255 for each new ship, loses one every
     // four frames of use (about 17 s in all), 0 = no more shield.
     static constexpr uint16_t kShieldState = 0x73, kShieldEnergy = 0x2EF;
+    // The ship's heading: 0 to the right, counterclockwise, 256 a turn.
+    static constexpr uint16_t kHeading = 0x79;
     static constexpr uint16_t kStatus = 0x200;
     static constexpr int kObjects = 0x21;
     static constexpr int kShip = 0x19, kSaucer = 0x1A, kSaucerShot = 0x1B, kShipShot = 0x1D; // indices
@@ -125,6 +127,13 @@ public:
     // A halo around the game's shield, pulsing with time (seconds), added
     // to `lines` where they show the shield's octagon around the ship.
     void add_shield_halo(VectorList& lines, double seconds) const;
+    // A livelier thrust flame (astdelux_fx.cpp): in place of the game's
+    // small V, drawn on some frames only, a flame that flickers every frame
+    // (an outer flame, a hot core, side tongues) and throws sparks; it
+    // grows as the thrust starts and dies down after. `lines` is the list
+    // smooth_vectors (or vectors) gave, alpha its place between frames.
+    void add_thrust_flame(VectorList& lines, float alpha) const;
+    bool thrusting() const { return flame_.thrust; }
     int pieces_smoothed() const { return pieces_smoothed_; }
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
@@ -283,6 +292,25 @@ private:
     void clear_bursts();
     void update_bursts();
     void draw_bursts(float alpha);
+    struct Flame {
+        bool thrust = false, found = false;
+        float level = 0.0f, level_before = 0.0f; // grows in, dies down
+        // The flicker: this frame's shape and the one before.
+        float len = 0.0f, len_before = 0.0f, wob = 0.0f, wob_before = 0.0f, side = 0.0f;
+        size_t begin = 0, end = 0;               // the ship's lines in shown_
+        float ax = 0, ay = 0, bx = 0, by = 0;    // its rear corners, from its centre
+        float fx = 1, fy = 0;                    // its heading (picture units, y down)
+        std::vector<size_t> game_flame;          // the game's own flame lines
+    };
+    struct Spark {
+        float x, y, vx, vy;
+        int age = 0, life;
+    };
+    Flame flame_;
+    std::vector<Spark> sparks_;
+    uint32_t flame_seed_ = 777;
+    float flame_random();
+    void update_flame();
     bool piece_place(const Piece& p, double t, float& x, float& y) const;
     void spin_points(const Spin& s, float t, float* out) const;
     VectorList smooth_;

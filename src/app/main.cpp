@@ -1970,14 +1970,15 @@ struct App {
             if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
             lines = board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
         }
-        // Asteroids Deluxe: a pulsing halo around the shield.
-        if (astdelux() && settings.ast_halo && game_started) {
+        // Asteroids Deluxe: a pulsing halo around the shield, a livelier thrust flame.
+        if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame)) {
             const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
-            if (ast.shield_on()) {
-                halo_lines = *lines;
+            halo_lines = *lines;
+            if (settings.ast_flame)
+                ast.add_thrust_flame(halo_lines, interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f);
+            if (settings.ast_halo && ast.shield_on())
                 ast.add_shield_halo(halo_lines, display_time() / ae::AsteroidsDeluxe::kRefreshHz);
-                return &halo_lines;
-            }
+            return &halo_lines;
         }
         return lines;
     }
@@ -3061,6 +3062,13 @@ struct App {
             astdelux_only({fixed(T("Halo du bouclier", "Shield halo")), [this] { return on_off(settings.ast_halo); }, nullptr,
              [this](int) {
                  settings.ast_halo = !settings.ast_halo;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
+            astdelux_only({fixed(T("Flamme du réacteur", "Thrust flame")),
+             [this] { return std::string(settings.ast_flame ? T("Vivante", "Lively") : T("Originale", "Original")); }, nullptr,
+             [this](int) {
+                 settings.ast_flame = !settings.ast_flame;
                  profile_touched();
              },
              nullptr, nullptr}),
