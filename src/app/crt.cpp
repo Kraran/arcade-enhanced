@@ -8,6 +8,8 @@ namespace ae {
 
 namespace {
 
+constexpr int kMaskW = 240, kMaskH = 64; // a multiple of 3 wide
+
 SDL_Texture* make_target(SDL_Renderer* r, int w, int h, SDL_ScaleMode mode) {
     SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
     if (t) SDL_SetTextureScaleMode(t, mode);
@@ -38,7 +40,9 @@ bool Crt::ensure(SDL_Renderer* r, int game_w, int game_h, int factor) {
     big_ = make_target(r, game_w * factor, game_h * factor, SDL_SCALEMODE_LINEAR);
     half_ = make_target(r, game_w / 2, game_h / 2, SDL_SCALEMODE_LINEAR);
     quarter_ = make_target(r, game_w / 4, game_h / 4, SDL_SCALEMODE_LINEAR);
-    mask_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STATIC, 3, 1);
+    // A tile of many stripes: drawn tiled over the picture, a 3x1 texture
+    // made one quad per 3 pixels (millions on a large picture).
+    mask_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STATIC, kMaskW, kMaskH);
     if (mask_) {
         SDL_SetTextureScaleMode(mask_, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(mask_, SDL_BLENDMODE_MOD);
@@ -49,7 +53,7 @@ bool Crt::ensure(SDL_Renderer* r, int game_w, int game_h, int factor) {
 
 void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const SDL_FRect& dst,
                const CrtParams& p) {
-    const int factor = std::clamp(int(std::ceil(dst.h / float(game_h))), 3, 8);
+    const int factor = p.factor > 0 ? p.factor : std::clamp(int(std::ceil(dst.h / float(game_h))), 3, 8);
     if (!ensure(r, game_w, game_h, factor)) {
         SDL_RenderTexture(r, game, nullptr, &dst);
         return;
@@ -87,9 +91,11 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
     if (mask > 0.0f) {
         if (mask_level_ != p.mask) {
             const uint32_t lo = uint32_t(255.0f - 160.0f * mask);
-            const uint32_t px[3] = {0xFFFF0000u | (lo << 8) | lo, 0xFF00FF00u | (lo << 16) | lo,
-                                    0xFF0000FFu | (lo << 16) | (lo << 8)};
-            SDL_UpdateTexture(mask_, nullptr, px, sizeof px);
+            const uint32_t stripe[3] = {0xFFFF0000u | (lo << 8) | lo, 0xFF00FF00u | (lo << 16) | lo,
+                                        0xFF0000FFu | (lo << 16) | (lo << 8)};
+            std::vector<uint32_t> px(size_t(kMaskW) * kMaskH);
+            for (size_t i = 0; i < px.size(); ++i) px[i] = stripe[(i % kMaskW) % 3];
+            SDL_UpdateTexture(mask_, nullptr, px.data(), kMaskW * int(sizeof(uint32_t)));
             mask_level_ = p.mask;
         }
         SDL_FRect all{0, 0, float(bw), float(bh)};
