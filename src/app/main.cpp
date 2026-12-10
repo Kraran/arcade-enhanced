@@ -1896,9 +1896,10 @@ struct App {
 
     // The picture is placed between the last two emulated frames: timer
     // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
-    // Only the smooth motion (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe) knows where things go between frames.
+    // Only the smooth motion (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe,
+    // Lunar Lander) knows where things go between frames.
     bool interpolating() const {
-        return (invaders() || pacman() || galaxian() || astdelux()) && settings.smooth_motion && !pacer.locked && vsync;
+        return (invaders() || pacman() || galaxian() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
     }
     double display_time() const {
         const double f = double(board->frame_count());
@@ -3269,7 +3270,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux()) ||
+                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
                    (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux());
         });
         if (!invaders()) {
