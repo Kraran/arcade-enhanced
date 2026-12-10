@@ -85,8 +85,12 @@ k = np.minimum(wl, wr)[..., None]
 out = np.concatenate([w, np.ones((H, W, 1), np.float32)], axis=2)
 region = out[:, bx:bx + ow]
 a = alpha[..., None]
-rgb = region[..., :3] * (1 - k * a) + o[..., :3] * (k * a)
-region[..., :3] = rgb
+# Straight alpha: where the original is see-through (its screen opening and
+# the soft edge around it), the colour must still be the original's, made
+# black so that filtering never brings back the widened picture's own
+# centre as a pale ring around the screen.
+orgb = np.where(a > 0, o[..., :3], 0.0)
+region[..., :3] = region[..., :3] * (1 - k) + orgb * k
 region[..., 3:4] = 1 - k * (1 - a)
 Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(sys.argv[3], optimize=True)
 print(f"output {W}x{H}; original at x {bx}, width {ow}")
