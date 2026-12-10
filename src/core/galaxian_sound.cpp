@@ -10,6 +10,9 @@ namespace {
 constexpr double kDt = 1.0 / GalaxianSound::kRate;
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kTtl = 4.0; // a TTL output, high
+// The swarm hum (the background "wah-wah") at half its level on the board,
+// -6 dB against the other sounds: asked by the player, it covered them.
+constexpr double kHumLevel = 0.5;
 
 // Charge fraction of an RC over one sample.
 double charge(double rc) { return 1.0 - std::exp(-kDt / rc); }
@@ -188,8 +191,9 @@ float GalaxianSound::step() {
     const double qa = (count2_ & 1) ? kTtl : 0.0, qc = (count2_ & 4) ? kTtl : 0.0, qd = (count2_ & 8) ? kTtl : 0.0;
 
     // First mixer: QA through R51 (33 k), QC through R50 (22 k) and through
-    // R49 (10 k) with VOL1, QD through R52 (15 k) with VOL2, the hum through R34 (5.1 k).
-    double num = qa / 33e3 + qc / 22e3 + fs_mix_ / 5.1e3;
+    // R49 (10 k) with VOL1, QD through R52 (15 k) with VOL2, the hum through
+    // R34 (5.1 k). The hum is played softer than on the board (kHumLevel).
+    double num = qa / 33e3 + qc / 22e3 + fs_mix_ * kHumLevel / 5.1e3;
     double den = 1.0 / 33e3 + 1.0 / 22e3 + 1.0 / 5.1e3;
     if (latch_[6]) {
         num += qc / 10e3;
