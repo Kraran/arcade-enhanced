@@ -679,6 +679,28 @@ void test_layout() {
     check(l.element("frame")->parts[0].alphafile == "mask.png", "alphafile");
     ae::layout::Rect all = ae::layout::extent(v, {}), shown = ae::layout::extent(v, v.hidden_by_default);
     check(all.bottom() == 700 && shown.bottom() == 500, "extent follows the visible collections");
+    // The older item names, as in many MAME artwork files (Galaxian's).
+    const char* legacy = R"(<mamelayout version="2">
+  <element name="bezel"><image file="b.png"/></element>
+  <element name="stars"><image file="s.png"/></element>
+  <element name="tint"><image file="t.png"/></element>
+  <view name="Upright">
+    <screen index="0"><bounds x="973" y="714" width="2070" height="2760"/></screen>
+    <backdrop element="stars"><bounds x="0" y="0" width="4000" height="3653"/></backdrop>
+    <overlay element="tint"><bounds x="973" y="714" width="2070" height="2760"/></overlay>
+    <bezel element="bezel"><bounds x="-10" y="0" width="4000" height="3653"/></bezel>
+    <cpanel element="missing"><bounds x="0" y="0" width="1" height="1"/></cpanel>
+  </view>
+</mamelayout>)";
+    ae::layout::Layout old;
+    check(ae::layout::parse(legacy, old, err) && old.views.size() == 1, "a layout with the older item names parses");
+    if (old.views.size() == 1) {
+        const auto& ov = old.views[0];
+        check(ov.items.size() == 4 && ov.items[1].element == "stars" && ov.items[1].blend == ae::layout::Blend::Add &&
+                  ov.items[2].blend == ae::layout::Blend::Multiply && ov.items[3].element == "bezel" &&
+                  ov.items[3].blend == ae::layout::Blend::Alpha && ov.items[3].bounds.x == -10,
+              "backdrop adds, overlay multiplies, bezel is drawn over");
+    }
     ae::layout::Layout bad;
     check(!ae::layout::parse("<mamelayout><view>", bad, err), "a broken layout is refused");
     check(!ae::layout::parse("<html/>", bad, err), "a non-layout file is refused");
