@@ -95,6 +95,8 @@ void Pokey::reset() {
     out_raw_ = 0;
     raw_dirty_ = true;
     filter_ = v0_[0];
+    solo_filter_.fill(v0_[0]);
+    solo_.fill(0.0f);
 }
 
 void Pokey::write(int reg, uint8_t v) {
@@ -226,6 +228,12 @@ float Pokey::step() {
     if (raw_dirty_) update_raw();
 
     filter_ += (double(v0_[out_raw_]) - filter_) * double(mult_[out_raw_]);
+    for (int c = 0; c < 4; ++c) {
+        const unsigned solo = out_raw_ & (0xFu << (4 * c));
+        double& f = solo_filter_[size_t(c)];
+        f += (double(v0_[solo]) - f) * double(mult_[solo]);
+        solo_[size_t(c)] = float(double(v0_[0]) - f);
+    }
     return float(filter_);
 }
 
@@ -283,6 +291,8 @@ bool Pokey::load(const uint8_t* s, size_t n) {
     float f;
     std::memcpy(&f, &s[k], 4);
     filter_ = std::isfinite(f) ? f : v0_[0];
+    solo_filter_.fill(v0_[0]);
+    solo_.fill(0.0f);
     raw_dirty_ = true;
     return true;
 }

@@ -17,6 +17,7 @@
 
 #include "../core/games.h"
 #include "../core/pacman.h"
+#include "../core/astdelux.h"
 #include "../core/galaxian.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -460,6 +461,7 @@ struct App {
     bool invaders() const { return board == &machine; }
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
     bool galaxian() const { return !invaders() && std::string_view(board->info().id) == "galaxian"; }
+    bool astdelux() const { return !invaders() && std::string_view(board->info().id) == "astdelux"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }
@@ -512,6 +514,7 @@ struct App {
     uint8_t last_port3 = 0;
     ae::PacManWatcher pac_watch; // Pac-Man's events, as Space Invaders' sound port 3 gives its own
     ae::GalaxianWatcher gal_watch; // and Galaxian's
+    ae::AsteroidsWatcher ast_watch; // and Asteroids Deluxe's
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
     int vibration_item = -1;                   // the vibration slider in the Controls page
     float slider_drag_x0 = 0, slider_drag_x1 = 0;
@@ -953,6 +956,7 @@ struct App {
         last_port3 = 0;
         pac_watch.reset();
         gal_watch.reset();
+        ast_watch.reset();
         game_started = true;
         paused = false;
         launcher.cancel();
@@ -1467,6 +1471,7 @@ struct App {
         last_port3 = machine.sound_port3();
         pac_watch.reset();
         gal_watch.reset();
+        ast_watch.reset();
         game_started = true;
         if (board->high_score() < best_score()) board->set_high_score(best_score());
         game_over.reset(*board);
@@ -1658,7 +1663,9 @@ struct App {
             last_port3 = machine.sound_port3();
             pac_watch.reset();
         gal_watch.reset();
+        ast_watch.reset();
             gal_watch.reset();
+        ast_watch.reset();
             game_over.reset(*board);
             motion.reset();
             pac_motion.reset();
@@ -1808,9 +1815,28 @@ struct App {
         if (ev.extra_life) flash = 1.0f;
     }
 
+    // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
+    void on_asteroids_events() {
+        const auto ev = ast_watch.update(static_cast<const ae::AsteroidsDeluxe&>(*board));
+        if (!ev.any()) return;
+        if (!test_lines.empty())
+            SDL_Log("ASTEROIDS f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                    int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
+        if (ev.shot) rumble(Rumble::Shot);
+        if (ev.death) {
+            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+            flash_light(ev.last_life ? 1.6 : 0.8);
+        }
+        if (ev.extra_life) flash = 1.0f;
+    }
+
     void on_pacman_events() {
         if (galaxian()) {
             on_galaxian_events();
+            return;
+        }
+        if (astdelux()) {
+            on_asteroids_events();
             return;
         }
         if (std::string_view(info().id) != "pacman") return;
@@ -2748,6 +2774,7 @@ struct App {
         last_port3 = 0;
         pac_watch.reset();
         gal_watch.reset();
+        ast_watch.reset();
         launcher.cancel();
         game_over.reset(*board);
         pending_entries.clear();
@@ -3378,6 +3405,13 @@ struct App {
         auto& s = pages[size_t(Page::Sound)];
         s.title = T("Son", "Sound");
         s.body = [this] {
+            if (astdelux())
+                return std::string(T("Stéréo : le tir et la poussée viennent de la place du vaisseau, la soucoupe et ses "
+                                     "tirs de la sienne, chaque explosion de l'endroit où elle a lieu ; le battement reste au centre. "
+                                     "Mono : comme la borne.",
+                                     "Stereo: the shots and the thrust come from where the ship is, the saucer and its "
+                                     "shots from where it is, each explosion from where it happens; the beat stays in the middle. "
+                                     "Mono: as the cabinet."));
             if (galaxian())
                 return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, le bourdonnement "
                                      "de l'essaim du centre des aliens restants. Le sifflement des piqués suit les aliens qui plongent, un alien touché s'entend là où il explose, les musiques restent au centre. "
@@ -5488,6 +5522,7 @@ struct App {
     // "state" also logs SCREEN: selection screen, its cursor, game, ROM loaded, language.
     // At most one command runs per frame (see run_test_input()).
     // AE_TEST_LOG=FILE: the log is also written to FILE (UI tests, see tests/ui).
+    // AE_WINDOW_SIZE=WxH: the window at that size (a 21:9 screen for instance).
     //   (key F12 takes a real capture, in "captures" next to the program)
     struct TestLine {
         double at = 0;
@@ -5727,6 +5762,15 @@ int main(int argc, char** argv) {
         if (win_w > int(float(usable.w) * 0.95f)) {
             win_w = int(float(usable.w) * 0.95f);
             win_h = win_w * 9 / 16;
+        }
+    }
+    // Tests: AE_WINDOW_SIZE=WxH opens the window at that size (another
+    // screen shape, a 21:9 one for instance).
+    if (const char* size = SDL_getenv("AE_WINDOW_SIZE")) {
+        int w = 0, h = 0;
+        if (SDL_sscanf(size, "%dx%d", &w, &h) == 2 && w >= 320 && h >= 200) {
+            win_w = w;
+            win_h = h;
         }
     }
     // Render driver. "auto" means OpenGL on Windows: on an Intel UHD 630 the

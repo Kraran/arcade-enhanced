@@ -29,6 +29,13 @@ public:
 
     // Runs one clock; returns the output stage's voltage (0..1, 1 = silent).
     float step();
+    // Each channel alone through the same output stage, as the voltage it
+    // takes off the resting level (0 silent), after the last step(): for
+    // placing the channels in stereo (their sum is close to the real output).
+    const std::array<float, 4>& channel_levels() const { return solo_; }
+    // A channel's control register (volume in bits 0-3) and frequency.
+    uint8_t audc(int c) const { return ch_[size_t(c & 3)].audc; }
+    uint8_t audf(int c) const { return ch_[size_t(c & 3)].audf; }
 
     static constexpr size_t kStateSize = 64;
     void save(std::vector<uint8_t>& out) const;
@@ -66,6 +73,8 @@ private:
     uint16_t out_raw_ = 0;      // four 4-bit volumes, the channels that are high
     bool raw_dirty_ = true;
     double filter_ = 0.0;
+    std::array<double, 4> solo_filter_{};
+    std::array<float, 4> solo_{};
 
     // Output stage (constant per chip).
     double r_pullup_, cap_, v_ref_, clock_period_;

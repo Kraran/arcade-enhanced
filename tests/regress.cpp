@@ -2704,6 +2704,13 @@ void test_vector_synthetic() {
             prev = v;
         }
         check(hi - lo > 0.1f, "POKEY: a pure tone swings");
+        float solo_max[4] = {};
+        for (int i = 0; i < 20000; ++i) {
+            pk.step();
+            for (int c = 0; c < 4; ++c) solo_max[c] = std::max(solo_max[c], pk.channel_levels()[size_t(c)]);
+        }
+        check(solo_max[0] > 0.05f && solo_max[1] == 0.0f && solo_max[2] == 0.0f && solo_max[3] == 0.0f,
+              "POKEY: the channel alone, for the stereo");
         const double hz = flips / 2.0 / ((151200 - 20000) / ae::AsteroidsDeluxe::kCpuClockHz);
         const double want = ae::AsteroidsDeluxe::kCpuClockHz / 28.0 / (2.0 * (40 + 1));
         check(std::abs(hz - want) < want * 0.05, "POKEY: tone at the divider's pitch");
@@ -2735,6 +2742,10 @@ void test_astdelux_rom(const std::string& path) {
         std::vector<float> snd(size_t(2 * 800));
         uint32_t seed = 11;
         int dir = 0;
+        // The application's touches: events and stereo.
+        ae::AsteroidsWatcher watch;
+        int shots = 0, deaths = 0, last_lives = 0, bonus = 0, lives_lost = 0, prev_lives = -1, prev_player = -1;
+        double fire_left = 0.0, fire_right = 0.0, fire_wrong = 0.0;
         for (int f = 0; f < 60 * 600 && over < 0; ++f) {
             if (f == 300) {
                 attract_lines = a.lines_drawn();
@@ -2758,9 +2769,33 @@ void test_astdelux_rom(const std::string& path) {
             a.inputs.p1_button2 = dir == 2 && f % 40 < 10; // thrust, a little
             a.inputs.p1_fire = f % 8 < 2;
             a.run_frame();
+            std::fill(snd.begin(), snd.end(), 0.0f);
             a.mix_sound(snd.data(), 800, 48000);
             if (a.game_running())
                 for (float v : snd) energy += double(v) * v;
+            {
+                const ae::AsteroidsEvents ev = watch.update(a);
+                shots += ev.shot;
+                deaths += ev.death;
+                last_lives += ev.last_life;
+                bonus += ev.extra_life;
+                if (a.game_running()) {
+                    if (prev_player == a.current_player() && prev_lives > a.lives()) lives_lost += prev_lives - a.lives();
+                    prev_lives = a.lives();
+                    prev_player = a.current_player();
+                    // The player's shot heard on the ship's side.
+                    const float place = a.sound_places()[ae::AsteroidsDeluxe::kFire];
+                    double l = 0.0, r = 0.0;
+                    for (int i = 0; i < 800; ++i) {
+                        l += double(snd[size_t(2 * i)]) * snd[size_t(2 * i)];
+                        r += double(snd[size_t(2 * i + 1)]) * snd[size_t(2 * i + 1)];
+                    }
+                    if (ev.shot && std::fabs(place) > 0.4f) {
+                        if ((place < 0) == (l > r)) (place < 0 ? fire_left : fire_right) += 1;
+                        else fire_wrong += 1;
+                    }
+                }
+            }
             if (started >= 0 && f == started + 120) lives_ok = a.lives() == 3;
             if (a.game_running() && a.score(0) > 0) scored = true;
             if (players == 2 && second_up < 0 && a.game_running() && a.current_player() == 1) second_up = f;
@@ -2775,6 +2810,13 @@ void test_astdelux_rom(const std::string& path) {
         check(over >= 0, "the game ends");
         check(energy > 1.0, "the game makes sound");
         if (players == 2) check(second_up >= 0, "the second player gets a turn");
+        check(shots > 20, "the player's shots seen");
+        std::printf("  ships lost %d, deaths seen %d, bonus %d, shots %d, shots left/right/wrong %.0f/%.0f/%.0f\n", lives_lost,
+                    deaths, bonus, shots, fire_left, fire_right, fire_wrong);
+        check(deaths >= 3 * players && deaths == lives_lost, "each ship lost seen once");
+        check(last_lives == 1, "the last ship of the game seen once");
+        check(fire_left + fire_right > 0 && fire_wrong <= (fire_left + fire_right) / 4,
+              "the shots heard on the ship's side");
         // The game asks for initials (shield confirms each letter), then
         // writes its table to the EAROM, best first.
         const int final_score = a.score(0);
