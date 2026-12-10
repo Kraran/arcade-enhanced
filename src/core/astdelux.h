@@ -103,6 +103,12 @@ public:
     void render_rgb(uint32_t* out) const override;
     const VectorList* vectors() const override { return &shown_; }
     const VectorList* smooth_vectors(float alpha) override;
+    // Rocks' picture changes seen (same lines, same player) and those turned
+    // smoothly by smooth_vectors, since the start (for the tests).
+    struct SpinStats {
+        int steps = 0, turned = 0;
+    };
+    SpinStats spin_stats() const { return spin_stats_; }
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
 
@@ -204,6 +210,29 @@ private:
         int player = -1;
     };
     std::array<Places, 3> history_{};
+    // This frame's groups of lines that are objects (match_groups): lines
+    // [begin, end) of shown_, the object, the history entry it matched.
+    struct Group {
+        size_t begin, end;
+        int object, k;
+    };
+    std::vector<Group> groups_;
+    void match_groups();
+    // A rock's turn between two of the game's pictures (update_spins): line
+    // ends relative to its place (x0 y0 x1 y1 per line), picture units.
+    static constexpr int kRocks = 0x19;
+    struct Spin {
+        std::vector<float> from, to; // from empty: no turn, `to` as it is
+        float angle = 0.0f;          // radians, from -> to
+        int age = 0;                 // frames since `to` appeared
+        int period = 4;              // frames the turn takes
+        int changed = -1;            // -1 until a step was measured
+        int player = -1;
+    };
+    std::array<Spin, kRocks> spins_{};
+    SpinStats spin_stats_;
+    void update_spins();
+    void spin_points(const Spin& s, float t, float* out) const;
     VectorList smooth_;
     std::array<float, kSources> place_{}, pan_{};
     std::array<float, 4> ch_dc_{};
