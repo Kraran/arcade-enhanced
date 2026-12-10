@@ -740,6 +740,62 @@ int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
 } // namespace
 
 bool AsteroidsDeluxe::game_running() const { return booted_ && peek(kPlayers) != 0; }
+bool AsteroidsDeluxe::shield_on() const {
+    const uint8_t ship = peek(kStatus + kShip);
+    return game_running() && ship != 0 && !(ship & 0x80) && (peek(kShieldState) & 0x80);
+}
+
+float AsteroidsDeluxe::shield_energy() const {
+    return game_running() ? float(peek(kShieldEnergy)) / 255.0f : 0.0f;
+}
+
+void AsteroidsDeluxe::add_shield_halo(VectorList& lines, double seconds) const {
+    if (!shield_on()) return;
+    // The shield: the ship's first 8 lines, an octagon, all its corners at
+    // one distance (about 15 units) from its centre.
+    size_t i = 0;
+    while (i < lines.size()) {
+        size_t end = i;
+        while (end < lines.size() && lines[end].origin == lines[i].origin) ++end;
+        if (end - i >= 8) {
+            float cx = 0.0f, cy = 0.0f;
+            for (size_t j = i; j < i + 8; ++j) cx += lines[j].x0, cy += lines[j].y0;
+            cx /= 8.0f;
+            cy /= 8.0f;
+            float lo = 1e9f, hi = 0.0f;
+            bool joined = true;
+            for (size_t j = i; j < i + 8; ++j) {
+                const float d = std::hypot(lines[j].x0 - cx, lines[j].y0 - cy);
+                lo = std::min(lo, d);
+                hi = std::max(hi, d);
+                const VectorLine& n = lines[j + 1 < i + 8 ? j + 1 : i];
+                joined = joined && std::fabs(lines[j].x1 - n.x0) < 0.5f && std::fabs(lines[j].y1 - n.y0) < 0.5f;
+            }
+            if (joined && lo > 11.0f && hi < 20.0f && hi - lo < 1.5f) {
+                const float r = (lo + hi) / 2.0f;
+                constexpr float kTau = 6.2831853f;
+                const float pulse = 0.5f + 0.5f * std::sin(float(std::fmod(seconds * 1.6, 1.0)) * kTau);
+                const uint32_t origin = lines[i].origin;
+                auto ring = [&](float radius, float intensity) {
+                    // Arcs a little short of each other: the beam's overlap
+                    // at their joins would light beads along the ring.
+                    constexpr int kSides = 32;
+                    const float trim = 0.45f / radius;
+                    for (int k = 0; k < kSides; ++k) {
+                        const float a0 = kTau * float(k) / kSides + trim, a1 = kTau * float(k + 1) / kSides - trim;
+                        lines.push_back({cx + radius * std::cos(a0), cy + radius * std::sin(a0), cx + radius * std::cos(a1),
+                                         cy + radius * std::sin(a1), intensity, 0x8FD8FFu, origin});
+                    }
+                };
+                ring(r + 2.5f, 0.30f + 0.25f * pulse);
+                ring(r + 5.0f + 2.0f * pulse, 0.08f + 0.20f * pulse);
+                return;
+            }
+        }
+        i = end;
+    }
+}
+
 int AsteroidsDeluxe::credits() const { return booted_ ? std::min<int>(peek(kCredits), 99) : 0; }
 int AsteroidsDeluxe::players() const { return peek(kPlayers) == 2 ? 2 : 1; }
 int AsteroidsDeluxe::current_player() const { return (latch_ & 0x10) ? 1 : 0; }

@@ -76,6 +76,11 @@ public:
     // a status byte each (0 free, bit 7 set while it blows up), then
     // tables of 33 with the speeds and the position (high and low bytes, in
     // 1/8 of the DVG's units: x 0..1023, y 128..895 once added 128).
+    // The shield (verified on rev 3): its state shifts in ones from bit 7
+    // while the button is held (0x80, 0xA0... 0xAA), then right once it is
+    // let go or empty; its energy, 255 for each new ship, loses one every
+    // four frames of use (about 17 s in all), 0 = no more shield.
+    static constexpr uint16_t kShieldState = 0x73, kShieldEnergy = 0x2EF;
     static constexpr uint16_t kStatus = 0x200;
     static constexpr int kObjects = 0x21;
     static constexpr int kShip = 0x19, kSaucer = 0x1A, kSaucerShot = 0x1B, kShipShot = 0x1D; // indices
@@ -114,6 +119,12 @@ public:
     // fade, a spark at each hit, the ship's pieces glide and turn.
     bool explosions = true;
     int shards_alive() const { return int(shards_.size()); }
+    // The shield: up (while the ship flies), and the energy left, 0..1.
+    bool shield_on() const;
+    float shield_energy() const;
+    // A halo around the game's shield, pulsing with time (seconds), added
+    // to `lines` where they show the shield's octagon around the ship.
+    void add_shield_halo(VectorList& lines, double seconds) const;
     int pieces_smoothed() const { return pieces_smoothed_; }
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }

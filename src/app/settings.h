@@ -60,6 +60,8 @@ struct Settings {
     int gal_lives = 3;       // 2 or 3
     int gal_bonus = 7000;    // extra life at 7000, 10000, 12000 or 20000
     bool gal_stars = true;   // Galaxian: parallax star field (false: the board's own); set by the profile
+    bool ast_halo = true;    // Asteroids Deluxe: pulsing halo around the shield; set by the profile
+    bool ast_gauge = true;   // Asteroids Deluxe: the shield's energy shown beside the game
     int rewind_seconds = 30;     // play kept for the rewind (hotkey + left): 0 (off), 10, 20, 30 or 60 s
     int fast_forward = 3;        // speed while fast forwarding (hotkey + right): 2, 3, 4 or 8 times
     int state_slot = 1;          // save state slot, 1..9 (hotkey + up/down, F6/F7)
@@ -111,7 +113,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 22> kGameKeys;
+    static const std::array<const char*, 24> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //
