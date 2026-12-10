@@ -3203,9 +3203,9 @@ struct App {
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
                     if (settings.profile == ae::ProfileEnhanced)
-                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo et "
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo, sans "
                                  "rémanence. Change une ligne pour passer en Personnalisé.",
-                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, animated explosions, glow and "
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, animated explosions, glow, no "
                                  "afterglow. Change a line to switch to Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");

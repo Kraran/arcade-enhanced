@@ -81,8 +81,8 @@ void Settings::apply_profile() {
         smooth_motion = true;
         invader_poses = true;
         invader_explosions = true;
-        // A vector monitor's phosphor: longer, warmer trails (vector_render).
-        persistence = active_game == "astdelux" ? 4 : 2;
+        // Asteroids Deluxe: no afterglow by default (Franck), the lines stay crisp.
+        persistence = active_game == "astdelux" ? 0 : 2;
         gal_stars = true;
         vector_glow = 5;
     }

@@ -271,7 +271,7 @@ void test_profiles_per_game() {
         v.select_game("astdelux");
         v.profile = ae::ProfileEnhanced;
         v.apply_profile();
-        check(v.persistence == 4 && v.profile_matches(), "Asteroids Deluxe: Enhanced, the vector phosphor's afterglow 4");
+        check(v.persistence == 0 && v.profile_matches(), "Asteroids Deluxe: Enhanced, no afterglow by default");
     }
     // Pac-Man: a line changed by hand makes it Custom; the explosions of Space Invaders do not count.
     b.smooth_motion = false;

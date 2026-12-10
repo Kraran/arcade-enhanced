@@ -216,12 +216,13 @@ private:
         std::array<uint8_t, kObjects> status{};
         int player = -1;
     };
-    std::array<Places, 3> history_{};
+    std::array<Places, 5> history_{};
     // This frame's groups of lines that are objects (match_groups): lines
     // [begin, end) of shown_, the object, the history entry it matched.
     struct Group {
         size_t begin, end;
         int object, k;
+        bool exact = true; // origin = the object's place, rounded down
     };
     std::vector<Group> groups_;
     void match_groups();
@@ -233,10 +234,17 @@ private:
         std::vector<float> from, to; // from empty: no turn, `to` as it is
         float angle = 0.0f;          // radians, from -> to
         int age = 0;                 // frames since `to` appeared
-        int period = 4;              // frames the turn takes
+        int period = 4;              // frames the dots' glide takes
         int changed = -1;            // -1 until a step was measured
         int player = -1;
+        // A rock: its first picture, turned to `shown` (radians) when drawn;
+        // the game's angle (target), its step and pace (frames per step).
+        std::vector<float> ref;
+        float target = 0.0f, step = 0.0f, shown = 0.0f, shown_before = 0.0f, frames = 0.0f;
+        int missing = 0; // display lists in a row without it
     };
+    static constexpr float kSpinPi = 3.14159265f;
+    static constexpr float kSpinStep = 2.0f * kSpinPi / 32.0f;
     std::array<Spin, kSpins> spins_{};
     SpinStats spin_stats_;
     void update_spins();
