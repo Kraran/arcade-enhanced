@@ -256,7 +256,7 @@ namespace {
 int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
 } // namespace
 
-bool LunarLander::game_running() const { return booted_ && peek(kState) == 0x10; }
+bool LunarLander::game_running() const { return booted_ && (peek(kPhase) & 0xC0) != 0; }
 int LunarLander::fuel() const { return booted_ ? bcd(peek(kFuel + 1)) * 100 + bcd(peek(kFuel)) : 0; }
 // No credits on this cabinet: a coin buys fuel, which waits for the start.
 int LunarLander::credits() const { return !game_running() && fuel() > 0 ? 1 : 0; }

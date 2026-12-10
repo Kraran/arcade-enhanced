@@ -2938,6 +2938,9 @@ void test_llander_rom(const std::string& path) {
             const int t = f - started;
             a.inputs = {};
             a.inputs.pedal = t >= 41 && t < 82 ? 254 : t >= 82 && t < 123 ? 127 : 0;
+            // Turning: the lander's heading (0x02) once passed for the game's state.
+            a.inputs.p1_right = t >= 200 && (t / 30) % 2 == 0;
+            a.inputs.p1_left = t >= 200 && (t / 45) % 3 == 0;
             if (t == 82) fuel_after_full = a.fuel();
             if (t == 123) fuel_after_half = a.fuel();
         }
@@ -2962,7 +2965,7 @@ void test_llander_rom(const std::string& path) {
     check(thrust_heard && thrust_energy > 1e-3, "the thrust is heard");
     check(explosion_heard && crashes >= 2, "crashes explode");
     check(a.score(0) >= 5 * crashes && a.score(0) % 5 == 0, "each crash scores");
-    check(over > 0 && a.fuel() == 0, "the game ends when the fuel is gone");
+    check(over > 0 && a.fuel() == 0, "the game runs, turning or not, until the fuel is gone");
     // Save states.
     ae::LunarLander c;
     c.load_roms(path);
