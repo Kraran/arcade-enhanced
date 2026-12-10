@@ -15,7 +15,9 @@ The Asteroids Deluxe sound (src/core/pokey.cpp, after MAME's pokey.cpp by
 Brad Oliver, Eric Smith and Juergen Buchmueller; src/core/asteroids_sound.cpp,
 after asteroid_a.cpp by Derrick Renaud) and the DVG vector lengths
 (src/core/vector.cpp, after avgdvg.cpp by Brad Oliver, Bernd Wiebelt,
-Aaron Giles and Andrew Gardner) follow MAME too, same licence:
+Aaron Giles and Andrew Gardner) follow MAME too, as does the Lunar Lander
+sound (src/core/lander_sound.cpp, after llander_discrete in asteroid.cpp by
+Brad Oliver, Bernd Wiebelt and Allard van der Bas), same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,

@@ -38,6 +38,9 @@ struct Inputs {
     bool p1_button2 = false, p1_button3 = false;
     bool p2_button2 = false, p2_button3 = false;
     bool tilt = false;
+    // An analog control (Lunar Lander's thrust lever), 0 to 255; -1 when the
+    // application leaves it to the buttons.
+    int pedal = -1;
 };
 
 // Fixed facts about a game, the same for every copy of its board.
@@ -51,6 +54,15 @@ struct GameInfo {
     bool four_way;       // joystick in four directions (up and down used), else left / right only
     int buttons;         // action buttons on the cabinet (fire...): 0 when the stick is all
     int max_score;       // the scores the game can show, for the side panel and the table
+    // The first of the buttons Fire, Thrust, Shield the cabinet has (Lunar
+    // Lander: thrust and abort, no fire): `buttons` counts from Fire.
+    int first_button = 0;
+    // A one player cabinet (no 2 player game).
+    bool one_player = false;
+    // The player picks a mission with the second start button (Lunar Lander).
+    bool mission_select = false;
+    bool has_button(int i) const { return i >= first_button && i < buttons; }
+    bool missions_select() const { return mission_select; }
 };
 
 class Board {
@@ -115,6 +127,16 @@ public:
     // The program still tests or clears its RAM after power on: nothing may
     // be written into it yet (the restored high score waits).
     virtual bool booting() const { return false; }
+    // Games where the player picks a mission (Lunar Lander) before the start:
+    // their count, and the one the cabinet's lamps show now (-1 when none).
+    virtual int missions() const { return 0; }
+    virtual int mission() const { return -1; }
+    // The cabinet's outputs (lamps), by their MAME names ("lamp0"...), for
+    // the artwork: 0 off, 1 on, -1 when the board has no such output.
+    virtual int output(const std::string& name) const {
+        (void)name;
+        return -1;
+    }
 
     // Games that keep their own high score table, initials included, in a
     // memory that survives power off (EAROM, NVRAM): its contents for the

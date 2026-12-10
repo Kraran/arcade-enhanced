@@ -14,7 +14,9 @@ class Launcher {
 public:
     enum class Result { Idle, Busy, Started, Failed };
 
-    void request(int players);
+    // `mission`: for the games where one is picked before the start (Lunar
+    // Lander), the one wanted (Board::mission()); -1 leaves the game's.
+    void request(int players, int mission = -1);
     void cancel() { players_ = 0; }
     bool busy() const { return players_ != 0; }
     int players() const { return players_; }
@@ -46,10 +48,12 @@ public:
     // frame, so this is well within what it sees.
     static constexpr int kHold = 4;
     static constexpr int kTimeout = 15 * 60; // frames: about 15 seconds
-    static constexpr int kCoinWait = 12;     // frames: a coin not counted by then is inserted again
+    static constexpr int kCoinWait = 40;     // frames: a coin not counted by then is inserted again (Lunar Lander takes 22)
 
 private:
     int players_ = 0;
+    int mission_ = -1;
+    bool selecting_ = false; // this press cycle is on the select button
     int tick_ = 0;
     int coin_tick_ = 0, coin_wait_ = 0, credits_before_ = 0;
     int credits_at_start_ = -1; // credits when the start button was first pressed

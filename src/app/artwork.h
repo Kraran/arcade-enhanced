@@ -32,6 +32,7 @@ public:
         float margin = 0.0f;             // with zoom: art kept above and below (0.06 = 6 % per side)
         int fill_sides = 0;              // empty space at the sides: 0 left black, 1 blurred art, 2 mirrored edges
         uint32_t port = 0;               // drives element states (inputtag)
+        std::function<int(const std::string&)> output; // the board's lamps, by name (-1: none)
     };
     // Draws the view into `region`. `screen` draws the game into a rectangle.
     // Returns false when the view is missing (nothing drawn).

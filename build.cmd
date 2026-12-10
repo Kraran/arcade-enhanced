@@ -65,6 +65,8 @@ set "AE_GALAXIAN_FILE="
 if exist "build\Release\roms\galaxian.zip" set "AE_GALAXIAN_FILE=%CD%\build\Release\roms\galaxian.zip"
 set "AE_ASTDELUX_FILE="
 if exist "build\Release\roms\astdelux.zip" set "AE_ASTDELUX_FILE=%CD%\build\Release\roms\astdelux.zip"
+set "AE_LLANDER_FILE="
+if exist "build\Release\roms\llander.zip" set "AE_LLANDER_FILE=%CD%\build\Release\roms\llander.zip"
 
 if "%AE_RECONFIG%"=="1" goto configure
 if not exist "build\CMakeCache.txt" goto configure
@@ -81,9 +83,13 @@ if not defined AE_GALAXIAN_FILE goto check_astdelux
 findstr /b /r /c:"AE_GALAXIAN_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Galaxian trouvee : reconfiguration pour ses tests.& goto configure
 :check_astdelux
-if not defined AE_ASTDELUX_FILE goto build
+if not defined AE_ASTDELUX_FILE goto check_llander
 findstr /b /r /c:"AE_ASTDELUX_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Asteroids Deluxe trouvee : reconfiguration pour ses tests.& goto configure
+:check_llander
+if not defined AE_LLANDER_FILE goto build
+findstr /b /r /c:"AE_LLANDER_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 echo ROM Lunar Lander trouvee : reconfiguration pour ses tests.& goto configure
 goto build
 
 :configure
@@ -95,12 +101,14 @@ set "AE_GALAXIAN_ARG="
 if defined AE_GALAXIAN_FILE set AE_GALAXIAN_ARG="-DAE_GALAXIAN_ROM=%AE_GALAXIAN_FILE%"
 set "AE_ASTDELUX_ARG="
 if defined AE_ASTDELUX_FILE set AE_ASTDELUX_ARG="-DAE_ASTDELUX_ROM=%AE_ASTDELUX_FILE%"
+set "AE_LLANDER_ARG="
+if defined AE_LLANDER_FILE set AE_LLANDER_ARG="-DAE_LLANDER_ROM=%AE_LLANDER_FILE%"
 rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
 set "AE_ARCH_ARG="
 if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
 echo.
 echo === Configuration ===
-"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG%
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG%
 if errorlevel 1 goto failed
 
 rem --- 3. Compiler en Release ---

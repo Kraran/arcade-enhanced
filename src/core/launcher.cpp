@@ -5,8 +5,10 @@
 
 namespace ae {
 
-void Launcher::request(int players) {
+void Launcher::request(int players, int mission) {
     players_ = players == 2 ? 2 : 1;
+    mission_ = mission;
+    selecting_ = false;
     tick_ = 0;
     coin_tick_ = 0;
     coin_wait_ = 0;
@@ -93,6 +95,13 @@ Launcher::Result Launcher::drive(const Board& m, Inputs& in) {
             coin_wait_ = 0;
         }
     } else {
+        // The mission first: the select button steps through them, one
+        // press at a time, until the cabinet's lamps show the one wanted.
+        if (tick_ % (2 * kHold) == 0) selecting_ = mission_ >= 0 && m.missions() > 0 && m.mission() != mission_;
+        if (selecting_) {
+            in.start2 = pressed;
+            return Result::Busy;
+        }
         if (credits_at_start_ < 0) credits_at_start_ = credits_now;
         if (players_ == 2) in.start2 = pressed;
         else in.start1 = pressed;

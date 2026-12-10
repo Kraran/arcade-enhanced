@@ -11,6 +11,7 @@
 #include "core/games.h"
 #include "core/pacman.h"
 #include "core/astdelux.h"
+#include "core/llander.h"
 #include "core/galaxian.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
@@ -704,6 +705,26 @@ void test_layout() {
                   ov.items[2].blend == ae::layout::Blend::Multiply && ov.items[3].element == "bezel" &&
                   ov.items[3].blend == ae::layout::Blend::Alpha && ov.items[3].bounds.x == -10,
               "backdrop adds, overlay multiplies, bezel is drawn over");
+    }
+    // Lamps driven by the board's outputs (Lunar Lander's mission lamps).
+    const char* lamps = R"(<mamelayout version="2">
+  <element name="on" defstate="0"><image file="on.png" state="1"/></element>
+  <view name="Upright_Artwork">
+    <screen index="0"><bounds left="0" top="0" right="1" bottom="0.75"/></screen>
+    <bezel name="lamp1" element="on"><bounds left="-0.12" top="0.75" right="1.12" bottom="0.95"/></bezel>
+  </view>
+</mamelayout>)";
+    ae::layout::Layout ll;
+    if (ae::layout::parse(lamps, ll, err) && ll.views.size() == 1 && ll.views[0].items.size() == 2) {
+        const ae::layout::Item& it = ll.views[0].items[1];
+        const ae::layout::Element* on = ll.element("on");
+        auto lit = [](const std::string& n) { return n == "lamp1" ? 1 : -1; };
+        auto none = [](const std::string&) { return -1; };
+        check(it.name == "lamp1" && on && ae::layout::item_state(it, *on, 0, lit) == 1 &&
+                  ae::layout::item_state(it, *on, 0, none) == 0 && ae::layout::item_state(it, *on, 0) == 0,
+              "a named item shows the board's output, else its default state");
+    } else {
+        check(false, "a layout with named lamps parses");
     }
     ae::layout::Layout bad;
     check(!ae::layout::parse("<mamelayout><view>", bad, err), "a broken layout is refused");
@@ -2867,6 +2888,95 @@ void test_astdelux_colors(const std::string& path) {
     check(dimmer == 0, "a coloured line is never dimmer than the white one");
 }
 
+void test_llander_rom(const std::string& path) {
+    std::printf("lunar lander (ROM)\n");
+    ae::LunarLander a;
+    const ae::RomLoadResult r = a.load_roms(path);
+    check(r.ok && r.verified, "Lunar Lander ROM loads and is verified");
+    if (!r.ok) return;
+    // The game draws once every 6 NMIs (about 41 times a second).
+    uint64_t goes = 0;
+    for (int f = 0; f < 200; ++f) a.run_frame();
+    goes = a.dvg_starts();
+    for (int f = 0; f < 400; ++f) a.run_frame();
+    check(a.dvg_starts() - goes >= 396 && a.dvg_starts() - goes <= 404, "one display list per frame (41 Hz)");
+    check(!a.game_running() && a.credits() == 0 && a.lines_drawn() > 300, "attract mode drawn, no fuel bought");
+    // Each mission, picked by the launcher with the select button.
+    for (int want = 0; want < 4; ++want) {
+        ae::LunarLander b;
+        b.load_roms(path);
+        for (int f = 0; f < 120; ++f) b.run_frame();
+        ae::Launcher l;
+        l.request(1, want);
+        int started = -1;
+        for (int f = 0; f < 600 && started < 0; ++f) {
+            if (l.drive(b, b.inputs) == ae::Launcher::Result::Started) started = f;
+            b.run_frame();
+        }
+        char msg[96];
+        std::snprintf(msg, sizeof msg, "mission %d started with one coin (750 units)", want);
+        check(started >= 0 && b.mission() == want && b.fuel() == 750, msg);
+    }
+    // A game: falling without thrust crashes (5 points, fuel lost), the
+    // thrust lever burns fuel faster the further it is pushed, the sounds
+    // play, and the game ends once the fuel is gone.
+    ae::Launcher l;
+    l.request(1, 0);
+    int started = -1, crashes = 0, over = -1;
+    int fuel_at_start = 0, fuel_after_full = 0, fuel_after_half = 0;
+    bool explosion_heard = false, thrust_heard = false;
+    double thrust_energy = 0.0;
+    std::vector<float> snd(2 * 800);
+    uint8_t last_sound = 0;
+    for (int f = 0; f < 41 * 240 && over < 0; ++f) {
+        if (started < 0) {
+            if (l.drive(a, a.inputs) == ae::Launcher::Result::Started) {
+                started = f;
+                fuel_at_start = a.fuel();
+            }
+        } else {
+            const int t = f - started;
+            a.inputs = {};
+            a.inputs.pedal = t >= 41 && t < 82 ? 254 : t >= 82 && t < 123 ? 127 : 0;
+            if (t == 82) fuel_after_full = a.fuel();
+            if (t == 123) fuel_after_half = a.fuel();
+        }
+        a.run_frame();
+        std::fill(snd.begin(), snd.end(), 0.0f);
+        a.mix_sound(snd.data(), 800, 48000);
+        const uint8_t s = a.sound().latch();
+        if ((s & 0x08) && !(last_sound & 0x08)) ++crashes;
+        explosion_heard = explosion_heard || (s & 0x08);
+        if (started >= 0 && (s & 7) >= 5) {
+            thrust_heard = true;
+            for (float v : snd) thrust_energy += double(v) * v;
+        }
+        last_sound = s;
+        if (started >= 0 && !a.game_running() && f > started + 10) over = f;
+    }
+    const int full = fuel_at_start - fuel_after_full, half = fuel_after_full - fuel_after_half;
+    std::printf("  started %d, fuel %d: full thrust 1 s used %d, half %d; crashes %d, score %d, over at %d\n", started,
+                fuel_at_start, full, half, crashes, a.score(0), over);
+    check(started >= 0 && fuel_at_start == 750, "the game starts with 750 units");
+    check(full > 0 && half > 0 && half < full, "the lever burns fuel by how far it is pushed");
+    check(thrust_heard && thrust_energy > 1e-3, "the thrust is heard");
+    check(explosion_heard && crashes >= 2, "crashes explode");
+    check(a.score(0) >= 5 * crashes && a.score(0) % 5 == 0, "each crash scores");
+    check(over > 0 && a.fuel() == 0, "the game ends when the fuel is gone");
+    // Save states.
+    ae::LunarLander c;
+    c.load_roms(path);
+    for (int f = 0; f < 300; ++f) c.run_frame();
+    const std::vector<uint8_t> st = c.save_state();
+    for (int f = 0; f < 50; ++f) c.run_frame();
+    const std::vector<uint8_t> later = c.save_state();
+    ae::LunarLander d;
+    d.load_roms(path);
+    check(d.load_state(st), "a state loads");
+    for (int f = 0; f < 50; ++f) d.run_frame();
+    check(d.save_state() == later, "a loaded state runs on exactly as the original");
+}
+
 void test_astdelux_rom(const std::string& path) {
     std::printf("asteroids deluxe (ROM)\n");
     for (int players = 1; players <= 2; ++players) {
@@ -3092,6 +3202,8 @@ int main(int argc, char** argv) {
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
         test_astdelux_colors(args[1].substr(11));
+    } else if (args.size() > 1 && args[1].rfind("--llander=", 0) == 0) {
+        test_llander_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {

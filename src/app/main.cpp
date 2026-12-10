@@ -18,6 +18,7 @@
 #include "../core/games.h"
 #include "../core/pacman.h"
 #include "../core/astdelux.h"
+#include "../core/llander.h"
 #include "../core/galaxian.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -464,6 +465,7 @@ struct App {
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
     bool galaxian() const { return !invaders() && std::string_view(board->info().id) == "galaxian"; }
     bool astdelux() const { return !invaders() && std::string_view(board->info().id) == "astdelux"; }
+    bool llander() const { return !invaders() && std::string_view(board->info().id) == "llander"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }
@@ -970,23 +972,27 @@ struct App {
     // There are no credits: picking 1 or 2 players starts the game at once.
     // The machine is reset unless it is already in its attract mode, then
     // the launcher inserts the coins and presses start for the player.
-    void launch(int players) {
+    int last_mission = -1;
+    void launch(int players, int mission = -1) {
+        if (info().one_player) players = 1;
+        if (mission >= 0) last_mission = mission;
         last_players = players;
         nvram_untrusted = false;
         // Rules changed in the menu since the board was reset: reset it, so
         // that they apply to this game and its scores are judged by them.
         if (!game_started || game_running() || rules_key() != applied_rules) start_game();
         rewind_used = false;
-        launcher.request(players);
+        launcher.request(players, mission);
         paused = false;
         close_menu();
     }
-    void launch_from_menu(int players) {
+    void launch_from_menu(int players, int mission = -1) {
         beep(UiSound::Select);
         if (game_running())
-            ask(T("Abandonner la partie en cours ?", "Abandon the current game?"), [this, players] { launch(players); });
+            ask(T("Abandonner la partie en cours ?", "Abandon the current game?"),
+                [this, players, mission] { launch(players, mission); });
         else
-            launch(players);
+            launch(players, mission);
     }
 
     void apply_settings_to_machine() {
@@ -1536,8 +1542,10 @@ struct App {
         const bool s1 = held(ae::Action::Start1) || joy_held(ae::JoyRole::Start1);
         const bool s2 = held(ae::Action::Start2) || joy_held(ae::JoyRole::Start2);
         if (!in_menu && game_started && !game_running() && !launcher.busy()) {
-            if (s1 && !start1_was_held) launch(1);
-            else if (s2 && !start2_was_held) launch(2);
+            // Lunar Lander: its start button replays the last mission; the
+            // missions are picked in the menu.
+            if (s1 && !start1_was_held) launch(1, last_mission);
+            else if (s2 && !start2_was_held && !info().mission_select) launch(2);
         }
         // A start button still held when the hotkey is let go (hotkey + Y
         // loads a state) does not start a game.
@@ -1550,7 +1558,7 @@ struct App {
         bool right = held(ae::Action::Right);
         bool up = four_way && held(ae::Action::Up);
         bool down = four_way && held(ae::Action::Down);
-        bool fire = info().buttons > 0 && (held(ae::Action::Fire) || joy_held(ae::JoyRole::Fire));
+        bool fire = info().has_button(0) && (held(ae::Action::Fire) || joy_held(ae::JoyRole::Fire));
         if (fire_blocked) {
             if (fire) fire = false;
             else fire_blocked = false;
@@ -1569,10 +1577,10 @@ struct App {
         }
         // Asteroids Deluxe's thrust and shields: their own buttons, and on a
         // left / right cabinet up and down too (stick, pad, joystick).
-        const int nb = info().buttons;
-        bool thrust = nb >= 2 && (held(ae::Action::Thrust) || (!four_way && held(ae::Action::Up)));
-        bool shield = nb >= 3 && (held(ae::Action::Shield) || (!four_way && held(ae::Action::Down)));
-        if (pad && !hotkey && nb >= 2 && !four_way)
+        const bool b2 = info().has_button(1), b3 = info().has_button(2);
+        bool thrust = b2 && (held(ae::Action::Thrust) || (!four_way && held(ae::Action::Up)));
+        bool shield = b3 && (held(ae::Action::Shield) || (!four_way && held(ae::Action::Down)));
+        if (pad && !hotkey && b2 && !four_way)
             thrust = thrust || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) < -16000;
         if (joy) {
             const JoyDirs d = joy_dirs();
@@ -1581,10 +1589,11 @@ struct App {
             up = up || (four_way && d.up);
             down = down || (four_way && d.down);
             if (!four_way) {
-                thrust = thrust || (nb >= 2 && d.up);
-                shield = shield || (nb >= 3 && d.down);
+                thrust = thrust || (b2 && d.up);
+                shield = shield || (b3 && d.down);
             }
         }
+        in.pedal = lander_pedal(thrust, hotkey);
         in.p1_button2 = in.p2_button2 = thrust;
         in.p1_button3 = in.p2_button3 = shield;
         in.p1_up = in.p2_up = up;
@@ -1593,6 +1602,26 @@ struct App {
         in.p1_right = in.p2_right = right;
         in.p1_fire = in.p2_fire = fire;
         board->inputs = in;
+    }
+
+    // Lunar Lander's thrust lever. A gamepad's right trigger, or its left
+    // stick pushed up, sets it directly (the further, the stronger); the
+    // thrust button or key moves it up while held and back down once let
+    // go, over a third of a second each way, so short taps give a little
+    // thrust. -1 for the other games (their thrust is a button).
+    float lander_lever = 0.0f;
+    int lander_pedal(bool thrust_held, bool hotkey) {
+        if (!llander()) return -1;
+        constexpr float kStep = 1.0f / (0.33f * float(ae::LunarLander::kRefreshHz));
+        lander_lever = std::clamp(lander_lever + (thrust_held ? kStep : -kStep), 0.0f, 1.0f);
+        float v = lander_lever;
+        if (pad && !hotkey) {
+            const float trigger = float(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) / 32767.0f;
+            const float stick = -float(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.0f;
+            auto live = [](float a) { return std::clamp((a - 0.12f) / 0.83f, 0.0f, 1.0f); };
+            v = std::max({v, live(trigger), live(stick)});
+        }
+        return int(std::lround(v * 254.0f));
     }
 
     // ------------------------------------------------------------ rewind, fast forward
@@ -2859,10 +2888,11 @@ struct App {
         using A = ae::Action;
         std::vector<A> v = {A::Left, A::Right};
         if (info().four_way) v.insert(v.end(), {A::Up, A::Down});
-        if (info().buttons > 0) v.push_back(A::Fire);
-        if (info().buttons > 1) v.push_back(A::Thrust);
-        if (info().buttons > 2) v.push_back(A::Shield);
-        v.insert(v.end(), {A::Start1, A::Start2});
+        if (info().has_button(0)) v.push_back(A::Fire);
+        if (info().has_button(1)) v.push_back(A::Thrust);
+        if (info().has_button(2)) v.push_back(A::Shield);
+        v.push_back(A::Start1);
+        v.push_back(A::Start2);
         std::vector<int> out;
         for (A a : v) out.push_back(int(a));
         return out;
@@ -2873,12 +2903,13 @@ struct App {
         case ae::Action::Right: return T("Droite", "Right");
         case ae::Action::Fire: return T("Tir", "Fire");
         case ae::Action::Coin: return T("Crédit", "Coin");
-        case ae::Action::Start1: return T("Partie 1 joueur", "1 player game");
-        case ae::Action::Start2: return T("Partie 2 joueurs", "2 player game");
+        case ae::Action::Start1: return info().one_player ? T("Partie", "Game") : T("Partie 1 joueur", "1 player game");
+        case ae::Action::Start2:
+            return info().missions_select() ? T("Choix de la mission", "Mission select") : T("Partie 2 joueurs", "2 player game");
         case ae::Action::Up: return T("Haut", "Up");
         case ae::Action::Down: return T("Bas", "Down");
         case ae::Action::Thrust: return T("Poussée", "Thrust");
-        case ae::Action::Shield: return T("Bouclier", "Shield");
+        case ae::Action::Shield: return llander() ? T("Abandon", "Abort") : T("Bouclier", "Shield");
         default: return "?";
         }
     }
@@ -2962,11 +2993,25 @@ struct App {
             MenuItem rom_item = sub("Charger une ROM", "Load a ROM", Page::Rom);
             m.items.push_back(rom_item);
         }
+        if (info().mission_select) {
+            // Lunar Lander: the cabinet's four missions, from the easiest.
+            const std::string names[4] = {T("Mission Entraînement", "Training mission"), T("Mission Cadet", "Cadet mission"),
+                                          T("Mission Prime", "Prime mission"), T("Mission Commandant", "Command mission")};
+            for (int k = 0; k < 4; ++k)
+                m.items.push_back({fixed(names[k]), nullptr, [this, k] { launch_from_menu(1, k); }, nullptr,
+                                   [this] { return rom_loaded; }, nullptr});
+        } else if (info().one_player) {
+            m.items.push_back({fixed(T("Jouer", "Play")), nullptr, [this] { launch_from_menu(1); }, nullptr,
+                               [this] { return rom_loaded; }, nullptr});
+        } else {
+            m.items.insert(m.items.end(), {
+                {fixed(T("1 joueur", "1 player")), nullptr, [this] { launch_from_menu(1); }, nullptr,
+                 [this] { return rom_loaded; }, nullptr},
+                {fixed(T("2 joueurs", "2 players")), nullptr, [this] { launch_from_menu(2); }, nullptr,
+                 [this] { return rom_loaded; }, nullptr},
+            });
+        }
         m.items.insert(m.items.end(), {
-            {fixed(T("1 joueur", "1 player")), nullptr, [this] { launch_from_menu(1); }, nullptr,
-             [this] { return rom_loaded; }, nullptr},
-            {fixed(T("2 joueurs", "2 players")), nullptr, [this] { launch_from_menu(2); }, nullptr,
-             [this] { return rom_loaded; }, nullptr},
             {fixed(T("Reprendre la dernière partie", "Resume last game")), nullptr,
              [this] {
                  if (load_state_from(autosave_path())) {
@@ -3975,6 +4020,7 @@ struct App {
         o.margin = float(settings.artwork_margin) / 100.0f;
         o.fill_sides = settings.artwork_fill_sides;
         o.port = dip_port();
+        o.output = [b = board](const std::string& name) { return b->output(name); };
         return o;
     }
 
@@ -4241,6 +4287,16 @@ struct App {
             score_text(game_started ? current_score() : 0));
         box(x + bw + gap, y, T("Record", "High score"),
             score_text(std::max(best_score(), game_started ? board->high_score() : 0)));
+        if (llander()) {
+            // No ships and one player: the fuel left, and the mission.
+            const auto& ll = static_cast<const ae::LunarLander&>(*board);
+            box(x, y + bh + gap, T("Carburant", "Fuel"), running_game ? std::to_string(ll.fuel()) : std::string("-"));
+            const std::string missions[4] = {T("Entraînement", "Training"), T("Cadet", "Cadet"), T("Prime", "Prime"),
+                                             T("Commandant", "Command")};
+            const int k = ll.mission();
+            box(x + bw + gap, y + bh + gap, T("Mission", "Mission"), running_game && k >= 0 ? missions[k] : std::string("-"));
+            return 2 * bh + gap;
+        }
         std::string lives = running_game ? std::to_string(current_lives()) : std::string("-");
         box(x, y + bh + gap, T("Vies", "Lives"), lives);
         box(x + bw + gap, y + bh + gap, T("Joueurs", "Players"), running_game ? std::to_string(player_count()) : "-");
@@ -4395,11 +4451,11 @@ struct App {
         else if (p) rows.push_back({{ae::Glyph{ae::Glyph::DpadHorizontal}, ae::Glyph{ae::Glyph::Stick}}, T("Déplacer", "Move")});
         else if (four) rows.push_back({{act(ae::Action::Left), act(ae::Action::Right), act(ae::Action::Up), act(ae::Action::Down)}, T("Déplacer", "Move")});
         else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
-        if (info().buttons > 0) rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
-        if (info().buttons > 1) rows.push_back({{act(ae::Action::Thrust)}, T("Poussée", "Thrust")});
-        if (info().buttons > 2) rows.push_back({{act(ae::Action::Shield)}, T("Bouclier", "Shield")});
-        rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
-        rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
+        if (info().has_button(0)) rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
+        if (info().has_button(1)) rows.push_back({{act(ae::Action::Thrust)}, T("Poussée", "Thrust")});
+        if (info().has_button(2)) rows.push_back({{act(ae::Action::Shield)}, action_name(ae::Action::Shield)});
+        rows.push_back({{act(ae::Action::Start1)}, action_name(ae::Action::Start1)});
+        rows.push_back({{act(ae::Action::Start2)}, action_name(ae::Action::Start2)});
         // The shortcuts, RetroBat's: hotkey (Select) + a button on a gamepad.
         const ae::Glyph hk = pad_glyph(hotkey_glyph_button());
         auto P = [this](SDL_GamepadButton b) { return pad_glyph(b); };

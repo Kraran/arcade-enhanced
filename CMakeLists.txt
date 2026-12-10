@@ -46,6 +46,8 @@ add_library(ae_core STATIC
     src/core/asteroids_sound.cpp
     src/core/astdelux.cpp
     src/core/astdelux_fx.cpp
+    src/core/lander_sound.cpp
+    src/core/llander.cpp
     src/core/pacman.cpp
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp
@@ -115,6 +117,10 @@ if(AE_BUILD_TOOLS)
     set(AE_ASTDELUX_ROM "" CACHE FILEPATH "The user's astdelux.zip, for the Asteroids Deluxe tests (never committed)")
     if(AE_ASTDELUX_ROM)
         add_test(NAME regress_astdelux COMMAND ae_regress --astdelux=${AE_ASTDELUX_ROM})
+    endif()
+    set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
+    if(AE_LLANDER_ROM)
+        add_test(NAME regress_llander COMMAND ae_regress --llander=${AE_LLANDER_ROM})
     endif()
     set(AE_CPU_TEST_DIR "" CACHE PATH "Directory holding TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM")
     if(AE_CPU_TEST_DIR)

@@ -284,6 +284,7 @@ struct Builder {
                 parse_blend(c.attr("blend"), it.blend);
                 it.flip = read_flip(c);
                 it.collection = collection;
+                if (c.attr("name")) it.name = *c.attr("name");
                 if (c.attr("inputtag")) it.inputtag = *c.attr("inputtag");
                 it.inputmask = uint32_t(c.num("inputmask", 0));
                 it.inputraw = c.attr("inputraw") && *c.attr("inputraw") == "1";
@@ -405,7 +406,11 @@ Rect extent(const View& v, const std::vector<std::string>& hidden) {
     return r;
 }
 
-int item_state(const Item& it, const Element& e, uint32_t port) {
+int item_state(const Item& it, const Element& e, uint32_t port, const std::function<int(const std::string&)>& output) {
+    if (!it.name.empty() && output) {
+        const int v = output(it.name);
+        if (v >= 0) return v;
+    }
     if (it.inputtag.empty() || it.inputmask == 0) return e.defstate;
     uint32_t v = port & it.inputmask;
     if (!it.inputraw) return v ? 1 : 0;
