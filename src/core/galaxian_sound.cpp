@@ -111,6 +111,12 @@ void GalaxianSound::astable(Astable555& s, bool run, double r1, double r2, doubl
 }
 
 float GalaxianSound::step() {
+    float v[kVoices];
+    step(v);
+    return v[kTone] + v[kHum] + v[kHit] + v[kShot];
+}
+
+void GalaxianSound::step(float* voices) {
     // Noise: the register runs at 2/3 of the master clock / 100, and a
     // flip-flop latches it on each rising edge of 2V (7.92 kHz).
     {
@@ -193,7 +199,8 @@ float GalaxianSound::step() {
     // First mixer: QA through R51 (33 k), QC through R50 (22 k) and through
     // R49 (10 k) with VOL1, QD through R52 (15 k) with VOL2, the hum through
     // R34 (5.1 k). The hum is played softer than on the board (kHumLevel).
-    double num = qa / 33e3 + qc / 22e3 + fs_mix_ * kHumLevel / 5.1e3;
+    double num = qa / 33e3 + qc / 22e3;
+    const double hum_num = fs_mix_ * kHumLevel / 5.1e3;
     double den = 1.0 / 33e3 + 1.0 / 22e3 + 1.0 / 5.1e3;
     if (latch_[6]) {
         num += qc / 10e3;
@@ -203,7 +210,8 @@ float GalaxianSound::step() {
         num += qd / 15e3;
         den += 1.0 / 15e3;
     }
-    const double pre = num / den;
+    // The tone and the hum apart (the mixer is linear), for the stereo.
+    const double pre_tone = num / den, pre_hum = hum_num / den;
 
     // Explosion: the noise gates C21 (2.2 uF), charged through a diode from
     // HIT and let go through R35 + R36, into the band-pass filter.
@@ -263,12 +271,15 @@ float GalaxianSound::step() {
     const double r40 = 2.2e3 * 0.6;
     fire_hp_ += (shot - fire_hp_) * charge(par(2.2e3, 10e3) * 0.01e-6);
     const double shot_ac = shot - fire_hp_;
-    const double i = pre / 5.1e3 + hit / r40 + shot_ac / 2.2e3;
     const double r_total = 1.0 / (1.0 / 5.1e3 + 1.0 / r40 + 1.0 / 2.2e3 + 1.0 / 10e3);
-    double v = i * r_total;
-    amp_cap_ += (v - amp_cap_) * charge(100e3 * 0.1e-6);
-    v -= amp_cap_;
-    return float(v);
+    // Each source's share of the output (the mixer and the coupling are
+    // linear: their sum is the board's output).
+    const double part[kVoices] = {pre_tone / 5.1e3 * r_total, pre_hum / 5.1e3 * r_total, hit / r40 * r_total,
+                                  shot_ac / 2.2e3 * r_total};
+    for (int k = 0; k < kVoices; ++k) {
+        amp_cap_[size_t(k)] += (part[k] - amp_cap_[size_t(k)]) * charge(100e3 * 0.1e-6);
+        voices[k] = float(part[k] - amp_cap_[size_t(k)]);
+    }
 }
 
 } // namespace ae

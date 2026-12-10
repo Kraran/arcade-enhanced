@@ -1,12 +1,14 @@
 # Options > Game for each game, without any ROM: Pac-Man keeps the
 # profile, the smooth motion, the in-between poses, the pixel smoothing, the afterglow, the time controls and its own cabinet rules; Space Invaders has every line.
-# Galaxian has no smooth motion: the profile, the smoothing, the afterglow, the time controls and its cabinet rules.
+# Galaxian has the smooth motion but no in-between poses: the profile, the smooth motion, the smoothing, the afterglow, the time controls and its cabinet rules.
 # expect GAME pacman
 # expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Poses intermédiaires | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Difficulté | Noms des fantômes | Retour
 # expect GAME invaders
 # expect ITEMS page=3 title=Jeu n=14: Version du jeu | Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
 # expect GAME galaxian
-# expect ITEMS page=3 title=Jeu n=10: Profil | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
+# expect ITEMS page=3 title=Jeu n=11: Profil | Mouvements fluides | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
+# Options > Sound: Galaxian places its sounds, so it has the stereo.
+# expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman
 1.3 menu game
@@ -17,4 +19,6 @@
 2.8 game galaxian
 3.1 menu game
 3.4 items
-3.7 quit
+3.7 menu sound
+4.0 items
+4.3 quit

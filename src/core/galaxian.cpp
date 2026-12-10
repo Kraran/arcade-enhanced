@@ -1,5 +1,8 @@
 #include "core/galaxian.h"
 
+#include "core/scale.h"
+#include "core/stereo.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -176,6 +179,9 @@ void Galaxian::reset() {
     snd_lfo_ = 0;
     snd_pitch_ = 0xFF;
     snd_step_ = 0.0;
+    pan_.fill(0.0f);
+    pan_to_.fill(0.0f);
+    ship_x_ = 111.5f;
 }
 
 uint8_t Galaxian::peek(uint16_t addr) const {
@@ -296,6 +302,8 @@ void Galaxian::run_frame() {
     // The stars drift: the generator runs one clock short of its period each frame.
     star_origin_ = (star_origin_ + kStarPeriod - 1) % kStarPeriod;
     if (!booted_ && nmi_on_ && ++boot_frames_ > 2) booted_ = true;
+    ship_x_ = ship_centre_x();
+    pan_to_ = sound_places().voice;
 }
 
 // "CREDIT" and its number, at the bottom left (upright): in the last tile
@@ -404,6 +412,193 @@ void Galaxian::render_native(uint32_t* native) const {
     }
 }
 
+Galaxian::Placement Galaxian::placement_of(const std::array<uint8_t, 0x100>& obj) {
+    Placement p;
+    for (size_t col = 0; col < 32; ++col) p.scroll[col] = obj[col * 2];
+    for (size_t i = 0; i < 8; ++i) {
+        p.sprite_y[i] = obj[0x40 + i * 4];
+        p.sprite_x[i] = obj[0x40 + i * 4 + 3];
+        p.shot_y[i] = obj[0x60 + i * 4 + 1];
+        p.shot_x[i] = obj[0x60 + i * 4 + 3];
+    }
+    return p;
+}
+
+namespace {
+
+// Pixel `v` of a k-times layer: nearest, or smoothed when `level` > 0.
+void enlarge(const std::vector<uint32_t>& src, int w, int h, int k, int level, std::vector<uint32_t>& dst) {
+    if (level > 0) {
+        smooth(src.data(), w, h, level, dst);
+        return;
+    }
+    dst.resize(size_t(w) * size_t(h) * size_t(k) * size_t(k));
+    for (int y = 0; y < h * k; ++y)
+        for (int x = 0; x < w * k; ++x) dst[size_t(y) * size_t(w * k) + size_t(x)] = src[size_t(y / k) * size_t(w) + size_t(x / k)];
+}
+
+int mod(int a, int m) {
+    const int r = a % m;
+    return r < 0 ? r + m : r;
+}
+
+} // namespace
+
+void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int level) const {
+    const int NW = kNativeWidth * k, NH = kNativeHeight * k, L = 256 * k;
+    static thread_local std::vector<uint32_t> native, layer, big;
+    native.assign(size_t(NW) * size_t(NH), 0u);
+
+
+    // The stars and the tile strips change only with the frame: made once.
+    struct Strip {
+        int c0, c1;
+        double scroll;
+        std::vector<uint32_t> big;
+    };
+    static thread_local struct Cache {
+        const Galaxian* board = nullptr;
+        uint64_t frame = ~uint64_t(0);
+        int k = 0, level = -1;
+        std::vector<uint32_t> stars; // native k-times, kClear where none
+        std::vector<Strip> strips;
+    } cache;
+    std::vector<int> bounds; // first column of each group scrolling together
+    for (int col = 0; col < 32; ++col)
+        if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
+    bool same = cache.board == this && cache.frame == frames_ && cache.k == k && cache.level == level &&
+                cache.strips.size() == bounds.size();
+    for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
+    if (!same) {
+        cache.board = this;
+        cache.frame = frames_;
+        cache.k = k;
+        cache.level = level;
+        cache.stars.clear();
+        if (stars_on_) {
+            layer.assign(size_t(kNativeWidth) * kNativeHeight, kClear);
+            const std::vector<uint8_t>& stars = star_table();
+            for (int row = 0; row < kNativeHeight; ++row) {
+                const int y = row + kFirstLine;
+                uint32_t at = (star_origin_ + uint32_t(y) * 512) % kStarPeriod;
+                for (int x = 0; x < kNativeWidth; ++x) {
+                    const uint8_t a = stars[at];
+                    at = at + 1 == kStarPeriod ? 0 : at + 1;
+                    const uint8_t b = stars[at];
+                    at = at + 1 == kStarPeriod ? 0 : at + 1;
+                    if (!((y ^ (x >> 3)) & 1)) continue;
+                    if (b & 0x80) layer[size_t(row) * kNativeWidth + size_t(x)] = star_colour(b & 0x3F);
+                    else if (a & 0x80) layer[size_t(row) * kNativeWidth + size_t(x)] = star_colour(a & 0x3F);
+                }
+            }
+            // Each star a k x k block (smoothed, a single pixel stays one).
+            enlarge(layer, kNativeWidth, kNativeHeight, k, 0, cache.stars);
+        }
+        // Tiles: the columns that scroll together (the swarm, the ship) as
+        // one strip of all 256 lines.
+        const uint32_t hidden = credit_rows();
+        cache.strips.clear();
+        for (size_t g = 0; g < bounds.size(); ++g) {
+            const int c0 = bounds[g], c1 = g + 1 < bounds.size() ? bounds[g + 1] - 1 : 31;
+            const int w = (c1 - c0 + 1) * 8;
+            layer.assign(size_t(w) * 256, kClear);
+            bool any = false;
+            for (int col = c0; col <= c1; ++col) {
+                const int colour = obj_[size_t(col) * 2 + 1] & 7;
+                for (int ty = 0; ty < 256; ++ty) {
+                    if (col == 31 && (hidden >> (ty >> 3) & 1)) continue;
+                    const uint8_t code = vram_[size_t(ty >> 3) * 32 + size_t(col)];
+                    const uint8_t* px = &tiles_[size_t(code) * 64 + size_t(ty & 7) * 8];
+                    for (int x = 0; x < 8; ++x)
+                        if (px[x]) {
+                            layer[size_t(ty) * size_t(w) + size_t((col - c0) * 8 + x)] = palette_[size_t(colour * 4 + px[x])];
+                            any = true;
+                        }
+                }
+            }
+            Strip s{c0, c1, 0.0, {}};
+            if (any) enlarge(layer, w, 256, k, level, s.big);
+            cache.strips.push_back(std::move(s));
+        }
+    }
+    if (!cache.stars.empty())
+        for (size_t i = 0; i < native.size(); ++i)
+            if (cache.stars[i] != kClear) native[i] = cache.stars[i];
+    for (const Strip& s : cache.strips) {
+        if (s.big.empty()) continue; // nothing drawn in these columns
+        const int shift = int(std::lround(pl.scroll[size_t(s.c0)] * k)) + kFirstLine * k;
+        const int wk = (s.c1 - s.c0 + 1) * 8 * k;
+        for (int r = 0; r < NH; ++r) {
+            const uint32_t* src = s.big.data() + size_t(mod(r + shift, L)) * size_t(wk);
+            uint32_t* dst = native.data() + size_t(r) * size_t(NW) + size_t(s.c0 * 8 * k);
+            for (int x = 0; x < wk; ++x)
+                if (src[x] != kClear) dst[x] = src[x];
+        }
+    }
+
+    // Sprites 7 to 0 (the first on top), at their places; the first three
+    // one line lower, the first 16 pixels of each line dropped.
+    for (int i = 7; i >= 0; --i) {
+        const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
+        const int code = s[1] & 0x3F;
+        const bool fx = s[1] & 0x40, fy = s[1] & 0x80;
+        const int colour = s[2] & 7;
+        const uint8_t* px = &sprites_[size_t(code) * 256];
+        layer.assign(256, kClear);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) {
+                const int pen = px[(fy ? 15 - y : y) * 16 + (fx ? 15 - x : x)];
+                if (pen) layer[size_t(y) * 16 + size_t(x)] = palette_[size_t(colour * 4 + pen)];
+            }
+        enlarge(layer, 16, 16, k, level, big);
+        const int top = mod(int(std::lround((240.0 - pl.sprite_y[size_t(i)] + (i < 3 ? 1 : 0)) * k)), L) - kFirstLine * k;
+        const int left = int(std::lround(pl.sprite_x[size_t(i)] * k));
+        const int sk = 16 * k;
+        for (int pass = 0; pass < 2; ++pass) { // a sprite can wrap past line 255
+            const int r0 = top - (pass ? L : 0);
+            for (int y = 0; y < sk; ++y) {
+                const int r = r0 + y;
+                if (r < 0 || r >= NH) continue;
+                for (int x = 0; x < sk; ++x) {
+                    const int nx = left + x;
+                    if (nx < 16 * k || nx >= NW) continue;
+                    const uint32_t v = big[size_t(y) * size_t(sk) + size_t(x)];
+                    if (v != kClear) native[size_t(r) * size_t(NW) + size_t(nx)] = v;
+                }
+            }
+        }
+    }
+
+    // Shots: a line of 4 pixels each, the missile (entry 7) yellow; the first
+    // three entries match one line earlier. As on the board, of two shells
+    // on the same line only the later entry shows.
+    int lines[8];
+    for (int w = 0; w < 8; ++w)
+        lines[w] = mod(int(std::lround((255.0 - pl.shot_y[size_t(w)] + (w < 3 ? 1 : 0)) * k)), L);
+    for (int w = 0; w < 8; ++w) {
+        bool covered = false;
+        for (int w2 = w + 1; w2 < 7 && w < 7; ++w2) covered = covered || lines[w2] == lines[w];
+        if (covered) continue;
+        const int r0 = lines[w] - kFirstLine * k;
+        const int x0 = int(std::lround((255.0 - pl.shot_x[size_t(w)] - 4.0) * k));
+        const uint32_t col = w == 7 ? 0xFFFF00u : 0xFFFFFFu;
+        for (int r = r0; r < r0 + k; ++r) {
+            if (r < 0 || r >= NH) continue;
+            for (int x = std::max(x0, 0); x < std::min(x0 + 4 * k, NW); ++x) native[size_t(r) * size_t(NW) + size_t(x)] = col;
+        }
+    }
+
+    // Upright.
+    const int UW = kScreenWidth * k, UH = kScreenHeight * k;
+    constexpr int B = 32; // in blocks: both pictures stay in the cache
+    for (int by = 0; by < UH; by += B)
+        for (int bx = 0; bx < UW; bx += B)
+            for (int ux = bx; ux < std::min(bx + B, UW); ++ux) {
+                const uint32_t* src = native.data() + size_t(NH - 1 - ux) * size_t(NW);
+                for (int uy = by; uy < std::min(by + B, UH); ++uy) out[size_t(uy) * size_t(UW) + size_t(ux)] = src[uy];
+            }
+}
+
 void Galaxian::render_rgb(uint32_t* out) const {
     static thread_local std::vector<uint32_t> native;
     native.resize(size_t(kNativeWidth) * kNativeHeight);
@@ -423,30 +618,127 @@ void Galaxian::mix_sound(float* out, int frames, int rate) {
     snd_.write(GalaxianSound::kPitch, snd_pitch_);
     const double per = double(GalaxianSound::kRate) / rate;
     const int total = int(std::lround(GalaxianSound::kRate / kRefreshHz));
+    const bool mono = stereo_ <= 0.0f;
+    const float glide = 1.0f / (kPanGlideSeconds * float(rate));
     int done = 0;
     size_t next = 0;
     for (int j = 0; j < frames; ++j) {
         snd_step_ += per;
         int n = int(snd_step_);
         snd_step_ -= n;
-        double sum = 0.0;
+        double sum[GalaxianSound::kVoices] = {};
         for (int i = 0; i < n; ++i, ++done) {
             const int cyc = int(int64_t(done) * kCyclesPerFrame / total);
             while (next < sound_writes_.size() && sound_writes_[next].cycle <= cyc) {
                 const SoundWrite& w = sound_writes_[next++];
                 snd_.write(w.reg, w.value);
             }
-            sum += snd_.step();
+            float v[GalaxianSound::kVoices];
+            snd_.step(v);
+            for (int k = 0; k < GalaxianSound::kVoices; ++k) sum[k] += v[k];
         }
-        const float v = n ? float(sum / n * kSoundGain) : 0.0f;
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        if (n == 0) continue;
+        if (mono) { // as the board
+            const float v = float((sum[0] + sum[1] + sum[2] + sum[3]) / n * kSoundGain);
+            out[2 * j] += v;
+            out[2 * j + 1] += v;
+            continue;
+        }
+        // Each source goes to its place, with constant power; a move glides.
+        float left = 0.0f, right = 0.0f;
+        for (size_t k = 0; k < GalaxianSound::kVoices; ++k) {
+            pan_[k] += (pan_to_[k] - pan_[k]) * std::min(glide, 1.0f);
+            const float v = float(sum[k] / n * kSoundGain);
+            float g[2];
+            pan_gains(pan_[k] * stereo_, g);
+            left += v * g[0];
+            right += v * g[1];
+        }
+        out[2 * j] += left;
+        out[2 * j + 1] += right;
     }
     // Keep the latches for a later call within the same frame.
     while (next < sound_writes_.size()) {
         const SoundWrite& w = sound_writes_[next++];
         snd_.write(w.reg, w.value);
     }
+}
+
+float Galaxian::stereo_position(float centre_x) {
+    // The ship, which goes the farthest, has its centre from 5 to 216 (of 224).
+    return std::clamp((centre_x - 110.5f) / 105.5f, -1.0f, 1.0f);
+}
+
+float Galaxian::ship_centre_x() const {
+    // Its tiles' columns scroll together; the missile waiting on the ship
+    // (drawn at x = its coordinate - 16) shows its centre at 111.5 + scroll.
+    // Scroll 127 parks the columns off the screen (no ship): the last place.
+    const int scroll = int8_t(obj_[size_t(kShipColumn) * 2]);
+    return scroll == 127 ? ship_x_ : 111.5f + float(scroll);
+}
+
+Galaxian::SoundPlaces Galaxian::sound_places() const {
+    SoundPlaces p;
+    if (!booted_) return p;
+    p.ship = stereo_position(ship_centre_x());
+    // The swarm: its alien tiles (blank slots are codes 10 and 2C-2F), each
+    // column scrolled. A tile row ty is drawn, upright, at x = 223 - (8 ty + 4
+    // - 16 - scroll).
+    float sum = 0.0f;
+    for (int col = kSwarmFirstColumn; col <= kSwarmLastColumn; ++col) {
+        const int scroll = obj_[size_t(col) * 2];
+        for (int ty = 0; ty < 32; ++ty) {
+            const uint8_t code = vram_[size_t(ty) * 32 + size_t(col)];
+            if (code == 0x10 || (code >= 0x2C && code <= 0x2F)) continue;
+            const int row = (ty * 8 + 4 - kFirstLine - scroll) & 0xFF;
+            if (row >= kNativeHeight) continue;
+            sum += float(kNativeHeight - 1 - row);
+            ++p.aliens;
+        }
+    }
+    if (p.aliens > 0) p.swarm = stereo_position(sum / float(p.aliens));
+    p.voice[GalaxianSound::kTone] = 0.0f;
+    p.voice[GalaxianSound::kHum] = p.swarm;
+    p.voice[GalaxianSound::kHit] = p.ship;
+    p.voice[GalaxianSound::kShot] = p.ship;
+    return p;
+}
+
+GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
+    GalaxianEvents ev;
+    if (!g.game_running()) {
+        valid_ = false;
+        reloading_ = false;
+        return ev;
+    }
+    const uint8_t latch = g.sound_latch(), lives = g.peek(Galaxian::kLives), player = g.peek(Galaxian::kPlayerUp) & 1;
+    if (valid_ && player == player_) {
+        const uint8_t rise = uint8_t(latch & ~latch_);
+        if (rise & 0x20) ev.shot = true;
+        // HIT sounds only the ship blowing up; the game takes the ship off
+        // the count at once: the last one leaves none, for the other player
+        // too when two play (their ships are kept apart meanwhile).
+        if (rise & 0x08) {
+            ev.death = true;
+            const uint8_t other = g.peek(player ? Galaxian::kSavedLives1 : Galaxian::kSavedLives2);
+            ev.last_life = lives == 0 && (g.players() == 1 || other == 0);
+        }
+        // One more: the bonus ship. A game starts from none to all at once;
+        // when the player up changes, the game clears the count then, about
+        // half a second later, loads the new player's: not a bonus either.
+        if (lives == 0 && lives_ != 0 && !ev.death) reloading_ = true;
+        if (lives > lives_) {
+            if (lives == lives_ + 1 && !reloading_) ev.extra_life = true;
+            reloading_ = false;
+        }
+    } else if (valid_) {
+        reloading_ = true; // the other player's turn: their ships are on their way
+    }
+    valid_ = true;
+    latch_ = latch;
+    lives_ = lives;
+    player_ = player;
+    return ev;
 }
 
 bool Galaxian::game_running() const {
