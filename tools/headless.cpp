@@ -1,6 +1,6 @@
 // Headless runner: executes a game without a window, for tests and CI.
 //
-// usage: headless <rom.zip|dir> [--game invaders|pacman|galaxian] [--frames N] [--shot FRAME:out.ppm]...
+// usage: headless <rom.zip|dir> [--game invaders|pacman|galaxian|astdelux] [--frames N] [--shot FRAME:out.ppm]...
 //                 [--wav out.wav] [--play]
 //   --game   the game (else found from the file name, then from the content)
 //   --play   inserts a coin, starts a game and moves/fires automatically

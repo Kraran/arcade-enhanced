@@ -27,6 +27,7 @@
 #include "../core/persistence.h"
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
+#include "../core/vector_render.h"
 #include "../core/state_file.h"
 #include "../core/atomic_file.h"
 #include "../core/path_utf8.h"
@@ -367,6 +368,8 @@ struct MenuItem {
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
     bool poses_only = false;                   // Options > Game: in-between poses (Space Invaders, Pac-Man)
+    bool raster_only = false;                  // Options > Game: pixel settings, hidden for the vector games
+    bool vector_only = false;                  // Options > Game: a vector game setting
     bool is_enabled() const { return !header && (!enabled || enabled()); }
 };
 
@@ -555,6 +558,11 @@ struct App {
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
     int colour_map_palette = -1;
     int texture_factor = 1;         // the game texture is (W x H) times this
+    // Vector games: the texture is the picture's size on the screen.
+    ae::VectorRenderer vec_renderer;
+    bool vector_texture = false;
+    int vec_tex_w = 0, vec_tex_h = 0;   // the texture's size
+    int vec_target_w = 0, vec_target_h = 0; // the picture's size when last drawn
     bool texture_linear = false;    // smoothed picture: filtered when resized
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
@@ -602,6 +610,7 @@ struct App {
     fs::path game_dir() const { return save_dir / info().id; }
     fs::path hiscore_path() const { return game_dir() / "hiscore.txt"; } // before the table: read once
     fs::path scores_path() const { return game_dir() / "scores.txt"; }
+    fs::path nvram_path() const { return game_dir() / "nvram.bin"; } // games that keep their own table (EAROM)
     fs::path autosave_path() const { return game_dir() / "autosave.state"; }
     // Save state slots 1 to 9 (slot 1 keeps the name of the single slot of
     // the first versions).
@@ -856,6 +865,8 @@ struct App {
             SDL_DestroyTexture(texture);
             texture = nullptr;
         }
+        vector_texture = false;
+        vec_target_w = vec_target_h = 0;
         pixels.clear();
         colour_map_palette = -1;
         if (renderer) {
@@ -880,6 +891,7 @@ struct App {
         rewind.clear();
         audio.synth.reset();
         rom_loaded = true;
+        load_nvram();
         rebuild_pending = true; // the home menu drops "Load a ROM"
         rom_verified = r.verified;
         rom_source = path;
@@ -954,6 +966,7 @@ struct App {
     // the launcher inserts the coins and presses start for the player.
     void launch(int players) {
         last_players = players;
+        nvram_untrusted = false;
         // Rules changed in the menu since the board was reset: reset it, so
         // that they apply to this game and its scores are judged by them.
         if (!game_started || game_running() || rules_key() != applied_rules) start_game();
@@ -1023,6 +1036,7 @@ struct App {
     // becomes its first line, with "---" for initials.
     void load_scores() {
         scoreboard.clear();
+        if (keeps_own_scores()) return; // read from the board once its ROM is loaded
         if (scoreboard.load(scores_path())) return;
         std::ifstream f(hiscore_path());
         int v = 0;
@@ -1038,6 +1052,45 @@ struct App {
             notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
     }
     int best_score() const { return scoreboard.best(); }
+
+    // Games that keep their own table of best scores, initials included, in
+    // a memory kept at power off (Asteroids Deluxe's EAROM): the game asks for
+    // the initials itself, that memory is saved in nvram.bin, and the table
+    // shown is the game's.
+    bool keeps_own_scores() const { return !board->nvram().empty(); }
+    std::vector<uint8_t> nvram_saved;
+    bool nvram_untrusted = false; // the last game was rewound: what it writes there is undone
+    void load_nvram() {
+        if (!keeps_own_scores()) return;
+        std::ifstream f(nvram_path(), std::ios::binary);
+        std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (!data.empty() && !board->set_nvram(data)) SDL_Log("nvram: %s ignored (wrong size)", path_str(nvram_path()).c_str());
+        nvram_saved = board->nvram();
+        nvram_untrusted = false;
+        scores_from_board();
+    }
+    void scores_from_board() {
+        scoreboard.clear();
+        for (const ae::ScoreEntry& e : board->score_table()) scoreboard.insert(e.initials, e.score);
+    }
+    // Called now and then: the game wrote into its memory (a new best score).
+    void check_nvram() {
+        if (!keeps_own_scores() || !rom_loaded) return;
+        std::vector<uint8_t> now = board->nvram();
+        if (now == nvram_saved) return;
+        if (nvram_untrusted) {
+            board->set_nvram(nvram_saved);
+            return;
+        }
+        std::error_code ec;
+        fs::create_directories(game_dir(), ec);
+        if (!ae::write_file_atomic(nvram_path(), now.data(), now.size()))
+            notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
+        nvram_saved = std::move(now);
+        const int before = best_score();
+        scores_from_board();
+        if (best_score() > before && before > 0) notify(T("Meilleur score !", "High score!"));
+    }
 
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
@@ -1111,6 +1164,13 @@ struct App {
         if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)board->frame_count());
         rewind.clear(); // the scores are taken: no going back into this game
         pending_entries.clear();
+        if (keeps_own_scores()) {
+            // The game asks for the initials itself; a rewound game's entry is undone.
+            nvram_untrusted = rewind_used || rules_changed;
+            if (rewind_used) notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
+            fresh_ranks.clear();
+            return;
+        }
         if (rewind_used || rules_changed) {
             // A rewound game, or one played with cabinet rules other than the
             // factory ones, does not enter the best scores (fast forward gives no edge: it counts).
@@ -1379,6 +1439,7 @@ struct App {
     }
     // Autosave of the game in progress (kept for "Resume last game").
     void autosave() {
+        check_nvram(); // a best score just entered
         if (!game_in_progress()) return;
         if (!save_state_to(autosave_path())) {
             SDL_Log("save: cannot write %s", path_str(autosave_path()).c_str());
@@ -1496,13 +1557,26 @@ struct App {
                 right = right || ax > 12000;
             }
         }
+        // Asteroids Deluxe's thrust and shields: their own buttons, and on a
+        // left / right cabinet up and down too (stick, pad, joystick).
+        const int nb = info().buttons;
+        bool thrust = nb >= 2 && (held(ae::Action::Thrust) || (!four_way && held(ae::Action::Up)));
+        bool shield = nb >= 3 && (held(ae::Action::Shield) || (!four_way && held(ae::Action::Down)));
+        if (pad && !hotkey && nb >= 2 && !four_way)
+            thrust = thrust || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) < -16000;
         if (joy) {
             const JoyDirs d = joy_dirs();
             left = left || d.left;
             right = right || d.right;
             up = up || (four_way && d.up);
             down = down || (four_way && d.down);
+            if (!four_way) {
+                thrust = thrust || (nb >= 2 && d.up);
+                shield = shield || (nb >= 3 && d.down);
+            }
         }
+        in.p1_button2 = in.p2_button2 = thrust;
+        in.p1_button3 = in.p2_button3 = shield;
         in.p1_up = in.p2_up = up;
         in.p1_down = in.p2_down = down;
         in.p1_left = in.p2_left = left;
@@ -1670,6 +1744,7 @@ struct App {
         if (inv) on_sound_events();
         else on_pacman_events();
         if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
+        if (board->frame_count() % 30 == 0) check_nvram();
         if (game_over.update(*board)) {
             time_mode = TimeMode::Normal;
             on_game_over();
@@ -1765,6 +1840,11 @@ struct App {
 
     // The streaming texture the frame is uploaded to, sized for the smoothing.
     bool ensure_game_texture(int k, bool linear) {
+        if (vector_texture && texture) {
+            SDL_DestroyTexture(texture);
+            texture = nullptr;
+        }
+        vector_texture = false;
         if (texture && k == texture_factor && linear == texture_linear) return true;
         if (texture && k != texture_factor) {
             SDL_DestroyTexture(texture);
@@ -1799,7 +1879,49 @@ struct App {
 
     // Another game than Space Invaders: its board draws in colour, the
     // afterglow is the only touch added.
+    // A vector game: its lines drawn at the size the picture has on the
+    // screen (the last size drawn), so they stay sharp at any resolution.
+    void upload_vector_frame(const ae::VectorList& lines) {
+        const uint64_t t_img = SDL_GetTicksNS();
+        int w = vec_target_w, h = vec_target_h;
+        if (w <= 0 || h <= 0) {
+            w = pic_w();
+            h = pic_h();
+        }
+        // Not past a 4K picture: the renderer works on the CPU.
+        const float cap = std::min(1.0f, std::min(2560.0f / float(w), 2160.0f / float(h)));
+        w = std::max(16, int(float(w) * cap));
+        h = std::max(16, int(float(h) * cap));
+        if (!texture || !vector_texture || w != vec_tex_w || h != vec_tex_h) {
+            if (texture) SDL_DestroyTexture(texture);
+            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            if (!texture) return;
+            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+            vector_texture = true;
+            texture_factor = 1;
+            texture_linear = true;
+            vec_tex_w = w;
+            vec_tex_h = h;
+            trail.clear();
+        }
+        const size_t n = size_t(w) * size_t(h);
+        frame_rgb.resize(n);
+        ae::VectorRenderer::Style style;
+        style.glow = float(settings.vector_glow) * 0.07f;
+        vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style);
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), n, settings.persistence, trail);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), w * int(sizeof(uint32_t)));
+        upload_all = false;
+        perf.img_upload += SDL_GetTicksNS() - t_up;
+    }
+
     void upload_colour_frame() {
+        if (const ae::VectorList* lines = board->vectors()) {
+            upload_vector_frame(*lines);
+            return;
+        }
         const uint64_t t_img = SDL_GetTicksNS();
         if (galaxian()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
         // Pac-Man's smooth motion: a finer picture, the sprites between their
@@ -2662,6 +2784,8 @@ struct App {
         std::vector<A> v = {A::Left, A::Right};
         if (info().four_way) v.insert(v.end(), {A::Up, A::Down});
         if (info().buttons > 0) v.push_back(A::Fire);
+        if (info().buttons > 1) v.push_back(A::Thrust);
+        if (info().buttons > 2) v.push_back(A::Shield);
         v.insert(v.end(), {A::Start1, A::Start2});
         std::vector<int> out;
         for (A a : v) out.push_back(int(a));
@@ -2677,6 +2801,8 @@ struct App {
         case ae::Action::Start2: return T("Partie 2 joueurs", "2 player game");
         case ae::Action::Up: return T("Haut", "Up");
         case ae::Action::Down: return T("Bas", "Down");
+        case ae::Action::Thrust: return T("Poussée", "Thrust");
+        case ae::Action::Shield: return T("Bouclier", "Shield");
         default: return "?";
         }
     }
@@ -2711,6 +2837,14 @@ struct App {
         };
         auto galaxian_only = [](MenuItem m) {
             m.galaxian_only = true;
+            return m;
+        };
+        auto raster_only = [](MenuItem m) {
+            m.raster_only = true;
+            return m;
+        };
+        auto vector_only = [](MenuItem m) {
+            m.vector_only = true;
             return m;
         };
         auto poses_only = [](MenuItem m) {
@@ -2848,7 +2982,7 @@ struct App {
                  profile_touched();
              },
              [this] { return settings.smooth_motion; }, nullptr}),
-            {fixed(T("Lissage des pixels", "Pixel smoothing")),
+            raster_only({fixed(T("Lissage des pixels", "Pixel smoothing")),
              [this] {
                  static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
                  static const char* const en[] = {"Off", "Scale2x", "Scale3x", "Scale4x"};
@@ -2860,7 +2994,16 @@ struct App {
                  settings.smoothing = (settings.smoothing + (dir < 0 ? 3 : 1)) % 4;
                  profile_touched();
              },
-             nullptr, nullptr},
+             nullptr, nullptr}),
+            // Vector games: the light around the lines, as the tube's phosphor spreads it.
+            vector_only({fixed(T("Halo des lignes", "Line glow")),
+             [this] { return level_text(settings.vector_glow); }, nullptr,
+             [this](int dir) {
+                 settings.vector_glow = std::clamp(settings.vector_glow + dir, 0, 10);
+                 profile_touched();
+                 if (board->vectors()) upload_frame();
+             },
+             nullptr, nullptr}),
             {fixed(T("Rémanence", "Afterglow")),
              [this] { return level_text(settings.persistence); }, nullptr,
              [this](int dir) {
@@ -2969,8 +3112,10 @@ struct App {
         // (its DIP switches) exist for Space Invaders, Pac-Man and Galaxian.
         const bool is_pacman = !invaders() && std::string_view(info().id) == "pacman";
         const bool is_galaxian = !invaders() && std::string_view(info().id) == "galaxian";
+        const bool is_vector = board->vectors() != nullptr;
         std::erase_if(g.items, [&](const MenuItem& m) {
-            return (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
+            return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
+                   (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
                    (m.galaxian_only && !is_galaxian) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian) ||
                    (m.poses_only && !invaders() && !is_pacman);
         });
@@ -3002,6 +3147,19 @@ struct App {
                                  "ligne pour passer en Personnalisé.",
                                  "Enhanced: every Galaxian improvement on crisp pixels. Change a line to switch to "
                                  "Custom.");
+                    return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
+                             "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
+                };
+            else if (is_vector)
+                g.body = [this]() -> std::string {
+                    if (settings.profile == ae::ProfileOriginal)
+                        return T("Original : les lignes comme sur le tube, sans rémanence.",
+                                 "Original: the lines as on the tube, no afterglow.");
+                    if (settings.profile == ae::ProfileEnhanced)
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, halo et rémanence. Change "
+                                 "une ligne pour passer en Personnalisé.",
+                                 "Enhanced: sharp lines at the screen's resolution, glow and afterglow. Change a line "
+                                 "to switch to Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
                 };
@@ -3409,6 +3567,12 @@ struct App {
                  ask(T("Effacer les dix meilleurs scores ?", "Clear the ten best scores?"), [this] {
                      scoreboard.clear();
                      fresh_ranks.clear();
+                     if (keeps_own_scores()) {
+                         // The game's own table: its memory blank, as a new board's.
+                         board->set_nvram(std::vector<uint8_t>(board->nvram().size(), 0));
+                         nvram_untrusted = false;
+                         check_nvram();
+                     }
                      save_scores();
                      std::error_code ec;
                      fs::remove(hiscore_path(), ec);
@@ -3764,6 +3928,21 @@ struct App {
 
     void draw_game_texture() {
         const SDL_FRect& g = layout.game;
+        if (const ae::VectorList* lines = board->vectors()) {
+            // Redrawn when the picture's size on the screen changes.
+            const int w = std::max(1, int(std::lround(g.w))), h = std::max(1, int(std::lround(g.h)));
+            if (w != vec_target_w || h != vec_target_h) {
+                vec_target_w = w;
+                vec_target_h = h;
+                upload_vector_frame(*lines);
+            }
+            if (!texture) return;
+            if (!settings.crt) {
+                SDL_SetTextureBlendMode(texture, game_added() ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE);
+                SDL_RenderTexture(renderer, texture, nullptr, &g);
+                return;
+            }
+        }
         if (parallax_sky()) draw_sky(g);
         if (settings.crt) {
             ae::CrtParams p;
@@ -4017,6 +4196,8 @@ struct App {
         else if (four) rows.push_back({{act(ae::Action::Left), act(ae::Action::Right), act(ae::Action::Up), act(ae::Action::Down)}, T("Déplacer", "Move")});
         else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
         if (info().buttons > 0) rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
+        if (info().buttons > 1) rows.push_back({{act(ae::Action::Thrust)}, T("Poussée", "Thrust")});
+        if (info().buttons > 2) rows.push_back({{act(ae::Action::Shield)}, T("Bouclier", "Shield")});
         rows.push_back({{act(ae::Action::Start1)}, T("Partie 1 joueur", "1 player game")});
         rows.push_back({{act(ae::Action::Start2)}, T("Partie 2 joueurs", "2 player game")});
         // The shortcuts, RetroBat's: hotkey (Select) + a button on a gamepad.

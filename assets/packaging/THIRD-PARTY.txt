@@ -11,6 +11,11 @@ The Galaxian sound board model (src/core/galaxian_sound.cpp) follows the
 circuit description and component models of MAME's discrete sound core
 (galaxian_a.cpp by Couriersud, disc_*.hxx by K.Wilkins), BSD-3-Clause
 licence - https://github.com/mamedev/mame
+The Asteroids Deluxe sound (src/core/pokey.cpp, after MAME's pokey.cpp by
+Brad Oliver, Eric Smith and Juergen Buchmueller; src/core/asteroids_sound.cpp,
+after asteroid_a.cpp by Derrick Renaud) and the DVG vector lengths
+(src/core/vector.cpp, after avgdvg.cpp by Brad Oliver, Bernd Wiebelt,
+Aaron Giles and Andrew Gardner) follow MAME too, same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,
