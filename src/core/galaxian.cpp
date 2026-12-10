@@ -182,6 +182,7 @@ void Galaxian::reset() {
     pan_.fill(0.0f);
     pan_to_.fill(0.0f);
     ship_x_ = 111.5f;
+    divers_ = 0.0f;
 }
 
 uint8_t Galaxian::peek(uint16_t addr) const {
@@ -303,7 +304,9 @@ void Galaxian::run_frame() {
     star_origin_ = (star_origin_ + kStarPeriod - 1) % kStarPeriod;
     if (!booted_ && nmi_on_ && ++boot_frames_ > 2) booted_ = true;
     ship_x_ = ship_centre_x();
-    pan_to_ = sound_places().voice;
+    const SoundPlaces places = sound_places();
+    divers_ = places.divers;
+    pan_to_ = places.voice;
 }
 
 // "CREDIT" and its number, at the bottom left (upright): in the last tile
@@ -700,7 +703,25 @@ Galaxian::SoundPlaces Galaxian::sound_places() const {
         }
     }
     if (p.aliens > 0) p.swarm = stereo_position(sum / float(p.aliens));
-    p.voice[GalaxianSound::kTone] = 0.0f;
+    // The aliens out of the swarm are sprites; codes 1C-1F are explosions.
+    // A sprite's top row as drawn (the first three one line lower), its
+    // centre upright at x = 223 - (row + 7.5). Half out at the top or the
+    // bottom (x byte under 8 or over 248), it is going round: not counted.
+    sum = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
+        const int code = s[1] & 0x3F;
+        if (code >= 0x1C && code <= 0x1F) continue;
+        const int row = int(uint8_t(240 - (s[0] - (i < 3 ? 1 : 0)))) - kFirstLine;
+        if (row <= -16 || row >= kNativeHeight || s[3] < 8 || s[3] > 248) continue;
+        sum += float(kNativeHeight - 1) - (float(row) + 7.5f);
+        ++p.diving;
+    }
+    p.divers = p.diving > 0 ? stereo_position(sum / float(p.diving)) : divers_;
+    // The dive whistle: the tone on, both volume latches (6, 7) off; the
+    // tunes and the aliens hit set one of them.
+    p.whistle = pitch_ != 0xFF && !sound_[6] && !sound_[7];
+    p.voice[GalaxianSound::kTone] = p.whistle ? p.divers : 0.0f;
     p.voice[GalaxianSound::kHum] = p.swarm;
     p.voice[GalaxianSound::kHit] = p.ship;
     p.voice[GalaxianSound::kShot] = p.ship;
