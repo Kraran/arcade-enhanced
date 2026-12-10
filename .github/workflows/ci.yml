@@ -16,7 +16,7 @@ concurrency:
 jobs:
   translations:
     name: Traductions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Vérifier les traductions (13 langues)
@@ -34,7 +34,7 @@ jobs:
           - name: Windows (MSVC)
             os: windows-latest
           - name: Linux (GCC)
-            os: ubuntu-latest
+            os: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
