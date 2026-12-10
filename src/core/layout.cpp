@@ -226,6 +226,10 @@ Rect unite(const Rect& a, const Rect& b) {
 
 Rgba mul(const Rgba& a, const Rgba& b) { return {a.r * b.r, a.g * b.g, a.b * b.b, a.a * b.a}; }
 
+bool legacy_item(const std::string& name) {
+    return name == "backdrop" || name == "overlay" || name == "bezel" || name == "cpanel" || name == "marquee";
+}
+
 bool parse_blend(const std::string* s, Blend& out) {
     if (!s) return false;
     if (*s == "add") out = Blend::Add;
@@ -263,12 +267,20 @@ struct Builder {
                 parse_blend(c.attr("blend"), it.blend);
                 it.collection = collection;
                 out.push_back(it);
-            } else if (c.name == "element") {
+            } else if (c.name == "element" || legacy_item(c.name)) {
+                // The older item names (backdrop, overlay, bezel, cpanel,
+                // marquee) still found in many artwork files are elements
+                // named by `element`, with their own default blending: MAME
+                // adds backdrops and multiplies overlays.
+                const bool legacy = c.name != "element";
                 Item it;
-                it.element = c.attr("ref") ? *c.attr("ref") : "";
+                const char* key = legacy ? "element" : "ref";
+                it.element = c.attr(key) ? *c.attr(key) : "";
                 if (!lay.element(it.element)) continue; // unknown element: skipped like MAME warns
                 it.bounds = read_bounds(c);
                 it.color = read_color(c);
+                if (c.name == "backdrop") it.blend = Blend::Add;
+                if (c.name == "overlay") it.blend = Blend::Multiply;
                 parse_blend(c.attr("blend"), it.blend);
                 it.flip = read_flip(c);
                 it.collection = collection;
