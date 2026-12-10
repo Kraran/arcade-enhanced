@@ -395,9 +395,9 @@ void AsteroidsDeluxe::mix_sound(float* out, int frames, int rate) {
         const float follow = std::min(1.0f, 1.0f / (0.02f * float(rate)));
         env_real_ += (std::fabs(real * kPokeyGain * kMasterGain) - env_real_) * follow;
         env_alone_ += (std::fabs(alone) - env_alone_) * follow;
-        const float k = env_alone_ > 1e-6f ? std::clamp(env_real_ / env_alone_, 0.5f, 1.5f) : 1.0f;
+        const float level = env_alone_ > 1e-6f ? std::clamp(env_real_ / env_alone_, 0.5f, 1.5f) : 1.0f;
         // Each source at its place, with constant power; a move glides.
-        const float src[kSources] = {ch[0] * k, ch[1] * k, ch[2] * k, ch[3] * k, thrust, boom};
+        const float src[kSources] = {ch[0] * level, ch[1] * level, ch[2] * level, ch[3] * level, thrust, boom};
         float left = 0.0f, right = 0.0f;
         for (int k = 0; k < kSources; ++k) {
             pan_[size_t(k)] += (place_[size_t(k)] - pan_[size_t(k)]) * glide;
