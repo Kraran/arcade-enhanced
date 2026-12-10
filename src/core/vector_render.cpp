@@ -1,6 +1,8 @@
 // Vector monitor renderer. See vector_render.h.
 #include "core/vector_render.h"
 
+#include "core/persistence.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -26,17 +28,20 @@ const std::array<uint8_t, kToneSteps + 1>& tone_table() {
     }();
     return t;
 }
+// Less light than this gives a black pixel once toned: the glow stops there.
+constexpr float kFaint = 0.5f / kToneScale;
 inline uint32_t tone(float v) {
     const int i = int(v * kToneScale + 0.5f);
     return tone_table()[size_t(std::clamp(i, 0, kToneSteps))];
 }
 
-// One pass of a box blur of radius `r` along rows or columns, `ch` channels.
-void box_blur(const std::vector<float>& in, std::vector<float>& out, int w, int h, int ch, int r, bool vertical) {
-    out.assign(in.size(), 0.0f);
-    const int n = vertical ? h : w, lines = vertical ? w : h;
+// One pass of a box blur of radius `r` along rows or columns, `ch`
+// channels, for the lines (rows or columns) l0..l1-1; `out` already sized.
+void box_blur(const std::vector<float>& in, std::vector<float>& out, int w, int h, int ch, int r, bool vertical,
+              int l0, int l1) {
+    const int n = vertical ? h : w;
     const float k = 1.0f / float(2 * r + 1);
-    for (int l = 0; l < lines; ++l) {
+    for (int l = l0; l < l1; ++l) {
         auto at = [&](int i) { return size_t(vertical ? (i * w + l) : (l * w + i)) * size_t(ch); };
         for (int c = 0; c < ch; ++c) {
             float sum = 0.0f;
@@ -51,12 +56,12 @@ void box_blur(const std::vector<float>& in, std::vector<float>& out, int w, int 
 
 } // namespace
 
-void VectorRenderer::line(float x0, float y0, float x1, float y1, const float* rgb, float hw) {
+void VectorRenderer::line(float x0, float y0, float x1, float y1, const float* rgb, float hw, int row0, int row1) {
     const float reach = hw + 1.0f;
     const int ax = std::max(0, int(std::floor(std::min(x0, x1) - reach)));
     const int bx = std::min(w_ - 1, int(std::ceil(std::max(x0, x1) + reach)));
-    const int ay = std::max(0, int(std::floor(std::min(y0, y1) - reach)));
-    const int by = std::min(h_ - 1, int(std::ceil(std::max(y0, y1) + reach)));
+    const int ay = std::max(row0, int(std::floor(std::min(y0, y1) - reach)));
+    const int by = std::min(row1 - 1, int(std::ceil(std::max(y0, y1) + reach)));
     if (ax > bx || ay > by) return;
     const float dx = x1 - x0, dy = y1 - y0;
     const float len2 = dx * dx + dy * dy;
@@ -90,7 +95,7 @@ void VectorRenderer::line(float x0, float y0, float x1, float y1, const float* r
 }
 
 void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h,
-                            const Style& style) {
+                            const Style& style, std::vector<uint32_t>* trail) {
     if (w <= 0 || h <= 0) return;
     // One channel when every line has the same colour (Asteroids: white),
     // the colour applied at the end.
@@ -103,42 +108,109 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
         }
     const int ch = mono ? 1 : 3;
     const size_t n = size_t(w) * size_t(h) * size_t(ch);
+    const size_t row = size_t(w) * size_t(ch);
+    bool fresh = false;
     if (w != w_ || h != h_ || ch != ch_ || acc_.size() != n) {
         w_ = w;
         h_ = h;
         ch_ = ch;
         acc_.assign(n, 0.0f);
         dirty_.assign(size_t(h), 0);
-    } else {
-        // Clear only the rows drawn last time.
-        const size_t row = size_t(w) * size_t(ch);
-        for (int y = 0; y < h; ++y)
-            if (dirty_[size_t(y)]) {
-                std::memset(&acc_[size_t(y) * row], 0, row * sizeof(float));
-                dirty_[size_t(y)] = 0;
-            }
+        fresh = true;
     }
+    const int f = 4; // the glow's scale
+    // Bands of rows, a multiple of the glow's scale high, a few per thread.
+    const int bands = std::max(1, std::min(pool_.width() * 4, h / (8 * f)));
+    const int band_h = ((h + bands - 1) / bands + f - 1) / f * f;
+    auto band_rows = [&](int b, int& y0, int& y1) {
+        y0 = std::min(h, b * band_h);
+        y1 = std::min(h, y0 + band_h);
+    };
 
     const float sx = float(w) / pic_w, sy = float(h) / pic_h;
     // About a pixel and a half at 1080 lines: the beam's width on the tube.
     const float hw = style.width > 0.0f ? style.width * 0.5f : std::max(0.55f, float(h) / 1000.0f * 0.8f);
     const float tint[3] = {float(style.tint >> 16 & 0xFF) / 255.0f, float(style.tint >> 8 & 0xFF) / 255.0f,
                            float(style.tint & 0xFF) / 255.0f};
+    struct Scaled {
+        float x0, y0, x1, y1, c[3], hw;
+    };
+    std::vector<Scaled> todo;
+    todo.reserve(lines.size());
     for (const VectorLine& l : lines) {
         float k = l.intensity * style.gain;
         if (k <= 0.0f) continue;
         const bool dot = std::fabs(l.x1 - l.x0) < 0.5f && std::fabs(l.y1 - l.y0) < 0.5f;
         if (dot) k *= style.dot_gain;
-        float c[3];
-        if (mono) {
-            c[0] = k;
-        } else {
-            c[0] = float(l.rgb >> 16 & 0xFF) / 255.0f * k;
-            c[1] = float(l.rgb >> 8 & 0xFF) / 255.0f * k;
-            c[2] = float(l.rgb & 0xFF) / 255.0f * k;
+        Scaled sc{l.x0 * sx, l.y0 * sy, l.x1 * sx, l.y1 * sy, {k, 0.0f, 0.0f}, dot ? hw * 1.25f : hw};
+        if (!mono) {
+            sc.c[0] = float(l.rgb >> 16 & 0xFF) / 255.0f * k;
+            sc.c[1] = float(l.rgb >> 8 & 0xFF) / 255.0f * k;
+            sc.c[2] = float(l.rgb & 0xFF) / 255.0f * k;
         }
-        line(l.x0 * sx, l.y0 * sy, l.x1 * sx, l.y1 * sy, c, dot ? hw * 1.25f : hw);
+        todo.push_back(sc);
     }
+
+    // The glow: the picture at a quarter of its size, blurred, added back.
+    const int gw = std::max(1, w / f), gh = std::max(1, h / f);
+    const bool glow = style.glow > 0.0f && gw >= 4 && gh >= 4;
+    if (glow) {
+        small_.assign(size_t(gw) * size_t(gh) * size_t(ch), 0.0f);
+        tmp_.assign(small_.size(), 0.0f);
+    }
+    const float norm = style.glow * 3.0f / float(f * f);
+
+    // 1. Each band: clear the rows drawn last time, draw the lines' part in
+    // the band, shrink it for the glow.
+    pool_.run(bands, [&](int b) {
+        int y0, y1;
+        band_rows(b, y0, y1);
+        if (!fresh)
+            for (int y = y0; y < y1; ++y)
+                if (dirty_[size_t(y)]) {
+                    std::memset(&acc_[size_t(y) * row], 0, row * sizeof(float));
+                    dirty_[size_t(y)] = 0;
+                }
+        for (const Scaled& l : todo) {
+            const float top = std::min(l.y0, l.y1) - l.hw - 1.0f, bottom = std::max(l.y0, l.y1) + l.hw + 1.0f;
+            if (bottom < float(y0) || top > float(y1)) continue;
+            line(l.x0, l.y0, l.x1, l.y1, l.c, l.hw, y0, y1);
+        }
+        if (!glow) return;
+        for (int y = y0; y < std::min(y1, gh * f); ++y) {
+            if (!dirty_[size_t(y)]) continue;
+            const float* s = &acc_[size_t(y) * row];
+            float* d = &small_[size_t(y / f) * size_t(gw) * size_t(ch)];
+            for (int gx = 0; gx < gw; ++gx)
+                for (int c = 0; c < ch; ++c) {
+                    float sum = 0.0f;
+                    for (int k = 0; k < f; ++k) sum += s[size_t(gx * f + k) * size_t(ch) + size_t(c)];
+                    d[size_t(gx) * size_t(ch) + size_t(c)] += sum * norm;
+                }
+        }
+    });
+
+    // 2. The blur, rows then columns, twice.
+    if (glow) {
+        const int pieces = pool_.width() * 2;
+        auto split = [&](int count, int i, int& a, int& b) {
+            a = count * i / pieces;
+            b = count * (i + 1) / pieces;
+        };
+        for (int pass = 0; pass < 2; ++pass) {
+            pool_.run(pieces, [&](int i) {
+                int a, b;
+                split(gh, i, a, b);
+                box_blur(small_, tmp_, gw, gh, ch, 2, false, a, b);
+            });
+            pool_.run(pieces, [&](int i) {
+                int a, b;
+                split(gw, i, a, b);
+                box_blur(tmp_, small_, gw, gh, ch, 2, true, a, b);
+            });
+        }
+    }
+
     // The colour of a one-channel picture.
     float mono_rgb[3] = {1.0f, 1.0f, 1.0f};
     if (mono) {
@@ -148,31 +220,6 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
     }
     float mul[3];
     for (int c = 0; c < 3; ++c) mul[c] = mono_rgb[c] * tint[c];
-
-    // The glow: the picture at a quarter of its size, blurred, added back.
-    const int f = 4;
-    const int gw = std::max(1, w / f), gh = std::max(1, h / f);
-    const bool glow = style.glow > 0.0f && gw >= 4 && gh >= 4;
-    if (glow) {
-        small_.assign(size_t(gw) * size_t(gh) * size_t(ch), 0.0f);
-        const float norm = style.glow * 3.0f / float(f * f);
-        for (int y = 0; y < gh * f; ++y) {
-            if (!dirty_[size_t(y)]) continue;
-            const float* s = &acc_[size_t(y) * size_t(w) * size_t(ch)];
-            float* d = &small_[size_t(y / f) * size_t(gw) * size_t(ch)];
-            for (int gx = 0; gx < gw; ++gx)
-                for (int c = 0; c < ch; ++c) {
-                    float sum = 0.0f;
-                    for (int k = 0; k < f; ++k) sum += s[size_t(gx * f + k) * size_t(ch) + size_t(c)];
-                    d[size_t(gx) * size_t(ch) + size_t(c)] += sum * norm;
-                }
-        }
-        for (int pass = 0; pass < 2; ++pass) {
-            box_blur(small_, tmp_, gw, gh, ch, 2, false);
-            box_blur(tmp_, small_, gw, gh, ch, 2, true);
-        }
-    }
-    row_.resize(size_t(gw) * size_t(ch));
     // The glow's columns for each pixel column (bilinear), computed once.
     col_x0_.resize(size_t(w));
     col_w_.resize(size_t(w));
@@ -181,48 +228,91 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
         col_x0_[size_t(x)] = std::min(int(fx), gw - 2 < 0 ? 0 : gw - 2);
         col_w_[size_t(x)] = gw > 1 ? fx - float(col_x0_[size_t(x)]) : 0.0f;
     }
+    // The phosphor's afterglow, as apply_persistence: each channel keeps the
+    // brighter of the new pixel and the previous one faded.
+    const bool fade = style.afterglow > 0 && trail;
+    const uint32_t decay = fade ? uint32_t(persistence_decay(style.afterglow) * 256.0f + 0.5f) : 0;
+    if (trail && trail->size() != size_t(w) * size_t(h)) trail->assign(size_t(w) * size_t(h), 0);
     const bool white = mul[0] == mul[1] && mul[1] == mul[2];
     const size_t step1 = gw > 1 ? size_t(ch) : 0;
-    for (int y = 0; y < h; ++y) {
-        uint32_t* o = out + size_t(y) * size_t(w);
-        const float* a = &acc_[size_t(y) * size_t(w) * size_t(ch)];
-        bool any_glow = false;
-        if (glow) {
-            // The glow row, interpolated between two rows of the small picture.
-            const float fy = std::clamp((float(y) + 0.5f) / float(f) - 0.5f, 0.0f, float(gh - 1));
-            const int y0 = int(fy), y1 = std::min(y0 + 1, gh - 1);
-            const float wy = fy - float(y0);
-            const float* r0 = &small_[size_t(y0) * size_t(gw) * size_t(ch)];
-            const float* r1 = &small_[size_t(y1) * size_t(gw) * size_t(ch)];
-            for (size_t i = 0; i < row_.size(); ++i) {
-                row_[i] = r0[i] + (r1[i] - r0[i]) * wy;
-                any_glow = any_glow || row_[i] > 1e-4f;
-            }
-        }
-        if (!any_glow && !dirty_[size_t(y)]) {
-            std::fill(o, o + w, 0u);
-            continue;
-        }
-        for (int x = 0; x < w; ++x) {
-            float v[3];
-            for (int c = 0; c < ch; ++c) v[c] = a[size_t(x) * size_t(ch) + size_t(c)];
-            if (any_glow) {
-                const float* g = &row_[size_t(col_x0_[size_t(x)]) * size_t(ch)];
-                const float wx = col_w_[size_t(x)];
-                for (int c = 0; c < ch; ++c) v[c] += g[c] + (g[size_t(c) + step1] - g[c]) * wx;
-            }
-            if (mono) {
-                if (white) {
-                    const uint32_t t = tone(v[0] * mul[0]);
-                    o[x] = t << 16 | t << 8 | t;
-                } else {
-                    o[x] = tone(v[0] * mul[0]) << 16 | tone(v[0] * mul[1]) << 8 | tone(v[0] * mul[2]);
+    if (rows_.size() < size_t(bands)) rows_.resize(size_t(bands));
+
+    // 3. Each band: the lines plus the glow, toned, faded with the trail.
+    pool_.run(bands, [&](int b) {
+        int y0, y1;
+        band_rows(b, y0, y1);
+        std::vector<float>& grow = rows_[size_t(b)];
+        grow.resize(size_t(gw) * size_t(ch));
+        for (int y = y0; y < y1; ++y) {
+            uint32_t* o = out + size_t(y) * size_t(w);
+            uint32_t* tr = trail ? trail->data() + size_t(y) * size_t(w) : nullptr;
+            const float* a = &acc_[size_t(y) * row];
+            bool any_glow = false;
+            if (glow) {
+                // The glow row, interpolated between two rows of the small picture.
+                const float fy = std::clamp((float(y) + 0.5f) / float(f) - 0.5f, 0.0f, float(gh - 1));
+                const int r0i = int(fy), r1i = std::min(r0i + 1, gh - 1);
+                const float wy = fy - float(r0i);
+                const float* r0 = &small_[size_t(r0i) * size_t(gw) * size_t(ch)];
+                const float* r1 = &small_[size_t(r1i) * size_t(gw) * size_t(ch)];
+                for (size_t i = 0; i < grow.size(); ++i) {
+                    grow[i] = r0[i] + (r1[i] - r0[i]) * wy;
+                    // Too faint to show: skipped below.
+                    if (grow[i] < kFaint) grow[i] = 0.0f;
+                    else any_glow = true;
                 }
+            }
+            const bool lit = dirty_[size_t(y)] != 0;
+            if (!any_glow && !lit) {
+                std::fill(o, o + w, 0u);
             } else {
-                o[x] = tone(v[0] * mul[0]) << 16 | tone(v[1] * mul[1]) << 8 | tone(v[2] * mul[2]);
+                for (int x = 0; x < w; ++x) {
+                    float v[3] = {0.0f, 0.0f, 0.0f};
+                    if (lit)
+                        for (int c = 0; c < ch; ++c) v[c] = a[size_t(x) * size_t(ch) + size_t(c)];
+                    if (any_glow) {
+                        const float* g = &grow[size_t(col_x0_[size_t(x)]) * size_t(ch)];
+                        if (g[0] != 0.0f || g[step1] != 0.0f || ch > 1) {
+                            const float wx = col_w_[size_t(x)];
+                            for (int c = 0; c < ch; ++c) v[c] += g[c] + (g[size_t(c) + step1] - g[c]) * wx;
+                        }
+                    }
+                    if (mono) {
+                        if (v[0] <= 0.0f) {
+                            o[x] = 0;
+                        } else if (white) {
+                            const uint32_t t = tone(v[0] * mul[0]);
+                            o[x] = t << 16 | t << 8 | t;
+                        } else {
+                            o[x] = tone(v[0] * mul[0]) << 16 | tone(v[0] * mul[1]) << 8 | tone(v[0] * mul[2]);
+                        }
+                    } else {
+                        o[x] = tone(v[0] * mul[0]) << 16 | tone(v[1] * mul[1]) << 8 | tone(v[2] * mul[2]);
+                    }
+                }
+            }
+            if (!tr) continue;
+            if (!fade) {
+                std::copy(o, o + w, tr);
+                continue;
+            }
+            for (int x = 0; x < w; ++x) {
+                const uint32_t cur = o[x], old = tr[x];
+                if (old == 0 || cur == 0xFFFFFF) { // nothing to fade: the common case
+                    tr[x] = cur;
+                    continue;
+                }
+                uint32_t mix = 0;
+                for (int sh = 0; sh < 24; sh += 8) {
+                    const uint32_t c = (cur >> sh) & 0xFF;
+                    const uint32_t old_c = (((old >> sh) & 0xFF) * decay) >> 8;
+                    mix |= std::max(c, old_c) << sh;
+                }
+                o[x] = mix;
+                tr[x] = mix;
             }
         }
-    }
+    });
 }
 
 } // namespace ae

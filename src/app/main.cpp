@@ -1908,8 +1908,8 @@ struct App {
         frame_rgb.resize(n);
         ae::VectorRenderer::Style style;
         style.glow = float(settings.vector_glow) * 0.07f;
-        vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style);
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), n, settings.persistence, trail);
+        style.afterglow = settings.persistence;
+        vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), w * int(sizeof(uint32_t)));

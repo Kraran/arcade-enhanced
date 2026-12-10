@@ -6,6 +6,7 @@
 // resolution, for every vector game (Asteroids Deluxe first).
 #pragma once
 
+#include "core/parallel.h"
 #include "core/vector.h"
 
 #include <cstdint>
@@ -21,14 +22,20 @@ public:
         float gain = 1.0f;      // overall brightness
         float dot_gain = 2.5f;  // a dot (the beam standing still) is that much brighter
         uint32_t tint = 0xFFFFFF; // monitor colour, multiplied with each line's own
+        int afterglow = 0;      // phosphor persistence level (persistence.h), 0 off; needs a trail
     };
 
     // Draws `lines` (in a picture of pic_w x pic_h units) into `out`, w x h
-    // XRGB8888 pixels, which it fills entirely.
-    void render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h, const Style& style);
+    // XRGB8888 pixels, which it fills entirely. With an afterglow, `trail`
+    // keeps the last output (as apply_persistence does). The work is split
+    // in bands of rows over the CPU's cores.
+    void render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h, const Style& style,
+                std::vector<uint32_t>* trail = nullptr);
 
 private:
-    void line(float x0, float y0, float x1, float y1, const float* rgb, float half_width);
+    void line(float x0, float y0, float x1, float y1, const float* rgb, float half_width, int row0, int row1);
+    ParallelFor pool_;
+    std::vector<std::vector<float>> rows_; // a glow row per band
     std::vector<float> acc_;   // linear light, one value (all lines of one colour) or RGB per pixel
     std::vector<float> small_; // the glow, at a quarter of the size
     std::vector<float> tmp_, row_;
