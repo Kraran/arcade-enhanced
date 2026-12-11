@@ -200,9 +200,25 @@ public:
         std::array<double, 64> angle{}; // radians: the picture turned about its centre (smooth rotation)
         // In-between pose (the wing beat): the pixels drawn at `morph_t`
         // (0 the old picture, 1 the new one) of their trips instead of the picture.
+        // The pixels are placed in a 32 x 32 frame whose corner is (x, y)
+        // (a single size picture in its middle); the old picture's pens are
+        // coloured with morph_colour, the new one's with the sprite's colour.
         std::array<const std::vector<MorphPixel>*, 64> morph{};
         std::array<double, 64> morph_t{};
+        std::array<int, 64> morph_colour{};
+        // Loose pixels (the pieces of a finished explosion), drawn over the
+        // sprites: native place and colour.
+        struct Spark {
+            double x, y;
+            uint32_t rgb;
+        };
+        std::vector<Spark> sparks;
     };
+    // A sprite picture's pen as drawn (flips, double sizes as the hardware
+    // puts the four parts), at (x, y) of its 16 or 32 pixel square.
+    int drawn_pen(int code, int flips, int x, int y) const;
+    // A sprite pen's colour; false when transparent.
+    bool pen_rgb(int colour, int pen, uint32_t& rgb) const;
     // A 16 x 16 sprite picture as drawn (flips applied), sampled at (u, v)
     // in picture pixels, turned about its centre by the angle whose cosine
     // and sine are given: the pen, or -1 outside the picture.
