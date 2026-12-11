@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <vector>
 
 namespace ae {
@@ -26,10 +27,12 @@ public:
     static constexpr int kFactor = 4;    // sub-steps per pixel
     static constexpr int kMaxStep = 8;   // farther in one frame: a jump (a new sprite, a reused entry)
     static constexpr int kMaxTurnFrames = 4; // a slower turn is shown over this many frames
+    static constexpr int kBeatFrames = 32;   // the game's wing beat: a picture shown this long
 
     void reset() {
         frames_ = 0;
         turns_ = {};
+        beats_ = {};
         last_change_ = {};
     }
     // After every emulated frame.
@@ -46,7 +49,9 @@ public:
     // How many pose changes were turns, and how many of those were matched.
     int turns_seen() const { return turns_seen_; }
     int turns_matched() const { return turns_matched_; }
-    // Smooth turning on (setting "in-between poses").
+    // Wing beats seen (for tests).
+    int beats_seen() const { return beats_seen_; }
+    // Smooth turning and wing beats on (setting "in-between poses").
     bool turning = true;
 
 private:
@@ -61,10 +66,20 @@ private:
         double angle = 0.0;  // the new picture turned by this looks like the old one
         double period = 1.0; // frames the turn takes
     };
+    struct Beat {
+        uint64_t frame = 0; // the frame the new picture came (0: none)
+        double period = kBeatFrames;
+        const std::vector<Galaga::MorphPixel>* trips = nullptr;
+    };
+    // The pixels' trips from one picture to the other (cached).
+    const std::vector<Galaga::MorphPixel>* trips(const Galaga& g, int code_a, int code_b, int flips);
     // The angle that turns the new picture into the old one (0: not a turn).
     double turn_between(const Galaga& g, int code_a, int flips_a, int code_b, int flips_b);
 
     std::array<Turn, 64> turns_{};
+    std::array<Beat, 64> beats_{};
+    std::map<int, std::vector<Galaga::MorphPixel>> trips_;
+    int beats_seen_ = 0;
     std::array<uint64_t, 64> last_change_{};
     int turns_seen_ = 0, turns_matched_ = 0;
     Snapshot prev_, cur_;

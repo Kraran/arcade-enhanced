@@ -2193,9 +2193,13 @@ struct App {
             return;
         }
         // Galaga's: the sprites and the stars between their last two places
-        // (without the pixel smoothing, which then shows the true frames).
-        if (galaga() && interpolating() && level == 0) {
-            const bool true_shot = capture_pending || !test_shot.empty();
+        // (without the pixel smoothing, which then shows the true frames);
+        // the turns and wing beats also at 60 Hz, one step per frame, as
+        // Pac-Man's poses. Not in a screenshot.
+        const bool galaga_shot = capture_pending || !test_shot.empty();
+        if (galaga() && level == 0 &&
+            (interpolating() || (settings.smooth_motion && settings.invader_poses && !galaga_shot))) {
+            const bool true_shot = galaga_shot;
             const double tg = true_shot ? double(board->frame_count()) : display_time();
             if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
             galaga_motion.turning = settings.invader_poses;

@@ -746,6 +746,20 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
         const bool fx = s3[offs] & 1, fy = s3[offs] & 2;
         const int sizex = (s3[offs] >> 2) & 1, sizey = (s3[offs] >> 3) & 1;
         const int sx = int(std::lround(pl.x[size_t(i)] * k)), sy = int(std::lround(pl.y[size_t(i)] * k));
+        if (pl.morph[size_t(i)] && !sizex && !sizey) {
+            // Between two poses: each pixel on its way, a k x k block on the fine grid.
+            const double a = pl.morph_t[size_t(i)];
+            for (const MorphPixel& m : *pl.morph[size_t(i)]) {
+                const int pen = lut[colour * 4 + (a < 0.5 ? m.pen_from : m.pen_to)] & 0x0F;
+                if (pen == 0x0F) continue;
+                const int x0 = sx + int(std::lround((m.fx + (m.tx - m.fx) * a) * k));
+                const int y0 = sy + int(std::lround((m.fy + (m.ty - m.fy) * a) * k));
+                for (int ny = std::max(y0, 0); ny < std::min(y0 + k, NH); ++ny)
+                    for (int nx = std::max(x0, 0); nx < std::min(x0 + k, NW); ++nx)
+                        native[size_t(ny) * size_t(NW) + size_t(nx)] = palette_[size_t(pen)];
+            }
+            continue;
+        }
         if (pl.angle[size_t(i)] != 0.0 && !sizex && !sizey) {
             // Turned between two of the game's poses: each pixel of a box
             // that holds the turned picture, sampled back in the picture.

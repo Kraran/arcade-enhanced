@@ -188,9 +188,19 @@ public:
     // Where the 64 sprites are drawn, in native pixels (288 x 224, before
     // the quarter turn): placement() as the hardware does; smooth motion
     // gives places between two frames.
+    // A pixel of a picture travelling to a pixel of the next one (sprite
+    // pixels, flips applied), with its pen at each end.
+    struct MorphPixel {
+        int8_t fx, fy, tx, ty;
+        uint8_t pen_from, pen_to;
+    };
     struct Placement {
         std::array<double, 64> x{}, y{};
         std::array<double, 64> angle{}; // radians: the picture turned about its centre (smooth rotation)
+        // In-between pose (the wing beat): the pixels drawn at `morph_t`
+        // (0 the old picture, 1 the new one) of their trips instead of the picture.
+        std::array<const std::vector<MorphPixel>*, 64> morph{};
+        std::array<double, 64> morph_t{};
     };
     // A 16 x 16 sprite picture as drawn (flips applied), sampled at (u, v)
     // in picture pixels, turned about its centre by the angle whose cosine
