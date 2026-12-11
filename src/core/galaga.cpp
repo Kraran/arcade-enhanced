@@ -592,12 +592,9 @@ void Galaga::run_frame() {
     // cleared and the attract mode turns the stars on.
     if (!booted_ && misc_[3] && video_[5]) {
         booted_ = true;
-        if (table_valid_) restore_table(); // the table saved before power off
+        show_high_score(); // ours, not the game's 20000
     }
-    if (booted_) {
-        for (int i = 0; i < kTableSize; ++i) table_[size_t(i)] = peek(uint16_t(kTable + i));
-        table_valid_ = true;
-    }
+    if (booted_) hold_table();
     update_sound_places();
 }
 
@@ -914,64 +911,58 @@ int Galaga::lives() const {
     return std::max(0, int(int8_t(peek(kReserve))) + 1);
 }
 
-std::vector<uint8_t> Galaga::nvram() const {
-    if (booted_) {
-        std::vector<uint8_t> out(kTableSize);
-        for (int i = 0; i < kTableSize; ++i) out[size_t(i)] = peek(uint16_t(kTable + i));
-        return out;
+void Galaga::hold_table() {
+    // Every entry 999999: no score beats the fifth, the game goes from its
+    // results straight back to the attract mode (verified on the ROM).
+    for (int i = 0; i < 30; ++i) poke(uint16_t(kTable + i), 9);
+}
+
+void Galaga::show_high_score() {
+    // Six cells, units first, leading zeros blank, at least "00" as the scores.
+    int v = std::clamp(hi_score_, 0, 999999);
+    for (int k = 0; k < 6; ++k) {
+        vram_[size_t(kHiScoreUnits + k)] = (v > 0 || k < 2) ? uint8_t(v % 10) : 0x24;
+        v /= 10;
     }
-    return std::vector<uint8_t>(table_.begin(), table_.end());
 }
 
-bool Galaga::set_nvram(const std::vector<uint8_t>& d) {
-    if (d.size() != size_t(kTableSize)) return false;
-    if (std::all_of(d.begin(), d.end(), [](uint8_t v) { return v == 0; })) {
-        // Cleared: the game's own table comes back at the next power on.
-        table_.fill(0);
-        table_valid_ = false;
-        return true;
-    }
-    std::copy(d.begin(), d.end(), table_.begin());
-    table_valid_ = true;
-    if (booted_) restore_table();
-    return true;
-}
-
-void Galaga::restore_table() {
-    for (int i = 0; i < kTableSize; ++i) poke(uint16_t(kTable + i), table_[size_t(i)]);
-    // The high score under "HIGH SCORE": the first entry's six cells.
-    for (int k = 0; k < 6; ++k) vram_[size_t(kHiScoreUnits + k)] = table_[size_t(k)];
-}
-
-std::vector<ScoreEntry> Galaga::score_table() const {
-    const std::vector<uint8_t> t = nvram();
+std::vector<ScoreEntry> Galaga::import_nvram(const std::vector<uint8_t>& t) const {
     std::vector<ScoreEntry> out;
+    if (t.size() != size_t(kTableSize)) return out;
     for (int e = 0; e < 5; ++e) {
         int v = 0;
         for (int k = 5; k >= 0; --k) {
             const uint8_t c = t[size_t(e * 6 + k)];
             v = v * 10 + (c < 10 ? c : 0);
         }
-        if (v == 0) continue;
         std::string initials;
         for (int k = 0; k < 3; ++k) {
             // The game's letters: 0-9 digits, 0x0A A ... 0x23 Z, 0x2A a dot.
             const uint8_t c = t[size_t(30 + e * 3 + k)];
             initials += c < 10 ? char('0' + c) : (c >= 0x0A && c <= 0x23) ? char('A' + c - 0x0A) : c == 0x2A ? '.' : ' ';
         }
-        out.push_back({initials, v});
+        // The game's own entries (20000 N.N, A.A, M.M, C.C, O.O) are not players'.
+        const bool factory = v == 20000 && initials.size() == 3 && initials[1] == '.' && initials[0] == initials[2] &&
+                             std::string("NAMCO").find(initials[0]) != std::string::npos;
+        if (v > 0 && !factory) out.push_back({initials, v});
     }
     return out;
 }
 
 int Galaga::high_score() const {
-    int best = 0;
-    for (const ScoreEntry& e : score_table()) best = std::max(best, e.score);
-    return best;
+    if (!booted_) return hi_score_;
+    int v = 0;
+    for (int k = 5; k >= 0; --k) {
+        const uint8_t c = vram_[size_t(kHiScoreUnits + k)];
+        v = v * 10 + (c < 10 ? c : 0);
+    }
+    return v;
 }
 
-// The game keeps its own table (restored through set_nvram()).
-void Galaga::set_high_score(int) {}
+void Galaga::set_high_score(int score) {
+    hi_score_ = score;
+    if (booted_) show_high_score();
+}
 
 std::vector<uint8_t> Galaga::save_state() const {
     std::vector<uint8_t> out;

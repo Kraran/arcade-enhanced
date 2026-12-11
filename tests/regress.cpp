@@ -3671,8 +3671,9 @@ void test_galaga_rom(const std::string& path) {
     int boot = 600;
     while (g.booting() && boot < 1200) { g.run_frame(); ++boot; }
     check(!g.booting() && boot > 800 && boot < 950, "the attract mode starts after about 14 s");
-    check(g.high_score() == 20000 && g.score_table().size() == 5 && g.score_table()[0].initials == "N.N",
-          "the game's own table: 20000, N.N A.A M.M C.C O.O");
+    check(g.high_score() == 0 && g.score_table().empty() && g.nvram().empty(),
+          "the best scores are the application's: none yet, not the game's 20000");
+    check(g.peek(0x83ED) == 0 && g.peek(0x83EE) == 0 && g.peek(0x83EF) == 0x24, "HIGH SCORE shows 00");
     check(!g.game_running() && g.credits() == 0, "attract mode, no credit");
     // The picture: the CREDIT line is hidden, stars are on.
     std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight);
@@ -3880,17 +3881,53 @@ void test_galaga_rom(const std::string& path) {
     check(deaths_placed == deaths, "the explosion is heard where the fighter was");
     check(deaths_noise > 1000, "the 54xx plays the explosions");
 
-    // The score table comes back after power off (set before the boot).
-    std::vector<uint8_t> table = g.nvram();
-    check(table.size() == 45, "the table is 45 bytes");
-    table[0] = 0; table[1] = 5; table[2] = 4; table[3] = 3; table[4] = 2; table[5] = 1; // 123450
-    table[30] = 0x0A; table[31] = 0x0B; table[32] = 0x0C;                               // ABC
-    G k;
-    k.load_roms(path);
-    k.set_nvram(table);
-    for (int f = 0; f < 950; ++f) k.run_frame();
-    check(!k.booting() && k.high_score() == 123450 && k.score_table()[0].initials == "ABC", "the saved table is restored");
-    check(k.peek(0x83ED) == 0 && k.peek(0x83EE) == 5 && k.peek(0x83F2) == 1, "and shown under HIGH SCORE");
+    // The game never asks for initials (the application does): from the
+    // results straight back to the attract mode, even with a score far
+    // beyond the game's own table; the high score shown is ours, raised by
+    // the game as the player beats it.
+    {
+        G k;
+        k.load_roms(path);
+        k.set_high_score(12340);
+        while (k.booting()) k.run_frame();
+        check(k.high_score() == 12340 && k.peek(0x83ED) == 0 && k.peek(0x83EE) == 4 && k.peek(0x83F2) == 0x24,
+              "our high score under HIGH SCORE");
+        ae::Launcher lk;
+        lk.request(1);
+        for (int f = 0; f < 900; ++f) {
+            if (lk.drive(k, k.inputs) == ae::Launcher::Result::Started) break;
+            k.run_frame();
+        }
+        for (int f = 0; f < 200; ++f) k.run_frame();
+        check(k.high_score() == 12340, "kept when a game starts");
+        for (int c = 0; c < 6; ++c) k.poke(uint16_t(0x83F8 + c), uint8_t(c == 5 ? 3 : 0)); // 300000
+        int f = 0;
+        while (k.game_running() && f < 20000) {
+            k.inputs = {};
+            k.run_frame();
+            ++f;
+        }
+        check(k.score(0) == 300000 && k.high_score() == 300000, "the game raises it when the player beats it");
+        int back = -1;
+        for (int g2 = 0; g2 < 3000 && back < 0; ++g2) {
+            k.run_frame();
+            if (k.peek(G::kState) == 1) back = g2;
+        }
+        check(back > 0 && back < 1200, "no initials asked by the game: back to the attract mode");
+        // The table earlier versions saved: the players' entries carried over.
+        std::vector<uint8_t> table(45);
+        for (int e = 0; e < 5; ++e) {
+            for (int c = 0; c < 6; ++c) table[size_t(e * 6 + c)] = uint8_t(c == 4 ? 2 : 0); // 20000
+            table[size_t(30 + e * 3)] = uint8_t(0x0A + "NAMCO"[e] - 'A');
+            table[size_t(30 + e * 3 + 1)] = 0x2A;
+            table[size_t(30 + e * 3 + 2)] = uint8_t(0x0A + "NAMCO"[e] - 'A');
+        }
+        table[0] = 0; table[1] = 5; table[2] = 4; table[3] = 3; table[4] = 2; table[5] = 1; // 123450
+        table[30] = 0x0A; table[31] = 0x0B; table[32] = 0x0C;                               // ABC
+        const std::vector<ae::ScoreEntry> imp = k.import_nvram(table);
+        check(imp.size() == 1 && imp[0].score == 123450 && imp[0].initials == "ABC",
+              "the old table's players' entries are carried over, not the game's own");
+    }
 }
 
 int main(int argc, char** argv) {
