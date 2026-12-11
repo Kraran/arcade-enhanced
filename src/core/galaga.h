@@ -203,8 +203,6 @@ public:
     void render_scaled(uint32_t* out, int k, const Placement& pl, double star_shift) const;
     // The 128 sprite pictures, 16 x 16 two-bit pens each (code * 256 + y * 16 + x).
     const std::vector<uint8_t>& sprite_pictures() const { return sprites_; }
-    // The colour of a pen of a sprite colour set (0 for the transparent pen).
-    uint32_t sprite_colour(int colour, int pen) const;
     // The waveform generator's registers (6800-681F, 4 bits each).
     const std::array<uint8_t, 32>& sound_registers() const { return sound_regs_; }
 

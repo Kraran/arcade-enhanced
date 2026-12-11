@@ -689,11 +689,6 @@ std::optional<float> Galaga::fighter_place() const {
     return std::clamp(float(x - 0x79) / float(0xE1 - 0x79), -1.0f, 1.0f);
 }
 
-uint32_t Galaga::sprite_colour(int colour, int pen) const {
-    const int p = rom_[kSpriteLut + size_t(colour & 0x3F) * 4 + size_t(pen & 3)] & 0x0F;
-    return p == 0x0F ? 0 : palette_[size_t(p)] | 0xFF000000u;
-}
-
 int Galaga::turned_pen(int code, bool fx, bool fy, double c, double sn, double u, double v) const {
     const double du = u - 8.0, dv = v - 8.0;
     const double su = c * du + sn * dv + 8.0, sv = -sn * du + c * dv + 8.0;
