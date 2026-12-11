@@ -62,7 +62,7 @@ bool Settings::profile_matches() const {
     ref.apply_profile();
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
-           (active_game != "galaxian" || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow &&
+           ((active_game != "galaxian" && active_game != "galaga") || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow &&
            (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
            ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors)) &&
            (active_game != "llander" || (ref.ll_stars == ll_stars && ref.ll_pads == ll_pads));
@@ -89,8 +89,9 @@ void Settings::apply_profile() {
         smooth_motion = true;
         invader_poses = true;
         invader_explosions = true;
-        // The vector games: no afterglow by default (Franck), the lines stay crisp.
-        persistence = active_game == "astdelux" || active_game == "llander" ? 0 : 2;
+        // The vector games: no afterglow by default (Franck), the lines stay
+        // crisp; Galaga neither, its fast stars would streak.
+        persistence = active_game == "astdelux" || active_game == "llander" || active_game == "galaga" ? 0 : 2;
         gal_stars = true;
         ast_halo = true;
         ast_flame = true;

@@ -20,6 +20,7 @@
 #include "../core/astdelux.h"
 #include "../core/llander.h"
 #include "../core/galaxian.h"
+#include "../core/galaga.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
@@ -369,6 +370,7 @@ struct MenuItem {
     bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe, Lunar Lander)
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
+    bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga)
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
     bool vector_fx_only = false;               // Options > Game: colours and flame of Asteroids Deluxe and Lunar Lander
     bool llander_only = false;                 // Options > Game: a Lunar Lander setting, hidden for the other games
@@ -451,6 +453,7 @@ struct App {
     int sky_w = 0, sky_h = 0;
     std::vector<uint32_t> sky_pixels;
     uint64_t sky_ticks = 0; // when the sky last followed the ship
+    float galaga_ship = 0.0f; // the fighter's last place, -1..1
     int upscaled_w = 0, upscaled_h = 0;
     // Every gamepad plugged in is opened; the last one used drives the game,
     // vibrates and gives its glyphs to the menus.
@@ -466,6 +469,7 @@ struct App {
     bool invaders() const { return board == &machine; }
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
     bool galaxian() const { return !invaders() && std::string_view(board->info().id) == "galaxian"; }
+    bool galaga() const { return !invaders() && std::string_view(board->info().id) == "galaga"; }
     bool astdelux() const { return !invaders() && std::string_view(board->info().id) == "astdelux"; }
     bool llander() const { return !invaders() && std::string_view(board->info().id) == "llander"; }
     const ae::GameInfo& info() const { return board->info(); }
@@ -786,7 +790,7 @@ struct App {
     // The game added over what is under it: the artwork's screen, or
     // Galaxian's parallax sky (black adds nothing).
     bool game_added() const { return artwork_screen || parallax_sky(); }
-    bool parallax_sky() const { return galaxian() && settings.gal_stars && game_started; }
+    bool parallax_sky() const { return (galaxian() || galaga()) && settings.gal_stars && game_started; }
 
     bool artwork_active() const {
         return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
@@ -2121,6 +2125,7 @@ struct App {
         }
         const uint64_t t_img = SDL_GetTicksNS();
         if (galaxian()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
+        if (galaga()) static_cast<ae::Galaga&>(*board).draw_stars = !parallax_sky();
         // Pac-Man's smooth motion: a finer picture, the sprites between their
         // last two places. A screenshot shows the true frame. The pixel
         // smoothing (Scale2x/3x/4x on the colours) is the last step: on the
@@ -3070,6 +3075,10 @@ struct App {
             m.galaxian_only = true;
             return m;
         };
+        auto sky_only = [](MenuItem m) {
+            m.sky_only = true;
+            return m;
+        };
         auto astdelux_only = [](MenuItem m) {
             m.astdelux_only = true;
             return m;
@@ -3308,8 +3317,8 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr},
-            // Galaxian: the board's stars, or a parallax sky in the style of Swarm Attack.
-            galaxian_only({fixed(T("Fond étoilé", "Star field")),
+            // Galaxian, Galaga: the board's stars, or a parallax sky in the style of Swarm Attack.
+            sky_only({fixed(T("Fond étoilé", "Star field")),
              [this] { return std::string(settings.gal_stars ? T("Parallaxe", "Parallax") : T("Original", "Original")); },
              nullptr,
              [this](int) {
@@ -3422,7 +3431,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
+                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
                    (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux() && !llander());
         });
         if (!invaders()) {
@@ -3452,6 +3461,19 @@ struct App {
                         return T("Enhanced : toutes les améliorations de Galaxian sur des pixels nets. Change une "
                                  "ligne pour passer en Personnalisé.",
                                  "Enhanced: every Galaxian improvement on crisp pixels. Change a line to switch to "
+                                 "Custom.");
+                    return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
+                             "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
+                };
+            else if (galaga())
+                g.body = [this]() -> std::string {
+                    if (settings.profile == ae::ProfileOriginal)
+                        return T("Original : comme sur la borne, pas de lissage, de rémanence ni de fond en parallaxe.",
+                                 "Original: as on the cabinet, no smoothing, afterglow or parallax sky.");
+                    if (settings.profile == ae::ProfileEnhanced)
+                        return T("Enhanced : fond étoilé en parallaxe sur des pixels nets, sans rémanence. Change une "
+                                 "ligne pour passer en Personnalisé.",
+                                 "Enhanced: parallax star field on crisp pixels, no afterglow. Change a line to switch to "
                                  "Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
@@ -4295,18 +4317,31 @@ struct App {
         else if (cut > 0.0f) ui.frame_shape(r, cut, th.panel_border, t, ae::Frame::Line, 0.0f);
     }
 
-    // Galaxian's star field, replaced by a parallax sky in the style of
-    // Swarm Attack: shown when the game shows its stars, scrolling with the
-    // game's time (still in a pause, backwards in a rewind), sliding sideways
-    // against the ship.
+    // Galaxian's and Galaga's star fields, replaced by a parallax sky in the
+    // style of Swarm Attack: shown when the game shows its stars, scrolling
+    // with the game's time (still in a pause, backwards in a rewind), sliding
+    // sideways against the ship. Galaga's sky follows the speed the game
+    // gives its own stars (still, or rushing between stages).
     void draw_sky(const SDL_FRect& g) {
-        const auto& gal = static_cast<const ae::Galaxian&>(*board);
         const uint64_t now = SDL_GetTicksNS();
         const double dt = sky_ticks && !paused && !in_menu ? double(now - sky_ticks) / 1e9 : 0.0;
         sky_ticks = now;
-        if (!gal.stars_on()) return;
-        sky.set_time(display_time() / ae::Galaxian::kRefreshHz);
-        sky.steer(gal.sound_places().ship, std::min(dt, 0.1));
+        if (galaga()) {
+            const auto& gg = static_cast<const ae::Galaga&>(*board);
+            if (!gg.stars_on()) return;
+            // The game's stars move a whole pixel per frame at most speeds:
+            // glide between the last two frames like the sprites.
+            double scroll = double(gg.star_scroll());
+            if (interpolating()) scroll -= double(gg.last_star_step()) * (1.0 - frame_alpha);
+            sky.set_time(scroll / ae::ParallaxStars::kReferenceHz);
+            if (const auto x = gg.fighter_place()) galaga_ship = *x;
+            sky.steer(galaga_ship, std::min(dt, 0.1));
+        } else {
+            const auto& gal = static_cast<const ae::Galaxian&>(*board);
+            if (!gal.stars_on()) return;
+            sky.set_time(display_time() / ae::Galaxian::kRefreshHz);
+            sky.steer(gal.sound_places().ship, std::min(dt, 0.1));
+        }
         const int w = std::max(1, int(std::lround(g.w))), h = std::max(1, int(std::lround(g.h)));
         if (!sky_texture || w != sky_w || h != sky_h) {
             if (sky_texture) SDL_DestroyTexture(sky_texture);
