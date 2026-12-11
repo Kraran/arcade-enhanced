@@ -13,6 +13,7 @@
 #include "mb88.h"
 #include "z80.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -30,6 +31,29 @@ struct GalagaDips {
     bool demo_sounds = true;
     uint8_t dswa() const;
     uint8_t dswb() const;
+};
+
+struct GalagaEvents {
+    bool shot = false;       // the player fires
+    bool death = false;      // the fighter blows up
+    bool last_life = false;  // ... and it was the last one of the game
+    bool extra_life = false; // a bonus fighter
+    bool any() const { return shot || death || extra_life; }
+};
+
+class Galaga;
+
+// Watches a Galaga from frame to frame, through the sound effects the game
+// asks for (the shot, the fighter's explosion) and the reserve of fighters.
+// Nothing is reported while no game is played.
+class GalagaWatcher {
+public:
+    void reset() { valid_ = false; }
+    GalagaEvents update(const Galaga& g);
+
+private:
+    bool valid_ = false;
+    uint8_t reserve_ = 0, player_ = 0;
 };
 
 class Galaga : public Board {
@@ -77,6 +101,7 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
     bool game_running() const override;
     int credits() const override;
@@ -141,6 +166,38 @@ public:
     const std::vector<float>& frame_noise() const { return noise_out_; }
     // The 54xx's three outputs (4 bits each), as last written.
     std::array<uint8_t, 3> noise_outputs() const { return n54_out_; }
+    // Stereo. The board is mono; the game asks its sound CPU for each
+    // effect through flags at 9AA0-9ABF (verified on the ROM: 9AAF the
+    // fighter's shot, on voice 3; 9AA1-9AA4 an enemy hit, on voice 2; 9AB9
+    // the fighter's explosion, on the 54xx). Each voice is placed where its
+    // effect happens for as long as the effect lasts, then back to the
+    // middle (tunes, the first voice).
+    // Horizontal positions from -1 (left) to 1 (right), 0 being the middle.
+    struct SoundPlaces {
+        std::array<float, 3> voice{}; // where each voice of the generator is heard
+        float noise = 0.0f;           // the 54xx
+        float fighter = 0.0f;         // the fighter's last place
+    };
+    SoundPlaces sound_places() const { return places_; }
+    static constexpr uint16_t kSoundFlags = 0x9AA0;
+    static constexpr int kShotFlag = 0x0F, kDeathFlag = 0x19, kFirstHitFlag = 0x01, kLastHitFlag = 0x04;
+    // The flags the main and sub CPUs raised during the last frame.
+    const std::array<bool, 32>& sound_requests() const { return sound_req_; }
+    // A sprite's first coordinate byte (RAM 9380 + 2 x slot) to a position.
+    static float stereo_position(int x_byte);
+    // Where the 64 sprites are drawn, in native pixels (288 x 224, before
+    // the quarter turn): placement() as the hardware does; smooth motion
+    // gives places between two frames.
+    struct Placement {
+        std::array<double, 64> x{}, y{};
+    };
+    Placement placement() const;
+    // The picture, upright, k times larger (kScreenWidth * k wide), the
+    // sprites at `pl` on a grid 1/k pixel fine, the stars moved back along
+    // their lines by star_shift pixels.
+    void render_scaled(uint32_t* out, int k, const Placement& pl, double star_shift) const;
+    // The waveform generator's registers (6800-681F, 4 bits each).
+    const std::array<uint8_t, 32>& sound_registers() const { return sound_regs_; }
 
 private:
     struct Filters; // the 54xx's DACs, band-pass filters and mixer
@@ -157,7 +214,6 @@ private:
     uint8_t in1() const;
     void sound_tick_wsg();
     void sound_tick_out();
-    void paint_stars(uint32_t* native) const;
     void restore_table();
     void advance_stars();
 
@@ -211,6 +267,20 @@ private:
     float wsg_acc_ = 0.0f;
     int wsg_count_ = 0;
     std::vector<float> wsg_out_, noise_out_;
+    // Stereo.
+    void update_sound_places();
+    float stereo_ = 1.0f;
+    std::array<float, 3> voice_acc_f_{};
+    std::array<std::vector<float>, 3> voice_out_;
+    std::array<float, 3> pan_{};
+    float noise_pan_ = 0.0f;
+    std::array<bool, 32> sound_req_{};
+    SoundPlaces places_;
+    float shot_place_ = 0.0f, hit_place_ = 0.0f, death_place_ = 0.0f;
+    uint64_t shot_frame_ = 0, hit_frame_ = 0, death_frame_ = 0;
+    std::array<int, 2> shot_age_{};
+    std::array<uint8_t, 2> shot_x_{};     // the player's two shots (sprites 50, 51) last frame, 0 = none
+    std::array<uint8_t, 64> sprite_code_{}; // each sprite's code last frame
 };
 
 } // namespace ae
