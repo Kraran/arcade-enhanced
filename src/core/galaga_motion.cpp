@@ -12,8 +12,9 @@ void GalagaMotion::update(const Galaga& g) {
     if (frames_ > 0 && f != frame_ + 1) { // not the next frame: a state, a rewind
         frames_ = 0;
         turns_ = {};
-        beats_ = {};
+        morphs_ = {};
         last_change_ = {};
+        bursts_.clear();
     }
     prev_ = cur_;
     cur_.places = g.placement();
@@ -26,14 +27,54 @@ void GalagaMotion::update(const Galaga& g) {
     frame_ = f;
     frames_ = std::min(frames_ + 1, 2);
     if (frames_ < 2) return;
+    // Finished explosions fade out.
+    bursts_.erase(std::remove_if(bursts_.begin(), bursts_.end(),
+                                 [&](const Burst& b) { return double(f) - 1.0 - b.t0 > b.duration; }),
+                  bursts_.end());
+    auto half = [](int flips) { return (flips & 0x0C) ? 16.0 : 8.0; };
     for (size_t i = 0; i < 64; ++i) {
         const int ca = prev_.code[i], cb = cur_.code[i];
+        // The centres (an explosion grows to double size about the same centre).
+        const double cdx = cur_.places.x[i] + half(cur_.flips[i]) - prev_.places.x[i] - half(prev_.flips[i]);
+        double cdy = cur_.places.y[i] + half(cur_.flips[i]) - prev_.places.y[i] - half(prev_.flips[i]);
+        if (cdy > 128) cdy -= 256;
+        if (cdy < -128) cdy += 256;
+        const bool near = std::fabs(cdx) <= kMaxStep && std::fabs(cdy) <= kMaxStep;
+        // The last picture of an explosion taken away (another picture, or
+        // moved out of sight): its dots fly on and fade.
+        const int last = blast_index(ca, prev_.flips[i]);
+        if ((last == 4 || last == 13) && (ca != cb || !near || prev_.flips[i] != cur_.flips[i])) {
+            ++bursts_seen_;
+            const bool fighter = last == 13;
+            Burst b{double(f) - 1.0, prev_.places.x[i] + 16.0, prev_.places.y[i] + 16.0, fighter ? 24.0 : 12.0,
+                    fighter ? 0.04 : 0.07, {}};
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 32; ++x) {
+                    uint32_t rgb = 0;
+                    const int pen = g.drawn_pen(ca, prev_.flips[i], x, y);
+                    if (pen && g.pen_rgb(prev_.colour[i], pen, rgb)) b.dots.push_back({x + 0.5 - 16.0, y + 0.5 - 16.0, rgb});
+                }
+            if (!b.dots.empty()) bursts_.push_back(std::move(b));
+        }
         if (ca == cb && prev_.flips[i] == cur_.flips[i]) continue;
         const bool prev_change = last_change_[i] != 0;
         const uint64_t since = prev_change ? f - last_change_[i] : kMaxTurnFrames;
         last_change_[i] = f;
         turns_[i] = {};
-        beats_[i] = {};
+        morphs_[i] = {};
+        // An explosion's next picture (or its first, from the sprite hit):
+        // the same object, whatever its colour.
+        const int step = blast_index(cb, cur_.flips[i]);
+        if (step >= 0 && near) {
+            const int from = blast_index(ca, prev_.flips[i]);
+            const bool first = (step == 0 || step == 10) && from < 0 && (ca < 0x20 || ca >= 0x50) && !(prev_.flips[i] & 0x0C);
+            if (first || (from >= 0 && from == step - 1)) {
+                ++blast_steps_;
+                const double period = first ? (step == 0 ? 4.0 : 8.0) : double(std::clamp<uint64_t>(since, 2, 16));
+                morphs_[i] = {f, period, trips(g, ca, prev_.flips[i], cb, cur_.flips[i]), prev_.colour[i], true};
+                continue;
+            }
+        }
         // A turn: the same sprite (colour, place), one of the 7 pictures of
         // the same set of 8 (the eighth is a wing beat), single size.
         const double dx = cur_.places.x[i] - prev_.places.x[i];
@@ -50,7 +91,8 @@ void GalagaMotion::update(const Galaga& g) {
             !(cur_.flips[i] & 0x0C)) {
             ++beats_seen_;
             const uint64_t shown = since == uint64_t(kMaxTurnFrames) && !prev_change ? kBeatFrames : since;
-            beats_[i] = {f, double(std::clamp<uint64_t>(shown, 4, kBeatFrames)), trips(g, ca, cb, cur_.flips[i])};
+            morphs_[i] = {f, double(std::clamp<uint64_t>(shown, 4, kBeatFrames)),
+                          trips(g, ca, prev_.flips[i], cb, cur_.flips[i]), prev_.colour[i], false};
             continue;
         }
         auto turning_set = [&](int c) { return enemy_set(c) && (c & 7) != 7; };
@@ -64,25 +106,45 @@ void GalagaMotion::update(const Galaga& g) {
     }
 }
 
-const std::vector<Galaga::MorphPixel>* GalagaMotion::trips(const Galaga& g, int code_a, int code_b, int flips) {
-    const int key = (code_a << 12) | (code_b << 4) | flips;
+int GalagaMotion::blast_index(int code, int flips) {
+    // An enemy's explosion 0-4 (41, 42, 43 single size, 44, 48 double), the
+    // fighter's 10-13 (20, 24, 28, 2C double); -1 otherwise.
+    const bool big = (flips & 0x0C) == 0x0C, small = (flips & 0x0C) == 0;
+    switch (code) {
+    case 0x41: return small ? 0 : -1;
+    case 0x42: return small ? 1 : -1;
+    case 0x43: return small ? 2 : -1;
+    case 0x44: return big ? 3 : -1;
+    case 0x48: return big ? 4 : -1;
+    case 0x20: return big ? 10 : -1;
+    case 0x24: return big ? 11 : -1;
+    case 0x28: return big ? 12 : -1;
+    case 0x2C: return big ? 13 : -1;
+    default: return -1;
+    }
+}
+
+const std::vector<Galaga::MorphPixel>* GalagaMotion::trips(const Galaga& g, int code_a, int flips_a, int code_b,
+                                                           int flips_b) {
+    const int key = ((code_a * 16 + flips_a) * 128 + code_b) * 16 + flips_b;
     auto it = trips_.find(key);
     if (it != trips_.end()) return &it->second;
     struct P {
         int x, y, pen;
     };
-    // The pictures as drawn (flips applied), their lit pixels.
-    auto pixels = [&](int code) {
+    // The pictures as drawn, their lit pixels in a 32 x 32 frame (a single
+    // size picture in its middle).
+    auto pixels = [&](int code, int flips) {
         std::vector<P> v;
-        const uint8_t* px = &g.sprite_pictures()[size_t(code & 0x7F) * 256];
-        for (int y = 0; y < 16; ++y)
-            for (int x = 0; x < 16; ++x) {
-                const int pen = px[size_t((flips & 2) ? 15 - y : y) * 16 + size_t((flips & 1) ? 15 - x : x)];
-                if (pen) v.push_back({x, y, pen});
+        const int n = (flips & 0x0C) ? 32 : 16, o = (32 - n) / 2;
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const int pen = g.drawn_pen(code, flips, x, y);
+                if (pen) v.push_back({x + o, y + o, pen});
             }
         return v;
     };
-    const std::vector<P> a = pixels(code_a), b = pixels(code_b);
+    const std::vector<P> a = pixels(code_a, flips_a), b = pixels(code_b, flips_b);
     std::vector<Galaga::MorphPixel> out;
     if (!a.empty() && !b.empty()) {
         // Every pixel of the smaller set to a distinct pixel of the other,
@@ -153,30 +215,56 @@ Galaga::Placement GalagaMotion::placement(double t, double* star_shift) const {
             const double q = std::clamp((t - (double(tr.frame) - 1.0)) / tr.period, 0.0, 1.0);
             p.angle[i] = tr.angle * (1.0 - q);
         }
-    // Beating wings: the old picture's pixels on their way to the new one,
-    // eased in and out (a wing slows at each end of its beat).
-    if (turning)
-        for (size_t i = 0; i < 64; ++i) {
-            const Beat& b = beats_[i];
-            if (!b.trips || b.trips->empty()) continue;
-            const double q = std::clamp((t - (double(b.frame) - 1.0)) / b.period, 0.0, 1.0);
-            if (q >= 1.0) continue;
-            p.morph[i] = b.trips;
-            p.morph_t[i] = q * q * (3.0 - 2.0 * q);
-        }
     const double a = std::clamp(t - (double(frame_) - 1.0), 0.0, 1.0);
-    if (a >= 1.0) return p;
-    for (size_t i = 0; i < 64; ++i) {
-        const double dx = cur_.places.x[i] - prev_.places.x[i];
-        // The vertical place wraps every 256 lines.
-        double dy = cur_.places.y[i] - prev_.places.y[i];
-        if (dy > 128) dy -= 256;
-        if (dy < -128) dy += 256;
-        if (cur_.colour[i] != prev_.colour[i] || std::fabs(dx) > kMaxStep || std::fabs(dy) > kMaxStep) continue;
-        p.x[i] -= dx * (1.0 - a);
-        p.y[i] -= dy * (1.0 - a);
+    auto wrap = [](double d) { return d > 128 ? d - 256 : d < -128 ? d + 256 : d; };
+    if (a < 1.0) {
+        for (size_t i = 0; i < 64; ++i) {
+            const double dx = cur_.places.x[i] - prev_.places.x[i];
+            // The vertical place wraps every 256 lines.
+            const double dy = wrap(cur_.places.y[i] - prev_.places.y[i]);
+            if (cur_.colour[i] != prev_.colour[i] || std::fabs(dx) > kMaxStep || std::fabs(dy) > kMaxStep) continue;
+            p.x[i] -= dx * (1.0 - a);
+            p.y[i] -= dy * (1.0 - a);
+        }
+        if (star_shift && std::abs(cur_.star_step) <= kMaxStep) *star_shift = cur_.star_step * (1.0 - a);
     }
-    if (star_shift && std::abs(cur_.star_step) <= kMaxStep) *star_shift = cur_.star_step * (1.0 - a);
+    // Pictures changing: the old one's pixels on their way to the new one's,
+    // in a 32 x 32 frame about the sprite's centre (which glides).
+    // Wing beats eased in and out (a wing slows at each end of its beat);
+    // explosions' dots fly at a steady pace.
+    auto half = [](int flips) { return (flips & 0x0C) ? 16.0 : 8.0; };
+    for (size_t i = 0; i < 64; ++i) {
+        const Morph& m = morphs_[i];
+        if (!m.trips || m.trips->empty() || !(m.blast ? explosions : turning)) continue;
+        const double q = std::clamp((t - (double(m.frame) - 1.0)) / m.period, 0.0, 1.0);
+        if (q >= 1.0) continue;
+        double cx = cur_.places.x[i] + half(cur_.flips[i]), cy = cur_.places.y[i] + half(cur_.flips[i]);
+        if (m.frame == frame_ && a < 1.0) { // the centre glides from the old picture's
+            const double dx = cx - prev_.places.x[i] - half(prev_.flips[i]);
+            const double dy = wrap(cy - prev_.places.y[i] - half(prev_.flips[i]));
+            if (std::fabs(dx) <= kMaxStep && std::fabs(dy) <= kMaxStep) {
+                cx -= dx * (1.0 - a);
+                cy -= dy * (1.0 - a);
+            }
+        }
+        p.x[i] = cx - 16.0;
+        p.y[i] = cy - 16.0;
+        p.angle[i] = 0.0;
+        p.morph[i] = m.trips;
+        p.morph_t[i] = m.blast ? q : q * q * (3.0 - 2.0 * q);
+        p.morph_colour[i] = m.colour_from;
+    }
+    // Finished explosions: their dots fly on outward and fade.
+    if (explosions)
+        for (const Burst& b : bursts_) {
+            const double age = t - b.t0;
+            if (age < 0.0 || age >= b.duration) continue;
+            const double grow = 1.0 + b.speed * age, fade = 1.0 - age / b.duration;
+            for (const Galaga::Placement::Spark& d : b.dots) {
+                auto ch = [&](int s) { return uint32_t(std::lround(double((d.rgb >> s) & 0xFF) * fade)) << s; };
+                p.sparks.push_back({b.cx + d.x * grow - 0.5, b.cy + d.y * grow - 0.5, ch(16) | ch(8) | ch(0)});
+            }
+        }
     return p;
 }
 
@@ -185,10 +273,7 @@ void GalagaMotion::compose(const Galaga& g, double t, std::vector<uint32_t>& out
     const bool current = frames_ > 0 && frame_ == g.frame_count();
     double shift = 0.0;
     Galaga::Placement p = current ? placement(t, &shift) : g.placement();
-    if (exact) {
-        p.angle = {};
-        p.morph = {};
-    }
+    if (exact) p = g.placement();
     g.render_scaled(out.data(), kFactor, p, shift);
 }
 
