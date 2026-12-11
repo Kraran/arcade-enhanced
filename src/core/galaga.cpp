@@ -375,10 +375,7 @@ void Galaga::poke(uint16_t addr, uint8_t v) {
     else if (addr >= 0x8800 && addr < 0x9C00 && (addr & 0x400) == 0) ram_[size_t((addr - 0x8800) >> 11)][addr & 0x3FF] = v;
 }
 
-uint32_t g_dbg_reads[3][0x10000];
-uint32_t g_dbg_writes[3][0x10000];
 uint8_t Galaga::read(int cpu, uint16_t addr) {
-    ++g_dbg_reads[cpu][addr];
     if (addr < 0x4000) {
         static constexpr uint32_t kBase[3] = {kMain, kSub, kSub2};
         const uint32_t size = cpu == 0 ? 0x4000 : 0x1000;
@@ -394,12 +391,11 @@ uint8_t Galaga::read(int cpu, uint16_t addr) {
     return 0;
 }
 
-void Galaga::write(int dcpu, uint16_t addr, uint8_t v) {
-    ++g_dbg_writes[dcpu][addr];
+void Galaga::write(int cpu, uint16_t addr, uint8_t v) {
     if (addr >= 0x8000 && addr < 0x9C00) {
         poke(addr, v);
         // A sound effect asked of the sound CPU (which clears the flag).
-        if (dcpu != 2 && v && booted_ && addr >= kSoundFlags && addr < kSoundFlags + 32) sound_req_[addr - kSoundFlags] = true;
+        if (cpu != 2 && v && booted_ && addr >= kSoundFlags && addr < kSoundFlags + 32) sound_req_[addr - kSoundFlags] = true;
     } else if (addr >= 0x6800 && addr < 0x6820) {
         sound_regs_[addr & 0x1F] = v & 0x0F;
     } else if (addr >= 0x6820 && addr < 0x6828) {
