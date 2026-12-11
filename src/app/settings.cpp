@@ -180,6 +180,8 @@ void Settings::select_game(const std::string& id) {
     }
     const Settings d;
     for (const auto& [k, v] : d.game_values()) set_game_value(k, v);
+    // Lunar Lander: the whole view by default, the mission lamps under the screen.
+    if (id == "llander") artwork_zoom = 0;
     if (auto it = games.find(id); it != games.end())
         for (const auto& [k, v] : it->second) set_game_value(k, v);
     active_game = id;
