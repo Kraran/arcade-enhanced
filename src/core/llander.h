@@ -52,7 +52,12 @@ public:
     // from where it was to where it is, the lander at its exact place in
     // RAM (1/64 units). Jumps (a new view, a zoom) are not glided.
     const VectorList* smooth_vectors(float alpha) override;
+    // The thrust and the crash (the noise) come from the lander's place on
+    // the screen, the beeps from the centre; width 0 is the board's mono.
     void mix_sound(float* out, int frames, int rate) override;
+    void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
+    // The lander's place as a stereo position (-1 left .. 1 right).
+    float lander_pan() const;
 
     bool game_running() const override;
     int credits() const override;
@@ -90,6 +95,14 @@ public:
     // inputs.pedal at each frame, or from the thrust button (full or none)
     // when the pedal is -1.
     uint8_t thrust = 0;
+    // What the program reads at 0x2C00: the cabinet's counter, which climbs
+    // or falls towards the lever's voltage a step at a time (here 16 per
+    // NMI: the whole travel in 65 ms). The program ignores a fall of more
+    // than about 128 between two reads (its subtraction wraps), so a lever
+    // let go at once would keep full thrust (checked on the ROM; MAME reads
+    // the pedal as it is).
+    static constexpr int kLeverStep = 16;
+    uint8_t lever() const { return lever_; }
     // Switch bank P8: right coin multiplier, language, free play, fuel per
     // coin (MAME's defaults: x1, English, normal, 750).
     uint8_t dsw1 = 0x80;
@@ -119,6 +132,7 @@ private:
     std::array<uint8_t, 0x100> ram_{};  // 0x0000-0x00FF, mirrored up to 0x1FFF
     std::array<uint8_t, 0x800> vram_{}; // 0x4000-0x47FF vector RAM
     uint8_t lamps_ = 0;
+    uint8_t lever_ = 0;
     uint64_t cycles_ = 0;
     uint64_t next_nmi_ = 0;
     uint64_t dvg_done_ = 0;
@@ -146,6 +160,24 @@ private:
     std::vector<Sample> samples_;
     std::array<Sample, 2> prev_{};
     bool prev_ok_ = false;
+    float stereo_ = 1.0f;
+    float pan_ = 0.0f; // the noise's place, gliding to lander_pan()
+};
+
+// What the application reacts to (rumble, light bar), from the phase and
+// the sound latch, checked on the real ROM: a crash sets the explosion
+// bit on the very frame the phase goes from flying (0x40) to its result
+// (0x80); a landing changes the phase without it.
+struct LanderWatcher {
+    struct Events {
+        bool crash = false, landed = false;
+        bool any() const { return crash || landed; }
+    };
+    Events update(const LunarLander& game);
+    void reset() { phase_ = 0; }
+
+private:
+    uint8_t phase_ = 0;
 };
 
 } // namespace ae

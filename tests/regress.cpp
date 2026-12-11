@@ -2933,6 +2933,11 @@ void test_llander_rom(const std::string& path) {
     int flown = 0, glides = 0, lander_glides = 0, off_place = 0, not_between = 0, lander_wrong = 0, too_far = 0;
     std::pair<int, int> place_before{-1, -1};
     uint64_t drawn_before = 0; // pictures started the frame before
+    // The application's touches: crash and landing events, the thrust's
+    // place in the stereo picture (louder on the lander's side).
+    ae::LanderWatcher watch;
+    int crash_events = 0, landings = 0;
+    double side_left[2] = {0, 0}, side_right[2] = {0, 0}; // [lander left, lander right]
     for (int f = 0; f < 41 * 240 && over < 0; ++f) {
         if (started < 0) {
             if (l.drive(a, a.inputs) == ae::Launcher::Result::Started) {
@@ -2960,7 +2965,18 @@ void test_llander_rom(const std::string& path) {
         if (started >= 0 && (s & 7) >= 5) {
             thrust_heard = true;
             for (float v : snd) thrust_energy += double(v) * v;
+            const float pan = a.lander_pan();
+            if (std::fabs(pan) > 0.4f && !(s & 0x30)) { // no beep (centred) in the way
+                const int side = pan > 0.0f ? 1 : 0;
+                for (size_t k = 0; k < snd.size(); k += 2) {
+                    side_left[side] += double(snd[k]) * snd[k];
+                    side_right[side] += double(snd[k + 1]) * snd[k + 1];
+                }
+            }
         }
+        const auto ev = watch.update(a);
+        if (ev.crash) ++crash_events;
+        if (ev.landed) ++landings;
         last_sound = s;
         if (started >= 0 && !a.game_running() && f > started + 10) over = f;
         if (started >= 0 && (a.peek(ae::LunarLander::kPhase) & 0x40)) {
@@ -3011,8 +3027,69 @@ void test_llander_rom(const std::string& path) {
     check(full > 0 && half > 0 && half < full, "the lever burns fuel by how far it is pushed");
     check(thrust_heard && thrust_energy > 1e-3, "the thrust is heard");
     check(explosion_heard && crashes >= 2, "crashes explode");
+    std::printf("  watcher: %d crashes, %d landings; thrust on the left %.3g/%.3g, on the right %.3g/%.3g (L/R)\n",
+                crash_events, landings, side_left[0], side_right[0], side_left[1], side_right[1]);
+    check(crash_events == crashes && landings == 0, "the watcher sees each crash, no landing");
+    check(side_left[0] > 2.0 * side_right[0], "stereo: the thrust comes from the lander's side (left)");
+    {
+        // The lander moved to the right of the screen (its place in RAM), thrust on.
+        ae::LunarLander e;
+        e.load_roms(path);
+        for (int f = 0; f < 120; ++f) e.run_frame();
+        ae::Launcher le;
+        le.request(1, 0);
+        double left = 0.0, right = 0.0, centre_left = 0.0, centre_right = 0.0;
+        for (int f = 0, flying = -1; f < 600; ++f) {
+            if (flying < 0) {
+                if (le.drive(e, e.inputs) == ae::Launcher::Result::Started) flying = f;
+            } else {
+                e.inputs = {};
+                e.inputs.pedal = 254;
+                if (f - flying == 20) e.poke(ae::LunarLander::kLanderX + 1, 0xE0); // x 0x380
+            }
+            e.run_frame();
+            std::fill(snd.begin(), snd.end(), 0.0f);
+            e.set_stereo(f % 2 ? 1.0f : 0.0f); // and mono, every other frame
+            e.mix_sound(snd.data(), 800, 48000);
+            if (flying < 0 || f - flying < 40 || (e.sound().latch() & 0x30)) continue;
+            for (size_t k = 0; k < snd.size(); k += 2) {
+                (f % 2 ? left : centre_left) += double(snd[k]) * snd[k];
+                (f % 2 ? right : centre_right) += double(snd[k + 1]) * snd[k + 1];
+            }
+        }
+        std::printf("  lander on the right: L/R %.3g/%.3g, mono %.3g/%.3g\n", left, right, centre_left, centre_right);
+        check(right > 2.0 * left, "stereo: the thrust comes from the lander's side (right)");
+        check(centre_left > 0.0 && centre_left == centre_right, "mono: both sides alike");
+    }
     check(a.score(0) >= 5 * crashes && a.score(0) % 5 == 0, "each crash scores");
     check(over > 0 && a.fuel() == 0, "the game runs, turning or not, until the fuel is gone");
+    {
+        // The lever let go at once (a trigger released): the thrust stops.
+        // (Read as it is, the program kept full thrust: it ignores falls of
+        // more than about 128 between two reads.)
+        ae::LunarLander e;
+        e.load_roms(path);
+        for (int f = 0; f < 120; ++f) e.run_frame();
+        ae::Launcher le;
+        le.request(1, 0);
+        int flying = -1, fuel_then = 0, fuel_later = 0, latch_later = 0;
+        for (int f = 0; f < 400; ++f) {
+            if (flying < 0) {
+                if (le.drive(e, e.inputs) == ae::Launcher::Result::Started) flying = f;
+            } else {
+                e.inputs = {};
+                e.inputs.pedal = f - flying >= 40 && f - flying < 80 ? 254 : 0;
+                if (f - flying == 100) fuel_then = e.fuel();
+                if (f - flying == 200) {
+                    fuel_later = e.fuel();
+                    latch_later = e.sound().latch() & 7;
+                }
+            }
+            e.run_frame();
+        }
+        std::printf("  lever let go: fuel %d -> %d over 100 frames, thrust sound %d\n", fuel_then, fuel_later, latch_later);
+        check(fuel_then > 0 && fuel_later == fuel_then && latch_later <= 1, "the lever let go at once stops the thrust");
+    }
     // Save states.
     ae::LunarLander c;
     c.load_roms(path);
