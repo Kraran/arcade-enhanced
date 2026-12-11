@@ -519,6 +519,7 @@ struct App {
     ae::PacManWatcher pac_watch; // Pac-Man's events, as Space Invaders' sound port 3 gives its own
     ae::GalaxianWatcher gal_watch; // and Galaxian's
     ae::AsteroidsWatcher ast_watch; // and Asteroids Deluxe's
+    ae::LanderWatcher lander_watch; // and Lunar Lander's
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
     int vibration_item = -1;                   // the vibration slider in the Controls page
     float slider_drag_x0 = 0, slider_drag_x1 = 0;
@@ -961,6 +962,7 @@ struct App {
         pac_watch.reset();
         gal_watch.reset();
         ast_watch.reset();
+        lander_watch.reset();
         game_started = true;
         paused = false;
         launcher.cancel();
@@ -1107,12 +1109,15 @@ struct App {
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
     // Vibration of the gamepad or joystick, scaled by the Vibration setting.
-    enum class Rumble { Shot, Death, GameOver, Test, Shield };
+    enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing };
     double rumble_busy_until = 0.0, shield_rumble_next = 0.0;
-    void rumble(Rumble kind) {
+    // amount: Thrust only, the lever's push (0..1).
+    void rumble(Rumble kind, float amount = 1.0f) {
         float low = 1.0f, high = 1.0f;
         uint32_t ms = 500;
         switch (kind) {
+        case Rumble::Thrust: low = 0.04f + 0.18f * amount; high = 0.0f; ms = 160; break; // a hum, by the push
+        case Rumble::Landing: low = 0.45f; high = 0.1f; ms = 220; break; // the legs touch down
         case Rumble::Shield: low = 0.16f; high = 0.0f; ms = 160; break;   // soft hum, renewed while the shield is up
         case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short
         case Rumble::Death: ms = 800; break;                              // very strong
@@ -1123,7 +1128,7 @@ struct App {
         const float k = std::sqrt(float(std::clamp(settings.rumble, 0, 100)) / 100.0f);
         auto level = [k](float v) { return uint16_t(std::lround(std::clamp(v * k, 0.0f, 1.0f) * 65535.0f)); };
         const uint16_t lo = level(low), hi = level(high);
-        if (kind != Rumble::Shield) rumble_busy_until = seconds() + ms / 1000.0;
+        if (kind != Rumble::Shield && kind != Rumble::Thrust) rumble_busy_until = seconds() + ms / 1000.0;
         if (!test_lines.empty()) SDL_Log("RUMBLE kind=%d low=%u high=%u ms=%u", int(kind), lo, hi, ms);
         if (lo == 0 && hi == 0) return;
         if (pad) SDL_RumbleGamepad(pad, lo, hi, ms);
@@ -1483,6 +1488,7 @@ struct App {
         pac_watch.reset();
         gal_watch.reset();
         ast_watch.reset();
+        lander_watch.reset();
         game_started = true;
         if (board->high_score() < best_score()) board->set_high_score(best_score());
         game_over.reset(*board);
@@ -1696,10 +1702,9 @@ struct App {
             audio.synth.reset();
             last_port3 = machine.sound_port3();
             pac_watch.reset();
-        gal_watch.reset();
-        ast_watch.reset();
             gal_watch.reset();
-        ast_watch.reset();
+            ast_watch.reset();
+            lander_watch.reset();
             game_over.reset(*board);
             motion.reset();
             pac_motion.reset();
@@ -1871,7 +1876,33 @@ struct App {
         if (ev.extra_life) flash = 1.0f;
     }
 
+    void on_lander_events() {
+        const auto& ll = static_cast<const ae::LunarLander&>(*board);
+        // The thrust: a hum as strong as the engine's sound (8 steps),
+        // renewed while it burns (after a stronger shake).
+        const double now = seconds();
+        const int thrust = (ll.peek(ae::LunarLander::kPhase) & 0x40) ? ll.sound().latch() & 7 : 0;
+        if (thrust > 1 && now >= rumble_busy_until && now >= shield_rumble_next) {
+            rumble(Rumble::Thrust, float(thrust - 1) / 6.0f);
+            shield_rumble_next = now + 0.1;
+        }
+        const auto ev = lander_watch.update(ll);
+        if (!ev.any()) return;
+        if (!test_lines.empty())
+            SDL_Log("LANDER f=%llu crash=%d landed=%d", (unsigned long long)board->frame_count(), int(ev.crash),
+                    int(ev.landed));
+        if (ev.crash) {
+            rumble(Rumble::Death);
+            flash_light(0.8);
+        }
+        if (ev.landed) rumble(Rumble::Landing);
+    }
+
     void on_pacman_events() {
+        if (llander()) {
+            on_lander_events();
+            return;
+        }
         if (galaxian()) {
             on_galaxian_events();
             return;
@@ -2854,6 +2885,7 @@ struct App {
         pac_watch.reset();
         gal_watch.reset();
         ast_watch.reset();
+        lander_watch.reset();
         launcher.cancel();
         game_over.reset(*board);
         pending_entries.clear();
@@ -3309,6 +3341,11 @@ struct App {
                     if (settings.profile == ae::ProfileOriginal)
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
+                    if (settings.profile == ae::ProfileEnhanced && llander())
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, halo, sans rémanence. "
+                                 "Change une ligne pour passer en Personnalisé.",
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, glow, no afterglow. "
+                                 "Change a line to switch to Custom.");
                     if (settings.profile == ae::ProfileEnhanced)
                         return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo du bouclier, halo, sans "
                                  "rémanence. Change une ligne pour passer en Personnalisé.",
@@ -3538,6 +3575,11 @@ struct App {
                                      "Mono : comme la borne.",
                                      "Stereo: the shots and the thrust come from where the ship is, the saucer and its "
                                      "shots from where it is, each explosion from where it happens; the beat stays in the middle. "
+                                     "Mono: as the cabinet."));
+            if (llander())
+                return std::string(T("Stéréo : la poussée et le crash viennent de la place du module ; les bips restent au centre. "
+                                     "Mono : comme la borne.",
+                                     "Stereo: the thrust and the crash come from where the lander is; the beeps stay in the middle. "
                                      "Mono: as the cabinet."));
             if (galaxian())
                 return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, le bourdonnement "

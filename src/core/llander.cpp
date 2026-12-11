@@ -1,4 +1,5 @@
 #include "core/llander.h"
+#include "core/stereo.h"
 
 #include <algorithm>
 #include <string>
@@ -26,7 +27,7 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
-constexpr uint32_t kStateMagic = 0x314C4541; // "AEL1"
+constexpr uint32_t kStateMagic = 0x324C4541; // "AEL2" (AEL1 had no lever counter)
 constexpr float kMasterGain = 0.8f;
 
 } // namespace
@@ -59,6 +60,7 @@ void LunarLander::reset() {
     ram_.fill(0);
     vram_.fill(0);
     lamps_ = 0;
+    lever_ = 0;
     cycles_ = 0;
     next_nmi_ = kCyclesPerNmi;
     dvg_done_ = 0;
@@ -135,7 +137,7 @@ uint8_t LunarLander::read(uint16_t addr) {
             return uint8_t(0xFC | zb << 1 | za);
         }
         break;
-    case 0x2C00: return std::min<uint8_t>(thrust, 254);
+    case 0x2C00: return lever_;
     default: break;
     }
     return 0xFF;
@@ -298,6 +300,9 @@ void LunarLander::run_frame() {
     while (cycles_ < end) {
         if (cycles_ >= next_nmi_) {
             next_nmi_ += kCyclesPerNmi;
+            // The lever's counter follows the lever a step at a time.
+            if (lever_ < thrust) lever_ = uint8_t(std::min<int>(thrust, lever_ + kLeverStep));
+            else if (lever_ > thrust) lever_ = uint8_t(std::max<int>(thrust, lever_ - kLeverStep));
             cpu_.nmi(); // the self-test switch, which stops it, is off
         }
         const int n = cpu_.step();
@@ -328,6 +333,9 @@ void LunarLander::mix_sound(float* out, int frames, int rate) {
     if (frames <= 0 || rate <= 0 || samples_.empty()) return;
     const double step = double(samples_.size()) / frames;
     const size_t last = samples_.size() - 1;
+    // Out of a game (attract mode), the lander's place means nothing: centre.
+    const float target = game_running() ? lander_pan() : 0.0f;
+    const float glide = std::min(1.0f, 1.0f / (kPanGlideSeconds * float(rate)));
     for (int j = 0; j < frames; ++j) {
         const double pos = (j + 0.5) * step - 0.5;
         const long i1 = std::clamp(long(std::floor(pos)), -1L, long(last));
@@ -345,11 +353,24 @@ void LunarLander::mix_sound(float* out, int frames, int rate) {
             return y1 + 0.5f * f *
                             (y2 - y0 + f * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3 + f * (3.0f * (y1 - y2) + y3 - y0)));
         };
-        const float v = (at([](const Sample& x) { return x.noise; }) + at([](const Sample& x) { return x.tones; })) *
-                        kMasterGain;
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        const float noise = at([](const Sample& x) { return x.noise; }) * kMasterGain;
+        const float tones = at([](const Sample& x) { return x.tones; }) * kMasterGain;
+        if (stereo_ <= 0.0f) { // as the board
+            out[2 * j] += noise + tones;
+            out[2 * j + 1] += noise + tones;
+            continue;
+        }
+        // The noise at the lander's place, with constant power; a move glides.
+        pan_ += (target - pan_) * glide;
+        float g[2];
+        pan_gains(pan_ * stereo_, g);
+        out[2 * j] += noise * g[0] + tones;
+        out[2 * j + 1] += noise * g[1] + tones;
     }
+}
+
+float LunarLander::lander_pan() const {
+    return std::clamp((float(place_.x >> 6) - 512.0f) / 480.0f, -1.0f, 1.0f);
 }
 
 // ---------------------------------------------------------------- RAM facts
@@ -357,6 +378,17 @@ void LunarLander::mix_sound(float* out, int frames, int rate) {
 namespace {
 int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
 } // namespace
+
+LanderWatcher::Events LanderWatcher::update(const LunarLander& game) {
+    Events ev;
+    const uint8_t phase = game.booting() ? 0 : game.peek(LunarLander::kPhase);
+    if ((phase_ & 0x40) && (phase & 0x80)) {
+        if (game.sound().latch() & 0x08) ev.crash = true;
+        else ev.landed = true;
+    }
+    phase_ = phase;
+    return ev;
+}
 
 bool LunarLander::game_running() const { return booted_ && (peek(kPhase) & 0xC0) != 0; }
 int LunarLander::fuel() const { return booted_ ? bcd(peek(kFuel + 1)) * 100 + bcd(peek(kFuel)) : 0; }
@@ -399,6 +431,7 @@ std::vector<uint8_t> LunarLander::save_state() const {
     out.insert(out.end(), vram_.begin(), vram_.end());
     out.push_back(lamps_);
     out.push_back(thrust);
+    out.push_back(lever_);
     put64(cycles_);
     put64(next_nmi_);
     put64(dvg_done_);
@@ -411,7 +444,7 @@ std::vector<uint8_t> LunarLander::save_state() const {
 }
 
 bool LunarLander::load_state(const std::vector<uint8_t>& data) {
-    const size_t size = 8 + M6502::kStateSize + ram_.size() + vram_.size() + 2 + 5 * 8 + LanderSound::kStateSize;
+    const size_t size = 8 + M6502::kStateSize + ram_.size() + vram_.size() + 3 + 5 * 8 + LanderSound::kStateSize;
     if (data.size() != size) return false;
     const uint8_t* p = data.data();
     auto get64 = [&]() {
@@ -428,6 +461,7 @@ bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     p += vram_.size();
     lamps_ = *p++;
     thrust = *p++;
+    lever_ = *p++;
     cycles_ = get64();
     next_nmi_ = get64();
     dvg_done_ = get64();

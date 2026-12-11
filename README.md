@@ -135,11 +135,15 @@ Deuxième jeu vectoriel (ROM MAME `llander`, rev 2, vérifiée par SHA-1). Pilot
 
 **Mouvements fluides** (Options > Jeu, profil Amélioré) : la borne ne trace que 41 images par seconde, ce qui saccade sur un écran à 60 Hz (une image sur deux reste affichée deux fois). L'application place chaque objet entre les deux dernières images, à l'instant exact du rafraîchissement de l'écran : le module glisse depuis sa place exacte en mémoire (`0x07` et `0x09`, 2 octets chacun, en 1/64 d'unité), le relief qui défile et les autres objets (groupes de traits tracés depuis le même positionnement absolu) glissent de leur place précédente à la nouvelle. Les sauts (changement de vue, passage au gros plan près du sol) ne glissent pas. Les images où la borne ne trace rien (rare) restent telles quelles.
 
+**Levier** : la borne lit en `0x2C00` un compteur qui suit la tension du levier pas à pas. Le programme ignore une baisse de plus de 128 environ entre deux lectures (sa soustraction déborde) : lu tel quel (comme le fait MAME), un levier relâché d'un coup (gâchette lâchée) gardait la poussée à fond. Le compteur est émulé : 16 pas par NMI, toute la course en 65 ms.
+
+**Stéréo, vibrations** : la poussée et le crash viennent de la place du module à l'écran, les bips restent au centre (Mono : comme la borne). À la manette, la poussée fait ronronner doucement, plus fort à fond ; un crash secoue fort (et la barre lumineuse des manettes PlayStation clignote en rouge), un atterrissage réussi donne un petit choc. Le crash se reconnaît au bit d'explosion du verrou de son, mis à l'image même où la phase passe de « en vol » à « posé ou écrasé ».
+
 **Cadre** : l'artwork MAME du jeu (`llander.zip`) a des lampes nommées (`lamp0` à `lamp4`) que l'application allume d'après le verrou de la borne : la mission choisie s'éclaire sous l'écran comme sur le panneau de la borne.
 
 Mémoire de travail lue par l'application (vérifiée sur la ROM rev 2) : phase `0x22` (0 démonstration ou fin de partie, `0x20` choix de la mission, `0x40` en vol, `0x80` posé ou écrasé ; `0x02`, qui y ressemblait, est le cap du module), score `0xA4` (2 octets BCD, octet bas en premier), carburant `0xAD` (idem). Lampes : bit 3 Entraînement, 2 Cadet, 1 Prime, 0 Commandant, 4 sélection.
 
-Avec la ROM, `cmake -DAE_LLANDER_ROM=<chemin de llander.zip>` ajoute `regress_llander` à ctest (`build.cmd` le fait seul quand `build\Release\roms\llander.zip` existe) : 41 images par seconde, les quatre missions lancées, carburant brûlé selon le levier, crashs, fin de partie, mouvements fluides, états sauvegardés.
+Avec la ROM, `cmake -DAE_LLANDER_ROM=<chemin de llander.zip>` ajoute `regress_llander` à ctest (`build.cmd` le fait seul quand `build\Release\roms\llander.zip` existe) : 41 images par seconde, les quatre missions lancées, carburant brûlé selon le levier, crashs, fin de partie, levier relâché d'un coup, stéréo, mouvements fluides, états sauvegardés.
 
 
 Tests sans ROM : `ae_regress` fait tourner un petit programme Z80 écrit pour l'occasion (interruptions IM 2, position des tuiles et des sprites, PROM, son, états, chargeur de ROM). Pour le Z80 : `cmake -DAE_Z80_TEST_DIR=<dossier avec zexdoc.com et zexall.com>` ajoute `z80_zexdoc` et `z80_zexall` à ctest.
