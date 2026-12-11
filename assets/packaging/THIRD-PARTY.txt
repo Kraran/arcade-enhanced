@@ -17,7 +17,12 @@ after asteroid_a.cpp by Derrick Renaud) and the DVG vector lengths
 (src/core/vector.cpp, after avgdvg.cpp by Brad Oliver, Bernd Wiebelt,
 Aaron Giles and Andrew Gardner) follow MAME too, as does the Lunar Lander
 sound (src/core/lander_sound.cpp, after llander_discrete in asteroid.cpp by
-Brad Oliver, Bernd Wiebelt and Allard van der Bas), same licence:
+Brad Oliver, Bernd Wiebelt and Allard van der Bas), and the Galaga board
+(src/core/mb88.cpp, after MAME's mb88xx.cpp by Ernesto Corvi; the 05xx star
+field in src/core/galaga.cpp, after starfield_05xx.cpp by Robert
+Hildinger; the 54xx filters, after galaga_a.cpp by Derrick Renaud; the
+06xx, 51xx and 54xx wiring, after namco06/51/54.cpp by Mike Harris and
+Aaron Giles), same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,

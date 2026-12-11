@@ -7,6 +7,7 @@
 #include "core/galaxian.h"
 #include "core/astdelux.h"
 #include "core/llander.h"
+#include "core/galaga.h"
 
 #include <algorithm>
 #include <cctype>
@@ -22,6 +23,7 @@ std::unique_ptr<Board> make_pacman() { return std::make_unique<PacMan>(); }
 std::unique_ptr<Board> make_galaxian() { return std::make_unique<Galaxian>(); }
 std::unique_ptr<Board> make_astdelux() { return std::make_unique<AsteroidsDeluxe>(); }
 std::unique_ptr<Board> make_llander() { return std::make_unique<LunarLander>(); }
+std::unique_ptr<Board> make_galaga() { return std::make_unique<Galaga>(); }
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -35,6 +37,7 @@ const std::vector<GameEntry>& game_catalogue() {
         {&Machine::kInfo, {"invaders"}, &make_invaders},
         {&PacMan::kInfo, {"pacman", "puckman"}, &make_pacman},
         {&Galaxian::kInfo, {"galaxian", "galaxianm"}, &make_galaxian},
+        {&Galaga::kInfo, {"galaga"}, &make_galaga},
         {&AsteroidsDeluxe::kInfo, {"astdelux"}, &make_astdelux},
         {&LunarLander::kInfo, {"llander"}, &make_llander},
     };

@@ -53,6 +53,8 @@ add_library(ae_core STATIC
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp
     src/core/galaxian_motion.cpp
+    src/core/mb88.cpp
+    src/core/galaga.cpp
     src/core/starfield.cpp
     src/core/machine.cpp
     src/core/games.cpp
@@ -114,6 +116,10 @@ if(AE_BUILD_TOOLS)
     set(AE_GALAXIAN_ROM "" CACHE FILEPATH "The user's galaxian.zip, for the Galaxian tests (never committed)")
     if(AE_GALAXIAN_ROM)
         add_test(NAME regress_galaxian COMMAND ae_regress --galaxian=${AE_GALAXIAN_ROM})
+    endif()
+    set(AE_GALAGA_ROM "" CACHE FILEPATH "The user's galaga.zip, for the Galaga tests (never committed)")
+    if(AE_GALAGA_ROM)
+        add_test(NAME regress_galaga COMMAND ae_regress --galaga=${AE_GALAGA_ROM})
     endif()
     set(AE_ASTDELUX_ROM "" CACHE FILEPATH "The user's astdelux.zip, for the Asteroids Deluxe tests (never committed)")
     if(AE_ASTDELUX_ROM)

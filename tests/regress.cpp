@@ -13,6 +13,8 @@
 #include "core/astdelux.h"
 #include "core/llander.h"
 #include "core/galaxian.h"
+#include "core/galaga.h"
+#include "core/mb88.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
 #include "core/starfield.h"
@@ -1428,6 +1430,8 @@ void test_games() {
     check(ae::game_for_rom_name("puckman.zip") == ae::find_game("pacman"), "puckman.zip too");
     check(ae::game_for_rom_name("galaxian.zip") == ae::find_game("galaxian") && ae::find_game("galaxian")->available(),
           "galaxian.zip is Galaxian's set");
+    check(ae::game_for_rom_name("galaga.zip") == ae::find_game("galaga") && ae::find_game("galaga")->available(),
+          "galaga.zip is Galaga's set");
     check(ae::game_for_rom_name("invaders") == &games.front(), "an invaders folder is Space Invaders'");
     check(ae::game_for_rom_name("other.zip") == nullptr, "an unknown name belongs to no game");
     auto b = games.front().make();
@@ -3621,12 +3625,132 @@ void test_astdelux_rom(const std::string& path) {
     }
 }
 
+
+// The MB88xx core of the Namco custom chips, with a small program written
+// here: arithmetic, memory, calls, the O port and the external interrupt.
+void test_mb88_synthetic() {
+    std::printf("mb88 (synthetic)\n");
+    std::vector<uint8_t> prog(0x400, 0);
+    // 0x00: jmp 0x08 (the interrupt vector at 0x02: li 0x0F, outO, rti)
+    prog[0x00] = 0xC8;
+    prog[0x02] = 0x9F; prog[0x03] = 0x21; prog[0x04] = 0x01; prog[0x05] = 0x3C;
+    // 0x08: li 3, lyi 2, lxi 0, st (mem[2] = 3), ai 9 (A = 12), adc (A = 12 + 3 + carry 0)
+    const uint8_t main_code[] = {0x93, 0x82, 0x58, 0x1D, 0x79, 0x23, 0x0E,
+                                 // rstc, outO (low nibble), call 0x0030, en 0x04 (external interrupt)
+                                 0x23, 0x01, 0x60, 0x30, 0x3E, 0x04,
+                                 // loop: jmp to itself (0x15)
+                                 0xD5};
+    std::copy(std::begin(main_code), std::end(main_code), prog.begin() + 0x08);
+    // 0x30: li 5, xd 1 (mem[1] = 5), rts
+    prog[0x30] = 0x95; prog[0x31] = 0x51; prog[0x32] = 0x2C;
+    uint8_t out = 0, mask = 0;
+    ae::MB88 m(ae::MB88::Ports{{}, [&](uint8_t v, uint8_t mk) { out = v; mask = mk; }, {}, {}, {}}, prog.data(), prog.size());
+    for (int i = 0; i < 10; ++i) m.step();
+    check(out == 0x0F && mask == 0x0F, "MB88: 3 + 9 + carry, then 3 more: 15 on the low O nibble");
+    for (int i = 0; i < 5; ++i) m.step();
+    m.set_irq(true);
+    for (int i = 0; i < 4; ++i) m.step();
+    check(out == 0xFF && mask == 0xF0, "MB88: the external interrupt runs its vector (carry set: high nibble)");
+    std::vector<uint8_t> st;
+    m.save(st);
+    check(st.size() == ae::MB88::kStateSize && st[2] == 3 && st[1] == 5, "MB88: memory and state saved");
+}
+
+// Galaga, from the player's ROM set (MAME galaga).
+void test_galaga_rom(const std::string& path) {
+    std::printf("galaga (ROM)\n");
+    using G = ae::Galaga;
+    G g;
+    const ae::RomLoadResult r = g.load_roms(path);
+    check(r.ok && r.verified, "Galaga ROM loads and is verified (51xx and 54xx included)");
+    if (!r.ok) return;
+    // Power on: ROM and RAM tests, the cross hatch, then the attract mode.
+    for (int f = 0; f < 600; ++f) g.run_frame();
+    check(g.booting(), "still testing after 10 s");
+    int boot = 600;
+    while (g.booting() && boot < 1200) { g.run_frame(); ++boot; }
+    check(!g.booting() && boot > 800 && boot < 950, "the attract mode starts after about 14 s");
+    check(g.high_score() == 20000 && g.score_table().size() == 5 && g.score_table()[0].initials == "N.N",
+          "the game's own table: 20000, N.N A.A M.M C.C O.O");
+    check(!g.game_running() && g.credits() == 0, "attract mode, no credit");
+    // The picture: the CREDIT line is hidden, stars are on.
+    std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight);
+    for (int f = 0; f < 60; ++f) g.run_frame();
+    g.render_rgb(px.data());
+    int lit_bottom = 0, stars = 0;
+    for (int y = 280; y < 288; ++y)
+        for (int x = 0; x < 100; ++x) lit_bottom += px[size_t(y) * G::kScreenWidth + size_t(x)] != 0;
+    for (int y = 60; y < 250; ++y)
+        for (int x = 0; x < G::kScreenWidth; ++x) stars += px[size_t(y) * G::kScreenWidth + size_t(x)] != 0;
+    check(lit_bottom == 0, "CREDIT 0 is not drawn");
+    check(stars > 30, "the star field is drawn");
+
+    // A game started by the launcher: one coin, start.
+    ae::Launcher l;
+    l.request(1);
+    int started = -1;
+    for (int f = 0; f < 900 && started < 0; ++f) {
+        if (l.drive(g, g.inputs) == ae::Launcher::Result::Started) started = f;
+        g.run_frame();
+    }
+    check(started >= 0 && g.game_running() && g.players() == 1 && g.current_player() == 0, "a one player game starts");
+    for (int f = 0; f < 120; ++f) g.run_frame();
+    check(g.lives() == 3 && g.credits() == 0, "three ships, the credit used");
+
+    // Save state: the same frames again after loading it.
+    const std::vector<uint8_t> st = g.save_state();
+    auto play = [&](G& b, int frames) {
+        uint64_t h = 1469598103934665603ull;
+        for (int f = 0; f < frames; ++f) {
+            const int k = int(b.frame_count());
+            b.inputs = {};
+            b.inputs.p1_left = (k / 70) % 2 == 0;
+            b.inputs.p1_right = !b.inputs.p1_left;
+            b.inputs.p1_fire = k % 16 < 4;
+            b.run_frame();
+            for (float v : b.frame_noise()) h = (h ^ uint64_t(int(v * 1e5f))) * 1099511628211ull;
+        }
+        b.render_rgb(px.data());
+        for (uint32_t v : px) h = (h ^ v) * 1099511628211ull;
+        return h;
+    };
+    const uint64_t first = play(g, 800);
+    check(g.score(0) > 0, "shooting scores points");
+    G h;
+    h.load_roms(path);
+    check(h.load_state(st), "the state loads into another board");
+    check(play(h, 800) == first, "the same picture and sound after loading the state");
+
+    // Played to the end: the game is over when the last ship is lost.
+    int over = -1, deaths_noise = 0;
+    for (int f = 0; f < 20000 && over < 0; ++f) {
+        play(g, 1);
+        for (float v : g.frame_noise()) deaths_noise += std::fabs(v) > 0.05f;
+        if (!g.game_running()) over = f;
+    }
+    check(over > 0 && g.lives() == 0, "game over once the ships are lost");
+    check(deaths_noise > 1000, "the 54xx plays the explosions");
+
+    // The score table comes back after power off (set before the boot).
+    std::vector<uint8_t> table = g.nvram();
+    check(table.size() == 45, "the table is 45 bytes");
+    table[0] = 0; table[1] = 5; table[2] = 4; table[3] = 3; table[4] = 2; table[5] = 1; // 123450
+    table[30] = 0x0A; table[31] = 0x0B; table[32] = 0x0C;                               // ABC
+    G k;
+    k.load_roms(path);
+    k.set_nvram(table);
+    for (int f = 0; f < 950; ++f) k.run_frame();
+    check(!k.booting() && k.high_score() == 123450 && k.score_table()[0].initials == "ABC", "the saved table is restored");
+    check(k.peek(0x83ED) == 0 && k.peek(0x83EE) == 5 && k.peek(0x83F2) == 1, "and shown under HIGH SCORE");
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_dips();
     test_pacman_synthetic();
     test_galaxian_synthetic();
     test_galaxian_sound();
+    test_mb88_synthetic();
     test_vector_synthetic();
     test_parallax_stars();
     test_shift_register();
@@ -3657,6 +3781,8 @@ int main(int argc, char** argv) {
         test_astdelux_colors(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--llander=", 0) == 0) {
         test_llander_rom(args[1].substr(10));
+    } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
+        test_galaga_rom(args[1].substr(9));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
     } else if (args.size() > 1) {

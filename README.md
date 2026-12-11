@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Galaga, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Galaga, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -18,7 +18,7 @@ Ces captures sont produites par le programme lui-même, sans ROM : elles ne mont
 Prérequis : CMake 3.20+, un compilateur C++20 (Visual Studio 2022, GCC 11+, Clang 14+) et Git.
 SDL3, SDL3_ttf (avec FreeType) et miniz sont téléchargés automatiquement au premier configure. Les polices du menu sont intégrées à l'exécutable : il n'y a rien d'autre à copier.
 
-Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip`, `puckman.zip`, `galaxian.zip` ou `astdelux.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`, `-DAE_GALAXIAN_ROM`, `-DAE_ASTDELUX_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
+Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip`, `puckman.zip`, `galaxian.zip`, `galaga.zip` ou `astdelux.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`, `-DAE_GALAXIAN_ROM`, `-DAE_GALAGA_ROM`, `-DAE_ASTDELUX_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
 
 À la main (invite de commandes « Developer Command Prompt for VS 2022 ») :
 
@@ -94,6 +94,14 @@ Pilote `src/core/galaxian.cpp` : Z80 à 3,072 MHz (le même cœur que Pac-Man), 
 **Règles de la borne** (Options > Jeu, pour Galaxian) : vies 2 ou 3, vie bonus à 7000, 10 000, 12 000 ou 20 000 (octet lu en `7000` : bits 0-1 pour la vie bonus, bit 2 pour 3 vies), gardées par jeu dans `settings.ini` (`galaxian.gal_lives`, `galaxian.gal_bonus`). Par défaut : 3 vies, vie bonus à 7000, les réglages d'usine. Comme Pac-Man, le jeu ne lit ses interrupteurs qu'au démarrage : un changement s'applique au prochain lancement du jeu, et une partie jouée avec d'autres règles n'entre pas dans le tableau des meilleurs scores. Pas de mouvements fluides ni de poses intermédiaires pour Galaxian (le profil règle le lissage des pixels et la rémanence).
 
 Avec la ROM, `cmake -DAE_GALAXIAN_ROM=<chemin de galaxian.zip>` ajoute `regress_galaxian` à ctest : démarrage, lanceur 1 et 2 joueurs sans crédit restant, 3 vaisseaux au départ, son, perte d'un vaisseau, passage au joueur 2, fin de partie, record restauré gardé et « CREDIT » masqué ; et les ajouts : tirs, vaisseaux perdus (chacun une fois) et dernier vaisseau signalés, pas de faux bonus au changement de joueur, place du vaisseau qui suit le stick, tir entendu du côté du vaisseau, image à l'échelle 1 identique à celle de la carte, glissement entre deux images. Sans ROM, `ae_regress` vérifie la carte avec un petit programme et des graphismes écrits pour l'occasion (NMI, tuiles et défilement par colonne, sprite, missile, son, sauvegardes d'état, interrupteurs) et la carte son (muette au repos, chaque son part et s'arrête avec son verrou).
+
+### Galaga
+
+Pilote `src/core/galaga.cpp` : trois Z80 à 3,072 MHz qui partagent la mémoire vidéo et de travail (chacun sa ROM en `0000`), entrelacés par tranches de 16 cycles ; le premier et le deuxième reçoivent l'interruption du retour de trame, le troisième (le son) une NMI aux lignes 64 et 192 ; le verrou `6823` tient les deux autres processeurs et les puces en reset pendant les tests. Les puces Namco sont émulées comme sur la carte : la 06xx (interface, horloge 48 kHz divisée, NMI du premier Z80 pour chaque octet échangé), la 51xx (pièces, crédits, manette) et la 54xx (bruits des explosions), deux microcontrôleurs Fujitsu MB8843 / MB8844 qui exécutent leur propre ROM (`51xx.bin`, `54xx.bin`, dans le jeu MAME) sur un cœur MB88xx (`src/core/mb88.cpp`) ; la 05xx (champ d'étoiles : registre de 16 bits, 4 groupes de 64 étoiles dont deux visibles, vitesse et groupes lus en `A000`-`A005`). Décor de 36 x 28 tuiles au-dessus de 64 sprites de 16 x 16 (doublables en largeur et en hauteur), couleurs des PROM, image de 288 x 224 tournée d'un quart de tour (224 x 288 à l'écran), 60,61 images/s. Jeu accepté : `galaga.zip` (MAME `galaga`, Namco rév. B), puces 51xx et 54xx comprises.
+
+**Son** : le générateur d'ondes Namco à 3 voix (le même que Pac-Man, en `6800`-`681F`) et les trois sorties 4 bits de la 54xx, chacune par son convertisseur à résistances et son filtre passe-bande à ampli op, puis le mélangeur et le condensateur de sortie, à 48 kHz, d'après le son discret de MAME (licence BSD-3-Clause, voir `THIRD-PARTY.txt`). Mélange de MAME (générateur 0,9 x 10/16, 54xx 0,9), le tout remonté pour que le générateur sonne aussi fort que Pac-Man.
+
+**Mémoire du jeu** (vérifiée sur la vraie ROM) : état `9201` (1 démo, 2 crédit, 3 partie), crédits `99B8`, deux joueurs `99B3`, vaisseaux en réserve du joueur en cours `9820` (FF : plus de vaisseau ; les blocs `9820` et `9860` des deux joueurs s'échangent à chaque tour, joueur en cours `9840`), scores dans la mémoire vidéo (`83F8` et `83E3`, unités d'abord). Le jeu garde lui-même son tableau des 5 meilleurs scores avec les initiales (`8A20`, 45 octets) et demande les initiales lui-même : comme pour Asteroids Deluxe, ce tableau est enregistré dans `save/galaga/nvram.bin` et remis en place après le démarrage (il se perdait à l'extinction sur la borne). Le texte « CREDIT n » du bas de l'écran n'est pas dessiné : l'appli gère les pièces.
 
 ### Asteroids Deluxe
 

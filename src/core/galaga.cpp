@@ -1,0 +1,865 @@
+#include "core/galaga.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <numbers>
+
+namespace ae {
+
+namespace {
+
+// Known dumps, as catalogued by MAME. Checksums only, never contents.
+const std::vector<RomSet>& rom_sets() {
+    using G = Galaga;
+    static const std::vector<RomSet> sets = {
+        {"galaga",
+         {
+             {"gg1_1b.3p", G::kMain + 0x0000, 0x1000, "ca7f5da42d4e76fd89bb0b35198a23c01462fbfe"},
+             {"gg1_2b.3m", G::kMain + 0x1000, 0x1000, "ab202aa259c3d332ef13dfb8fc8580ce2a5a253d"},
+             {"gg1_3.2m", G::kMain + 0x2000, 0x1000, "481f443aea3ed3504ec2f3a6bfcf3cd47e2f8f81"},
+             {"gg1_4b.2l", G::kMain + 0x3000, 0x1000, "ddb8b121903646c320939c7d13f4aa4ebb130378"},
+             {"gg1_5b.3f", G::kSub, 0x1000, "e957a581463caac27bc37ca2e2a90f27e4f62b6f"},
+             {"gg1_7b.2c", G::kSub2, 0x1000, "44c1a04fba3c7c826ff484185cb881b4b22e6657"},
+             {"gg1_9.4l", G::kTiles, 0x1000, "62f1279a784ab2f8218c4137c7accda00e6a3490"},
+             {"gg1_11.4d", G::kSprites, 0x1000, "e697c180178cabd1d32483c5d8889a40633f7857"},
+             {"gg1_10.4f", G::kSprites + 0x1000, 0x1000, "c340ed8c25e0979629a9a1730edc762bd72d0cff"},
+             {"prom-5.5n", G::kColours, 0x20, "1a6dea13b4af155d9cb5b999a75d4f1eb9c71346"},
+             {"prom-4.2n", G::kTileLut, 0x100, "0281de86c236c88739297ff712e0a4f5c8bf8ab9"},
+             {"prom-3.1c", G::kSpriteLut, 0x100, "cdd4bc1013f5c11984fdc4fd10e2d2e27120c1e5"},
+             {"prom-1.1d", G::kWaves, 0x100, "085ada18c498fdb18ecedef0ea8fe9217edb7b46"},
+             {"prom-2.5c", G::kTiming, 0x100, "0c4d0bee858b97632411c440bea6948a74759746"},
+             {"51xx.bin", G::kMcu51, 0x400, "50de79e0d6a76bda95ffb02fcce369a79e6abfec"},
+             {"54xx.bin", G::kMcu54, 0x400, "01bdf984a49e8d0cc8761b2cc162fd6434d5afbe"},
+         }},
+    };
+    return sets;
+}
+
+constexpr uint32_t kStateMagic = 0x31474147; // "GAG1"
+
+// Event times inside a frame, in CPU cycles from the start of the vertical
+// blank (line 224): the blank ends at line 0, the third CPU gets its NMI at
+// lines 64 and 192.
+constexpr int kSlice = 16;
+constexpr int64_t kVblankEnd = 40 * Galaga::kCyclesPerLine;
+constexpr int64_t kNmi3a = (40 + 64) * Galaga::kCyclesPerLine;
+constexpr int64_t kNmi3b = (40 + 192) * Galaga::kCyclesPerLine;
+
+// The weights of resistor networks driving a colour level from 0 to 255,
+// with an optional pull-down; all networks scaled by the loudest one.
+void resistor_weights(const std::vector<std::vector<double>>& nets, const std::vector<double>& pulldown,
+                      std::vector<std::vector<double>>& out) {
+    out.assign(nets.size(), {});
+    double max = 0.0;
+    for (size_t i = 0; i < nets.size(); ++i) {
+        double sum = 0.0;
+        for (size_t n = 0; n < nets[i].size(); ++n) {
+            double g0 = pulldown[i] > 0 ? 1.0 / pulldown[i] : 1e-12;
+            double g1 = 1e-12;
+            for (size_t j = 0; j < nets[i].size(); ++j) (j == n ? g1 : g0) += 1.0 / nets[i][j];
+            const double r0 = 1.0 / g0, r1 = 1.0 / g1;
+            const double v = std::clamp(255.0 * r0 / (r1 + r0), 0.0, 255.0);
+            out[i].push_back(v);
+            sum += v;
+        }
+        max = std::max(max, sum);
+    }
+    const double scale = 255.0 / max;
+    for (auto& net : out)
+        for (double& w : net) w *= scale;
+}
+
+int combine(const std::vector<double>& w, int bits) {
+    double v = 0.0;
+    for (size_t k = 0; k < w.size(); ++k)
+        if (bits >> k & 1) v += w[k];
+    return int(v + 0.5);
+}
+
+uint16_t lfsr_next(uint16_t s) {
+    const uint16_t bit = uint16_t((s ^ (s >> 3) ^ (s >> 5) ^ (s >> 10)) & 1);
+    return uint16_t((s >> 1) | (bit << 15));
+}
+
+constexpr uint16_t kLfsrSeed = 0x7FFF;
+constexpr int kPreVisible = 22 * 256, kPostVisible = 10 * 256; // vertical scroll tied to ground
+constexpr int kSpeedOffset[8] = {0, 1, 2, 3, -4, -3, -2, -1};
+
+// MAME's mix: the waveform generator at 0.9 * 10 / 16, the 54xx's circuit at
+// 0.9. Scaled so that the generator plays as loud as Pac-Man's.
+constexpr double kWsgRoute = 0.9 * 10.0 / 16.0;
+constexpr double kNoiseRoute = 0.9;
+constexpr float kOutputGain = float(1.0 / kWsgRoute);
+
+} // namespace
+
+// The 54xx's three 4-bit outputs, each through a resistor DAC and an op-amp
+// band-pass filter, summed by an op-amp mixer with an output capacitor.
+// Component values and models from MAME's galaga_discrete (Derrick
+// Renaud, BSD-3-Clause), stepped at 48 kHz as MAME does.
+struct Galaga::Filters {
+    struct BandPass {
+        double r1 = 0, r_total = 0, a1 = 0, a2 = 0, b0 = 0, b1 = 0, b2 = 0;
+        double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    };
+    static constexpr double kVref = 5.0 * (2.2e3 / (3.3e3 + 2.2e3));
+    static constexpr double kVp = 5.0 - 1.5; // op-amp output swing
+    std::array<double, 16> dac{};
+    std::array<BandPass, 3> bp{};
+    double cap_amp = 0.0, exp_amp = 0.0;
+
+    Filters() {
+        const double r[4] = {47e3, 22e3, 10e3, 4.7e3};
+        double g = 0.0;
+        for (double x : r) g += 1.0 / x;
+        const double dac_r = 1.0 / g;
+        for (int i = 0; i < 16; ++i) {
+            double cur = 0.0;
+            for (int b = 0; b < 4; ++b)
+                if (i >> b & 1) cur += 4.0 / r[b];
+            dac[size_t(i)] = cur * dac_r;
+        }
+        // CHANL1 (54xx output 2), CHANL2 (output 1), CHANL3 (output 0).
+        setup(bp[0], dac_r + 100e3, 22e3, 220e3, 0.001e-6, 0.001e-6);
+        setup(bp[1], dac_r + 47e3, 10e3, 150e3, 0.01e-6, 0.01e-6);
+        setup(bp[2], dac_r + 150e3, 22e3, 470e3, 0.01e-6, 0.01e-6);
+        exp_amp = 1.0 - std::exp(-1.0 / kSoundRate / (100e3 * 0.1e-6));
+    }
+
+    static void setup(BandPass& f, double r1, double r3, double rf, double c1, double c2) {
+        f.r1 = r1;
+        f.r_total = 1.0 / (1.0 / r1 + 1.0 / r3);
+        const double fc = 1.0 / (2 * std::numbers::pi * std::sqrt(f.r_total * rf * c1 * c2));
+        const double d = (c1 + c2) / std::sqrt(rf / f.r_total * c1 * c2);
+        const double gain = -rf / f.r_total * c2 / (c1 + c2);
+        const double rate = kSoundRate;
+        const double two_t = 2.0 * rate;
+        const double wc = rate * 2.0 * std::tan(std::numbers::pi * fc / rate);
+        const double den = two_t * two_t + d * wc * two_t + wc * wc;
+        f.a1 = 2.0 * (-two_t * two_t + wc * wc) / den;
+        f.a2 = (two_t * two_t - d * wc * two_t + wc * wc) / den;
+        f.b0 = d * wc * two_t / den * gain;
+        f.b1 = 0.0;
+        f.b2 = -d * wc * two_t / den * gain;
+    }
+
+    static double step(BandPass& f, double in) {
+        const double v = (in - kVref) / f.r1 * f.r_total;
+        double out = -f.a1 * f.y1 - f.a2 * f.y2 + f.b0 * v + f.b1 * f.x1 + f.b2 * f.x2 + kVref;
+        f.x2 = f.x1;
+        f.x1 = v;
+        f.y2 = f.y1;
+        out = std::clamp(out, 0.0, kVp);
+        f.y1 = out - kVref;
+        return out;
+    }
+
+    // One sample, in MAME's stream units (before the route gain).
+    double step(const std::array<uint8_t, 3>& o) {
+        const double c1 = step(bp[0], dac[o[2] & 15]);
+        const double c2 = step(bp[1], dac[o[1] & 15]);
+        const double c3 = step(bp[2], dac[o[0] & 15]);
+        const double i = (kVref - c1) / 33e3 + (kVref - c2) / 33e3 + (kVref - c3) / 10e3;
+        double v = i * 3.3e3;
+        cap_amp += (v - cap_amp) * exp_amp;
+        v -= cap_amp;
+        return v * 40800.0 / 32768.0;
+    }
+
+    void reset() {
+        for (auto& f : bp) f.x1 = f.x2 = f.y1 = f.y2 = 0.0;
+        cap_amp = 0.0;
+    }
+
+    // The capacitors' charges, for save states.
+    static constexpr size_t kValues = 13;
+    std::array<double*, kValues> values() {
+        return {&bp[0].x1, &bp[0].x2, &bp[0].y1, &bp[0].y2, &bp[1].x1, &bp[1].x2, &bp[1].y1,
+                &bp[1].y2, &bp[2].x1, &bp[2].x2, &bp[2].y1, &bp[2].y2, &cap_amp};
+    }
+};
+
+const GameInfo Galaga::kInfo = {
+    "galaga", "Galaga", "Namco", 1981, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 9999990,
+};
+
+uint8_t GalagaDips::dswa() const {
+    static constexpr uint8_t kDifficulty[4] = {0x03, 0x00, 0x01, 0x02};
+    uint8_t v = uint8_t(0x04 | 0x10 | 0x20 | 0x40 | 0x80); // unused, freeze off, rack test off, upright
+    v |= kDifficulty[std::clamp(difficulty, 0, 3)];
+    if (!demo_sounds) v |= 0x08;
+    return v;
+}
+
+uint8_t GalagaDips::dswb() const {
+    uint8_t v = 0x07; // one coin, one credit
+    v |= uint8_t((std::clamp(bonus, 0, 7)) << 3);
+    switch (lives) {
+    case 2: break;
+    case 4: v |= 0x40; break;
+    case 5: v |= 0xC0; break;
+    default: v |= 0x80; break;
+    }
+    return v;
+}
+
+Galaga::Galaga() : rom_(kImageSize, 0), filters_(std::make_unique<Filters>()) {
+    for (int i = 0; i < 3; ++i)
+        cpu_[size_t(i)] = std::make_unique<Z80>(Z80::Bus{
+            [this, i](uint16_t a) { return read(i, a); },
+            [this, i](uint16_t a, uint8_t v) { write(i, a, v); },
+            [](uint16_t) { return uint8_t(0xFF); },
+            [](uint16_t, uint8_t) {},
+        });
+    mcu51_ = std::make_unique<MB88>(
+        MB88::Ports{
+            [this] { return uint8_t(n51_rw_ << 3 | (n51_port_o_ & 7)); },
+            [this](uint8_t v, uint8_t) { n51_port_o_ = v; },
+            [](uint8_t) {}, // coin counters, start lamps
+            [this](int port) {
+                switch (port) {
+                case 0: return uint8_t(in0() & 0x0F);
+                case 1: return uint8_t(in0() >> 4);
+                case 2: return uint8_t(in1() & 0x0F);
+                default: return uint8_t(in1() >> 4);
+                }
+            },
+            [](int, uint8_t) {},
+        },
+        rom_.data() + kMcu51, 0x400);
+    mcu54_ = std::make_unique<MB88>(
+        MB88::Ports{
+            [this] { return uint8_t(n54_cmd_ >> 4); },
+            [this](uint8_t v, uint8_t mask) {
+                if (mask == 0x0F)
+                    n54_out_[0] = v & 0x0F;
+                else
+                    n54_out_[1] = v >> 4;
+            },
+            [](uint8_t) {},
+            [this](int port) { return port == 0 ? uint8_t(n54_cmd_ & 0x0F) : uint8_t(0); },
+            [this](int port, uint8_t v) {
+                if (port == 1) n54_out_[2] = v & 0x0F;
+            },
+        },
+        rom_.data() + kMcu54, 0x400);
+}
+
+Galaga::~Galaga() = default;
+
+RomLoadResult Galaga::load_roms(const std::string& path) {
+    RomLoadResult r = load_rom_set(path, rom_sets(), kImageSize);
+    if (r.ok) load_image(r.program);
+    return r;
+}
+
+void Galaga::load_image(const std::vector<uint8_t>& image) {
+    rom_ = image;
+    rom_.resize(kImageSize, 0);
+    mcu51_->set_program(rom_.data() + kMcu51, 0x400);
+    mcu54_->set_program(rom_.data() + kMcu54, 0x400);
+
+    // Tiles: 8 x 8, 16 bytes; a byte holds 4 pixels, the high plane in bits
+    // 7-4 and the low plane in bits 3-0; the right half of the tile first.
+    tiles_.assign(256 * 64, 0);
+    for (int t = 0; t < 256; ++t)
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x) {
+                const uint8_t b = rom_[kTiles + size_t(t) * 16 + (x < 4 ? 8 : 0) + size_t(y)];
+                const int k = x & 3;
+                tiles_[size_t(t) * 64 + size_t(y) * 8 + size_t(x)] =
+                    uint8_t(((b >> (7 - k)) & 1) << 1 | ((b >> (3 - k)) & 1));
+            }
+    // Sprites: 16 x 16, 64 bytes; columns of 4 pixels at byte offsets 0, 8,
+    // 16, 24; rows 8-15 start at byte 32.
+    sprites_.assign(128 * 256, 0);
+    for (int s = 0; s < 128; ++s)
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) {
+                const uint8_t b = rom_[kSprites + size_t(s) * 64 + size_t(x / 4) * 8 + size_t(y < 8 ? y : 32 + y - 8)];
+                const int k = x & 3;
+                sprites_[size_t(s) * 256 + size_t(y) * 16 + size_t(x)] =
+                    uint8_t(((b >> (7 - k)) & 1) << 1 | ((b >> (3 - k)) & 1));
+            }
+
+    // Colours: 1 k, 470, 220 ohms for red and green, 470, 220 for blue.
+    std::vector<std::vector<double>> w;
+    resistor_weights({{1000, 470, 220}, {1000, 470, 220}, {470, 220}}, {0, 0, 0}, w);
+    for (int i = 0; i < 32; ++i) {
+        const uint8_t v = rom_[kColours + size_t(i)];
+        palette_[size_t(i)] = uint32_t(combine(w[0], v & 7) << 16 | combine(w[1], v >> 3 & 7) << 8 | combine(w[2], v >> 6 & 3));
+    }
+    // The stars: two bits each, the 1 k resistor of red and green unused
+    // (it pulls down).
+    resistor_weights({{470, 220}, {470, 220}, {470, 220}}, {1000, 1000, 0}, w);
+    for (int i = 0; i < 64; ++i)
+        star_palette_[size_t(i)] =
+            uint32_t(combine(w[0], i & 3) << 16 | combine(w[1], i >> 2 & 3) << 8 | combine(w[2], i >> 4 & 3));
+    reset();
+}
+
+void Galaga::reset() {
+    for (auto& c : cpu_) c->reset();
+    mcu51_->reset();
+    mcu54_->reset();
+    vram_.fill(0);
+    for (auto& r : ram_) r.fill(0);
+    misc_.fill(0);
+    video_.fill(0);
+    sound_regs_.fill(0);
+    voice_acc_.fill(0);
+    cpu_time_.fill(0);
+    irq_.fill(false);
+    vblank_ = false;
+    n06_control_ = 0;
+    n06_state_ = false;
+    n06_stretch_ = false;
+    n06_next_ = -1;
+    n06_period_ = 0;
+    n51_port_o_ = n51_rw_ = n54_cmd_ = 0;
+    n54_out_.fill(0);
+    lfsr_ = kLfsrSeed;
+    star_enable_ = star_set_a_ = star_set_b_ = 0;
+    star_pre_ = star_post_ = 0;
+    star_frame_.assign(size_t(kNativeWidth) * kNativeHeight, 0xFF);
+    now_ = 0;
+    frames_ = 0;
+    booted_ = false;
+    filters_->reset();
+    wsg_acc_ = 0.0f;
+    wsg_count_ = 0;
+    wsg_out_.clear();
+    noise_out_.clear();
+}
+
+uint8_t Galaga::in0() const {
+    // Active low: right in bit 1, left in bit 3 (the cocktail side in 5 and 7).
+    uint8_t v = 0xFF;
+    if (inputs.p1_right && !inputs.p1_left) v &= uint8_t(~0x02);
+    if (inputs.p1_left && !inputs.p1_right) v &= uint8_t(~0x08);
+    return v;
+}
+
+uint8_t Galaga::in1() const {
+    // Fire, (cocktail fire), start 1, start 2, coin 1, coin 2, service, test.
+    uint8_t v = 0xFF;
+    if (inputs.p1_fire) v &= uint8_t(~0x01);
+    if (inputs.start1) v &= uint8_t(~0x04);
+    if (inputs.start2) v &= uint8_t(~0x08);
+    if (inputs.coin) v &= uint8_t(~0x10);
+    return v;
+}
+
+uint8_t Galaga::peek(uint16_t addr) const {
+    if (addr >= 0x8000 && addr < 0x8800) return vram_[addr & 0x7FF];
+    if (addr >= 0x8800 && addr < 0x9C00 && (addr & 0x400) == 0) return ram_[size_t((addr - 0x8800) >> 11)][addr & 0x3FF];
+    return 0;
+}
+
+void Galaga::poke(uint16_t addr, uint8_t v) {
+    if (addr >= 0x8000 && addr < 0x8800) vram_[addr & 0x7FF] = v;
+    else if (addr >= 0x8800 && addr < 0x9C00 && (addr & 0x400) == 0) ram_[size_t((addr - 0x8800) >> 11)][addr & 0x3FF] = v;
+}
+
+uint8_t Galaga::read(int cpu, uint16_t addr) {
+    if (addr < 0x4000) {
+        static constexpr uint32_t kBase[3] = {kMain, kSub, kSub2};
+        const uint32_t size = cpu == 0 ? 0x4000 : 0x1000;
+        return addr < size ? rom_[kBase[cpu] + addr] : 0;
+    }
+    if (addr >= 0x8000 && addr < 0x9C00) return peek(addr);
+    if (addr >= 0x6800 && addr < 0x6808) {
+        const int bit = addr & 7;
+        return uint8_t((dips.dswb() >> bit & 1) | (dips.dswa() >> bit & 1) << 1);
+    }
+    if (addr >= 0x7000 && addr < 0x7100) return n06_data_read();
+    if (addr == 0x7100) return n06_control_;
+    return 0;
+}
+
+void Galaga::write(int, uint16_t addr, uint8_t v) {
+    if (addr >= 0x8000 && addr < 0x9C00) {
+        poke(addr, v);
+    } else if (addr >= 0x6800 && addr < 0x6820) {
+        sound_regs_[addr & 0x1F] = v & 0x0F;
+    } else if (addr >= 0x6820 && addr < 0x6828) {
+        misc_latch(addr & 7, v & 1);
+    } else if (addr >= 0x7000 && addr < 0x7100) {
+        n06_data_write(v);
+    } else if (addr == 0x7100) {
+        n06_control(v);
+    } else if (addr >= 0xA000 && addr < 0xA008) {
+        video_[addr & 7] = v & 1;
+    }
+}
+
+void Galaga::misc_latch(int bit, bool v) {
+    const bool was = misc_[size_t(bit)] != 0;
+    misc_[size_t(bit)] = v ? 1 : 0;
+    switch (bit) {
+    case 0: if (!v) irq_[0] = false; break;
+    case 1: if (!v) irq_[1] = false; break;
+    case 3:
+        // Reset of the two other CPUs and the custom chips (active low):
+        // they start from the beginning when it is released.
+        if (v && !was) {
+            cpu_[1]->reset();
+            cpu_[2]->reset();
+            mcu51_->reset();
+            mcu54_->reset();
+            for (size_t k = 1; k < cpu_time_.size(); ++k) cpu_time_[k] = std::max(cpu_time_[k], cpu_time_[0]);
+        }
+        break;
+    default: break;
+    }
+}
+
+void Galaga::n06_control(uint8_t v) {
+    n06_control_ = v;
+    if ((v & 0xE0) == 0) {
+        n06_next_ = -1;
+        n06_state_ = false;
+        mcu51_->set_irq(false);
+        mcu54_->set_irq(false);
+        return;
+    }
+    n06_stretch_ = (v & 0x10) != 0;
+    // The chip's clock is 48 kHz (64 CPU cycles), divided by 2^n; the timer
+    // toggles twice a period, from the next clock edge.
+    const int divisor = 1 << ((v >> 5) & 7);
+    n06_period_ = 32 * divisor;
+    const int64_t now = now_ + cpu_time_[0];
+    n06_next_ = (now / 64 + 1) * 64;
+}
+
+void Galaga::n06_tick() {
+    n06_state_ = !n06_state_;
+    if (n06_state_) n51_rw_ = (n06_control_ >> 4) & 1;
+    if (n06_state_ && !n06_stretch_) cpu_time_[0] += cpu_[0]->nmi();
+    n06_stretch_ = false;
+    if (misc_[3]) {
+        mcu51_->set_irq((n06_control_ & 1) && n06_state_);
+        mcu54_->set_irq((n06_control_ & 8) && n06_state_);
+    }
+    n06_next_ += n06_period_;
+}
+
+uint8_t Galaga::n06_data_read() const {
+    if (!(n06_control_ & 0x10)) return 0;
+    uint8_t v = 0xFF;
+    if (n06_control_ & 1) v &= n51_port_o_;
+    return v;
+}
+
+void Galaga::n06_data_write(uint8_t v) {
+    if (n06_control_ & 0x10) return;
+    if (n06_control_ & 1) n51_port_o_ = v;
+    if (n06_control_ & 8) n54_cmd_ = v;
+}
+
+void Galaga::vblank(bool on) {
+    vblank_ = on;
+    if (on) {
+        if (misc_[0]) irq_[0] = true;
+        if (misc_[1]) irq_[1] = true;
+    } else {
+        // The 05xx takes its speed and star sets at the end of the blank.
+        const int speed = video_[2] << 2 | video_[1] << 1 | video_[0];
+        star_pre_ = uint16_t(kPreVisible + kSpeedOffset[speed]);
+        star_post_ = uint16_t(kPostVisible);
+        star_set_a_ = video_[3];
+        star_set_b_ = uint8_t(video_[4] | 2);
+        if (!video_[5]) lfsr_ = kLfsrSeed;
+        star_enable_ = video_[5];
+    }
+    // The 51xx's timer counts the start of each blank (TC falls).
+    if (misc_[3]) mcu51_->set_tc(!on);
+}
+
+void Galaga::sound_tick_wsg() {
+    // The waveform generator at 96 kHz, as Pac-Man's.
+    float s = 0.0f;
+    const uint8_t* r = sound_regs_.data();
+    for (int ch = 0; ch < 3; ++ch) {
+        const int vol = r[0x15 + ch * 5];
+        if (!vol) continue;
+        uint32_t freq = ch == 0 ? r[0x10] : 0;
+        freq |= uint32_t(r[0x11 + ch * 5]) << 4 | uint32_t(r[0x12 + ch * 5]) << 8 | uint32_t(r[0x13 + ch * 5]) << 12 |
+                uint32_t(r[0x14 + ch * 5]) << 16;
+        const int wave = r[0x05 + ch * 5] & 7;
+        uint32_t& acc = voice_acc_[size_t(ch)];
+        const int sample = (rom_[kWaves + size_t(wave) * 32 + ((acc >> 15) & 31)] & 0x0F) - 8;
+        s += float(sample * vol) / 384.0f;
+        acc += freq;
+    }
+    wsg_acc_ += s;
+    ++wsg_count_;
+}
+
+void Galaga::sound_tick_out() {
+    wsg_out_.push_back(wsg_count_ ? wsg_acc_ / float(wsg_count_) * float(kWsgRoute) : 0.0f);
+    wsg_acc_ = 0.0f;
+    wsg_count_ = 0;
+    noise_out_.push_back(float(filters_->step(n54_out_) * kNoiseRoute));
+}
+
+void Galaga::advance_stars() {
+    std::fill(star_frame_.begin(), star_frame_.end(), uint16_t(0xFF));
+    if (!star_enable_) return;
+    for (int k = 0; k < std::max<int>(star_pre_, 1); ++k) lfsr_ = lfsr_next(lfsr_);
+    for (int y = 0; y < kNativeHeight; ++y)
+        for (int x = 16; x < 16 + 256; ++x) {
+            if ((lfsr_ & 0xFA14) == 0x7800) {
+                const uint8_t set = uint8_t((lfsr_ >> 10 & 1) << 1 | (lfsr_ >> 8 & 1));
+                if ((set == star_set_a_ || set == star_set_b_) && x < 272) {
+                    uint8_t c = uint8_t((lfsr_ >> 5) & 0x7);
+                    c |= uint8_t((lfsr_ << 3) & 0x18);
+                    c |= uint8_t((lfsr_ << 2) & 0x20);
+                    star_frame_[size_t(y) * kNativeWidth + size_t(x)] = uint16_t(~c & 0x3F);
+                }
+            }
+            lfsr_ = lfsr_next(lfsr_);
+        }
+    for (int k = 0; k < std::max<int>(star_post_, 1); ++k) lfsr_ = lfsr_next(lfsr_);
+}
+
+void Galaga::run_frame() {
+    wsg_out_.clear();
+    noise_out_.clear();
+    vblank(true);
+    for (int64_t t = 0; t < kCyclesPerFrame; t += kSlice) {
+        if (t == kVblankEnd) vblank(false);
+        if ((t == kNmi3a || t == kNmi3b) && misc_[3] && !misc_[2]) cpu_time_[2] += cpu_[2]->nmi();
+        while (n06_next_ >= 0 && n06_next_ <= now_ + t) n06_tick();
+
+        const int64_t end = t + kSlice;
+        for (int i = 0; i < 3; ++i) {
+            int64_t& ct = cpu_time_[size_t(i)];
+            if (i > 0 && !misc_[3]) {
+                ct = std::max(ct, end);
+                continue;
+            }
+            Z80& cpu = *cpu_[size_t(i)];
+            while (ct < end) {
+                int used = 0;
+                if (i < 2 && irq_[size_t(i)]) used = cpu.interrupt(0xFF);
+                if (!used) used = cpu.step();
+                ct += used;
+            }
+        }
+        for (int m = 0; m < 2; ++m) {
+            int64_t& ct = cpu_time_[size_t(3 + m)];
+            if (!misc_[3]) {
+                ct = std::max(ct, end);
+                continue;
+            }
+            MB88& mcu = m == 0 ? *mcu51_ : *mcu54_;
+            while (ct < end) ct += int64_t(mcu.step()) * 12; // 1.536 MHz / 6: 12 CPU cycles a cycle
+        }
+        if ((end & 31) == 0) sound_tick_wsg();
+        if ((end & 63) == 0) sound_tick_out();
+    }
+    for (auto& ct : cpu_time_) ct -= kCyclesPerFrame;
+    now_ += kCyclesPerFrame;
+    advance_stars();
+    ++frames_;
+    // Power on: the ROM and RAM tests, the cross hatch, then the RAM is
+    // cleared and the attract mode turns the stars on.
+    if (!booted_ && misc_[3] && video_[5]) {
+        booted_ = true;
+        if (table_valid_) restore_table(); // the table saved before power off
+    }
+    if (booted_) {
+        for (int i = 0; i < kTableSize; ++i) table_[size_t(i)] = peek(uint16_t(kTable + i));
+        table_valid_ = true;
+    }
+}
+
+void Galaga::draw_stars(uint32_t* native) const {
+    for (size_t i = 0; i < star_frame_.size(); ++i)
+        if (star_frame_[i] != 0xFF) native[i] = star_palette_[star_frame_[i] & 63];
+}
+
+void Galaga::render_rgb(uint32_t* out) const {
+    static thread_local std::vector<uint32_t> native;
+    native.assign(size_t(kNativeWidth) * kNativeHeight, 0);
+    draw_stars(native.data());
+
+    // Sprites: 64 entries, two bytes in each of the three RAMs at 0x380.
+    const uint8_t* lut = rom_.data() + kSpriteLut;
+    const auto& s1 = ram_[0];
+    const auto& s2 = ram_[1];
+    const auto& s3 = ram_[2];
+    for (int offs = 0; offs < 0x80; offs += 2) {
+        const int code = s1[0x380 + size_t(offs)] & 0x7F;
+        const int colour = s1[0x381 + size_t(offs)] & 0x3F;
+        const int sx = s2[0x381 + size_t(offs)] - 40 + 0x100 * (s3[0x381 + size_t(offs)] & 3);
+        int sy = 256 - s2[0x380 + size_t(offs)] + 1;
+        const bool fx = s3[0x380 + size_t(offs)] & 1, fy = s3[0x380 + size_t(offs)] & 2;
+        const int sizex = (s3[0x380 + size_t(offs)] >> 2) & 1, sizey = (s3[0x380 + size_t(offs)] >> 3) & 1;
+        sy -= 16 * sizey;
+        sy = (sy & 0xFF) - 32;
+        static constexpr int kPart[2][2] = {{0, 1}, {2, 3}};
+        for (int y = 0; y <= sizey; ++y)
+            for (int x = 0; x <= sizex; ++x) {
+                const int c = code + kPart[y ^ (sizey * fy)][x ^ (sizex * fx)];
+                const uint8_t* px = &sprites_[size_t(c & 0x7F) * 256];
+                const int x0 = sx + 16 * x, y0 = sy + 16 * y;
+                for (int py = 0; py < 16; ++py) {
+                    const int ny = y0 + py;
+                    if (ny < 0 || ny >= kNativeHeight) continue;
+                    const int srcy = fy ? 15 - py : py;
+                    for (int qx = 0; qx < 16; ++qx) {
+                        const int nx = x0 + qx;
+                        if (nx < 0 || nx >= kNativeWidth) continue;
+                        const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - qx : qx)]] & 0x0F;
+                        if (pen != 0x0F) native[size_t(ny) * kNativeWidth + size_t(nx)] = palette_[size_t(pen)];
+                    }
+                }
+            }
+    }
+
+    // "CREDIT" and its number, on one of the two bottom rows (upright),
+    // whose cells are stored at 0x02-0x1D and 0x22-0x3D right to left
+    // (letters: 0x0A is A).
+    std::array<bool, 0x40> hidden{};
+    if (hide_credit_text)
+        for (int base : {0x00, 0x20}) {
+            static constexpr uint8_t kWord[] = {0x0C, 0x1B, 0x0E, 0x0D, 0x12, 0x1D};
+            for (int start = 27; start >= 5; --start) {
+                bool match = true;
+                for (int k = 0; k < 6 && match; ++k) match = vram_[size_t(base + 2 + start - k)] == kWord[k];
+                if (!match) continue;
+                int k = 0;
+                for (; k < 6; ++k) hidden[size_t(base + 2 + start - k)] = true;
+                for (int n = 0; n < 4 && start - k >= 0; ++n, ++k) hidden[size_t(base + 2 + start - k)] = true;
+                break;
+            }
+        }
+
+    // Playfield on top: 36 columns x 28 rows, the pen 15 transparent.
+    const uint8_t* tlut = rom_.data() + kTileLut;
+    for (int col = 0; col < 36; ++col)
+        for (int row = 0; row < 28; ++row) {
+            const int r2 = row + 2, c2 = col - 2;
+            const int offs = (c2 & 0x20) ? r2 + ((c2 & 0x1F) << 5) : c2 + (r2 << 5);
+            if (offs < 0x40 && hidden[size_t(offs)]) continue;
+            const int code = vram_[size_t(offs)] & 0x7F;
+            const int colour = vram_[0x400 + size_t(offs)] & 0x3F;
+            const uint8_t* px = &tiles_[size_t(code) * 64];
+            for (int y = 0; y < 8; ++y) {
+                uint32_t* dst = &native[size_t(row * 8 + y) * kNativeWidth + size_t(col) * 8];
+                for (int x = 0; x < 8; ++x) {
+                    const int pen = tlut[colour * 4 + px[y * 8 + x]] & 0x0F;
+                    if (pen != 0x0F) dst[x] = palette_[size_t(16 + pen)];
+                }
+            }
+        }
+
+    // Upright: the monitor is turned a quarter clockwise.
+    for (int uy = 0; uy < kScreenHeight; ++uy)
+        for (int ux = 0; ux < kScreenWidth; ++ux)
+            out[size_t(uy) * kScreenWidth + size_t(ux)] = native[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
+}
+
+void Galaga::mix_sound(float* out, int frames, int rate) {
+    (void)rate;
+    const size_t n = wsg_out_.size();
+    if (!n || frames <= 0) return;
+    const double step = double(n) / frames;
+    for (int j = 0; j < frames; ++j) {
+        const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+        float sum = 0.0f;
+        for (size_t k = a; k < b && k < n; ++k) sum += wsg_out_[k] + noise_out_[k];
+        const float v = sum / float(b - a) * kOutputGain;
+        out[2 * j] += v;
+        out[2 * j + 1] += v;
+    }
+}
+
+// ---------------------------------------------------------------- RAM facts
+// Found on the real ROM (MAME galaga): see galaga.h.
+
+bool Galaga::game_running() const {
+    if (!booted_ || peek(kState) != 3) return false;
+    // Over once the player up has no ship left (FF), and in a two player
+    // game the other one too.
+    const bool out = peek(kReserve) == 0xFF;
+    const bool other_out = !peek(kTwoPlayers) || peek(kOtherReserve) == 0xFF;
+    return !(out && other_out);
+}
+
+int Galaga::credits() const { return booted_ ? peek(kCredits) : 0; }
+int Galaga::players() const { return booted_ && peek(kTwoPlayers) ? 2 : 1; }
+int Galaga::current_player() const { return game_running() ? (peek(kPlayerUp) & 1) : 0; }
+
+int Galaga::score(int player) const {
+    if (!booted_) return 0;
+    // Seven digit cells, units first; blanks (0x24) count as nothing.
+    const uint16_t units = player == 1 ? kScore2Units : kScore1Units;
+    int v = 0;
+    for (int k = 6; k >= 0; --k) {
+        const uint8_t c = vram_[size_t(units + k)];
+        v = v * 10 + (c < 10 ? c : 0);
+    }
+    return v;
+}
+
+int Galaga::lives() const {
+    if (!game_running()) return 0;
+    return std::max(0, int(int8_t(peek(kReserve))) + 1);
+}
+
+std::vector<uint8_t> Galaga::nvram() const {
+    if (booted_) {
+        std::vector<uint8_t> out(kTableSize);
+        for (int i = 0; i < kTableSize; ++i) out[size_t(i)] = peek(uint16_t(kTable + i));
+        return out;
+    }
+    return std::vector<uint8_t>(table_.begin(), table_.end());
+}
+
+bool Galaga::set_nvram(const std::vector<uint8_t>& d) {
+    if (d.size() != size_t(kTableSize)) return false;
+    if (std::all_of(d.begin(), d.end(), [](uint8_t v) { return v == 0; })) {
+        // Cleared: the game's own table comes back at the next power on.
+        table_.fill(0);
+        table_valid_ = false;
+        return true;
+    }
+    std::copy(d.begin(), d.end(), table_.begin());
+    table_valid_ = true;
+    if (booted_) restore_table();
+    return true;
+}
+
+void Galaga::restore_table() {
+    for (int i = 0; i < kTableSize; ++i) poke(uint16_t(kTable + i), table_[size_t(i)]);
+    // The high score under "HIGH SCORE": the first entry's six cells.
+    for (int k = 0; k < 6; ++k) vram_[size_t(kHiScoreUnits + k)] = table_[size_t(k)];
+}
+
+std::vector<ScoreEntry> Galaga::score_table() const {
+    const std::vector<uint8_t> t = nvram();
+    std::vector<ScoreEntry> out;
+    for (int e = 0; e < 5; ++e) {
+        int v = 0;
+        for (int k = 5; k >= 0; --k) {
+            const uint8_t c = t[size_t(e * 6 + k)];
+            v = v * 10 + (c < 10 ? c : 0);
+        }
+        if (v == 0) continue;
+        std::string initials;
+        for (int k = 0; k < 3; ++k) {
+            // The game's letters: 0-9 digits, 0x0A A ... 0x23 Z, 0x2A a dot.
+            const uint8_t c = t[size_t(30 + e * 3 + k)];
+            initials += c < 10 ? char('0' + c) : (c >= 0x0A && c <= 0x23) ? char('A' + c - 0x0A) : c == 0x2A ? '.' : ' ';
+        }
+        out.push_back({initials, v});
+    }
+    return out;
+}
+
+int Galaga::high_score() const {
+    int best = 0;
+    for (const ScoreEntry& e : score_table()) best = std::max(best, e.score);
+    return best;
+}
+
+// The game keeps its own table (restored through set_nvram()).
+void Galaga::set_high_score(int) {}
+
+std::vector<uint8_t> Galaga::save_state() const {
+    std::vector<uint8_t> out;
+    auto put64 = [&](uint64_t v) {
+        for (int k = 0; k < 8; ++k) out.push_back(uint8_t(v >> (8 * k)));
+    };
+    put64(kStateMagic);
+    for (const auto& c : cpu_) c->save(out);
+    mcu51_->save(out);
+    mcu54_->save(out);
+    out.insert(out.end(), vram_.begin(), vram_.end());
+    for (const auto& r : ram_) out.insert(out.end(), r.begin(), r.end());
+    out.insert(out.end(), misc_.begin(), misc_.end());
+    out.insert(out.end(), video_.begin(), video_.end());
+    out.insert(out.end(), sound_regs_.begin(), sound_regs_.end());
+    for (uint32_t v : voice_acc_) put64(v);
+    for (int64_t v : cpu_time_) put64(uint64_t(v));
+    out.push_back(uint8_t(irq_[0] | irq_[1] << 1 | vblank_ << 2 | n06_state_ << 3 | n06_stretch_ << 4 | booted_ << 5));
+    out.push_back(n06_control_);
+    put64(uint64_t(n06_next_));
+    put64(uint64_t(n06_period_));
+    out.push_back(n51_port_o_);
+    out.push_back(n51_rw_);
+    out.push_back(n54_cmd_);
+    out.insert(out.end(), n54_out_.begin(), n54_out_.end());
+    put64(lfsr_);
+    out.push_back(star_enable_);
+    out.push_back(star_set_a_);
+    out.push_back(star_set_b_);
+    put64(star_pre_);
+    put64(star_post_);
+    put64(uint64_t(now_));
+    put64(frames_);
+    for (double* v : filters_->values()) {
+        uint64_t bits;
+        std::memcpy(&bits, v, 8);
+        put64(bits);
+    }
+    return out;
+}
+
+bool Galaga::load_state(const std::vector<uint8_t>& data) {
+    const size_t size = 8 + 3 * Z80::kStateSize + 2 * MB88::kStateSize + vram_.size() + 3 * 0x400 + 8 + 8 + 32 +
+                        3 * 8 + 5 * 8 + 1 + 1 + 8 + 8 + 3 + 3 + 8 + 3 + 8 + 8 + 8 + 8 + 8 * Filters::kValues;
+    if (data.size() != size) return false;
+    const uint8_t* p = data.data();
+    auto get64 = [&]() {
+        uint64_t v = 0;
+        for (int k = 0; k < 8; ++k) v |= uint64_t(*p++) << (8 * k);
+        return v;
+    };
+    if (get64() != kStateMagic) return false;
+    for (auto& c : cpu_) {
+        if (!c->load(p, Z80::kStateSize)) return false;
+        p += Z80::kStateSize;
+    }
+    if (!mcu51_->load(p, MB88::kStateSize)) return false;
+    p += MB88::kStateSize;
+    if (!mcu54_->load(p, MB88::kStateSize)) return false;
+    p += MB88::kStateSize;
+    std::memcpy(vram_.data(), p, vram_.size()); p += vram_.size();
+    for (auto& r : ram_) { std::memcpy(r.data(), p, r.size()); p += r.size(); }
+    std::memcpy(misc_.data(), p, 8); p += 8;
+    std::memcpy(video_.data(), p, 8); p += 8;
+    std::memcpy(sound_regs_.data(), p, 32); p += 32;
+    for (uint32_t& v : voice_acc_) v = uint32_t(get64());
+    for (int64_t& v : cpu_time_) v = int64_t(get64());
+    const uint8_t f = *p++;
+    irq_[0] = f & 1; irq_[1] = f & 2; vblank_ = f & 4; n06_state_ = f & 8; n06_stretch_ = f & 16; booted_ = f & 32;
+    n06_control_ = *p++;
+    n06_next_ = int64_t(get64());
+    n06_period_ = int64_t(get64());
+    n51_port_o_ = *p++;
+    n51_rw_ = *p++;
+    n54_cmd_ = *p++;
+    std::memcpy(n54_out_.data(), p, 3); p += 3;
+    lfsr_ = uint16_t(get64());
+    star_enable_ = *p++;
+    star_set_a_ = *p++;
+    star_set_b_ = *p++;
+    star_pre_ = uint16_t(get64());
+    star_post_ = uint16_t(get64());
+    now_ = int64_t(get64());
+    frames_ = get64();
+    for (double* v : filters_->values()) {
+        const uint64_t bits = get64();
+        std::memcpy(v, &bits, 8);
+    }
+    wsg_acc_ = 0.0f;
+    wsg_count_ = 0;
+    return true;
+}
+
+} // namespace ae

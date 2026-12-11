@@ -2581,6 +2581,32 @@ struct App {
             }
             return;
         }
+        if (std::string_view(g.id) == "galaga") {
+            // A big winged boss at the top casting a widening beam of bands
+            // down towards a fighter, two smaller wings at its sides.
+            auto boss = [&](float x, float y, float s, ae::Color col) {
+                ui.triangle({x - s * 1.3f, y - s * 0.2f}, {x - s * 0.2f, y + s * 0.5f}, {x - s * 0.3f, y - s * 0.6f}, col);
+                ui.triangle({x + s * 1.3f, y - s * 0.2f}, {x + s * 0.2f, y + s * 0.5f}, {x + s * 0.3f, y - s * 0.6f}, col);
+                ui.circle(x, y, s * 0.45f, col);
+            };
+            const float top = r.y + u * 1.6f;
+            boss(cx, top, u * 0.8f, c);
+            const float sway = lit ? float(std::sin(t * 2.0)) * u * 0.3f : 0.0f;
+            boss(cx - u * 3.0f + sway, top + u * 0.4f, u * 0.5f, c.alpha(0.75f));
+            boss(cx + u * 3.0f - sway, top + u * 0.4f, u * 0.5f, c.alpha(0.75f));
+            const float beam0 = top + u * 0.9f, beam1 = r.y + r.h - u * 2.2f;
+            const float phase = lit ? float(std::fmod(t * 1.2, 1.0)) : 0.0f;
+            for (int k = 0; k < 5; ++k) {
+                const float p = std::fmod(float(k) / 5.0f + phase, 1.0f);
+                const float y = beam0 + p * (beam1 - beam0);
+                const float w = u * (0.6f + p * 2.6f);
+                ui.fill({cx - w / 2, y, w, std::max(1.5f, u * 0.14f)}, th.title.alpha(0.35f + 0.5f * p));
+            }
+            const float base = r.y + r.h - u * 0.8f;
+            ui.triangle({cx - u * 0.7f, base}, {cx + u * 0.7f, base}, {cx, base - u * 1.1f}, c);
+            ui.fill({cx - u * 0.9f, base - u * 0.35f, u * 1.8f, u * 0.2f}, c);
+            return;
+        }
         ui.ring(cx, cy, u * 2.5f, std::max(2.0f, u * 0.2f), c);
     }
 
