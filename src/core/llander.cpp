@@ -66,6 +66,9 @@ void LunarLander::reset() {
     dvg_done_ = 0;
     frames_ = dvg_starts_ = 0;
     booted_ = false;
+    bonus_phase_ = 0;
+    bonus_base_ = bonus_wait_ = last_bonus_ = 0;
+    bonus_frame_ = 0;
     drawing_.clear();
     shown_.clear();
     before_.clear();
@@ -306,7 +309,34 @@ void LunarLander::run_frame() {
         step_sound(n);
     }
     ++frames_;
+    update_bonus();
     update_fx();
+}
+
+void LunarLander::update_bonus() {
+    const uint8_t phase = booted_ ? peek(kPhase) : 0;
+    const int now = score(0);
+    if ((bonus_phase_ & 0x40) && (phase & 0x80) && !(sound_.latch() & 0x08)) bonus_wait_ = kBonusWait; // landed
+    if ((phase & 0x40) || !(phase & 0x80)) {
+        bonus_wait_ = 0; // flying again, or the game over: the score is the base
+        bonus_base_ = now;
+    } else if (bonus_wait_ > 0) {
+        --bonus_wait_;
+        if (now > bonus_base_) {
+            bonus_wait_ = 0;
+            if (fuel_bonus > 0) {
+                const int before = fuel();
+                const int after = std::min(9999, before + (now - bonus_base_) * fuel_bonus);
+                auto to_bcd = [](int v) { return uint8_t((v / 10) << 4 | (v % 10)); };
+                poke(kFuel, to_bcd(after % 100));
+                poke(kFuel + 1, to_bcd(after / 100));
+                last_bonus_ = after - before;
+                bonus_frame_ = frames_;
+            }
+            bonus_base_ = now;
+        }
+    }
+    bonus_phase_ = phase;
 }
 
 void LunarLander::render_rgb(uint32_t* out) const {
@@ -476,6 +506,9 @@ bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     before_ok_ = false; // no picture before: nothing glides
     go_frame_ = 0;
     booted_ = frames_ >= 3;
+    bonus_phase_ = booted_ ? peek(kPhase) : 0;
+    bonus_base_ = score(0);
+    bonus_wait_ = 0;
     clear_fx();
     return true;
 }

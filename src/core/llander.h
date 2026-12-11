@@ -94,6 +94,17 @@ public:
     static constexpr int kFuelLow = 100;
     bool fuel_low() const;
     int dust_particles() const;
+    // The fuel bonus: a mission landed (not crashed) adds fuel_bonus times
+    // the points it scored (the pad's multiplier and the landing's quality
+    // are in them) to the fuel, up to 9999, so a good pilot flies on
+    // without a coin. 0 = the original game (fuel only from coins).
+    // Added on the frame the game counts the points, at most kBonusWait
+    // frames after it shows the landing.
+    int fuel_bonus = 0;
+    static constexpr int kBonusWait = 30;
+    // The last bonus added (fuel units) and the frame it was added on.
+    int last_bonus() const { return last_bonus_; }
+    uint64_t last_bonus_frame() const { return bonus_frame_; }
     bool crashing() const { return crash_.on; }
     bool flame_shown() const { return flame_.found; }
 
@@ -175,6 +186,7 @@ private:
     static std::vector<Group> groups_of(const VectorList& lines);
     void clear_fx();
     void update_fx();
+    void update_bonus();
     float fx_random();
 
     M6502 cpu_;
@@ -189,6 +201,11 @@ private:
     uint64_t frames_ = 0, dvg_starts_ = 0;
     bool booted_ = false;
     int best_ = 0; // the game keeps no high score: the application's
+    // The fuel bonus: the phase and score the frame before, the score before
+    // the landing and the frames left to see its points.
+    uint8_t bonus_phase_ = 0;
+    int bonus_base_ = 0, bonus_wait_ = 0, last_bonus_ = 0;
+    uint64_t bonus_frame_ = 0;
 
     Dvg dvg_;
     VectorList drawing_, shown_;

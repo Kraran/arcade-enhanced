@@ -1017,7 +1017,8 @@ struct App {
         return std::to_string(settings.lives) + "/" + std::to_string(int(settings.bonus_at_1000)) + "/" +
                std::to_string(settings.pac_lives) + "/" + std::to_string(settings.pac_bonus) + "/" +
                std::to_string(int(settings.pac_hard)) + "/" + std::to_string(int(settings.pac_alt_names)) + "/" +
-               std::to_string(settings.gal_lives) + "/" + std::to_string(settings.gal_bonus);
+               std::to_string(settings.gal_lives) + "/" + std::to_string(settings.gal_bonus) + "/" +
+               std::to_string(settings.ll_fuel_bonus);
     }
     std::string applied_rules;
     void apply_cabinet_rules() {
@@ -1033,6 +1034,7 @@ struct App {
         gd.lives = settings.gal_lives;
         gd.bonus = settings.gal_bonus;
         board->set_galaxian_dips(gd);
+        if (llander()) static_cast<ae::LunarLander&>(*board).fuel_bonus = settings.ll_fuel_bonus;
         applied_rules = rules_key();
         rules_changed = rules_differ_from_factory();
     }
@@ -1045,6 +1047,10 @@ struct App {
         if (std::string_view(info().id) == "pacman")
             return settings.pac_lives != 3 || settings.pac_bonus != 10000 || settings.pac_hard || settings.pac_alt_names;
         if (std::string_view(info().id) == "galaxian") return settings.gal_lives != 3 || settings.gal_bonus != 7000;
+        // Lunar Lander: the cabinet adds fuel only for coins. The bonus of 2
+        // per point is this application's rule, the records' reference;
+        // less is harder, 3 makes the records too easy.
+        if (llander()) return settings.ll_fuel_bonus > 2;
         return false;
     }
 
@@ -1905,6 +1911,7 @@ struct App {
             if (!test_lines.empty()) SDL_Log("LANDER f=%llu fuel_low=%d", (unsigned long long)board->frame_count(), ll.fuel());
         }
         fuel_beep = beep;
+        tell_fuel_bonus();
         const auto ev = lander_watch.update(ll);
         if (!ev.any()) return;
         if (!test_lines.empty())
@@ -1915,6 +1922,17 @@ struct App {
             flash_light(0.8);
         }
         if (ev.landed) rumble(Rumble::Landing);
+    }
+    // The fuel bonus of a landing, told once (the board adds it).
+    uint64_t bonus_told = 0;
+    void tell_fuel_bonus() {
+        const auto& ll = static_cast<const ae::LunarLander&>(*board);
+        if (ll.last_bonus_frame() == 0 || ll.last_bonus_frame() == bonus_told) return;
+        bonus_told = ll.last_bonus_frame();
+        if (ll.last_bonus() <= 0) return;
+        notify(std::string(T("Bonus de carburant : +", "Fuel bonus: +")) + std::to_string(ll.last_bonus()));
+        if (!test_lines.empty())
+            SDL_Log("LANDER f=%llu fuel_bonus=%d fuel=%d", (unsigned long long)board->frame_count(), ll.last_bonus(), ll.fuel());
     }
 
     void on_pacman_events() {
@@ -3328,6 +3346,15 @@ struct App {
                  return settings.pac_alt_names ? std::string(T("Alternatifs", "Alternate")) : std::string(T("Normaux", "Normal"));
              },
              nullptr, [this](int) { settings.pac_alt_names = !settings.pac_alt_names; }, nullptr, nullptr}),
+            llander_only(group_header(T("Règles de la borne", "Cabinet rules"))),
+            // A mission landed adds fuel: 1 to 3 units per point it scored.
+            llander_only({fixed(T("Bonus de carburant", "Fuel bonus")),
+             [this] {
+                 if (settings.ll_fuel_bonus == 0) return std::string(T("Aucun", "None"));
+                 return std::to_string(settings.ll_fuel_bonus) + T(" par point", " per point");
+             },
+             nullptr, [this](int dir) { settings.ll_fuel_bonus = (settings.ll_fuel_bonus + (dir < 0 ? 3 : 1)) % 4; },
+             nullptr, nullptr}),
             galaxian_only(group_header(T("Règles de la borne", "Cabinet rules"))),
             galaxian_only({fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.gal_lives); }, nullptr,
              [this](int) { settings.gal_lives = settings.gal_lives == 2 ? 3 : 2; }, nullptr, nullptr}),

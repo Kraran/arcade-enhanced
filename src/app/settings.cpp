@@ -101,11 +101,12 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 29> Settings::kGameKeys = {
+const std::array<const char*, 30> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert",
+    "ll_fuel_bonus",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars",
     "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads",
@@ -142,6 +143,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"ll_stars", ll_stars ? "1" : "0"},
         {"ll_pads", ll_pads ? "1" : "0"},
         {"ll_fuel_alert", ll_fuel_alert ? "1" : "0"},
+        {"ll_fuel_bonus", std::to_string(ll_fuel_bonus)},
     };
 }
 
@@ -176,6 +178,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "ll_stars") ll_stars = to_bool(v);
     else if (k == "ll_pads") ll_pads = to_bool(v);
     else if (k == "ll_fuel_alert") ll_fuel_alert = to_bool(v);
+    else if (k == "ll_fuel_bonus") ll_fuel_bonus = n >= 0 && n <= 3 ? n : 2;
 }
 
 void Settings::select_game(const std::string& id) {
