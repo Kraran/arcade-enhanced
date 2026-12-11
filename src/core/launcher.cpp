@@ -90,7 +90,7 @@ Launcher::Result Launcher::drive(const Board& m, Inputs& in) {
             if (coin_tick_ == 0) credits_before_ = credits_now;
             in.coin = coin_tick_ < kHold;
             ++coin_tick_;
-        } else if (credits_now != credits_before_ || ++coin_wait_ > kCoinWait) {
+        } else if (credits_now != credits_before_ || ++coin_wait_ > m.coin_count_frames()) {
             coin_tick_ = 0;
             coin_wait_ = 0;
         }
