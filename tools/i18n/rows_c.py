@@ -303,4 +303,7 @@ ROWS = [
  "Стерео: выстрел и взрыв истребителя звучат с его места, сбитый враг слышен там, где взрывается. Мелодии остаются в центре. Моно: как на автомате.",
  "Stereo: jaktplanets skott och explosion kommer från dess plats, en träffad fiende hörs där den exploderar. Melodier stannar i mitten. Mono: som automaten.",
  "Stereo: avcının atışı ve patlaması bulunduğu yerden gelir, vurulan düşman patladığı yerde duyulur. Müzikler ortada kalır. Mono: makinedeki gibi."],
+["Aucun artwork trouvé", "No artwork found", "No se encontró ningún artwork", "Nenhum artwork encontrado", "Kein Artwork gefunden", "Nessun artwork trovato", "Intet artwork fundet", "Geen artwork gevonden", "Fant ingen artwork", "Nie znaleziono artworku", "Оформление не найдено", "Inget artwork hittades", "Görsel bulunamadı"],
+["Artwork illisible : ", "Unreadable artwork: ", "Artwork ilegible: ", "Artwork ilegível: ", "Artwork nicht lesbar: ", "Artwork illeggibile: ", "Ulæseligt artwork: ", "Onleesbare artwork: ", "Uleselig artwork: ", "Nieczytelny artwork: ", "Оформление не читается: ", "Oläsbart artwork: ", "Okunamayan görsel: "],
+[" vues", " views", " vistas", " vistas", " Ansichten", " viste", " visninger", " weergaven", " visninger", " widoki", " видов", " vyer", " görünüm"],
 ]
