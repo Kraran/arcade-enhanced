@@ -75,6 +75,7 @@ void LunarLander::reset() {
     sound_left_ = 0.0;
     samples_.clear();
     cpu_.reset();
+    clear_fx();
 }
 
 uint8_t LunarLander::peek(uint16_t addr) const {
@@ -194,12 +195,9 @@ int signed12(uint32_t v) {
     return v >= 0x800 ? int(v) - 0x1000 : int(v);
 }
 
-struct Group {
-    size_t begin, end;
-    int x, y; // the absolute move (DVG units)
-};
+} // namespace
 
-std::vector<Group> groups_of(const VectorList& lines) {
+std::vector<LunarLander::Group> LunarLander::groups_of(const VectorList& lines) {
     std::vector<Group> out;
     for (size_t i = 0; i < lines.size(); ++i) {
         if (out.empty() || lines[i].origin != lines[out.back().begin].origin)
@@ -208,8 +206,6 @@ std::vector<Group> groups_of(const VectorList& lines) {
     }
     return out;
 }
-
-} // namespace
 
 const VectorList* LunarLander::smooth_vectors(float alpha) {
     smooth_ = shown_;
@@ -310,6 +306,7 @@ void LunarLander::run_frame() {
         step_sound(n);
     }
     ++frames_;
+    update_fx();
 }
 
 void LunarLander::render_rgb(uint32_t* out) const {
@@ -479,6 +476,7 @@ bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     before_ok_ = false; // no picture before: nothing glides
     go_frame_ = 0;
     booted_ = frames_ >= 3;
+    clear_fx();
     return true;
 }
 

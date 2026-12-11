@@ -428,25 +428,7 @@ void AsteroidsDeluxe::paint(VectorLine& l, uint32_t rgb) const {
         l.rgb = 0xFFFFFF;
         return;
     }
-    // The colour as seen through the tint: divided by it, its strongest
-    // channel full; then as bright, through the tint, as a white line.
-    constexpr float kLum[3] = {0.2126f, 0.7152f, 0.0722f};
-    float c[3] = {float(rgb >> 16 & 0xFF) / 255.0f, float(rgb >> 8 & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f};
-    float top = 0.0f;
-    for (int i = 0; i < 3; ++i) {
-        c[i] /= std::max(tint_[i], 0.2f);
-        top = std::max(top, c[i]);
-    }
-    if (top <= 0.0f) return;
-    float lum = 0.0f, white = 0.0f;
-    for (int i = 0; i < 3; ++i) {
-        c[i] /= top;
-        lum += kLum[i] * c[i] * tint_[i];
-        white += kLum[i] * tint_[i];
-    }
-    l.rgb = uint32_t(std::lround(c[0] * 255.0f)) << 16 | uint32_t(std::lround(c[1] * 255.0f)) << 8 |
-            uint32_t(std::lround(c[2] * 255.0f));
-    l.intensity *= std::clamp(white / std::max(lum, 1e-3f), 1.0f, 3.0f);
+    paint_line(l, rgb, tint_);
 }
 
 void AsteroidsDeluxe::colorize(VectorList& lines) const {

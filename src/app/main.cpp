@@ -366,10 +366,11 @@ struct MenuItem {
     std::function<std::string()> value_flag = {}; // language id: a flag before the value
     std::function<bool()> checked = {};        // the current choice among the page's lines
     bool invaders_only = false;                // Options > Game: a Space Invaders setting, hidden for the other games
-    bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe)
+    bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe, Lunar Lander)
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
+    bool vector_fx_only = false;               // Options > Game: colours and flame of Asteroids Deluxe and Lunar Lander
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
     bool poses_only = false;                   // Options > Game: in-between poses (Space Invaders, Pac-Man)
     bool raster_only = false;                  // Options > Game: pixel settings, hidden for the vector games
@@ -2049,6 +2050,23 @@ struct App {
                 ast.add_shield_halo(halo_lines, display_time() / ae::AsteroidsDeluxe::kRefreshHz);
             return &halo_lines;
         }
+        // Lunar Lander: colours, a livelier thrust flame, the crash.
+        if (llander() && game_started) {
+            auto& ll = static_cast<ae::LunarLander&>(*board);
+            ll.colors = settings.ast_colors;
+            std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
+            if (artwork_active()) tint = artwork.screen_tint(artwork_options());
+            ll.set_screen_tint(tint[0], tint[1], tint[2]);
+            const bool crash = settings.smooth_motion && settings.invader_explosions;
+            if (settings.ast_flame || settings.ast_colors || crash) {
+                const float alpha = interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f;
+                halo_lines = *lines;
+                ll.colorize(halo_lines);
+                if (crash) ll.add_crash(halo_lines, alpha);
+                if (settings.ast_flame) ll.add_thrust_flame(halo_lines, alpha);
+                return &halo_lines;
+            }
+        }
         return lines;
     }
     ae::VectorList halo_lines;
@@ -2987,6 +3005,10 @@ struct App {
             m.astdelux_only = true;
             return m;
         };
+        auto vector_fx_only = [](MenuItem m) {
+            m.vector_fx_only = true;
+            return m;
+        };
         auto raster_only = [](MenuItem m) {
             m.raster_only = true;
             return m;
@@ -3151,7 +3173,7 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr}),
-            astdelux_only({fixed(T("Couleurs", "Colours")),
+            vector_fx_only({fixed(T("Couleurs", "Colours")),
              [this] { return std::string(settings.ast_colors ? T("Enhanced", "Enhanced") : T("Blanc original", "Original white")); },
              nullptr,
              [this](int) {
@@ -3159,7 +3181,7 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr}),
-            astdelux_only({fixed(T("Flamme du réacteur", "Thrust flame")),
+            vector_fx_only({fixed(T("Flamme du réacteur", "Thrust flame")),
              [this] { return std::string(settings.ast_flame ? T("Vivante", "Lively") : T("Originale", "Original")); }, nullptr,
              [this](int) {
                  settings.ast_flame = !settings.ast_flame;
@@ -3302,8 +3324,8 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
-                   (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux());
+                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
+                   (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux() && !llander());
         });
         if (!invaders()) {
             // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -3342,10 +3364,10 @@ struct App {
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
                     if (settings.profile == ae::ProfileEnhanced && llander())
-                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, halo, sans rémanence. "
-                                 "Change une ligne pour passer en Personnalisé.",
-                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, glow, no afterglow. "
-                                 "Change a line to switch to Custom.");
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, couleurs, flamme vivante, "
+                                 "crash animé, halo, sans rémanence. Change une ligne pour passer en Personnalisé.",
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, colours, lively flame, animated crash, "
+                                 "glow, no afterglow. Change a line to switch to Custom.");
                     if (settings.profile == ae::ProfileEnhanced)
                         return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo du bouclier, halo, sans "
                                  "rémanence. Change une ligne pour passer en Personnalisé.",

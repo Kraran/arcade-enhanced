@@ -2,6 +2,7 @@
 #include "core/vector.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ae {
 
@@ -129,6 +130,26 @@ int Dvg::run(Reader read, const void* ctx, std::vector<VectorLine>& out) {
         pc &= 0xFFF;
     }
     return clocks;
+}
+
+void paint_line(VectorLine& l, uint32_t rgb, const float tint[3]) {
+    constexpr float kLum[3] = {0.2126f, 0.7152f, 0.0722f};
+    float c[3] = {float(rgb >> 16 & 0xFF) / 255.0f, float(rgb >> 8 & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f};
+    float top = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        c[i] /= std::max(tint[i], 0.2f);
+        top = std::max(top, c[i]);
+    }
+    if (top <= 0.0f) return;
+    float lum = 0.0f, white = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        c[i] /= top;
+        lum += kLum[i] * c[i] * tint[i];
+        white += kLum[i] * tint[i];
+    }
+    l.rgb = uint32_t(std::lround(c[0] * 255.0f)) << 16 | uint32_t(std::lround(c[1] * 255.0f)) << 8 |
+            uint32_t(std::lround(c[2] * 255.0f));
+    l.intensity *= std::clamp(white / std::max(lum, 1e-3f), 1.0f, 3.0f);
 }
 
 } // namespace ae

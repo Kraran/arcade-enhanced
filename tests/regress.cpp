@@ -3104,6 +3104,101 @@ void test_llander_rom(const std::string& path) {
         std::printf("  lever let go: fuel %d -> %d over 100 frames, thrust sound %d\n", fuel_then, fuel_later, latch_later);
         check(fuel_then > 0 && fuel_later == fuel_then && latch_later <= 1, "the lever let go at once stops the thrust");
     }
+    {
+        // The enhanced drawing: the flame (as long as the lever is pushed, the
+        // game's V hidden), the colours, the crash (left alone, the lander
+        // crashes on the first slope).
+        ae::LunarLander e;
+        e.load_roms(path);
+        for (int f = 0; f < 120; ++f) e.run_frame();
+        ae::Launcher le;
+        le.request(1, 0);
+        int flame_frames = 0, flame_none = 0, hidden = 0, crash_frames = 0, debris_steady = 0, debris_checked = 0;
+        float len_low = 0.0f, len_full = 0.0f;
+        int n_low = 0, n_full = 0;
+        bool coloured = false, white = true, sparks = false;
+        auto flame_reach = [](const ae::VectorList& l, size_t from) {
+            // How far the added flame lines go from the first one's start.
+            float best = 0.0f;
+            for (size_t k = from; k < l.size(); ++k)
+                if (l[k].origin != 0)
+                    best = std::max(best, std::hypot(l[k].x1 - l[from].x0, l[k].y1 - l[from].y0));
+            return best;
+        };
+        std::vector<float> centre;
+        for (int f = 0, flying = -1; f < 1600; ++f) {
+            if (flying < 0) {
+                if (le.drive(e, e.inputs) == ae::Launcher::Result::Started) flying = f;
+            } else {
+                e.inputs = {};
+                const int t = f - flying;
+                e.inputs.pedal = t < 60 ? 0 : t < 120 ? 254 : t < 180 ? 70 : 0;
+            }
+            e.run_frame();
+            if (flying < 0) continue;
+            const int t = f - flying;
+            const ae::VectorList& base = *e.vectors();
+            if (e.peek(ae::LunarLander::kPhase) == 0x40 && t >= 70 && t < 180) {
+                ae::VectorList l = base;
+                e.colors = true;
+                e.colorize(l);
+                for (const ae::VectorLine& x : l)
+                    if (x.rgb != 0xFFFFFF) coloured = true;
+                ae::VectorList w = base;
+                e.colors = false;
+                e.colorize(w);
+                e.add_thrust_flame(w, 1.0f);
+                for (const ae::VectorLine& x : w)
+                    if (x.rgb != 0xFFFFFF) white = false;
+                e.colors = true;
+                if (e.flame_shown()) {
+                    ++flame_frames;
+                    const size_t n = l.size();
+                    e.add_thrust_flame(l, 1.0f);
+                    int zero = 0;
+                    for (size_t k = 0; k < n; ++k)
+                        if (l[k].intensity == 0.0f && base[k].intensity > 0.0f) ++zero;
+                    if (zero == 2) ++hidden;
+                    size_t first = n;
+                    while (first < l.size() && l[first].origin == 0) ++first; // sparks first
+                    if (first < l.size()) {
+                        const float reach = flame_reach(l, first);
+                        if (t >= 80 && t < 120) len_full += reach, ++n_full;
+                        if (t >= 140 && t < 180) len_low += reach, ++n_low;
+                    }
+                } else ++flame_none;
+            }
+            if (e.crashing()) {
+                ++crash_frames;
+                ae::VectorList l = base;
+                const size_t n = l.size();
+                e.add_crash(l, 0.5f);
+                if (l.size() > n) sparks = true;
+                // The debris' first piece glides: its centre half a frame back.
+                if (crash_frames > 4 && crash_frames < 100) {
+                    ae::VectorList a = base, b = base;
+                    e.add_crash(a, 0.0f);
+                    e.add_crash(b, 1.0f);
+                    ++debris_checked;
+                    // Somewhere in the lander's lines, between two frames, a move under a step.
+                    float most = 0.0f;
+                    for (size_t k = 0; k < n; ++k) most = std::max(most, std::fabs(b[k].y0 - a[k].y0));
+                    if (most > 0.2f && most < 6.0f) ++debris_steady;
+                }
+            }
+            if (crash_frames > 0 && !e.crashing()) break;
+        }
+        len_full = n_full ? len_full / float(n_full) : 0.0f;
+        len_low = n_low ? len_low / float(n_low) : 0.0f;
+        std::printf("  flame: %d frames (%d with the game's V hidden), %d without; length full %.1f, at 70 %.1f; "
+                    "crash %d frames, debris gliding %d/%d\n",
+                    flame_frames, hidden, flame_none, len_full, len_low, crash_frames, debris_steady, debris_checked);
+        check(flame_frames > 80 && hidden == flame_frames, "the lively flame replaces the game's V");
+        check(len_full > 1.4f * len_low && len_low > 5.0f, "the flame is as long as the lever is pushed");
+        check(coloured && white, "colours on, and the game's white when off");
+        check(crash_frames > 100 && sparks, "the crash throws sparks");
+        check(debris_checked > 0 && debris_steady > debris_checked * 8 / 10, "the debris glide between the game's steps");
+    }
     // Save states.
     ae::LunarLander c;
     c.load_roms(path);

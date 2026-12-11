@@ -22,6 +22,12 @@ struct VectorLine {
 
 using VectorList = std::vector<VectorLine>;
 
+// Gives a line a colour as seen through a screen tint (an artwork's
+// coloured overlay, 1,1,1 without one): divided by the tint, its strongest
+// channel full, then as bright through the tint as a white line would be
+// (a colour lights fewer of the phosphor's channels; at most x3).
+void paint_line(VectorLine& l, uint32_t rgb, const float tint[3]);
+
 // Atari's Digital Vector Generator (DVG, Asteroids, Asteroids Deluxe, Lunar
 // Lander): a small processor that runs a display list from vector memory
 // (long and short vectors, absolute moves, subroutines, halt). Its

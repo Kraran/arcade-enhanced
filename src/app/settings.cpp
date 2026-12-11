@@ -63,7 +63,8 @@ bool Settings::profile_matches() const {
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
            (active_game != "galaxian" || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow &&
-           (active_game != "astdelux" || (ref.ast_halo == ast_halo && ref.ast_flame == ast_flame && ref.ast_colors == ast_colors));
+           (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
+           ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors));
 }
 
 void Settings::apply_profile() {
