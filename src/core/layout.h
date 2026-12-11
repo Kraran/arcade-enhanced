@@ -5,8 +5,9 @@
 // Supported: elements made of images (with alphafile and states) and rects,
 // groups (nested, rescaled), views with screen, element and group items,
 // collections, blend modes (alpha, add, multiply), item colour and alpha,
-// 180 degree orientation and element states driven by an input port.
-// Not supported: params and repeats, disks, text, LEDs, other rotations.
+// item orientation (rotations by quarter turns, flipx+flipy) and element
+// states driven by an input port.
+// Not supported: params and repeats, disks, text, LEDs, single-axis flips.
 #pragma once
 
 #include <functional>
@@ -70,7 +71,7 @@ struct Item {
     Rect bounds;         // in view units
     Rgba color;
     Blend blend = Blend::Alpha;
-    bool flip = false;   // rotated 180 degrees
+    int rotate = 0;      // clockwise quarter turns: 0, 90, 180 or 270 degrees (bounds: the turned footprint)
     std::string collection;
     std::string name; // an output's name (MAME's lamps: "lamp0"...), its state
     std::string inputtag;

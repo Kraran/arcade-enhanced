@@ -175,7 +175,7 @@ void test_old_keys() {
     check(s.artwork_view.empty() && s.state_slot == 1, "a game never played: defaults");
     check(s.artwork_zoom == 2, "framing: the game by default");
     s.select_game("llander");
-    check(s.artwork_zoom == 0, "Lunar Lander: the whole view by default (the mission lamps)");
+    check(s.artwork_zoom == 0 && s.artwork_fill_sides == 0, "Lunar Lander: the whole view, black sides by default");
     s = load_text("llander.artwork_zoom=2\n");
     s.select_game("llander");
     check(s.artwork_zoom == 2, "Lunar Lander: the framing chosen is kept");

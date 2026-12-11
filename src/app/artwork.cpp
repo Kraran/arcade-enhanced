@@ -31,10 +31,23 @@ layout::Rect part_rect(const layout::Item& it, const layout::Element& e, const l
     const layout::Rect& ex = e.extent;
     if (!part.has_bounds || ex.w <= 0 || ex.h <= 0) return it.bounds;
     float fx = (part.bounds.x - ex.x) / ex.w, fy = (part.bounds.y - ex.y) / ex.h;
-    const float fw = part.bounds.w / ex.w, fh = part.bounds.h / ex.h;
-    if (it.flip) {
+    float fw = part.bounds.w / ex.w, fh = part.bounds.h / ex.h;
+    // The part's place once the element is turned (clockwise).
+    if (it.rotate == 180) {
         fx = 1 - fx - fw;
         fy = 1 - fy - fh;
+    } else if (it.rotate == 90) {
+        const float x = fx, w = fw;
+        fx = 1 - fy - fh;
+        fy = x;
+        fw = fh;
+        fh = w;
+    } else if (it.rotate == 270) {
+        const float x = fx, w = fw;
+        fx = fy;
+        fy = 1 - x - w;
+        fw = fh;
+        fh = w;
     }
     const layout::Rect& b = it.bounds;
     return {b.x + fx * b.w, b.y + fy * b.h, fw * b.w, fh * b.h};
@@ -121,9 +134,18 @@ layout::Rect Artwork::opening(const layout::View& v, const Options& o) {
                     const float py = scr.y + (float(gy) + 0.5f) * scr.h / float(n);
                     float u = (px - pr.x) / pr.w, w = (py - pr.y) / pr.h;
                     if (u < 0 || u >= 1 || w < 0 || w >= 1) continue;
-                    if (it.flip) {
+                    // Back to the picture's own axes (turned clockwise on screen).
+                    if (it.rotate == 180) {
                         u = 1 - u;
                         w = 1 - w;
+                    } else if (it.rotate == 90) {
+                        const float pu = u;
+                        u = w;
+                        w = 1 - pu;
+                    } else if (it.rotate == 270) {
+                        const float pu = u;
+                        u = 1 - w;
+                        w = pu;
                     }
                     const int ix = std::min(sf->w - 1, int(u * float(sf->w)));
                     const int iy = std::min(sf->h - 1, int(w * float(sf->h)));
@@ -453,8 +475,15 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
             SDL_SetTextureBlendMode(t, blend_of(it.blend));
             SDL_SetTextureColorModFloat(t, cr, cg, cb);
             SDL_SetTextureAlphaModFloat(t, ca);
-            if (it.flip) SDL_RenderTextureRotated(r, t, nullptr, &pd, 180.0, nullptr, SDL_FLIP_NONE);
-            else SDL_RenderTexture(r, t, nullptr, &pd);
+            if (it.rotate == 0) {
+                SDL_RenderTexture(r, t, nullptr, &pd);
+            } else if (it.rotate == 180) {
+                SDL_RenderTextureRotated(r, t, nullptr, &pd, 180.0, nullptr, SDL_FLIP_NONE);
+            } else {
+                // A quarter turn: drawn at its own size, turned about the centre.
+                const SDL_FRect own{pd.x + (pd.w - pd.h) / 2, pd.y + (pd.h - pd.w) / 2, pd.h, pd.w};
+                SDL_RenderTextureRotated(r, t, nullptr, &own, double(it.rotate), nullptr, SDL_FLIP_NONE);
+            }
         }
     }
     SDL_SetRenderClipRect(r, nullptr);
