@@ -3766,9 +3766,9 @@ void test_galaga_rom(const std::string& path) {
         ae::GalagaMotion m;
         std::vector<uint32_t> big;
         int moved = 0, halfway = 0;
-        for (int f = 0; f < 120; ++f) {
+        for (int f = 0; f < 600; ++f) {
             h.inputs = {};
-            h.inputs.p1_left = f < 60;
+            h.inputs.p1_left = f % 120 < 60;
             h.inputs.p1_right = f >= 60;
             h.run_frame();
             m.update(h);
@@ -3782,7 +3782,8 @@ void test_galaga_rom(const std::string& path) {
             }
         }
         check(moved > 500 && halfway == moved, "sprites glide between their last two places");
-        m.compose(h, double(h.frame_count()), big);
+        check(m.turns_seen() > 50 && m.turns_matched() * 10 >= m.turns_seen() * 8, "most pose changes are smooth turns");
+        m.compose(h, double(h.frame_count()), big, true);
         h.render_rgb(px.data());
         bool same = big.size() == px.size() * 16;
         for (int y = 0; same && y < G::kScreenHeight * 4; ++y)

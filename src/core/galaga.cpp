@@ -689,6 +689,19 @@ std::optional<float> Galaga::fighter_place() const {
     return std::clamp(float(x - 0x79) / float(0xE1 - 0x79), -1.0f, 1.0f);
 }
 
+uint32_t Galaga::sprite_colour(int colour, int pen) const {
+    const int p = rom_[kSpriteLut + size_t(colour & 0x3F) * 4 + size_t(pen & 3)] & 0x0F;
+    return p == 0x0F ? 0 : palette_[size_t(p)] | 0xFF000000u;
+}
+
+int Galaga::turned_pen(int code, bool fx, bool fy, double c, double sn, double u, double v) const {
+    const double du = u - 8.0, dv = v - 8.0;
+    const double su = c * du + sn * dv + 8.0, sv = -sn * du + c * dv + 8.0;
+    if (su < 0.0 || sv < 0.0 || su >= 16.0 || sv >= 16.0) return -1;
+    const int x = int(su), y = int(sv);
+    return sprites_[size_t(code & 0x7F) * 256 + size_t(fy ? 15 - y : y) * 16 + size_t(fx ? 15 - x : x)];
+}
+
 Galaga::Placement Galaga::placement() const {
     // As the video hardware places them: 64 entries, two bytes in each of
     // the three RAMs at 0x380.
@@ -738,6 +751,25 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
         const bool fx = s3[offs] & 1, fy = s3[offs] & 2;
         const int sizex = (s3[offs] >> 2) & 1, sizey = (s3[offs] >> 3) & 1;
         const int sx = int(std::lround(pl.x[size_t(i)] * k)), sy = int(std::lround(pl.y[size_t(i)] * k));
+        if (pl.angle[size_t(i)] != 0.0 && !sizex && !sizey) {
+            // Turned between two of the game's poses: each pixel of a box
+            // that holds the turned picture, sampled back in the picture.
+            const double ca = std::cos(pl.angle[size_t(i)]), sa = std::sin(pl.angle[size_t(i)]);
+            const int pad = 4 * k;
+            for (int py = -pad; py < 16 * k + pad; ++py) {
+                const int ny = sy + py;
+                if (ny < 0 || ny >= NH) continue;
+                for (int qx = -pad; qx < 16 * k + pad; ++qx) {
+                    const int nx = sx + qx;
+                    if (nx < 0 || nx >= NW) continue;
+                    const int pen = turned_pen(code, fx, fy, ca, sa, (qx + 0.5) / k, (py + 0.5) / k);
+                    if (pen < 0) continue;
+                    const int c = lut[colour * 4 + pen] & 0x0F;
+                    if (c != 0x0F) native[size_t(ny) * size_t(NW) + size_t(nx)] = palette_[size_t(c)];
+                }
+            }
+            continue;
+        }
         static constexpr int kPart[2][2] = {{0, 1}, {2, 3}};
         for (int y = 0; y <= sizey; ++y)
             for (int x = 0; x <= sizex; ++x) {

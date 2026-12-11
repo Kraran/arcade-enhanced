@@ -190,12 +190,21 @@ public:
     // gives places between two frames.
     struct Placement {
         std::array<double, 64> x{}, y{};
+        std::array<double, 64> angle{}; // radians: the picture turned about its centre (smooth rotation)
     };
+    // A 16 x 16 sprite picture as drawn (flips applied), sampled at (u, v)
+    // in picture pixels, turned about its centre by the angle whose cosine
+    // and sine are given: the pen, or -1 outside the picture.
+    int turned_pen(int code, bool fx, bool fy, double cos_a, double sin_a, double u, double v) const;
     Placement placement() const;
     // The picture, upright, k times larger (kScreenWidth * k wide), the
     // sprites at `pl` on a grid 1/k pixel fine, the stars moved back along
     // their lines by star_shift pixels.
     void render_scaled(uint32_t* out, int k, const Placement& pl, double star_shift) const;
+    // The 128 sprite pictures, 16 x 16 two-bit pens each (code * 256 + y * 16 + x).
+    const std::vector<uint8_t>& sprite_pictures() const { return sprites_; }
+    // The colour of a pen of a sprite colour set (0 for the transparent pen).
+    uint32_t sprite_colour(int colour, int pen) const;
     // The waveform generator's registers (6800-681F, 4 bits each).
     const std::array<uint8_t, 32>& sound_registers() const { return sound_regs_; }
 
