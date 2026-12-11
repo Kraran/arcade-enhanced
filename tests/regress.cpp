@@ -675,7 +675,7 @@ void test_layout() {
     check(v.hidden_by_default.size() == 1 && v.hidden_by_default[0] == "Panel", "hidden collection");
     check(std::fabs(v.items[4].bounds.h - 100) < 1e-3f, "left/top/right/bottom bounds");
     const ae::layout::Item& bonus = v.items[5];
-    check(bonus.flip, "180 degree orientation");
+    check(bonus.rotate == 180, "180 degree orientation");
     const ae::layout::Element* be = l.element("bonus");
     check(be && ae::layout::item_state(bonus, *be, 0x08) == 1 && ae::layout::item_state(bonus, *be, 0x03) == 0,
           "element state from the input port");
@@ -726,6 +726,20 @@ void test_layout() {
     } else {
         check(false, "a layout with named lamps parses");
     }
+    // Quarter turns (a lamp panel stood on its side).
+    const char* turned = R"(<mamelayout version="2">
+  <element name="on"><image file="on.png"/></element>
+  <view name="V">
+    <screen index="0"><bounds x="0" y="0" width="4" height="3"/></screen>
+    <bezel element="on"><bounds x="4" y="0" width="1" height="3"/><orientation rotate="90"/></bezel>
+    <bezel element="on"><bounds x="4" y="0" width="1" height="3"/><orientation rotate="-90"/></bezel>
+    <bezel element="on"><bounds x="4" y="0" width="1" height="3"/><orientation rotate="90" flipx="yes" flipy="yes"/></bezel>
+  </view>
+</mamelayout>)";
+    ae::layout::Layout tl;
+    check(ae::layout::parse(turned, tl, err) && tl.views.size() == 1 && tl.views[0].items.size() == 4 &&
+              tl.views[0].items[1].rotate == 90 && tl.views[0].items[2].rotate == 270 && tl.views[0].items[3].rotate == 270,
+          "quarter turns read (90, -90 as 270, flips as a half turn more)");
     ae::layout::Layout bad;
     check(!ae::layout::parse("<mamelayout><view>", bad, err), "a broken layout is refused");
     check(!ae::layout::parse("<html/>", bad, err), "a non-layout file is refused");

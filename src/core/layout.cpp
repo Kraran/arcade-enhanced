@@ -208,15 +208,18 @@ Rgba read_color(const xml::Node& n) {
     return {};
 }
 
-bool read_flip(const xml::Node& n) {
+// An item's orientation as clockwise degrees (0, 90, 180, 270): MAME's
+// rotate attribute, flipx and flipy together being a half turn.
+int read_rotate(const xml::Node& n) {
     for (const auto& c : n.children)
         if (c.name == "orientation") {
-            int rot = int(c.num("rotate", 0));
+            int rot = ((int(c.num("rotate", 0)) / 90) % 4 + 4) % 4 * 90;
             bool fx = c.attr("flipx") && *c.attr("flipx") == "yes";
             bool fy = c.attr("flipy") && *c.attr("flipy") == "yes";
-            return (rot % 360 == 180) != (fx && fy);
+            if (fx && fy) rot = (rot + 180) % 360;
+            return rot;
         }
-    return false;
+    return 0;
 }
 
 Rect unite(const Rect& a, const Rect& b) {
@@ -282,7 +285,7 @@ struct Builder {
                 if (c.name == "backdrop") it.blend = Blend::Add;
                 if (c.name == "overlay") it.blend = Blend::Multiply;
                 parse_blend(c.attr("blend"), it.blend);
-                it.flip = read_flip(c);
+                it.rotate = read_rotate(c);
                 it.collection = collection;
                 if (c.attr("name")) it.name = *c.attr("name");
                 if (c.attr("inputtag")) it.inputtag = *c.attr("inputtag");
