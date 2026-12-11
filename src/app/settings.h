@@ -59,7 +59,7 @@ struct Settings {
     // Galaxian's cabinet rules, kept per game too.
     int gal_lives = 3;       // 2 or 3
     int gal_bonus = 7000;    // extra life at 7000, 10000, 12000 or 20000
-    bool gal_stars = true;   // Galaxian: parallax star field (false: the board's own); set by the profile
+    bool gal_stars = true;   // Galaxian, Galaga: parallax star field (false: the board's own); set by the profile
     bool ast_halo = true;    // Asteroids Deluxe: pulsing halo around the shield; set by the profile
     bool ast_colors = true;  // Asteroids Deluxe: coloured ship, shots, saucer, mines, explosions; set by the profile
     bool ast_flame = true;   // Asteroids Deluxe: a livelier thrust flame; set by the profile

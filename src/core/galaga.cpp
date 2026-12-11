@@ -36,7 +36,7 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
-constexpr uint32_t kStateMagic = 0x31474147; // "GAG1"
+constexpr uint32_t kStateMagic = 0x32474147; // "GAG2"
 
 // Event times inside a frame, in CPU cycles from the start of the vertical
 // blank (line 224): the blank ends at line 0, the third CPU gets its NMI at
@@ -324,6 +324,8 @@ void Galaga::reset() {
     star_pre_ = star_post_ = 0;
     star_frame_.assign(size_t(kNativeWidth) * kNativeHeight, 0xFF);
     now_ = 0;
+    star_scroll_ = 0;
+    last_star_step_ = 0;
     frames_ = 0;
     booted_ = false;
     filters_->reset();
@@ -506,6 +508,8 @@ void Galaga::sound_tick_out() {
 
 void Galaga::advance_stars() {
     std::fill(star_frame_.begin(), star_frame_.end(), uint16_t(0xFF));
+    last_star_step_ = star_enable_ ? -1 - (int(star_pre_) - kPreVisible) : 0;
+    star_scroll_ += last_star_step_;
     if (!star_enable_) return;
     for (int k = 0; k < std::max<int>(star_pre_, 1); ++k) lfsr_ = lfsr_next(lfsr_);
     for (int y = 0; y < kNativeHeight; ++y)
@@ -576,7 +580,20 @@ void Galaga::run_frame() {
     }
 }
 
-void Galaga::draw_stars(uint32_t* native) const {
+int Galaga::star_step(int speed) {
+    // The LFSR runs 65536 + offset clocks a frame over a period of 65535:
+    // each frame the field starts 1 + offset pixels further, on a line that
+    // runs down the screen.
+    return -1 - kSpeedOffset[speed & 7];
+}
+
+std::optional<float> Galaga::fighter_place() const {
+    const int x = peek(kFighterX);
+    if (!x) return std::nullopt;
+    return std::clamp(float(x - 0x79) / float(0xE1 - 0x79), -1.0f, 1.0f);
+}
+
+void Galaga::paint_stars(uint32_t* native) const {
     for (size_t i = 0; i < star_frame_.size(); ++i)
         if (star_frame_[i] != 0xFF) native[i] = star_palette_[star_frame_[i] & 63];
 }
@@ -584,7 +601,7 @@ void Galaga::draw_stars(uint32_t* native) const {
 void Galaga::render_rgb(uint32_t* out) const {
     static thread_local std::vector<uint32_t> native;
     native.assign(size_t(kNativeWidth) * kNativeHeight, 0);
-    draw_stars(native.data());
+    if (draw_stars) paint_stars(native.data());
 
     // Sprites: 64 entries, two bytes in each of the three RAMs at 0x380.
     const uint8_t* lut = rom_.data() + kSpriteLut;
@@ -786,7 +803,8 @@ std::vector<uint8_t> Galaga::save_state() const {
     out.insert(out.end(), sound_regs_.begin(), sound_regs_.end());
     for (uint32_t v : voice_acc_) put64(v);
     for (int64_t v : cpu_time_) put64(uint64_t(v));
-    out.push_back(uint8_t(irq_[0] | irq_[1] << 1 | vblank_ << 2 | n06_state_ << 3 | n06_stretch_ << 4 | booted_ << 5));
+    out.push_back(uint8_t(int(irq_[0]) | int(irq_[1]) << 1 | int(vblank_) << 2 | int(n06_state_) << 3 | int(n06_stretch_) << 4 |
+                          int(booted_) << 5));
     out.push_back(n06_control_);
     put64(uint64_t(n06_next_));
     put64(uint64_t(n06_period_));
@@ -802,6 +820,8 @@ std::vector<uint8_t> Galaga::save_state() const {
     put64(star_post_);
     put64(uint64_t(now_));
     put64(frames_);
+    put64(uint64_t(star_scroll_));
+    put64(uint64_t(int64_t(last_star_step_)));
     for (double* v : filters_->values()) {
         uint64_t bits;
         std::memcpy(&bits, v, 8);
@@ -812,7 +832,7 @@ std::vector<uint8_t> Galaga::save_state() const {
 
 bool Galaga::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 8 + 3 * Z80::kStateSize + 2 * MB88::kStateSize + vram_.size() + 3 * 0x400 + 8 + 8 + 32 +
-                        3 * 8 + 5 * 8 + 1 + 1 + 8 + 8 + 3 + 3 + 8 + 3 + 8 + 8 + 8 + 8 + 8 * Filters::kValues;
+                        3 * 8 + 5 * 8 + 1 + 1 + 8 + 8 + 3 + 3 + 8 + 3 + 8 + 8 + 8 + 8 + 8 + 8 + 8 * Filters::kValues;
     if (data.size() != size) return false;
     const uint8_t* p = data.data();
     auto get64 = [&]() {
@@ -853,6 +873,8 @@ bool Galaga::load_state(const std::vector<uint8_t>& data) {
     star_post_ = uint16_t(get64());
     now_ = int64_t(get64());
     frames_ = get64();
+    star_scroll_ = int64_t(get64());
+    last_star_step_ = int(int64_t(get64()));
     for (double* v : filters_->values()) {
         const uint64_t bits = get64();
         std::memcpy(v, &bits, 8);

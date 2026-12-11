@@ -3721,6 +3721,44 @@ void test_galaga_rom(const std::string& path) {
     check(h.load_state(st), "the state loads into another board");
     check(play(h, 800) == first, "the same picture and sound after loading the state");
 
+    // The stars as the parallax sky reads them: each frame's stars are the
+    // last frame's moved down by last_star_step() (1 while playing), apart
+    // from the frames where the twinkling switches the star sets shown.
+    check(G::star_step(6) == 1 && G::star_step(7) == 0, "star speeds 6 and 7: one pixel down, still");
+    {
+        const int64_t scroll0 = h.star_scroll();
+        int frames_ok = 0, moving = 0;
+        std::optional<float> left, right;
+        for (int f = 0; f < 500; ++f) {
+            const std::vector<uint16_t> before = h.star_pixels();
+            h.inputs = {};
+            h.inputs.p1_left = f < 230;
+            h.inputs.p1_right = f >= 230;
+            h.run_frame();
+            if (f == 229) left = h.fighter_place();
+            if (f == 499) right = h.fighter_place();
+            const int d = h.last_star_step();
+            moving += d != 0;
+            int same = 0, lit = 0;
+            for (int y = 0; y < G::kNativeHeight; ++y)
+                for (int x = 16; x < 272 - 8; ++x) {
+                    if (before[size_t(y) * G::kNativeWidth + size_t(x)] == 0xFF) continue;
+                    ++lit;
+                    same += h.star_pixels()[size_t(y) * G::kNativeWidth + size_t(x + d)] != 0xFF;
+                }
+            frames_ok += lit > 0 && same * 10 >= lit * 9;
+        }
+        check(frames_ok >= 400 && moving > 200, "the stars move by the step the board reports");
+        check(h.star_scroll() - scroll0 >= moving && h.star_scroll() - scroll0 <= 500, "and their scroll adds the steps up");
+        check(left && right && *left < -0.95f && *right > 0.95f, "the fighter's place reaches both edges");
+        h.draw_stars = false;
+        h.render_rgb(px.data());
+        std::vector<uint32_t> no_stars = px;
+        h.draw_stars = true;
+        h.render_rgb(px.data());
+        check(no_stars != px, "the board's stars can be left out (parallax sky)");
+    }
+
     // Played to the end: the game is over when the last ship is lost.
     int over = -1, deaths_noise = 0;
     for (int f = 0; f < 20000 && over < 0; ++f) {

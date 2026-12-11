@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ae {
@@ -111,6 +112,26 @@ public:
     // screen is not drawn.
     bool hide_credit_text = true;
 
+    // false: the 05xx star field is not drawn (the application draws its
+    // own sky behind the picture); stars_on() still tells when it is shown.
+    bool draw_stars = true;
+    bool stars_on() const { return booted_ && star_enable_; }
+    // The 05xx speed setting (0-7) and how far its stars have moved down the
+    // screen since power on, in game pixels (a whole number each frame).
+    int star_speed() const { return video_[2] << 2 | video_[1] << 1 | video_[0]; }
+    int64_t star_scroll() const { return star_scroll_; }
+    // Stars' speed down the screen for a speed setting, game pixels per
+    // frame (measured: 6 = 1 while playing, 7 = still; negative = up).
+    static int star_step(int speed);
+    // How far the stars moved during the last frame.
+    int last_star_step() const { return last_star_step_; }
+    // The player's fighter across the screen, -1 (left edge) to 1 (right
+    // edge), or nothing when no fighter is on the screen.
+    std::optional<float> fighter_place() const;
+    static constexpr uint16_t kFighterX = 0x9362; // 0x11 left edge to 0xE1 right edge, 0 = no fighter
+    // The stars of the last frame, native layout (288 x 224, 0xFF = none).
+    const std::vector<uint16_t>& star_pixels() const { return star_frame_; }
+
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 
@@ -136,7 +157,7 @@ private:
     uint8_t in1() const;
     void sound_tick_wsg();
     void sound_tick_out();
-    void draw_stars(uint32_t* native) const;
+    void paint_stars(uint32_t* native) const;
     void restore_table();
     void advance_stars();
 
@@ -169,6 +190,8 @@ private:
     uint16_t lfsr_ = 0x7FFF;
     uint8_t star_enable_ = 0, star_set_a_ = 0, star_set_b_ = 0;
     uint16_t star_pre_ = 0, star_post_ = 0;
+    int64_t star_scroll_ = 0;
+    int last_star_step_ = 0;
     std::vector<uint16_t> star_frame_; // the LFSR at each visible pixel of the last frame (0 = no star)
 
     std::array<uint8_t, 45> table_{}; // the score table, kept across resets
