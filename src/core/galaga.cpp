@@ -689,6 +689,14 @@ std::optional<float> Galaga::fighter_place() const {
     return std::clamp(float(x - 0x79) / float(0xE1 - 0x79), -1.0f, 1.0f);
 }
 
+int Galaga::turned_pen(int code, bool fx, bool fy, double c, double sn, double u, double v) const {
+    const double du = u - 8.0, dv = v - 8.0;
+    const double su = c * du + sn * dv + 8.0, sv = -sn * du + c * dv + 8.0;
+    if (su < 0.0 || sv < 0.0 || su >= 16.0 || sv >= 16.0) return -1;
+    const int x = int(su), y = int(sv);
+    return sprites_[size_t(code & 0x7F) * 256 + size_t(fy ? 15 - y : y) * 16 + size_t(fx ? 15 - x : x)];
+}
+
 Galaga::Placement Galaga::placement() const {
     // As the video hardware places them: 64 entries, two bytes in each of
     // the three RAMs at 0x380.
@@ -738,6 +746,39 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
         const bool fx = s3[offs] & 1, fy = s3[offs] & 2;
         const int sizex = (s3[offs] >> 2) & 1, sizey = (s3[offs] >> 3) & 1;
         const int sx = int(std::lround(pl.x[size_t(i)] * k)), sy = int(std::lround(pl.y[size_t(i)] * k));
+        if (pl.morph[size_t(i)] && !sizex && !sizey) {
+            // Between two poses: each pixel on its way, a k x k block on the fine grid.
+            const double a = pl.morph_t[size_t(i)];
+            for (const MorphPixel& m : *pl.morph[size_t(i)]) {
+                const int pen = lut[colour * 4 + (a < 0.5 ? m.pen_from : m.pen_to)] & 0x0F;
+                if (pen == 0x0F) continue;
+                const int x0 = sx + int(std::lround((m.fx + (m.tx - m.fx) * a) * k));
+                const int y0 = sy + int(std::lround((m.fy + (m.ty - m.fy) * a) * k));
+                for (int ny = std::max(y0, 0); ny < std::min(y0 + k, NH); ++ny)
+                    for (int nx = std::max(x0, 0); nx < std::min(x0 + k, NW); ++nx)
+                        native[size_t(ny) * size_t(NW) + size_t(nx)] = palette_[size_t(pen)];
+            }
+            continue;
+        }
+        if (pl.angle[size_t(i)] != 0.0 && !sizex && !sizey) {
+            // Turned between two of the game's poses: each pixel of a box
+            // that holds the turned picture, sampled back in the picture.
+            const double ca = std::cos(pl.angle[size_t(i)]), sa = std::sin(pl.angle[size_t(i)]);
+            const int pad = 4 * k;
+            for (int py = -pad; py < 16 * k + pad; ++py) {
+                const int ny = sy + py;
+                if (ny < 0 || ny >= NH) continue;
+                for (int qx = -pad; qx < 16 * k + pad; ++qx) {
+                    const int nx = sx + qx;
+                    if (nx < 0 || nx >= NW) continue;
+                    const int pen = turned_pen(code, fx, fy, ca, sa, (qx + 0.5) / k, (py + 0.5) / k);
+                    if (pen < 0) continue;
+                    const int c = lut[colour * 4 + pen] & 0x0F;
+                    if (c != 0x0F) native[size_t(ny) * size_t(NW) + size_t(nx)] = palette_[size_t(c)];
+                }
+            }
+            continue;
+        }
         static constexpr int kPart[2][2] = {{0, 1}, {2, 3}};
         for (int y = 0; y <= sizey; ++y)
             for (int x = 0; x <= sizex; ++x) {

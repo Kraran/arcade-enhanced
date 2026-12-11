@@ -3765,10 +3765,10 @@ void test_galaga_rom(const std::string& path) {
     {
         ae::GalagaMotion m;
         std::vector<uint32_t> big;
-        int moved = 0, halfway = 0;
-        for (int f = 0; f < 120; ++f) {
+        int moved = 0, halfway = 0, beats = 0, beats_exact = 0, beats_mid = 0;
+        for (int f = 0; f < 600; ++f) {
             h.inputs = {};
-            h.inputs.p1_left = f < 60;
+            h.inputs.p1_left = f % 120 < 60;
             h.inputs.p1_right = f >= 60;
             h.run_frame();
             m.update(h);
@@ -3780,9 +3780,38 @@ void test_galaga_rom(const std::string& path) {
                 const double fx = mid.x[size_t(i)] - std::floor(mid.x[size_t(i)]), fy = mid.y[size_t(i)] - std::floor(mid.y[size_t(i)]);
                 halfway += (fx == 0.5 || fx == 0.0) && (fy == 0.5 || fy == 0.0);
             }
+            // Wing beats: the trips start on the old picture's pixels and end
+            // on the new one's (flips applied), pens kept; drawn halfway.
+            const G::Placement start = m.placement(t - 1.0), half = m.placement(t - 0.5);
+            for (int i = 0; i < 64; ++i) {
+                const auto* tr = start.morph[size_t(i)];
+                if (!tr || start.morph_t[size_t(i)] != 0.0) continue;
+                ++beats;
+                beats_mid += half.morph[size_t(i)] == tr && half.morph_t[size_t(i)] > 0.0;
+                const int code = h.peek(uint16_t(0x8B80 + 2 * i)) & 0x7F, flips = h.peek(uint16_t(0x9B80 + 2 * i)) & 3;
+                auto pic = [&](int c) {
+                    std::set<int> v;
+                    for (int y = 0; y < 16; ++y)
+                        for (int x = 0; x < 16; ++x) {
+                            const int pen = h.sprite_pictures()[size_t(c) * 256 + size_t((flips & 2) ? 15 - y : y) * 16 +
+                                                                size_t((flips & 1) ? 15 - x : x)];
+                            if (pen) v.insert(pen * 256 + y * 16 + x);
+                        }
+                    return v;
+                };
+                std::set<int> from, to;
+                for (const auto& px2 : *tr) {
+                    from.insert(px2.pen_from * 256 + px2.fy * 16 + px2.fx);
+                    to.insert(px2.pen_to * 256 + px2.ty * 16 + px2.tx);
+                }
+                beats_exact += from == pic(code ^ 1) && to == pic(code);
+            }
         }
+        check(m.beats_seen() > 20 && beats > 20 && beats_exact == beats && beats_mid == beats,
+              "wing beats morph from the old picture to the new one");
         check(moved > 500 && halfway == moved, "sprites glide between their last two places");
-        m.compose(h, double(h.frame_count()), big);
+        check(m.turns_seen() > 50 && m.turns_matched() * 10 >= m.turns_seen() * 8, "most pose changes are smooth turns");
+        m.compose(h, double(h.frame_count()), big, true);
         h.render_rgb(px.data());
         bool same = big.size() == px.size() * 16;
         for (int y = 0; same && y < G::kScreenHeight * 4; ++y)

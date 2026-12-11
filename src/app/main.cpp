@@ -2193,12 +2193,17 @@ struct App {
             return;
         }
         // Galaga's: the sprites and the stars between their last two places
-        // (without the pixel smoothing, which then shows the true frames).
-        if (galaga() && interpolating() && level == 0) {
-            const bool true_shot = capture_pending || !test_shot.empty();
+        // (without the pixel smoothing, which then shows the true frames);
+        // the turns and wing beats also at 60 Hz, one step per frame, as
+        // Pac-Man's poses. Not in a screenshot.
+        const bool galaga_shot = capture_pending || !test_shot.empty();
+        if (galaga() && level == 0 &&
+            (interpolating() || (settings.smooth_motion && settings.invader_poses && !galaga_shot))) {
+            const bool true_shot = galaga_shot;
             const double tg = true_shot ? double(board->frame_count()) : display_time();
             if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
-            galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb);
+            galaga_motion.turning = settings.invader_poses;
+            galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
             const size_t ng = frame_rgb.size();
             if (pixels.size() != ng) {
                 pixels.assign(ng, 0);
@@ -3492,7 +3497,7 @@ struct App {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
                    (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
-                   (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux() && !llander());
+                   (m.poses_only && !invaders() && !is_pacman && !galaga()) || (m.explosions_only && !invaders() && !astdelux() && !llander());
         });
         if (!invaders()) {
             // Pac-Man: the same profiles, without the explosions of Space Invaders.
