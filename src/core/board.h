@@ -147,6 +147,12 @@ public:
     // save folder, and the table read from it. Empty for the others (the
     // application then keeps the table and asks for the initials).
     virtual std::vector<ScoreEntry> score_table() const { return {}; }
+    // A game whose own table this application kept in earlier versions
+    // (nvram.bin), now kept by the application: the entries to carry over.
+    virtual std::vector<ScoreEntry> import_nvram(const std::vector<uint8_t>& data) const {
+        (void)data;
+        return {};
+    }
     virtual std::vector<uint8_t> nvram() const { return {}; }
     virtual bool set_nvram(const std::vector<uint8_t>& data) {
         (void)data;

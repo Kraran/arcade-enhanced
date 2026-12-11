@@ -111,12 +111,13 @@ public:
     int lives() const override;
     int high_score() const override;
     void set_high_score(int score) override;
-    // The game's own table of the five best scores and initials, kept in
-    // RAM (lost at power off on the real board): saved here as the "NVRAM"
-    // so that it comes back, and the game asks for the initials itself.
-    std::vector<ScoreEntry> score_table() const override;
-    std::vector<uint8_t> nvram() const override;
-    bool set_nvram(const std::vector<uint8_t>& data) override;
+    // The best scores are the application's (its top 10, its initials
+    // page): the game's own table of five is held above any score, so the
+    // game never asks for initials itself; the high score shown is ours.
+    // The table that earlier versions saved (nvram.bin: the game's 45
+    // bytes), read back for the application's table, the game's own
+    // default entries left out.
+    std::vector<ScoreEntry> import_nvram(const std::vector<uint8_t>& data) const override;
 
     // Work RAM of the game program (verified on the real ROM).
     static constexpr uint16_t kState = 0x9201;        // 0 power on, 1 attract, 2 credit, 3 a game is played
@@ -231,7 +232,8 @@ private:
     uint8_t in1() const;
     void sound_tick_wsg();
     void sound_tick_out();
-    void restore_table();
+    void hold_table();
+    void show_high_score();
     void advance_stars();
 
     std::array<std::unique_ptr<Z80>, 3> cpu_;
@@ -267,8 +269,7 @@ private:
     int last_star_step_ = 0;
     std::vector<uint16_t> star_frame_; // the LFSR at each visible pixel of the last frame (0 = no star)
 
-    std::array<uint8_t, 45> table_{}; // the score table, kept across resets
-    bool table_valid_ = false;
+    int hi_score_ = 0; // the application's best score, shown under HIGH SCORE
 
     int64_t now_ = 0; // absolute cycles
     uint64_t frames_ = 0;

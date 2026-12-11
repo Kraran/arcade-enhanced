@@ -1075,6 +1075,18 @@ struct App {
         scoreboard.clear();
         if (keeps_own_scores()) return; // read from the board once its ROM is loaded
         if (scoreboard.load(scores_path())) return;
+        {
+            // Galaga's own table, kept by earlier versions: carried over once.
+            std::ifstream n(nvram_path(), std::ios::binary);
+            const std::vector<uint8_t> data((std::istreambuf_iterator<char>(n)), std::istreambuf_iterator<char>());
+            const std::vector<ae::ScoreEntry> old = data.empty() ? std::vector<ae::ScoreEntry>{} : board->import_nvram(data);
+            for (const ae::ScoreEntry& e : old)
+                scoreboard.insert(ae::Scoreboard::valid_initials(e.initials) ? e.initials : "---", e.score);
+            if (!old.empty()) {
+                save_scores();
+                return;
+            }
+        }
         std::ifstream f(hiscore_path());
         int v = 0;
         if (f >> v && v > 0) {
