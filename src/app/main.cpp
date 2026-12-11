@@ -26,6 +26,7 @@
 #include "../core/motion.h"
 #include "../core/pacman_motion.h"
 #include "../core/galaxian_motion.h"
+#include "../core/galaga_motion.h"
 #include "../core/starfield.h"
 #include "../core/persistence.h"
 #include "../core/rewind.h"
@@ -524,6 +525,7 @@ struct App {
     uint8_t last_port3 = 0;
     ae::PacManWatcher pac_watch; // Pac-Man's events, as Space Invaders' sound port 3 gives its own
     ae::GalaxianWatcher gal_watch; // and Galaxian's
+    ae::GalagaWatcher galaga_watch; // and Galaga's
     ae::AsteroidsWatcher ast_watch; // and Asteroids Deluxe's
     ae::LanderWatcher lander_watch; // and Lunar Lander's
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
@@ -581,6 +583,7 @@ struct App {
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
+    ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
@@ -758,6 +761,12 @@ struct App {
             std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
             if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
         }
+        // Galaga: MAME's artwork has no wide view, but its Namco Museum
+        // Essentials one has the most art around a smaller screen: zoomed on
+        // the game, it fills a 21:9 screen.
+        if (galaga())
+            for (const auto& n : names)
+                if (n == "NME_Artwork") return n;
         return names.front();
     }
 
@@ -902,6 +911,7 @@ struct App {
         motion.reset();
         pac_motion.reset();
         gal_motion.reset();
+        galaga_motion.reset();
         rewind.clear();
         audio.synth.reset();
         rom_loaded = true;
@@ -961,12 +971,14 @@ struct App {
         motion.reset();
         pac_motion.reset();
         gal_motion.reset();
+        galaga_motion.reset();
         rewind.clear();
         rewind_used = false;
         audio.synth.reset();
         last_port3 = 0;
         pac_watch.reset();
         gal_watch.reset();
+        galaga_watch.reset();
         ast_watch.reset();
         lander_watch.reset();
         game_started = true;
@@ -1503,11 +1515,13 @@ struct App {
         motion.reset();
         pac_motion.reset();
         gal_motion.reset();
+        galaga_motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
         pac_watch.reset();
         gal_watch.reset();
+        galaga_watch.reset();
         ast_watch.reset();
         lander_watch.reset();
         game_started = true;
@@ -1724,13 +1738,14 @@ struct App {
             last_port3 = machine.sound_port3();
             pac_watch.reset();
             gal_watch.reset();
+            galaga_watch.reset();
             ast_watch.reset();
             lander_watch.reset();
             game_over.reset(*board);
             motion.reset();
             pac_motion.reset();
             gal_motion.reset();
-        gal_motion.reset();
+            galaga_motion.reset();
         }
         if (!test_lines.empty())
             SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -1758,7 +1773,7 @@ struct App {
             // Going backwards, the gliding has no sense: every frame is shown as it was.
             pac_motion.reset();
             gal_motion.reset();
-        gal_motion.reset();
+            galaga_motion.reset();
             pac_motion.update(static_cast<const ae::PacMan&>(*board));
         }
         if (invaders()) {
@@ -1804,6 +1819,8 @@ struct App {
             pac_motion.update(static_cast<const ae::PacMan&>(*board));
         } else if (galaxian()) {
             gal_motion.update(static_cast<const ae::Galaxian&>(*board));
+        } else if (galaga()) {
+            galaga_motion.update(static_cast<const ae::Galaga&>(*board));
         }
         if (game_running() && !launcher.busy()) rewind.push(board->save_state());
         if (shown) audio.push(*board, inv, pacer.emu_rate);
@@ -1866,6 +1883,21 @@ struct App {
         if (!ev.any()) return;
         if (!test_lines.empty())
             SDL_Log("GALAXIAN f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                    int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
+        if (ev.shot) rumble(Rumble::Shot);
+        if (ev.death) {
+            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+            flash_light(ev.last_life ? 1.6 : 0.8);
+        }
+        if (ev.extra_life) flash = 1.0f;
+    }
+
+    // Galaga: the shot, the fighter blowing up, the bonus fighter.
+    void on_galaga_events() {
+        const auto ev = galaga_watch.update(static_cast<const ae::Galaga&>(*board));
+        if (!ev.any()) return;
+        if (!test_lines.empty())
+            SDL_Log("GALAGA f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
                     int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
         if (ev.shot) rumble(Rumble::Shot);
         if (ev.death) {
@@ -1948,6 +1980,10 @@ struct App {
             on_galaxian_events();
             return;
         }
+        if (galaga()) {
+            on_galaga_events();
+            return;
+        }
         if (astdelux()) {
             on_asteroids_events();
             return;
@@ -1971,7 +2007,7 @@ struct App {
     // Only the smooth motion (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe,
     // Lunar Lander) knows where things go between frames.
     bool interpolating() const {
-        return (invaders() || pacman() || galaxian() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+        return (invaders() || pacman() || galaxian() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
     }
     double display_time() const {
         const double f = double(board->frame_count());
@@ -2151,6 +2187,29 @@ struct App {
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
             SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * kg * int(sizeof(uint32_t)));
+            upload_all = false;
+            const uint64_t t_end = SDL_GetTicksNS();
+            perf.img_upload += t_end - t_up;
+            perf.image += t_end - t_img;
+            return;
+        }
+        // Galaga's: the sprites and the stars between their last two places
+        // (without the pixel smoothing, which then shows the true frames).
+        if (galaga() && interpolating() && level == 0) {
+            const bool true_shot = capture_pending || !test_shot.empty();
+            const double tg = true_shot ? double(board->frame_count()) : display_time();
+            if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
+            galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb);
+            const size_t ng = frame_rgb.size();
+            if (pixels.size() != ng) {
+                pixels.assign(ng, 0);
+                upload_all = true;
+            }
+            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail);
+            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
+            const uint64_t t_up = SDL_GetTicksNS();
+            perf.img_colour += t_up - t_img;
+            SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
             upload_all = false;
             const uint64_t t_end = SDL_GetTicksNS();
             perf.img_upload += t_end - t_up;
@@ -2971,11 +3030,13 @@ struct App {
         motion.reset();
         pac_motion.reset();
         gal_motion.reset();
+        galaga_motion.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
         pac_watch.reset();
         gal_watch.reset();
+        galaga_watch.reset();
         ast_watch.reset();
         lander_watch.reset();
         launcher.cancel();
@@ -3431,7 +3492,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
+                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
                    (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux() && !llander());
         });
         if (!invaders()) {
@@ -3468,13 +3529,14 @@ struct App {
             else if (galaga())
                 g.body = [this]() -> std::string {
                     if (settings.profile == ae::ProfileOriginal)
-                        return T("Original : comme sur la borne, pas de lissage, de rémanence ni de fond en parallaxe.",
-                                 "Original: as on the cabinet, no smoothing, afterglow or parallax sky.");
+                        return T("Original : comme sur la borne, pas de mouvements fluides, de lissage, de "
+                                 "rémanence ni de fond en parallaxe.",
+                                 "Original: as on the cabinet, no smooth motion, smoothing, afterglow or parallax sky.");
                     if (settings.profile == ae::ProfileEnhanced)
-                        return T("Enhanced : fond étoilé en parallaxe sur des pixels nets, sans rémanence. Change une "
-                                 "ligne pour passer en Personnalisé.",
-                                 "Enhanced: parallax star field on crisp pixels, no afterglow. Change a line to switch to "
-                                 "Custom.");
+                        return T("Enhanced : mouvements fluides et fond étoilé en parallaxe sur des pixels nets, sans "
+                                 "rémanence. Change une ligne pour passer en Personnalisé.",
+                                 "Enhanced: smooth motion and parallax star field on crisp pixels, no afterglow. Change a "
+                                 "line to switch to Custom.");
                     return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                              "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
                 };
@@ -3724,6 +3786,11 @@ struct App {
                                      "Mono : comme la borne.",
                                      "Stereo: the thrust and the crash come from where the lander is; the beeps stay in the middle. "
                                      "Mono: as the cabinet."));
+            if (galaga())
+                return std::string(T("Stéréo : le tir et l'explosion du chasseur viennent de sa place, un ennemi touché "
+                                     "s'entend là où il explose. Les musiques restent au centre. Mono : comme la borne.",
+                                     "Stereo: the fighter's shot and explosion come from where it is, a hit enemy is heard "
+                                     "where it blows up. Tunes stay in the middle. Mono: as the cabinet."));
             if (galaxian())
                 return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, le bourdonnement "
                                      "de l'essaim du centre des aliens restants. Le sifflement des piqués suit les aliens qui plongent, un alien touché s'entend là où il explose, les musiques restent au centre. "
@@ -3762,7 +3829,7 @@ struct App {
         // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
         // voices) and Galaxian (its four sources). A board that does not place
         // its sounds gets no such setting.
-        if (!invaders() && !pacman() && !galaxian()) {
+        if (!invaders() && !pacman() && !galaxian() && !galaga() && !astdelux() && !llander()) {
             s.items.erase(s.items.begin() + 2);
             s.body = nullptr;
         }

@@ -53,6 +53,7 @@ add_library(ae_core STATIC
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp
     src/core/galaxian_motion.cpp
+    src/core/galaga_motion.cpp
     src/core/mb88.cpp
     src/core/galaga.cpp
     src/core/starfield.cpp

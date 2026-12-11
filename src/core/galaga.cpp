@@ -1,4 +1,5 @@
 #include "core/galaga.h"
+#include "core/stereo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -309,6 +310,16 @@ void Galaga::reset() {
     video_.fill(0);
     sound_regs_.fill(0);
     voice_acc_.fill(0);
+    voice_acc_f_.fill(0.0f);
+    pan_.fill(0.0f);
+    noise_pan_ = 0.0f;
+    sound_req_.fill(false);
+    places_ = {};
+    shot_place_ = hit_place_ = death_place_ = 0.0f;
+    shot_frame_ = hit_frame_ = death_frame_ = 0;
+    shot_age_.fill(0);
+    shot_x_.fill(0);
+    sprite_code_.fill(0);
     cpu_time_.fill(0);
     irq_.fill(false);
     vblank_ = false;
@@ -380,9 +391,11 @@ uint8_t Galaga::read(int cpu, uint16_t addr) {
     return 0;
 }
 
-void Galaga::write(int, uint16_t addr, uint8_t v) {
+void Galaga::write(int cpu, uint16_t addr, uint8_t v) {
     if (addr >= 0x8000 && addr < 0x9C00) {
         poke(addr, v);
+        // A sound effect asked of the sound CPU (which clears the flag).
+        if (cpu != 2 && v && booted_ && addr >= kSoundFlags && addr < kSoundFlags + 32) sound_req_[addr - kSoundFlags] = true;
     } else if (addr >= 0x6800 && addr < 0x6820) {
         sound_regs_[addr & 0x1F] = v & 0x0F;
     } else if (addr >= 0x6820 && addr < 0x6828) {
@@ -493,6 +506,7 @@ void Galaga::sound_tick_wsg() {
         uint32_t& acc = voice_acc_[size_t(ch)];
         const int sample = (rom_[kWaves + size_t(wave) * 32 + ((acc >> 15) & 31)] & 0x0F) - 8;
         s += float(sample * vol) / 384.0f;
+        voice_acc_f_[size_t(ch)] += float(sample * vol) / 384.0f;
         acc += freq;
     }
     wsg_acc_ += s;
@@ -501,6 +515,10 @@ void Galaga::sound_tick_wsg() {
 
 void Galaga::sound_tick_out() {
     wsg_out_.push_back(wsg_count_ ? wsg_acc_ / float(wsg_count_) * float(kWsgRoute) : 0.0f);
+    for (size_t ch = 0; ch < 3; ++ch) {
+        voice_out_[ch].push_back(wsg_count_ ? voice_acc_f_[ch] / float(wsg_count_) * float(kWsgRoute) : 0.0f);
+        voice_acc_f_[ch] = 0.0f;
+    }
     wsg_acc_ = 0.0f;
     wsg_count_ = 0;
     noise_out_.push_back(float(filters_->step(n54_out_) * kNoiseRoute));
@@ -531,6 +549,8 @@ void Galaga::advance_stars() {
 void Galaga::run_frame() {
     wsg_out_.clear();
     noise_out_.clear();
+    for (auto& v : voice_out_) v.clear();
+    sound_req_.fill(false);
     vblank(true);
     for (int64_t t = 0; t < kCyclesPerFrame; t += kSlice) {
         if (t == kVblankEnd) vblank(false);
@@ -578,6 +598,82 @@ void Galaga::run_frame() {
         for (int i = 0; i < kTableSize; ++i) table_[size_t(i)] = peek(uint16_t(kTable + i));
         table_valid_ = true;
     }
+    update_sound_places();
+}
+
+GalagaEvents GalagaWatcher::update(const Galaga& g) {
+    GalagaEvents ev;
+    if (!g.game_running()) {
+        valid_ = false;
+        return ev;
+    }
+    const auto& req = g.sound_requests();
+    const uint8_t reserve = g.peek(Galaga::kReserve), player = g.peek(Galaga::kPlayerUp);
+    ev.shot = req[Galaga::kShotFlag];
+    if (req[Galaga::kDeathFlag]) {
+        ev.death = true;
+        // The reserve still counts the fighters left after this one.
+        const bool two = g.peek(Galaga::kTwoPlayers) != 0;
+        ev.last_life = (reserve == 0 || reserve == 0xFF) && (!two || g.peek(Galaga::kOtherReserve) == 0xFF);
+    }
+    // A bonus fighter: one more in reserve for the same player.
+    if (valid_ && player == player_ && reserve != 0xFF && reserve_ != 0xFF && reserve == reserve_ + 1) ev.extra_life = true;
+    reserve_ = reserve;
+    player_ = player;
+    valid_ = true;
+    return ev;
+}
+
+float Galaga::stereo_position(int x_byte) {
+    // As the fighter: 0x11 at the left edge, 0xE1 at the right one.
+    return std::clamp(float(x_byte - 0x79) / float(0xE1 - 0x79), -1.0f, 1.0f);
+}
+
+void Galaga::update_sound_places() {
+    // Sprites: code at 8B80 + 2 x slot, first coordinate byte at 9380 + 2 x slot.
+    auto code = [&](int slot) { return peek(uint16_t(0x8B80 + 2 * slot)) & 0x7F; };
+    auto xbyte = [&](int slot) { return peek(uint16_t(0x9380 + 2 * slot)); };
+    if (const auto f = fighter_place()) places_.fighter = *f;
+    if (sound_req_[kShotFlag]) {
+        shot_place_ = places_.fighter;
+        shot_frame_ = frames_;
+    }
+    bool hit = false;
+    for (int i = kFirstHitFlag; i <= kLastHitFlag; ++i) hit |= sound_req_[size_t(i)];
+    if (hit) {
+        // Where the player's shot that hit was last seen; refined below
+        // when the explosion shows (a few frames later).
+        // The shot that hit is taken off the screen two frames later: until
+        // then, the shot in flight the longest (the higher one).
+        hit_frame_ = frames_;
+        int best = -1;
+        for (int k = 0; k < 2; ++k)
+            if (shot_x_[size_t(k)] && (best < 0 || shot_age_[size_t(k)] > shot_age_[size_t(best)])) best = k;
+        if (best >= 0) hit_place_ = stereo_position(shot_x_[size_t(best)]);
+    }
+    for (int slot = 0; slot < 64; ++slot) {
+        const int c = code(slot);
+        // An enemy's explosion starts with sprite 0x41.
+        if (c == 0x41 && sprite_code_[size_t(slot)] != 0x41 && hit_frame_ && frames_ - hit_frame_ <= 8)
+            hit_place_ = stereo_position(xbyte(slot));
+        sprite_code_[size_t(slot)] = uint8_t(c);
+    }
+    for (int k = 0; k < 2; ++k) {
+        const uint8_t x = xbyte(50 + k);
+        if (shot_x_[size_t(k)] && !x && hit_frame_ && frames_ - hit_frame_ <= 3)
+            hit_place_ = stereo_position(shot_x_[size_t(k)]);
+        shot_age_[size_t(k)] = x ? shot_age_[size_t(k)] + 1 : 0;
+        shot_x_[size_t(k)] = x;
+    }
+    if (sound_req_[kDeathFlag]) {
+        death_place_ = places_.fighter;
+        death_frame_ = frames_;
+    }
+    auto recent = [&](uint64_t at, uint64_t frames) { return at && frames_ - at < frames; };
+    places_.voice[0] = 0.0f;
+    places_.voice[1] = recent(hit_frame_, 30) ? hit_place_ : 0.0f;
+    places_.voice[2] = recent(shot_frame_, 40) ? shot_place_ : 0.0f;
+    places_.noise = recent(death_frame_, 150) ? death_place_ : 0.0f;
 }
 
 int Galaga::star_step(int speed) {
@@ -593,45 +689,71 @@ std::optional<float> Galaga::fighter_place() const {
     return std::clamp(float(x - 0x79) / float(0xE1 - 0x79), -1.0f, 1.0f);
 }
 
-void Galaga::paint_stars(uint32_t* native) const {
-    for (size_t i = 0; i < star_frame_.size(); ++i)
-        if (star_frame_[i] != 0xFF) native[i] = star_palette_[star_frame_[i] & 63];
+Galaga::Placement Galaga::placement() const {
+    // As the video hardware places them: 64 entries, two bytes in each of
+    // the three RAMs at 0x380.
+    Placement p;
+    const auto& s2 = ram_[1];
+    const auto& s3 = ram_[2];
+    for (int i = 0; i < 64; ++i) {
+        const size_t offs = 0x380 + size_t(i) * 2;
+        const int sizey = (s3[offs] >> 3) & 1;
+        p.x[size_t(i)] = s2[offs + 1] - 40 + 0x100 * (s3[offs + 1] & 3);
+        p.y[size_t(i)] = ((256 - s2[offs] + 1 - 16 * sizey) & 0xFF) - 32;
+    }
+    return p;
 }
 
-void Galaga::render_rgb(uint32_t* out) const {
+void Galaga::render_rgb(uint32_t* out) const { render_scaled(out, 1, placement(), 0.0); }
+
+void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double star_shift) const {
+    const int NW = kNativeWidth * k, NH = kNativeHeight * k;
     static thread_local std::vector<uint32_t> native;
-    native.assign(size_t(kNativeWidth) * kNativeHeight, 0);
-    if (draw_stars) paint_stars(native.data());
+    native.assign(size_t(NW) * size_t(NH), 0);
+    if (draw_stars) {
+        // Each star a k x k block, moved back along its line by star_shift.
+        const int shift = int(std::lround(star_shift * k));
+        for (int y = 0; y < kNativeHeight; ++y)
+            for (int x = 0; x < kNativeWidth; ++x) {
+                const uint16_t st = star_frame_[size_t(y) * kNativeWidth + size_t(x)];
+                if (st == 0xFF) continue;
+                const uint32_t c = star_palette_[st & 63];
+                const int x0 = x * k - shift;
+                for (int dy = 0; dy < k; ++dy)
+                    for (int dx = 0; dx < k; ++dx) {
+                        const int nx = x0 + dx;
+                        if (nx >= 16 * k && nx < 272 * k) native[size_t(y * k + dy) * size_t(NW) + size_t(nx)] = c;
+                    }
+            }
+    }
 
     // Sprites: 64 entries, two bytes in each of the three RAMs at 0x380.
     const uint8_t* lut = rom_.data() + kSpriteLut;
     const auto& s1 = ram_[0];
-    const auto& s2 = ram_[1];
     const auto& s3 = ram_[2];
-    for (int offs = 0; offs < 0x80; offs += 2) {
-        const int code = s1[0x380 + size_t(offs)] & 0x7F;
-        const int colour = s1[0x381 + size_t(offs)] & 0x3F;
-        const int sx = s2[0x381 + size_t(offs)] - 40 + 0x100 * (s3[0x381 + size_t(offs)] & 3);
-        int sy = 256 - s2[0x380 + size_t(offs)] + 1;
-        const bool fx = s3[0x380 + size_t(offs)] & 1, fy = s3[0x380 + size_t(offs)] & 2;
-        const int sizex = (s3[0x380 + size_t(offs)] >> 2) & 1, sizey = (s3[0x380 + size_t(offs)] >> 3) & 1;
-        sy -= 16 * sizey;
-        sy = (sy & 0xFF) - 32;
+    for (int i = 0; i < 64; ++i) {
+        const size_t offs = 0x380 + size_t(i) * 2;
+        const int code = s1[offs] & 0x7F;
+        const int colour = s1[offs + 1] & 0x3F;
+        const bool fx = s3[offs] & 1, fy = s3[offs] & 2;
+        const int sizex = (s3[offs] >> 2) & 1, sizey = (s3[offs] >> 3) & 1;
+        const int sx = int(std::lround(pl.x[size_t(i)] * k)), sy = int(std::lround(pl.y[size_t(i)] * k));
         static constexpr int kPart[2][2] = {{0, 1}, {2, 3}};
         for (int y = 0; y <= sizey; ++y)
             for (int x = 0; x <= sizex; ++x) {
                 const int c = code + kPart[y ^ (sizey * fy)][x ^ (sizex * fx)];
                 const uint8_t* px = &sprites_[size_t(c & 0x7F) * 256];
-                const int x0 = sx + 16 * x, y0 = sy + 16 * y;
-                for (int py = 0; py < 16; ++py) {
+                const int x0 = sx + 16 * k * x, y0 = sy + 16 * k * y;
+                for (int py = 0; py < 16 * k; ++py) {
                     const int ny = y0 + py;
-                    if (ny < 0 || ny >= kNativeHeight) continue;
-                    const int srcy = fy ? 15 - py : py;
-                    for (int qx = 0; qx < 16; ++qx) {
+                    if (ny < 0 || ny >= NH) continue;
+                    const int srcy = fy ? 15 - py / k : py / k;
+                    for (int qx = 0; qx < 16 * k; ++qx) {
                         const int nx = x0 + qx;
-                        if (nx < 0 || nx >= kNativeWidth) continue;
-                        const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - qx : qx)]] & 0x0F;
-                        if (pen != 0x0F) native[size_t(ny) * kNativeWidth + size_t(nx)] = palette_[size_t(pen)];
+                        if (nx < 0 || nx >= NW) continue;
+                        const int sxp = qx / k;
+                        const int pen = lut[colour * 4 + px[srcy * 16 + (fx ? 15 - sxp : sxp)]] & 0x0F;
+                        if (pen != 0x0F) native[size_t(ny) * size_t(NW) + size_t(nx)] = palette_[size_t(pen)];
                     }
                 }
             }
@@ -646,11 +768,11 @@ void Galaga::render_rgb(uint32_t* out) const {
             static constexpr uint8_t kWord[] = {0x0C, 0x1B, 0x0E, 0x0D, 0x12, 0x1D};
             for (int start = 27; start >= 5; --start) {
                 bool match = true;
-                for (int k = 0; k < 6 && match; ++k) match = vram_[size_t(base + 2 + start - k)] == kWord[k];
+                for (int j = 0; j < 6 && match; ++j) match = vram_[size_t(base + 2 + start - j)] == kWord[j];
                 if (!match) continue;
-                int k = 0;
-                for (; k < 6; ++k) hidden[size_t(base + 2 + start - k)] = true;
-                for (int n = 0; n < 4 && start - k >= 0; ++n, ++k) hidden[size_t(base + 2 + start - k)] = true;
+                int j = 0;
+                for (; j < 6; ++j) hidden[size_t(base + 2 + start - j)] = true;
+                for (int n = 0; n < 4 && start - j >= 0; ++n, ++j) hidden[size_t(base + 2 + start - j)] = true;
                 break;
             }
         }
@@ -665,26 +787,49 @@ void Galaga::render_rgb(uint32_t* out) const {
             const int code = vram_[size_t(offs)] & 0x7F;
             const int colour = vram_[0x400 + size_t(offs)] & 0x3F;
             const uint8_t* px = &tiles_[size_t(code) * 64];
-            for (int y = 0; y < 8; ++y) {
-                uint32_t* dst = &native[size_t(row * 8 + y) * kNativeWidth + size_t(col) * 8];
-                for (int x = 0; x < 8; ++x) {
-                    const int pen = tlut[colour * 4 + px[y * 8 + x]] & 0x0F;
+            for (int y = 0; y < 8 * k; ++y) {
+                uint32_t* dst = &native[size_t(row * 8 * k + y) * size_t(NW) + size_t(col * 8 * k)];
+                for (int x = 0; x < 8 * k; ++x) {
+                    const int pen = tlut[colour * 4 + px[(y / k) * 8 + x / k]] & 0x0F;
                     if (pen != 0x0F) dst[x] = palette_[size_t(16 + pen)];
                 }
             }
         }
 
     // Upright: the monitor is turned a quarter clockwise.
-    for (int uy = 0; uy < kScreenHeight; ++uy)
-        for (int ux = 0; ux < kScreenWidth; ++ux)
-            out[size_t(uy) * kScreenWidth + size_t(ux)] = native[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
+    const int UW = kScreenWidth * k, UH = kScreenHeight * k;
+    for (int uy = 0; uy < UH; ++uy)
+        for (int ux = 0; ux < UW; ++ux)
+            out[size_t(uy) * size_t(UW) + size_t(ux)] = native[size_t(NH - 1 - ux) * size_t(NW) + size_t(uy)];
 }
 
 void Galaga::mix_sound(float* out, int frames, int rate) {
-    (void)rate;
     const size_t n = wsg_out_.size();
     if (!n || frames <= 0) return;
     const double step = double(n) / frames;
+    if (stereo_ > 0.0f) {
+        // Each voice, and the 54xx, at its place, with constant power; a
+        // move glides.
+        const float glide = rate > 0 ? 1.0f / (kPanGlideSeconds * float(rate)) : 1.0f;
+        for (int j = 0; j < frames; ++j) {
+            const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+            float left = 0.0f, right = 0.0f, g[2];
+            auto place = [&](const std::vector<float>& src, float& pan, float to) {
+                pan += (to - pan) * std::min(glide, 1.0f);
+                float sum = 0.0f;
+                for (size_t k = a; k < b && k < src.size(); ++k) sum += src[k];
+                const float v = sum / float(b - a) * kOutputGain;
+                pan_gains(pan * stereo_, g);
+                left += v * g[0];
+                right += v * g[1];
+            };
+            for (size_t ch = 0; ch < 3; ++ch) place(voice_out_[ch], pan_[ch], places_.voice[ch]);
+            place(noise_out_, noise_pan_, places_.noise);
+            out[2 * j] += left;
+            out[2 * j + 1] += right;
+        }
+        return;
+    }
     for (int j = 0; j < frames; ++j) {
         const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
         float sum = 0.0f;

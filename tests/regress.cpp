@@ -17,6 +17,7 @@
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
+#include "core/galaga_motion.h"
 #include "core/starfield.h"
 #include "core/pacman_motion.h"
 #include "core/launcher.h"
@@ -3759,14 +3760,95 @@ void test_galaga_rom(const std::string& path) {
         check(no_stars != px, "the board's stars can be left out (parallax sky)");
     }
 
+    // Smooth motion: the picture 4 times larger is the game's at the frame
+    // itself, and halfway between two frames the fighter is halfway.
+    {
+        ae::GalagaMotion m;
+        std::vector<uint32_t> big;
+        int moved = 0, halfway = 0;
+        for (int f = 0; f < 120; ++f) {
+            h.inputs = {};
+            h.inputs.p1_left = f < 60;
+            h.inputs.p1_right = f >= 60;
+            h.run_frame();
+            m.update(h);
+            const double t = double(h.frame_count());
+            const G::Placement now = h.placement(), mid = m.placement(t - 0.5);
+            for (int i = 0; i < 64; ++i) {
+                if (mid.x[size_t(i)] == now.x[size_t(i)] && mid.y[size_t(i)] == now.y[size_t(i)]) continue;
+                ++moved;
+                const double fx = mid.x[size_t(i)] - std::floor(mid.x[size_t(i)]), fy = mid.y[size_t(i)] - std::floor(mid.y[size_t(i)]);
+                halfway += (fx == 0.5 || fx == 0.0) && (fy == 0.5 || fy == 0.0);
+            }
+        }
+        check(moved > 500 && halfway == moved, "sprites glide between their last two places");
+        m.compose(h, double(h.frame_count()), big);
+        h.render_rgb(px.data());
+        bool same = big.size() == px.size() * 16;
+        for (int y = 0; same && y < G::kScreenHeight * 4; ++y)
+            for (int x = 0; same && x < G::kScreenWidth * 4; ++x)
+                same = big[size_t(y) * G::kScreenWidth * 4 + size_t(x)] == px[size_t(y / 4) * G::kScreenWidth + size_t(x / 4)];
+        check(same, "at the frame itself the smooth picture is the game's, 4 times larger");
+    }
+
+    // Stereo: each effect at its place; mono is the board's mix.
+    {
+        int shots = 0, shots_placed = 0, hits = 0, hits_placed = 0;
+        std::vector<float> st(2 * 800), mono(2 * 800);
+        bool mono_ok = true, stereo_wide = false;
+        for (int f = 0; f < 1200; ++f) {
+            h.inputs = {};
+            h.inputs.p1_left = (f / 70) % 2 == 0;
+            h.inputs.p1_right = !h.inputs.p1_left;
+            h.inputs.p1_fire = f % 24 < 4;
+            h.run_frame();
+            const auto& req = h.sound_requests();
+            const G::SoundPlaces sp = h.sound_places();
+            if (req[G::kShotFlag]) {
+                ++shots;
+                shots_placed += sp.voice[2] == sp.fighter;
+            }
+            // An enemy hit: heard where its explosion (sprite 0x41) shows.
+            if (req[1] || req[2] || req[3] || req[4]) ++hits;
+            for (int i = 0; i < 64; ++i)
+                if ((h.peek(uint16_t(0x8B80 + 2 * i)) & 0x7F) == 0x41 &&
+                    std::fabs(sp.voice[1] - G::stereo_position(h.peek(uint16_t(0x9380 + 2 * i)))) < 0.05f)
+                    ++hits_placed;
+            std::fill(st.begin(), st.end(), 0.0f);
+            std::fill(mono.begin(), mono.end(), 0.0f);
+            h.set_stereo(0.0f);
+            h.mix_sound(mono.data(), 800, 48000);
+            h.set_stereo(1.0f);
+            h.mix_sound(st.data(), 800, 48000);
+            for (int j = 0; j < 800; ++j) {
+                mono_ok = mono_ok && mono[size_t(2 * j)] == mono[size_t(2 * j + 1)];
+                stereo_wide = stereo_wide || std::fabs(st[size_t(2 * j)] - st[size_t(2 * j + 1)]) > 0.01f;
+            }
+        }
+        check(shots > 20 && shots_placed == shots, "the shot is heard where the fighter is");
+        check(hits > 3 && hits_placed > hits, "an enemy hit is heard where it blows up");
+        check(mono_ok && stereo_wide, "mono as the board, stereo spreads the sounds");
+    }
+
     // Played to the end: the game is over when the last ship is lost.
-    int over = -1, deaths_noise = 0;
+    int over = -1, deaths_noise = 0, deaths = 0, lasts = 0, deaths_placed = 0;
+    bool last_was_final = false;
+    ae::GalagaWatcher watch;
     for (int f = 0; f < 20000 && over < 0; ++f) {
         play(g, 1);
         for (float v : g.frame_noise()) deaths_noise += std::fabs(v) > 0.05f;
+        const ae::GalagaEvents ev = watch.update(g);
+        if (ev.death) {
+            ++deaths;
+            lasts += ev.last_life;
+            last_was_final = ev.last_life;
+            deaths_placed += g.sound_places().noise == g.sound_places().fighter;
+        }
         if (!g.game_running()) over = f;
     }
     check(over > 0 && g.lives() == 0, "game over once the ships are lost");
+    check(deaths >= 1 && lasts == 1 && last_was_final, "each fighter's explosion is seen, the last one as the last");
+    check(deaths_placed == deaths, "the explosion is heard where the fighter was");
     check(deaths_noise > 1000, "the 54xx plays the explosions");
 
     // The score table comes back after power off (set before the boot).
