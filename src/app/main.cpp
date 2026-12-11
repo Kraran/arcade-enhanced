@@ -761,12 +761,11 @@ struct App {
             std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
             if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
         }
-        // Galaga: MAME's artwork has no wide view, but its Namco Museum
-        // Essentials one has the most art around a smaller screen: zoomed on
-        // the game, it fills a 21:9 screen.
+        // Galaga: MAME's artwork has no wide view; Franck's choice is the
+        // Xbox Live Arcade one (16:9), zoomed on the game.
         if (galaga())
             for (const auto& n : names)
-                if (n == "NME_Artwork") return n;
+                if (n == "XBLA_Artwork") return n;
         return names.front();
     }
 

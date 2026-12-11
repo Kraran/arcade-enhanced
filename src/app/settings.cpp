@@ -203,6 +203,9 @@ void Settings::select_game(const std::string& id) {
         artwork_zoom = 0;
         artwork_fill_sides = 0;
     }
+    // Galaga: the whole Xbox Live Arcade view, a thin band of its art above
+    // and below the game (Franck).
+    if (id == "galaga") artwork_zoom = 0;
     if (auto it = games.find(id); it != games.end())
         for (const auto& [k, v] : it->second) set_game_value(k, v);
     active_game = id;
