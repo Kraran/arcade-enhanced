@@ -55,7 +55,7 @@ echo CMake : %CMAKE_EXE%
 rem --- 2. Configurer si le dossier build n'existe pas encore (ou sur demande) ---
 rem ROM des tests de jeu (jamais versionnees) : invaders.zip pour Space Invaders,
 rem pacman.zip ou puckman.zip pour Pac-Man, galaxian.zip pour Galaxian,
-rem astdelux.zip pour Asteroids Deluxe, dans build\Release\roms.
+rem astdelux.zip pour Asteroids Deluxe, galaga.zip pour Galaga, dans build\Release\roms.
 set "AE_ROM_FILE="
 if exist "build\Release\roms\invaders.zip" set "AE_ROM_FILE=%CD%\build\Release\roms\invaders.zip"
 set "AE_PACMAN_FILE="
@@ -65,6 +65,8 @@ set "AE_GALAXIAN_FILE="
 if exist "build\Release\roms\galaxian.zip" set "AE_GALAXIAN_FILE=%CD%\build\Release\roms\galaxian.zip"
 set "AE_ASTDELUX_FILE="
 if exist "build\Release\roms\astdelux.zip" set "AE_ASTDELUX_FILE=%CD%\build\Release\roms\astdelux.zip"
+set "AE_GALAGA_FILE="
+if exist "build\Release\roms\galaga.zip" set "AE_GALAGA_FILE=%CD%\build\Release\roms\galaga.zip"
 set "AE_LLANDER_FILE="
 if exist "build\Release\roms\llander.zip" set "AE_LLANDER_FILE=%CD%\build\Release\roms\llander.zip"
 
@@ -87,9 +89,13 @@ if not defined AE_ASTDELUX_FILE goto check_llander
 findstr /b /r /c:"AE_ASTDELUX_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Asteroids Deluxe trouvee : reconfiguration pour ses tests.& goto configure
 :check_llander
-if not defined AE_LLANDER_FILE goto build
+if not defined AE_LLANDER_FILE goto check_galaga
 findstr /b /r /c:"AE_LLANDER_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Lunar Lander trouvee : reconfiguration pour ses tests.& goto configure
+:check_galaga
+if not defined AE_GALAGA_FILE goto build
+findstr /b /r /c:"AE_GALAGA_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 echo ROM Galaga trouvee : reconfiguration pour ses tests.& goto configure
 goto build
 
 :configure
@@ -103,12 +109,14 @@ set "AE_ASTDELUX_ARG="
 if defined AE_ASTDELUX_FILE set AE_ASTDELUX_ARG="-DAE_ASTDELUX_ROM=%AE_ASTDELUX_FILE%"
 set "AE_LLANDER_ARG="
 if defined AE_LLANDER_FILE set AE_LLANDER_ARG="-DAE_LLANDER_ROM=%AE_LLANDER_FILE%"
+set "AE_GALAGA_ARG="
+if defined AE_GALAGA_FILE set AE_GALAGA_ARG="-DAE_GALAGA_ROM=%AE_GALAGA_FILE%"
 rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
 set "AE_ARCH_ARG="
 if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
 echo.
 echo === Configuration ===
-"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG%
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG%
 if errorlevel 1 goto failed
 
 rem --- 3. Compiler en Release ---
