@@ -48,7 +48,6 @@ public:
     // frame, so this is well within what it sees.
     static constexpr int kHold = 4;
     static constexpr int kTimeout = 15 * 60; // frames: about 15 seconds
-    static constexpr int kCoinWait = 40;     // frames: a coin not counted by then is inserted again (Lunar Lander takes 22)
 
 private:
     int players_ = 0;

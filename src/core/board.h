@@ -127,6 +127,10 @@ public:
     // The program still tests or clears its RAM after power on: nothing may
     // be written into it yet (the restored high score waits).
     virtual bool booting() const { return false; }
+    // Frames the program may take to count an inserted coin: the launcher
+    // inserts it again past that (Space Invaders ignores the coins of its
+    // boot, so a short wait keeps its start quick; Lunar Lander takes 22).
+    virtual int coin_count_frames() const { return 12; }
     // Games where the player picks a mission (Lunar Lander) before the start:
     // their count, and the one the cabinet's lamps show now (-1 when none).
     virtual int missions() const { return 0; }

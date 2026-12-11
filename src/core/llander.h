@@ -71,6 +71,7 @@ public:
     // The four missions, picked with the select button before the start
     // (its lamps: training, cadet, prime, command).
     int missions() const override { return 4; }
+    int coin_count_frames() const override { return 40; }
     int mission() const override;
     int output(const std::string& name) const override;
     // Fuel left, units (0 ends the game).
