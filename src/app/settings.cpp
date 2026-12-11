@@ -64,7 +64,8 @@ bool Settings::profile_matches() const {
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
            (active_game != "galaxian" || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow &&
            (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
-           ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors));
+           ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors)) &&
+           (active_game != "llander" || (ref.ll_stars == ll_stars && ref.ll_pads == ll_pads));
 }
 
 void Settings::apply_profile() {
@@ -79,6 +80,8 @@ void Settings::apply_profile() {
         ast_halo = false;
         ast_flame = false;
         ast_colors = false;
+        ll_stars = false;
+        ll_pads = false;
         vector_glow = 3; // the tube's own bloom
     } else if (profile == ProfileEnhanced) {
         // Every improvement on, on square pixels (Franck prefers them unsmoothed).
@@ -92,18 +95,20 @@ void Settings::apply_profile() {
         ast_halo = true;
         ast_flame = true;
         ast_colors = true;
+        ll_stars = true;
+        ll_pads = true;
         vector_glow = 5;
     }
 }
 
-const std::array<const char*, 26> Settings::kGameKeys = {
+const std::array<const char*, 29> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
-    "gal_lives", "gal_bonus", "ast_gauge",
+    "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars",
-    "vector_glow", "ast_halo", "ast_flame", "ast_colors",
+    "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -134,6 +139,9 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"ast_flame", ast_flame ? "1" : "0"},
         {"ast_colors", ast_colors ? "1" : "0"},
         {"ast_gauge", ast_gauge ? "1" : "0"},
+        {"ll_stars", ll_stars ? "1" : "0"},
+        {"ll_pads", ll_pads ? "1" : "0"},
+        {"ll_fuel_alert", ll_fuel_alert ? "1" : "0"},
     };
 }
 
@@ -165,6 +173,9 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "ast_flame") ast_flame = to_bool(v);
     else if (k == "ast_colors") ast_colors = to_bool(v);
     else if (k == "ast_gauge") ast_gauge = to_bool(v);
+    else if (k == "ll_stars") ll_stars = to_bool(v);
+    else if (k == "ll_pads") ll_pads = to_bool(v);
+    else if (k == "ll_fuel_alert") ll_fuel_alert = to_bool(v);
 }
 
 void Settings::select_game(const std::string& id) {

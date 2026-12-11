@@ -64,6 +64,9 @@ struct Settings {
     bool ast_colors = true;  // Asteroids Deluxe: coloured ship, shots, saucer, mines, explosions; set by the profile
     bool ast_flame = true;   // Asteroids Deluxe: a livelier thrust flame; set by the profile
     bool ast_gauge = true;   // Asteroids Deluxe: the shield's energy shown beside the game
+    bool ll_stars = true;    // Lunar Lander: a faint starry sky behind the relief; set by the profile
+    bool ll_pads = true;     // Lunar Lander: the landing sites lit (glow, beacons); set by the profile
+    bool ll_fuel_alert = true; // Lunar Lander: low fuel blinks the FUEL line, shakes the pad, colours its light
     int rewind_seconds = 30;     // play kept for the rewind (hotkey + left): 0 (off), 10, 20, 30 or 60 s
     int fast_forward = 3;        // speed while fast forwarding (hotkey + right): 2, 3, 4 or 8 times
     int state_slot = 1;          // save state slot, 1..9 (hotkey + up/down, F6/F7)
@@ -115,7 +118,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 26> kGameKeys;
+    static const std::array<const char*, 29> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

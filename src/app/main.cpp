@@ -371,6 +371,7 @@ struct MenuItem {
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
     bool vector_fx_only = false;               // Options > Game: colours and flame of Asteroids Deluxe and Lunar Lander
+    bool llander_only = false;                 // Options > Game: a Lunar Lander setting, hidden for the other games
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
     bool poses_only = false;                   // Options > Game: in-between poses (Space Invaders, Pac-Man)
     bool raster_only = false;                  // Options > Game: pixel settings, hidden for the vector games
@@ -1110,7 +1111,7 @@ struct App {
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
     // Vibration of the gamepad or joystick, scaled by the Vibration setting.
-    enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing };
+    enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing, FuelLow };
     double rumble_busy_until = 0.0, shield_rumble_next = 0.0;
     // amount: Thrust only, the lever's push (0..1).
     void rumble(Rumble kind, float amount = 1.0f) {
@@ -1119,6 +1120,7 @@ struct App {
         switch (kind) {
         case Rumble::Thrust: low = 0.04f + 0.18f * amount; high = 0.0f; ms = 160; break; // a hum, by the push
         case Rumble::Landing: low = 0.45f; high = 0.1f; ms = 220; break; // the legs touch down
+        case Rumble::FuelLow: low = 0.0f; high = 0.4f; ms = 90; break;    // a short tick with each low fuel beep
         case Rumble::Shield: low = 0.16f; high = 0.0f; ms = 160; break;   // soft hum, renewed while the shield is up
         case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short
         case Rumble::Death: ms = 800; break;                              // very strong
@@ -1145,6 +1147,10 @@ struct App {
         return pad && SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad), SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
     }
     void flash_light(double secs) { light_flash_until = seconds() + secs; }
+    // Lunar Lander's low fuel alert is on (the game's own alarm: under 100 units, flying).
+    bool lander_fuel_alarm() const {
+        return llander() && settings.ll_fuel_alert && game_started && static_cast<const ae::LunarLander&>(*board).fuel_low();
+    }
     void update_light() {
         if (!has_light()) return;
         uint8_t r, g, b;
@@ -1156,6 +1162,10 @@ struct App {
             const double left = light_flash_until - now;
             const float pulse = 0.55f + 0.45f * float(std::cos(left * 25.0));
             r = uint8_t(std::lround(std::round(pulse * 4.0f) / 4.0f * 255.0f)); g = 0; b = 0; // 5 levels: few reports
+        } else if (lander_fuel_alarm()) {
+            // Lunar Lander's low fuel: amber, blinking twice a second.
+            const bool on = std::fmod(now, 0.5) < 0.25;
+            r = on ? 255 : 64; g = on ? 110 : 24; b = 0;
         } else {
             const ae::Color c = ui.th().accent;
             r = c.r; g = c.g; b = c.b;
@@ -1877,6 +1887,7 @@ struct App {
         if (ev.extra_life) flash = 1.0f;
     }
 
+    bool fuel_beep = false; // the game's low fuel beep, the frame before
     void on_lander_events() {
         const auto& ll = static_cast<const ae::LunarLander&>(*board);
         // The thrust: a hum as strong as the engine's sound (8 steps),
@@ -1887,6 +1898,13 @@ struct App {
             rumble(Rumble::Thrust, float(thrust - 1) / 6.0f);
             shield_rumble_next = now + 0.1;
         }
+        // Low fuel: a tick with each of the game's alarm beeps.
+        const bool beep = (ll.sound().latch() & 0x10) != 0;
+        if (settings.ll_fuel_alert && ll.fuel_low() && beep && !fuel_beep) {
+            rumble(Rumble::FuelLow);
+            if (!test_lines.empty()) SDL_Log("LANDER f=%llu fuel_low=%d", (unsigned long long)board->frame_count(), ll.fuel());
+        }
+        fuel_beep = beep;
         const auto ev = lander_watch.update(ll);
         if (!ev.any()) return;
         if (!test_lines.empty())
@@ -2057,11 +2075,18 @@ struct App {
             std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
             if (artwork_active()) tint = artwork.screen_tint(artwork_options());
             ll.set_screen_tint(tint[0], tint[1], tint[2]);
+            // The scenery: the dust goes with the lively flame.
+            ll.stars = settings.ll_stars;
+            ll.pads_glow = settings.ll_pads;
+            ll.dust = settings.ast_flame;
+            ll.fuel_alert = settings.ll_fuel_alert;
             const bool crash = settings.smooth_motion && settings.invader_explosions;
-            if (settings.ast_flame || settings.ast_colors || crash) {
+            const bool scenery = ll.stars || ll.pads_glow || ll.dust || ll.fuel_alert;
+            if (settings.ast_flame || settings.ast_colors || crash || scenery) {
                 const float alpha = interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f;
                 halo_lines = *lines;
                 ll.colorize(halo_lines);
+                if (scenery) ll.add_scenery(halo_lines, alpha, display_time() / ae::LunarLander::kRefreshHz);
                 if (crash) ll.add_crash(halo_lines, alpha);
                 if (settings.ast_flame) ll.add_thrust_flame(halo_lines, alpha);
                 return &halo_lines;
@@ -3009,6 +3034,10 @@ struct App {
             m.vector_fx_only = true;
             return m;
         };
+        auto llander_only = [](MenuItem m) {
+            m.llander_only = true;
+            return m;
+        };
         auto raster_only = [](MenuItem m) {
             m.raster_only = true;
             return m;
@@ -3190,6 +3219,22 @@ struct App {
              nullptr, nullptr}),
             astdelux_only({fixed(T("Jauge du bouclier", "Shield gauge")), [this] { return on_off(settings.ast_gauge); },
              nullptr, [this](int) { settings.ast_gauge = !settings.ast_gauge; }, nullptr, nullptr}),
+            // Lunar Lander: a starry sky, the landing sites lit (profile), the low fuel alert.
+            llander_only({fixed(T("Ciel étoilé", "Starry sky")), [this] { return on_off(settings.ll_stars); }, nullptr,
+             [this](int) {
+                 settings.ll_stars = !settings.ll_stars;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
+            llander_only({fixed(T("Zones d'atterrissage", "Landing sites")),
+             [this] { return std::string(settings.ll_pads ? T("Éclairées", "Lit") : T("Originales", "Original")); }, nullptr,
+             [this](int) {
+                 settings.ll_pads = !settings.ll_pads;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
+            llander_only({fixed(T("Alerte carburant", "Low fuel alert")), [this] { return on_off(settings.ll_fuel_alert); },
+             nullptr, [this](int) { settings.ll_fuel_alert = !settings.ll_fuel_alert; }, nullptr, nullptr}),
             raster_only({fixed(T("Lissage des pixels", "Pixel smoothing")),
              [this] {
                  static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
@@ -3324,7 +3369,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
+                   (m.galaxian_only && !is_galaxian) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !astdelux() && !llander()) ||
                    (m.poses_only && !invaders() && !is_pacman) || (m.explosions_only && !invaders() && !astdelux() && !llander());
         });
         if (!invaders()) {
@@ -3364,10 +3409,11 @@ struct App {
                         return T("Original : les lignes comme sur le tube, sans rémanence.",
                                  "Original: the lines as on the tube, no afterglow.");
                     if (settings.profile == ae::ProfileEnhanced && llander())
-                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, couleurs, flamme vivante, "
-                                 "crash animé, halo, sans rémanence. Change une ligne pour passer en Personnalisé.",
-                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, colours, lively flame, animated crash, "
-                                 "glow, no afterglow. Change a line to switch to Custom.");
+                        return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, couleurs, flamme vivante et "
+                                 "poussière, crash animé, ciel étoilé, zones d'atterrissage éclairées, halo, sans rémanence. Change une "
+                                 "ligne pour passer en Personnalisé.",
+                                 "Enhanced: sharp lines at the screen's resolution, smooth motion, colours, lively flame and dust, animated "
+                                 "crash, starry sky, lit landing sites, glow, no afterglow. Change a line to switch to Custom.");
                     if (settings.profile == ae::ProfileEnhanced)
                         return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo du bouclier, halo, sans "
                                  "rémanence. Change une ligne pour passer en Personnalisé.",
@@ -4338,14 +4384,14 @@ struct App {
         const float gap = ui.px(12);
         const float bw = (w - gap) / 2, bh = ui.line_height(ae::Font::Small) + ui.line_height(ae::Font::Score) +
                                                ui.px(20);
-        auto box = [&](float bx, float by, const char* label, const std::string& value) {
+        auto box = [&](float bx, float by, const char* label, const std::string& value, const ae::Color* tint = nullptr) {
             ui.field_box({bx, by, bw, bh});
             if (th.shape.box_stripe) {
                 const float cut = std::min(ui.px(th.shape.panel_corner), bh / 2);
                 ui.fill({bx, by + cut, ui.px(4), bh - 2 * cut}, th.accent);
             }
             ui.text(ae::Font::Small, bx + ui.px(16), by + ui.px(5), ui.label(label), th.muted);
-            ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, th.text);
+            ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, tint ? *tint : th.text);
         };
         bool running_game = game_running();
         box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : T("Score", "Score"),
@@ -4355,7 +4401,10 @@ struct App {
         if (llander()) {
             // No ships and one player: the fuel left, and the mission.
             const auto& ll = static_cast<const ae::LunarLander&>(*board);
-            box(x, y + bh + gap, T("Carburant", "Fuel"), running_game ? std::to_string(ll.fuel()) : std::string("-"));
+            // Low fuel: the number blinks red.
+            static const ae::Color kAlarm{255, 74, 58, 255};
+            const bool alarm = lander_fuel_alarm() && std::fmod(seconds(), 0.5) < 0.25;
+            box(x, y + bh + gap, T("Carburant", "Fuel"), running_game ? std::to_string(ll.fuel()) : std::string("-"), alarm ? &kAlarm : nullptr);
             const std::string missions[4] = {T("Entraînement", "Training"), T("Cadet", "Cadet"), T("Prime", "Prime"),
                                              T("Commandant", "Command")};
             const int k = ll.mission();

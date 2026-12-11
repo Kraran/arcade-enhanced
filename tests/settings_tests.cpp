@@ -295,6 +295,26 @@ void test_profiles_per_game() {
         v.select_game("astdelux");
         check(!v.ast_gauge && !v.ast_halo, "Asteroids Deluxe: its shield settings kept for it");
     }
+    {
+        // Lunar Lander: the starry sky and the lit landing sites follow the
+        // profile; the low fuel alert is apart; all kept for the game.
+        ae::Settings v;
+        v.select_game("llander");
+        v.profile = ae::ProfileEnhanced;
+        v.apply_profile();
+        check(v.ll_stars && v.ll_pads && v.ll_fuel_alert && v.profile_matches(), "Lunar Lander: Enhanced, stars and lit sites");
+        v.ll_stars = false;
+        check(!v.profile_matches(), "Lunar Lander: no stars, no longer Enhanced");
+        v.profile = ae::ProfileOriginal;
+        v.apply_profile();
+        check(!v.ll_stars && !v.ll_pads && v.ll_fuel_alert && v.profile_matches(), "Lunar Lander: Original, the game's sky and sites; the alert apart");
+        v.ll_pads = true;
+        check(!v.profile_matches(), "Lunar Lander: lit sites alone, no longer Original");
+        v.ll_fuel_alert = false;
+        v.select_game("invaders");
+        v.select_game("llander");
+        check(v.ll_pads && !v.ll_fuel_alert, "Lunar Lander: its settings kept for it");
+    }
     // Pac-Man: a line changed by hand makes it Custom; the explosions of Space Invaders do not count.
     b.smooth_motion = false;
     check(!b.profile_matches(), "Pac-Man: a changed line, no longer the profile");
