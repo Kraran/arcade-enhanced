@@ -78,7 +78,9 @@ public:
     // in the moon's gravity; the debris smoulder.
     void add_crash(VectorList& lines, float alpha) const;
     // The scenery (llander_fx.cpp), each part on or off:
-    // - stars: a faint, twinkling starry sky, hidden behind the relief;
+    // - stars: a faint, twinkling starry sky on three far layers (parallax
+    //   as the lander moves and the close view scrolls), hidden behind the
+    //   relief;
     // - pads_glow: the landing sites lit, a glow rising from each pad and
     //   beacons at its ends, the multipliers pulsing;
     // - dust: the flame raises dust where it blows on the ground (set before
@@ -226,7 +228,20 @@ private:
     struct Star {
         float x, y, light, phase, speed;
         uint32_t rgb;
+        int layer; // 0 the farthest .. 2 the nearest
     };
+    // The sky's three layers glide as a camera following the lander would
+    // see them (and with the relief when the close view scrolls), each the
+    // slower the farther: the "camera" (picture units), its place for the
+    // last two pictures, the relief's objects then (start, line count).
+    static constexpr float kLayerSpeed[3] = {0.05f, 0.11f, 0.2f};
+    float cam_x_ = 0.0f, cam_y_ = 0.0f, cam_x_before_ = 0.0f, cam_y_before_ = 0.0f, scroll_x_ = 0.0f, scroll_y_ = 0.0f;
+    struct Anchor {
+        float x, y;
+        size_t lines;
+    };
+    std::vector<Anchor> anchors_;
+    void move_camera();
     struct Crash {
         bool on = false;
         int age = 0;                       // game frames since the crash
