@@ -77,6 +77,21 @@ public:
     // their straight lines; a flash, a ring of dust and sparks falling back
     // in the moon's gravity; the debris smoulder.
     void add_crash(VectorList& lines, float alpha) const;
+    // The scenery (llander_fx.cpp), each part on or off:
+    // - stars: a faint, twinkling starry sky, hidden behind the relief;
+    // - pads_glow: the landing sites lit, a glow rising from each pad and
+    //   beacons at its ends, the multipliers pulsing;
+    // - dust: the flame raises dust where it blows on the ground (set before
+    //   run_frame: the dust is thrown there);
+    // - fuel_alert: under the game's own alarm (kFuelLow), the FUEL line
+    //   blinks red (brighter and dimmer in the original white).
+    // `time` in seconds, for the pulses and the twinkling.
+    bool stars = true, pads_glow = true, dust = true, fuel_alert = true;
+    void add_scenery(VectorList& lines, float alpha, double time) const;
+    // Fuel under 100 units while flying: the game beeps and says LOW ON FUEL.
+    static constexpr int kFuelLow = 100;
+    bool fuel_low() const;
+    int dust_particles() const;
     bool crashing() const { return crash_.on; }
     bool flame_shown() const { return flame_.found; }
 
@@ -106,6 +121,8 @@ public:
     static constexpr uint16_t kPhase = 0x22;
     static constexpr uint16_t kScore = 0xA4;  // 2 bytes BCD, low byte first
     static constexpr uint16_t kFuel = 0xAD;   // 2 bytes BCD, low byte first
+    static constexpr uint16_t kAltitude = 0xAF; // 2 bytes BCD, low byte first: the ALTITUDE shown
+    static constexpr uint16_t kHeading = 0x02;  // the lander's heading: 8 upright, 0 lying on its left side
     // The lander's place on the screen in 1/64 DVG units, 2 bytes low
     // first (>> 6: the absolute move the game draws it from), in the
     // normal and in the close (zoomed) view.
@@ -194,6 +211,9 @@ private:
         float level = 0.0f, level_before = 0.0f;
         // The flicker: this frame's shape and the one before.
         float len = 0.0f, len_before = 0.0f, wob = 0.0f, wob_before = 0.0f, side = 0.0f;
+        // The ground it blows on: how far from the nozzle (-1: none within
+        // reach), the way of the ground's line there.
+        float ground = -1.0f, gx = 1.0f, gy = 0.0f;
     };
     struct Spark {
         float x, y, vx, vy, gravity;
@@ -201,6 +221,11 @@ private:
         uint32_t rgb;
         bool streak; // drawn as a short line along its way, else a dot
         bool crash;  // the crash's (else the flame's)
+        bool dust = false; // raised by the flame from the ground
+    };
+    struct Star {
+        float x, y, light, phase, speed;
+        uint32_t rgb;
     };
     struct Crash {
         bool on = false;
@@ -215,6 +240,20 @@ private:
     std::vector<Spark> sparks_;
     size_t cabin_ = 0;                          // the lander's first lines: its cabin
     std::vector<std::pair<size_t, size_t>> pads_; // the landing sites' lines in shown_
+    std::vector<std::pair<size_t, size_t>> ground_; // the relief's lines in shown_
+    std::vector<Star> stars_;                      // the sky (picture units)
+    struct PadMemo {
+        float x, y, len; // the pad's line from the start of its object in the relief
+        size_t lines;    // that object's lines
+    };
+    std::vector<PadMemo> pad_memo_;
+    struct PadLine {
+        size_t anchor;     // a line of shown_ that moves with it
+        float x0, x1, y;   // the pad (picture units)
+    };
+    std::vector<PadLine> pad_lines_; // the pads lit, whether the game shows them or not
+    void find_ground();
+    void raise_dust(float vx, float vy);
     uint8_t fx_phase_ = 0;
     uint32_t fx_seed_ = 4242;
     float tint_[3] = {1.0f, 1.0f, 1.0f};

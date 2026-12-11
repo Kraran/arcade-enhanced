@@ -3199,6 +3199,118 @@ void test_llander_rom(const std::string& path) {
         check(crash_frames > 100 && sparks, "the crash throws sparks");
         check(debris_checked > 0 && debris_steady > debris_checked * 8 / 10, "the debris glide between the game's steps");
     }
+    {
+        // The scenery, on a hover near the ground (an autopilot: upright,
+        // its drift killed by leaning, its descent slowed by the altitude
+        // shown): the stars behind the relief, the landing sites lit even
+        // while the game blinks them off, the dust raised by the flame near
+        // the ground only, the low fuel alert.
+        ae::LunarLander e;
+        e.load_roms(path);
+        for (int f = 0; f < 120; ++f) e.run_frame();
+        ae::Launcher le;
+        le.request(1, 0);
+        auto bcd = [&](uint16_t a) { return (e.peek(a) >> 4) * 10 + (e.peek(a) & 15); };
+        int normal = 0, star_frames = 0, under = 0, lit = 0, unlit = 0, close = 0, dusty = 0, high = 0, high_dust = 0;
+        int low_frames = 0, red = 0, plain = 0, dim = 0, bright = 0, white_bad = 0;
+        double dys = 0.0, dxs = 0.0;
+        int alt_before = -1, x_before = -1;
+        bool zoomed = false;
+        for (int f = 0, flying = -1; f < 41 * 110; ++f) {
+            if (flying < 0) {
+                if (le.drive(e, e.inputs) == ae::Launcher::Result::Started) flying = f;
+                e.run_frame();
+                continue;
+            }
+            const int t = f - flying;
+            const int alt = bcd(ae::LunarLander::kAltitude + 1) * 100 + bcd(ae::LunarLander::kAltitude);
+            const auto place = e.lander_place();
+            if (alt_before >= 0) dys = 0.8 * dys + 0.2 * (alt - alt_before);
+            if (x_before >= 0 && std::abs(place.second - e.lander_place().second) < 64 * 60 && std::abs(place.first - x_before) < 200)
+                dxs = 0.85 * dxs + 0.15 * (place.first - x_before);
+            if (x_before >= 0 && std::abs(place.first - x_before) >= 200) zoomed = true;
+            alt_before = alt;
+            x_before = place.first;
+            const double want = 25.0, wanted_speed = alt < want ? 0.3 : -std::max(0.12, std::sqrt(alt - want) * 0.05);
+            e.inputs = {};
+            e.inputs.pedal = t > 30 && dys < wanted_speed ? std::min(254, 120 + int((wanted_speed - dys) * 300)) : 0;
+            const double drift = zoomed ? 0.0 : std::clamp((680.0 * 64 - place.first) / 40.0, -60.0, 60.0);
+            if (t > 30) e.poke(ae::LunarLander::kHeading, uint8_t(8 + std::lround(std::clamp((dxs - drift) * 0.3, -5.0, 5.0))));
+            if (t == 41 * 75) { // 110 units of fuel left (BCD)
+                e.poke(ae::LunarLander::kFuel, 0x10);
+                e.poke(ae::LunarLander::kFuel + 1, 0x01);
+            }
+            e.run_frame();
+            if (e.peek(ae::LunarLander::kPhase) != 0x40) continue;
+            const ae::VectorList& base = *e.vectors();
+            ae::VectorList l = base;
+            e.colors = true;
+            e.colorize(l);
+            const size_t n = l.size();
+            e.add_scenery(l, 1.0f, double(t) / ae::LunarLander::kRefreshHz);
+            // The relief (the largest object below the texts) and the stars added.
+            if (!zoomed && t > 60) {
+                ++normal;
+                int stars = 0, glow = 0;
+                // The relief: the object of the most lines below the texts.
+                std::map<uint32_t, int> objects;
+                for (const ae::VectorLine& g : base)
+                    if (std::max(g.y0, g.y1) > 110.0f) ++objects[g.origin];
+                const uint32_t relief = std::max_element(objects.begin(), objects.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+                for (size_t k = n; k < l.size(); ++k) {
+                    const ae::VectorLine& s = l[k];
+                    if (s.x0 == s.x1 && s.y0 == s.y1 && s.intensity < 0.4f) {
+                        ++stars;
+                        for (const ae::VectorLine& g : base)
+                            if (g.origin == relief && std::fabs(g.x1 - g.x0) > 0.5f && s.x0 >= std::min(g.x0, g.x1) && s.x0 <= std::max(g.x0, g.x1) &&
+                                g.y0 + (g.y1 - g.y0) * (s.x0 - g.x0) / (g.x1 - g.x0) < s.y0)
+                                ++under;
+                    }
+                    if (s.y0 == s.y1 && s.x1 - s.x0 > 4.0f && s.intensity < 0.25f) ++glow;
+                }
+                if (stars > 60) ++star_frames;
+                // From the first time the game shows the sites on.
+                if (glow >= 16) ++lit;
+                else if (lit > 0) ++unlit;
+            }
+            if (alt < 40 && zoomed && e.flame_shown()) {
+                ++close;
+                if (e.dust_particles() > 0) ++dusty;
+            }
+            if (alt > 800 && !zoomed && t > 200) {
+                ++high;
+                if (e.dust_particles() > 0) ++high_dust;
+            }
+            if (e.fuel_low()) {
+                ++low_frames;
+                // The FUEL line: its lines at the top left, red or as drawn.
+                bool any_red = false;
+                for (size_t k = 0; k < n; ++k)
+                    if (l[k].y0 > 72.0f && l[k].y1 < 96.0f && l[k].x1 < 450.0f && l[k].rgb != 0xFFFFFF) any_red = true;
+                (any_red ? red : plain)++;
+                ae::VectorList w = base;
+                e.colors = false;
+                e.colorize(w);
+                e.add_scenery(w, 1.0f, double(t) / ae::LunarLander::kRefreshHz);
+                bool any_dim = false;
+                for (size_t k = 0; k < w.size(); ++k) {
+                    if (w[k].rgb != 0xFFFFFF) ++white_bad;
+                    if (k < n && w[k].y0 > 72.0f && w[k].y1 < 96.0f && w[k].x1 < 450.0f && w[k].intensity < 0.35f) any_dim = true;
+                }
+                (any_dim ? dim : bright)++;
+                e.colors = true;
+            }
+        }
+        std::printf("  scenery: %d frames in the normal view, %d with stars (%d under the relief), %d lit (%d not); near the ground %d frames, %d with dust; "
+                    "high %d, %d with dust; low fuel %d frames (%d red, %d plain; white: %d dim, %d bright)\n",
+                    normal, star_frames, under, lit, unlit, close, dusty, high, high_dust, low_frames, red, plain, dim, bright);
+        check(normal > 300 && star_frames == normal && under == 0, "a starry sky in the normal view, behind the relief");
+        // (At most a frame as the view changes to the close one.)
+        check(lit > normal * 9 / 10 && unlit <= 2, "the landing sites lit on every frame, the game's blinking or not");
+        check(close > 100 && dusty > close * 8 / 10 && high > 100 && high_dust == 0, "dust raised near the ground only");
+        check(low_frames > 100 && red > 20 && plain > 20, "low fuel: the FUEL line blinks red");
+        check(dim > 20 && bright > 20 && white_bad == 0, "low fuel in the original white: it blinks, all lines white");
+    }
     // Save states.
     ae::LunarLander c;
     c.load_roms(path);

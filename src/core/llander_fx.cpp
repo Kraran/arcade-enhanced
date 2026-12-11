@@ -27,6 +27,8 @@ constexpr float kPi = 3.14159265f;
 constexpr uint32_t kCabinColor = 0xB4E4FFu, kStageColor = 0xFFC850u, kPadColor = 0x78FF8Cu;
 constexpr uint32_t kFlameColor = 0xFFA048u, kCoreColor = 0xFFF2D0u, kTongueColor = 0xFF7A30u;
 constexpr uint32_t kExhaustColor = 0xFFC27Au, kFlashColor = 0xFFF4D8u, kDustColor = 0xD8C8B0u;
+constexpr float kDustReach = 45.0f; // the flame raises dust that far from the nozzle (normal view)
+constexpr uint32_t kBeaconColor = 0xD2FFDCu, kAlertColor = 0xFF4A3Au, kGroundDustColor = 0xC8BCAAu;
 
 // Fire's colour: yellow, then orange, then red as it dies (0..1).
 uint32_t ember(float u) {
@@ -49,8 +51,36 @@ void LunarLander::clear_fx() {
     crash_ = Crash{};
     sparks_.clear();
     pads_.clear();
+    ground_.clear();
+    pad_memo_.clear();
     cabin_ = 0;
     fx_phase_ = booted_ ? peek(kPhase) : 0;
+    if (stars_.empty()) {
+        // The sky: the same stars each time, below the scores and texts at
+        // the top, a few brighter ones; white, bluish or warm.
+        uint32_t seed = 1979;
+        auto rnd = [&seed] {
+            seed = seed * 1664525u + 1013904223u;
+            return float(seed >> 8) / float(1u << 24);
+        };
+        static const uint32_t kTints[] = {0xFFFFFFu, 0xFFFFFFu, 0xD4E2FFu, 0xFFEED6u, 0xE2ECFFu};
+        for (int i = 0; i < 150; ++i) {
+            const float r = rnd();
+            stars_.push_back({4.0f + rnd() * float(kScreenWidth - 8), 108.0f + rnd() * float(kScreenHeight - 120),
+                              r < 0.08f ? 0.22f + 0.1f * rnd() : 0.06f + 0.1f * rnd(), rnd() * 2.0f * kPi,
+                              0.6f + 2.2f * rnd(), kTints[size_t(rnd() * 5.0f) % 5]});
+        }
+    }
+}
+
+int LunarLander::dust_particles() const {
+    return int(std::count_if(sparks_.begin(), sparks_.end(), [](const Spark& s) { return s.dust; }));
+}
+
+bool LunarLander::fuel_low() const {
+    if (!booted_ || (peek(kPhase) & 0xC0) != 0x40) return false;
+    const int f = fuel();
+    return f > 0 && f < kFuelLow;
 }
 
 void LunarLander::set_screen_tint(float r, float g, float b) {
@@ -86,9 +116,29 @@ void LunarLander::update_fx() {
         f.begin = f.end = 0;
         cabin_ = 0;
         pads_.clear();
+        ground_.clear();
         const int lx = place_.x >> 6, ly = place_.y >> 6;
         for (const Group& g : groups_of(shown_)) {
             const size_t n = g.end - g.begin;
+            // The relief: a large object of lines (not the stars, dots), not
+            // the texts at the top.
+            // (A group of the relief can start off the screen: its origin
+            // then says nothing; the texts are the lines at the very top.)
+            if (!(g.x == lx && g.y == ly) && n >= 4) {
+                float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+                size_t long_lines = 0;
+                for (size_t j = g.begin; j < g.end; ++j) {
+                    const VectorLine& l = shown_[j];
+                    x0 = std::min({x0, l.x0, l.x1});
+                    x1 = std::max({x1, l.x0, l.x1});
+                    y0 = std::min({y0, l.y0, l.y1});
+                    y1 = std::max({y1, l.y0, l.y1});
+                    if (std::hypot(l.x1 - l.x0, l.y1 - l.y0) >= 2.0f) ++long_lines;
+                }
+                // (A message is one line of text: wide but low.)
+                if (std::max(x1 - x0, y1 - y0) > 150.0f && y1 - y0 > 40.0f && y1 > 110.0f && long_lines * 2 >= n)
+                    ground_.push_back({g.begin, g.end});
+            }
             if (g.x == lx && g.y == ly) {
                 f.begin = g.begin;
                 f.end = g.end;
@@ -150,10 +200,61 @@ void LunarLander::update_fx() {
                 y1 = std::max({y1, l.y0, l.y1});
                 if (std::fabs(l.y1 - l.y0) < 0.5f && std::fabs(l.x1 - l.x0) >= 6.0f) flat = true;
             }
-            if (flat && x1 - x0 <= 160.0f && y1 - y0 <= 60.0f) pads_.push_back({g.begin, g.end});
+            if (flat && x1 - x0 <= 300.0f && y1 - y0 <= 60.0f) pads_.push_back({g.begin, g.end}); // (wider in the close view)
         }
+        // The game blinks the landing sites (their multiplier and their
+        // line) on and off; the pad's line stays in the relief. Each pad is
+        // kept as a line of an object of the relief (its number of lines,
+        // the place from its start, which moves with it when the close view
+        // scrolls): while the sites are off, those lines are the pads.
+        auto flat = [&](const VectorLine& l) { return std::fabs(l.y1 - l.y0) < 0.5f && std::fabs(l.x1 - l.x0) >= 6.0f; };
+        auto left = [](const VectorLine& l) { return std::min(l.x0, l.x1); };
+        pad_lines_.clear();
+        for (const auto& [begin, end] : pads_) {
+            // The pad: the group's longest flat line that is also in the
+            // relief (the multiplier's strokes are not).
+            auto in_relief = [&](const VectorLine& p) {
+                for (const auto& [gb, ge] : ground_)
+                    for (size_t k = gb; k < ge; ++k)
+                        if (flat(shown_[k]) && std::fabs(left(shown_[k]) - left(p)) <= 1.0f && std::fabs(shown_[k].y0 - p.y0) <= 1.0f)
+                            return true;
+                return false;
+            };
+            size_t j = end;
+            for (size_t k = begin; k < end; ++k)
+                if (flat(shown_[k]) && (j == end || std::fabs(shown_[k].x1 - shown_[k].x0) > std::fabs(shown_[j].x1 - shown_[j].x0)) &&
+                    in_relief(shown_[k]))
+                    j = k;
+            if (j == end) continue;
+            const VectorLine& p = shown_[j];
+            const float len = std::fabs(p.x1 - p.x0);
+            pad_lines_.push_back({j, left(p), left(p) + len, p.y0});
+            for (const auto& [gb, ge] : ground_)
+                for (size_t k = gb; k < ge; ++k) {
+                    const VectorLine& l = shown_[k];
+                    if (!flat(l) || std::fabs(left(l) - left(p)) > 1.0f || std::fabs(l.y0 - p.y0) > 1.0f) continue;
+                    const PadMemo m{left(p) - shown_[gb].x0, p.y0 - shown_[gb].y0, len, ge - gb};
+                    if (std::none_of(pad_memo_.begin(), pad_memo_.end(), [&](const PadMemo& o) {
+                            return o.lines == m.lines && std::fabs(o.x - m.x) < 1.0f && std::fabs(o.y - m.y) < 1.0f;
+                        })) {
+                        if (pad_memo_.size() >= 16) pad_memo_.erase(pad_memo_.begin()); // the oldest
+                        pad_memo_.push_back(m);
+                    }
+                }
+        }
+        if (pads_.empty())
+            for (const PadMemo& m : pad_memo_)
+                for (const auto& [gb, ge] : ground_)
+                    for (size_t k = gb; k < ge && ge - gb == m.lines; ++k) {
+                        const VectorLine& l = shown_[k];
+                        if (flat(l) && std::fabs(left(l) - shown_[gb].x0 - m.x) < 1.0f && std::fabs(l.y0 - shown_[gb].y0 - m.y) < 1.0f) {
+                            pad_lines_.push_back({k, shown_[gb].x0 + m.x, shown_[gb].x0 + m.x + m.len, shown_[gb].y0 + m.y});
+                            break;
+                        }
+                    }
     }
 
+    if (fresh) find_ground();
     // The flame: as strong as the lever, a new flicker each frame.
     f.level_before = f.level;
     f.level = f.found ? std::max(float(lever_) / 254.0f, 0.1f) : std::max(0.0f, f.level - 0.35f);
@@ -178,11 +279,19 @@ void LunarLander::update_fx() {
             const float back = (8.0f + 16.0f * f.level) * s * (0.5f + 0.5f * fx_random());
             const float across = (fx_random() - 0.5f) * 5.0f * s;
             const float speed = (1.5f + 2.5f * fx_random()) * s, spread = (fx_random() - 0.5f) * 1.2f * s;
+            int life = 6 + int(8.0f * fx_random());
+            // Near the ground, they stop on it (the dust flies from there).
+            if (dust && f.ground >= 0.0f) {
+                if (back >= f.ground) continue;
+                life = std::min(life, 1 + int((f.ground - back) / speed));
+            }
             sparks_.push_back({mx + f.fx * back - f.fy * across, my + f.fy * back + f.fx * across,
-                               vx + f.fx * speed - f.fy * spread, vy + f.fy * speed + f.fx * spread, 0.02f * s, 0,
-                               6 + int(8.0f * fx_random()), kExhaustColor, true, false});
+                               vx + f.fx * speed - f.fy * spread, vy + f.fy * speed + f.fx * spread, 0.02f * s, 0, life,
+                               kExhaustColor, true, false});
         }
     }
+
+    if (dust && f.found && f.level > 0.05f && (phase & 0xC0) == 0x40) raise_dust(vx, vy);
 
     // The crash.
     Crash& c = crash_;
@@ -275,7 +384,7 @@ void LunarLander::add_thrust_flame(VectorList& lines, float alpha) const {
     const Flame& f = flame_;
     alpha = std::clamp(alpha, 0.0f, 1.0f);
     for (const Spark& s : sparks_) {
-        if (s.crash) continue;
+        if (s.crash || s.dust) continue;
         const float t = alpha - 1.0f, k = 1.0f - (float(s.age) + alpha) / float(s.life);
         if (k <= 0.0f) continue;
         VectorLine* l = nullptr;
@@ -297,7 +406,9 @@ void LunarLander::add_thrust_flame(VectorList& lines, float alpha) const {
     const float sx = -f.fy, sy = f.fx; // across the flame
     // The flicker jumps from frame to frame, as a flame does.
     const float shape = alpha < 0.5f ? f.len_before : f.len, wob = alpha < 0.5f ? f.wob_before : f.wob;
-    const float len = (8.0f + 24.0f * level) * f.scale * (0.8f + 0.35f * shape);
+    float len = (8.0f + 24.0f * level) * f.scale * (0.8f + 0.35f * shape);
+    // Flattened on the ground it blows on (the dust flies from there).
+    if (dust && f.ground >= 0.0f) len = std::min(len, std::max(f.ground, 2.0f * f.scale));
     auto line = [&](float x0, float y0, float x1, float y1, float i, uint32_t rgb) {
         lines.push_back({x0, y0, x1, y1, i * std::min(1.0f, 0.4f + level), 0xFFFFFF, origin});
         paint(lines.back(), rgb);
@@ -396,6 +507,158 @@ void LunarLander::add_crash(VectorList& lines, float alpha) const {
             lines.push_back({c.x + std::cos(a0) * r, c.y + std::sin(a0) * r * 0.45f, c.x + std::cos(a1) * r,
                              c.y + std::sin(a1) * r * 0.45f, i, 0xFFFFFF, 0});
             paint(lines.back(), kDustColor);
+        }
+    }
+}
+
+namespace {
+// Where a ray (from x, y along dx, dy, a unit vector) first meets a segment,
+// at most `reach` away: its distance, or -1.
+float ray_hit(float x, float y, float dx, float dy, float reach, const VectorLine& l) {
+    const float ex = l.x1 - l.x0, ey = l.y1 - l.y0;
+    const float den = dx * ey - dy * ex;
+    if (std::fabs(den) < 1e-6f) return -1.0f;
+    const float wx = l.x0 - x, wy = l.y0 - y;
+    const float t = (wx * ey - wy * ex) / den; // along the ray
+    const float u = (wx * dy - wy * dx) / den; // along the segment
+    return t >= 0.0f && t <= reach && u >= 0.0f && u <= 1.0f ? t : -1.0f;
+}
+} // namespace
+
+void LunarLander::find_ground() {
+    Flame& f = flame_;
+    // Where the flame blows on the ground: from the nozzle along the flame,
+    // the nearest line of the relief within reach.
+    f.ground = -1.0f;
+    if (!f.found) return;
+    const float mx = (f.ax + f.bx) / 2.0f, my = (f.ay + f.by) / 2.0f;
+    for (const auto& [begin, end] : ground_)
+        for (size_t j = begin; j < end && j < shown_.size(); ++j) {
+            const VectorLine& l = shown_[j];
+            const float len = std::hypot(l.x1 - l.x0, l.y1 - l.y0);
+            if (len < 1.0f) continue;
+            const float d = ray_hit(mx, my, f.fx, f.fy, kDustReach * f.scale, l);
+            if (d >= 0.0f && (f.ground < 0.0f || d < f.ground)) {
+                f.ground = d;
+                f.gx = (l.x1 - l.x0) / len;
+                f.gy = (l.y1 - l.y0) / len;
+            }
+        }
+}
+
+void LunarLander::raise_dust(float vx, float vy) {
+    const Flame& f = flame_;
+    if (f.ground < 0.0f) return;
+    const float mx = (f.ax + f.bx) / 2.0f, my = (f.ay + f.by) / 2.0f;
+    const float reach = kDustReach * f.scale, best = f.ground, tx = f.gx, ty = f.gy;
+    // The closer and the harder the push, the more dust, thrown farther.
+    const float strength = f.level * (1.0f - best / reach);
+    const float hx = mx + f.fx * best, hy = my + f.fy * best;
+    const float s = f.scale;
+    const int count = int(strength * 9.0f + fx_random());
+    for (int i = 0; i < count; ++i) {
+        const float way = fx_random() < 0.5f ? -1.0f : 1.0f;
+        const float speed = (0.6f + 2.6f * fx_random()) * s * (0.5f + strength);
+        const float lift = (0.1f + 0.6f * fx_random()) * s * (0.4f + strength);
+        // Along the ground, either way, and up from it (against the flame).
+        const float along = (fx_random() - 0.5f) * 6.0f * s;
+        sparks_.push_back({hx + tx * along, hy + ty * along, tx * speed * way - f.fx * lift + vx * 0.1f,
+                           ty * speed * way - f.fy * lift + vy * 0.1f, 0.035f * s, 0, 16 + int(26.0f * fx_random()),
+                           fx_random() < 0.5f ? kDustColor : kGroundDustColor, fx_random() < 0.3f, false, true});
+    }
+}
+
+void LunarLander::add_scenery(VectorList& lines, float alpha, double time) const {
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    const float t = float(std::fmod(time, 3600.0));
+    auto ok = [&](size_t j) { return j < lines.size() && j < shown_.size() && lines[j].origin == shown_[j].origin; };
+    // The stars, behind the relief: hidden where a line of it passes above.
+    if (stars) {
+        std::vector<VectorLine> relief; // (copies: the stars are added to `lines`)
+        for (const auto& [begin, end] : ground_)
+            for (size_t j = begin; j < end; ++j)
+                if (ok(j) && std::fabs(lines[j].x1 - lines[j].x0) >= 0.5f) relief.push_back(lines[j]);
+        for (const Star& st : stars_) {
+            bool hidden = false;
+            for (const VectorLine& l : relief) {
+                const float lo = std::min(l.x0, l.x1), hi = std::max(l.x0, l.x1);
+                if (st.x < lo || st.x > hi) continue;
+                const float y = l.y0 + (l.y1 - l.y0) * (st.x - l.x0) / (l.x1 - l.x0);
+                if (y < st.y + 4.0f) {
+                    hidden = true;
+                    break;
+                }
+            }
+            if (hidden) continue;
+            const float twinkle = 0.65f + 0.35f * std::sin(t * st.speed + st.phase);
+            lines.push_back({st.x, st.y, st.x, st.y, st.light * twinkle, 0xFFFFFF, 0});
+            paint(lines.back(), st.rgb);
+        }
+    }
+    // The landing sites: a glow rising from each pad, beacons at its ends,
+    // the multiplier pulsing.
+    if (pads_glow) {
+        const float pulse = 0.5f + 0.5f * std::sin(t * 2.0f * kPi / 1.8f);
+        // The multipliers.
+        for (const auto& [begin, end] : pads_)
+            for (size_t j = begin; j < end; ++j)
+                if (ok(j) && !(std::fabs(lines[j].y1 - lines[j].y0) < 0.5f && std::fabs(lines[j].x1 - lines[j].x0) >= 14.0f)) // (not the pad)
+                    lines[j].intensity = std::min(1.0f, lines[j].intensity * (0.85f + 0.3f * pulse));
+        for (const PadLine& p : pad_lines_) {
+            if (!ok(p.anchor)) continue;
+            // (Moved with its object by the smooth motion.)
+            const float dx = lines[p.anchor].x0 - shown_[p.anchor].x0, dy = lines[p.anchor].y0 - shown_[p.anchor].y0;
+            const float x0 = p.x0 + dx, x1 = p.x1 + dx, y = p.y + dy, best = x1 - x0;
+            const float sc = std::clamp(best / 30.0f, 0.8f, 4.0f);
+            // A soft column of light, as high as a quarter of the pad.
+            const float height = std::clamp(best * 0.3f, 10.0f, 44.0f);
+            constexpr int kLayers = 16;
+            for (int k = 1; k <= kLayers; ++k) {
+                const float u = float(k) / float(kLayers + 1);
+                const float h = height * u;
+                const float in = (x1 - x0) * 0.15f * u;
+                const float i = 0.2f * std::pow(1.0f - u, 2.2f) * (0.55f + 0.45f * pulse);
+                lines.push_back({x0 + in, y - h, x1 - in, y - h, i, 0xFFFFFF, 0});
+                paint(lines.back(), kPadColor);
+            }
+            // The beacons, one after the other.
+            const bool left_on = std::fmod(t, 1.2f) < 0.6f;
+            for (int side = 0; side < 2; ++side) {
+                const bool on = (side == 0) == left_on;
+                const float bx = side == 0 ? x0 : x1, by = y - 1.5f * sc;
+                lines.push_back({bx, by, bx, by, on ? 1.0f : 0.12f, 0xFFFFFF, 0});
+                paint(lines.back(), kBeaconColor);
+            }
+        }
+    }
+    // The dust raised by the flame.
+    for (const Spark& sp : sparks_) {
+        if (!sp.dust) continue;
+        const float dt = alpha - 1.0f, k = 1.0f - (float(sp.age) + alpha) / float(sp.life);
+        if (k <= 0.0f) continue;
+        VectorLine* l = nullptr;
+        draw_spark(lines, sp.x + sp.vx * dt, sp.y + sp.vy * dt, sp.vx, sp.vy, sp.streak, k * 0.8f, l);
+        l->intensity *= 0.75f;
+        paint(*l, sp.rgb);
+    }
+    // Low fuel: the FUEL line (its word and its number, top left) blinks.
+    if (fuel_alert && fuel_low()) {
+        const bool on = std::fmod(t, 0.5f) < 0.25f;
+        for (const Group& g : groups_of(shown_)) {
+            if (g.y < 0x2C0 || g.y >= 0x400) continue; // the texts at the top
+            for (size_t j = g.begin; j < g.end; ++j) {
+                if (!ok(j)) continue;
+                VectorLine& l = lines[j];
+                if (std::min(l.y0, l.y1) < 72.0f || std::max(l.y0, l.y1) > 96.0f || std::max(l.x0, l.x1) > 450.0f) continue;
+                if (colors) {
+                    if (on) {
+                        l.intensity = 1.0f;
+                        paint(l, kAlertColor);
+                    }
+                } else {
+                    l.intensity = on ? 1.0f : 0.3f;
+                }
+            }
         }
     }
 }
