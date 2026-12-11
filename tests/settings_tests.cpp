@@ -310,10 +310,15 @@ void test_profiles_per_game() {
         check(!v.ll_stars && !v.ll_pads && v.ll_fuel_alert && v.profile_matches(), "Lunar Lander: Original, the game's sky and sites; the alert apart");
         v.ll_pads = true;
         check(!v.profile_matches(), "Lunar Lander: lit sites alone, no longer Original");
+        check(v.ll_fuel_bonus == 2, "Lunar Lander: fuel bonus 2 per point by default");
         v.ll_fuel_alert = false;
+        v.ll_fuel_bonus = 0;
         v.select_game("invaders");
         v.select_game("llander");
-        check(v.ll_pads && !v.ll_fuel_alert, "Lunar Lander: its settings kept for it");
+        check(v.ll_pads && !v.ll_fuel_alert && v.ll_fuel_bonus == 0, "Lunar Lander: its settings kept for it");
+        ae::Settings bad = load_text("llander.ll_fuel_bonus=7\n");
+        bad.select_game("llander");
+        check(bad.ll_fuel_bonus == 2, "Lunar Lander: unknown fuel bonus, the default");
     }
     // Pac-Man: a line changed by hand makes it Custom; the explosions of Space Invaders do not count.
     b.smooth_motion = false;

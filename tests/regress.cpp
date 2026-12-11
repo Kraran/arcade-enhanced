@@ -3333,6 +3333,89 @@ void test_llander_rom(const std::string& path) {
         check(low_frames > 100 && red > 20 && plain > 20, "low fuel: the FUEL line blinks red");
         check(dim > 20 && bright > 20 && white_bad == 0, "low fuel in the original white: it blinks, all lines white");
     }
+    {
+        // The fuel bonus: the same flight (an autopilot to the 2X site, down
+        // to the ground) with and without it. The game gives 50 units for a
+        // good landing itself; the bonus adds 2 units per point the landing
+        // scored; a crash nothing.
+        struct Result {
+            int landings = 0, crashes = 0, points = 0, before = -1, after = -1, crash_gain = 0, told = 0;
+        };
+        auto fly = [&](int bonus) {
+            Result r;
+            ae::LunarLander e;
+            e.load_roms(path);
+            e.fuel_bonus = bonus;
+            for (int f = 0; f < 120; ++f) e.run_frame();
+            ae::Launcher le;
+            le.request(1, 0);
+            auto bcd = [&](uint16_t a) { return (e.peek(a) >> 4) * 10 + (e.peek(a) & 15); };
+            double dys = 0.0, dxs = 0.0;
+            int alt_before = -1, x_before = -1, y_before = -1, phase_before = 0, fuel_flying = 0, score_flying = 0;
+            bool zoomed = false, landed = false;
+            uint64_t told = 0;
+            for (int f = 0, flying = -1; f < 41 * 150; ++f) {
+                if (flying < 0) {
+                    if (le.drive(e, e.inputs) == ae::Launcher::Result::Started) flying = f;
+                    e.run_frame();
+                    continue;
+                }
+                const int t = f - flying;
+                const int alt = bcd(ae::LunarLander::kAltitude + 1) * 100 + bcd(ae::LunarLander::kAltitude);
+                const auto place = e.lander_place();
+                if (alt_before >= 0) dys = 0.8 * dys + 0.2 * (alt - alt_before);
+                if (y_before >= 0 && std::abs(place.second - y_before) > 64 * 60) zoomed = true;
+                if (x_before >= 0 && std::abs(place.first - x_before) < 200) dxs = 0.85 * dxs + 0.15 * (place.first - x_before);
+                alt_before = alt;
+                x_before = place.first;
+                y_before = place.second;
+                const double wanted_speed = -std::max(0.12, std::sqrt(double(alt)) * 0.05);
+                e.inputs = {};
+                e.inputs.pedal = t > 30 && dys < wanted_speed ? std::min(254, 120 + int((wanted_speed - dys) * 300)) : 0;
+                const double drift = zoomed ? 0.0 : std::clamp((680.0 * 64 - place.first) / 40.0, -60.0, 60.0);
+                if (t > 30) e.poke(ae::LunarLander::kHeading, uint8_t(8 + std::lround(std::clamp((dxs - drift) * 0.3, -5.0, 5.0))));
+                e.run_frame();
+                const int phase = e.peek(ae::LunarLander::kPhase);
+                if (e.last_bonus_frame() != told) {
+                    told = e.last_bonus_frame();
+                    ++r.told;
+                }
+                if ((phase_before & 0x40) && (phase & 0x80)) {
+                    landed = !(e.sound().latch() & 0x08);
+                    if (landed) {
+                        ++r.landings;
+                        if (r.landings == 1) {
+                            r.before = fuel_flying;
+                            r.points = e.score(0) - score_flying;
+                        }
+                    } else {
+                        ++r.crashes;
+                    }
+                }
+                if (!(phase_before & 0x40) && (phase & 0x40) && phase_before != 0) {
+                    // Flying again: the fuel given for the landing (or crash) before.
+                    if (landed && r.landings == 1 && r.after < 0) r.after = e.fuel();
+                    if (!landed) r.crash_gain = std::max(r.crash_gain, e.fuel() - fuel_flying);
+                    zoomed = false;
+                }
+                if (phase & 0x40) {
+                    fuel_flying = e.fuel();
+                    score_flying = e.score(0);
+                }
+                phase_before = phase;
+            }
+            return r;
+        };
+        const Result off = fly(0), on = fly(2);
+        std::printf("  fuel bonus: off %d landings, %d points, fuel %d -> %d; on %d landings %d crashes, fuel %d -> %d (%d told), crash gain %d\n",
+                    off.landings, off.points, off.before, off.after, on.landings, on.crashes, on.before, on.after, on.told, on.crash_gain);
+        check(off.landings >= 1 && off.points > 0 && off.after == off.before + 50 && off.told == 0,
+              "no fuel bonus: the game's own 50 units for a good landing");
+        check(on.landings >= 1 && on.before == off.before && on.points == off.points &&
+                  on.after == std::min(9999, off.after + 2 * on.points),
+              "fuel bonus: 2 units per point of the landing, on top of the game's");
+        check(on.told == on.landings && on.crash_gain <= 0, "fuel bonus: told once per landing, nothing for a crash");
+    }
     // Save states.
     ae::LunarLander c;
     c.load_roms(path);
