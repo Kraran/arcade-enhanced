@@ -59,6 +59,27 @@ public:
     // The lander's place as a stereo position (-1 left .. 1 right).
     float lander_pan() const;
 
+    // The enhanced drawing (llander_fx.cpp), on the lines smooth_vectors
+    // (or vectors) gives: nothing here changes the game.
+    // Colours: the lander's cabin silver blue, its descent stage gold, the
+    // landing sites (and their multipliers) green, the crash's debris
+    // yellow turning orange then red. Off: the game's white everywhere, the
+    // flame and the crash's sparks included. The screen's tint (an
+    // artwork's coloured overlay) is taken into account.
+    bool colors = true;
+    void set_screen_tint(float r, float g, float b);
+    void colorize(VectorList& lines) const;
+    // A livelier thrust flame: in place of the game's V (the same length
+    // whatever the thrust), a flame as long as the lever is pushed, that
+    // flickers (an outer flame, a hot core, side tongues) and blows sparks.
+    void add_thrust_flame(VectorList& lines, float alpha) const;
+    // The crash: the game's debris (moved every other frame) glide on
+    // their straight lines; a flash, a ring of dust and sparks falling back
+    // in the moon's gravity; the debris smoulder.
+    void add_crash(VectorList& lines, float alpha) const;
+    bool crashing() const { return crash_.on; }
+    bool flame_shown() const { return flame_.found; }
+
     bool game_running() const override;
     int credits() const override;
     int players() const override { return 1; }
@@ -127,6 +148,15 @@ private:
     uint8_t in1_bit(int bit) const;
     void dvg_go();
     void step_sound(int cycles);
+    // The lines drawn after the same absolute move: one object.
+    struct Group {
+        size_t begin, end;
+        int x, y; // the absolute move (DVG units)
+    };
+    static std::vector<Group> groups_of(const VectorList& lines);
+    void clear_fx();
+    void update_fx();
+    float fx_random();
 
     M6502 cpu_;
     std::vector<uint8_t> rom_;          // the loaded image (0x8000 bytes)
@@ -152,6 +182,43 @@ private:
     Place place_, place_before_;
     uint64_t go_frame_ = 0, go_frame_before_ = 0;
     bool before_ok_ = false;
+
+    // The enhanced drawing's state, from the last pictures (llander_fx.cpp).
+    struct Flame {
+        bool found = false;
+        size_t begin = 0, end = 0;            // the lander's lines in shown_
+        size_t game_a = 0, game_b = 0;        // the game's V
+        float ax = 0, ay = 0, bx = 0, by = 0; // the nozzle's sides (picture units)
+        float fx = 0, fy = 1;                 // the way the flame blows
+        float scale = 1.0f;                   // the lander's size (1 in the normal view)
+        float level = 0.0f, level_before = 0.0f;
+        // The flicker: this frame's shape and the one before.
+        float len = 0.0f, len_before = 0.0f, wob = 0.0f, wob_before = 0.0f, side = 0.0f;
+    };
+    struct Spark {
+        float x, y, vx, vy, gravity;
+        int age = 0, life;
+        uint32_t rgb;
+        bool streak; // drawn as a short line along its way, else a dot
+        bool crash;  // the crash's (else the flame's)
+    };
+    struct Crash {
+        bool on = false;
+        int age = 0;                       // game frames since the crash
+        float x = 0, y = 0, scale = 1.0f;  // where (picture units), the lander's size
+        size_t begin = 0, end = 0;         // the debris in shown_
+        VectorList now, before;            // the debris when last moved, and the move before
+        int since = 0, period = 2;         // frames since they moved, between their moves
+    };
+    Flame flame_;
+    Crash crash_;
+    std::vector<Spark> sparks_;
+    size_t cabin_ = 0;                          // the lander's first lines: its cabin
+    std::vector<std::pair<size_t, size_t>> pads_; // the landing sites' lines in shown_
+    uint8_t fx_phase_ = 0;
+    uint32_t fx_seed_ = 4242;
+    float tint_[3] = {1.0f, 1.0f, 1.0f};
+    void paint(VectorLine& l, uint32_t rgb) const;
 
     LanderSound sound_;
     double sound_left_ = 0.0; // CPU cycles until the next sample

@@ -48,6 +48,7 @@ add_library(ae_core STATIC
     src/core/astdelux_fx.cpp
     src/core/lander_sound.cpp
     src/core/llander.cpp
+    src/core/llander_fx.cpp
     src/core/pacman.cpp
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp
