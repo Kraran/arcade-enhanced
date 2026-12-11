@@ -53,24 +53,58 @@ void LunarLander::clear_fx() {
     pads_.clear();
     ground_.clear();
     pad_memo_.clear();
+    anchors_.clear();
+    scroll_x_ = scroll_y_ = 0.0f;
     cabin_ = 0;
     fx_phase_ = booted_ ? peek(kPhase) : 0;
     if (stars_.empty()) {
-        // The sky: the same stars each time, below the scores and texts at
-        // the top, a few brighter ones; white, bluish or warm.
+        // The sky: the same stars each time, on three layers: the farthest
+        // the most and the faintest, bluish; the nearest fewer, brighter, a
+        // few bright ones. White, bluish or warm.
         uint32_t seed = 1979;
         auto rnd = [&seed] {
             seed = seed * 1664525u + 1013904223u;
             return float(seed >> 8) / float(1u << 24);
         };
         static const uint32_t kTints[] = {0xFFFFFFu, 0xFFFFFFu, 0xD4E2FFu, 0xFFEED6u, 0xE2ECFFu};
-        for (int i = 0; i < 150; ++i) {
-            const float r = rnd();
-            stars_.push_back({4.0f + rnd() * float(kScreenWidth - 8), 108.0f + rnd() * float(kScreenHeight - 120),
-                              r < 0.08f ? 0.22f + 0.1f * rnd() : 0.06f + 0.1f * rnd(), rnd() * 2.0f * kPi,
-                              0.6f + 2.2f * rnd(), kTints[size_t(rnd() * 5.0f) % 5]});
-        }
+        static const int kCount[3] = {75, 50, 35};
+        for (int layer = 0; layer < 3; ++layer)
+            for (int i = 0; i < kCount[layer]; ++i) {
+                const float r = rnd();
+                const float light = layer == 0 ? 0.05f + 0.05f * rnd()
+                                  : layer == 1 ? 0.08f + 0.08f * rnd()
+                                               : (r < 0.2f ? 0.24f + 0.1f * rnd() : 0.12f + 0.08f * rnd());
+                stars_.push_back({rnd() * float(kScreenWidth), rnd() * float(kScreenHeight), light, rnd() * 2.0f * kPi,
+                                  0.6f + 2.2f * rnd(), layer == 0 && r < 0.6f ? 0xD4E2FFu : kTints[size_t(rnd() * 5.0f) % 5], layer});
+            }
     }
+}
+
+void LunarLander::move_camera() {
+    cam_x_before_ = cam_x_;
+    cam_y_before_ = cam_y_;
+    // The relief's scroll (the close view): an object found again (as many
+    // lines) a small step away.
+    std::vector<Anchor> now;
+    for (const auto& [gb, ge] : ground_) now.push_back({shown_[gb].x0, shown_[gb].y0, ge - gb});
+    for (const Anchor& a : now) {
+        const auto it = std::find_if(anchors_.begin(), anchors_.end(), [&](const Anchor& b) {
+            return b.lines == a.lines && std::fabs(b.x - a.x) < 24.0f && std::fabs(b.y - a.y) < 24.0f;
+        });
+        if (it == anchors_.end()) continue;
+        scroll_x_ += a.x - it->x;
+        scroll_y_ += a.y - it->y;
+        break;
+    }
+    anchors_ = std::move(now);
+    // The camera follows the lander (its place on the screen) and goes
+    // against the scroll.
+    const float lx = float(place_.x) / 64.0f - float(kLeftX), ly = float(kTopY) - float(place_.y) / 64.0f;
+    const float x = lx - scroll_x_, y = ly - scroll_y_;
+    // A jump (a new view): the sky jumps too, but not in between.
+    if (std::fabs(x - cam_x_) > 60.0f || std::fabs(y - cam_y_) > 60.0f) cam_x_before_ = x, cam_y_before_ = y;
+    cam_x_ = x;
+    cam_y_ = y;
 }
 
 int LunarLander::dust_particles() const {
@@ -254,7 +288,10 @@ void LunarLander::update_fx() {
                     }
     }
 
-    if (fresh) find_ground();
+    if (fresh) {
+        find_ground();
+        move_camera();
+    }
     // The flame: as strong as the lever, a new flicker each frame.
     f.level_before = f.level;
     f.level = f.found ? std::max(float(lever_) / 254.0f, 0.1f) : std::max(0.0f, f.level - 0.35f);
@@ -578,18 +615,45 @@ void LunarLander::add_scenery(VectorList& lines, float alpha, double time) const
         for (const auto& [begin, end] : ground_)
             for (size_t j = begin; j < end; ++j)
                 if (ok(j) && std::fabs(lines[j].x1 - lines[j].x0) >= 0.5f) relief.push_back(lines[j]);
-        for (const Star& st : stars_) {
-            bool hidden = false;
+        const float cx = cam_x_before_ + (cam_x_ - cam_x_before_) * alpha, cy = cam_y_before_ + (cam_y_ - cam_y_before_) * alpha;
+        const float w = float(kScreenWidth), h = float(kScreenHeight);
+        auto hidden_at = [&](float x, float y) {
             for (const VectorLine& l : relief) {
                 const float lo = std::min(l.x0, l.x1), hi = std::max(l.x0, l.x1);
-                if (st.x < lo || st.x > hi) continue;
-                const float y = l.y0 + (l.y1 - l.y0) * (st.x - l.x0) / (l.x1 - l.x0);
-                if (y < st.y + 4.0f) {
-                    hidden = true;
-                    break;
-                }
+                if (x < lo || x > hi) continue;
+                if (l.y0 + (l.y1 - l.y0) * (x - l.x0) / (l.x1 - l.x0) < y + 4.0f) return true;
             }
-            if (hidden) continue;
+            return false;
+        };
+        // The game's own stars (an object of dots only) go
+        // on the nearest layer: they glide with it.
+        const int lx = place_.x >> 6, ly = place_.y >> 6;
+        for (const Group& g : groups_of(shown_)) {
+            if ((g.x == lx && g.y == ly) || g.end - g.begin < 2) continue;
+            bool dots = true;
+            for (size_t j = g.begin; j < g.end && dots; ++j)
+                dots = shown_[j].x0 == shown_[j].x1 && shown_[j].y0 == shown_[j].y1;
+            if (!dots) continue;
+            for (size_t j = g.begin; j < g.end; ++j) {
+                if (!ok(j)) continue;
+                VectorLine& d = lines[j];
+                float x = std::fmod(shown_[j].x0 - cx * kLayerSpeed[2], w), y = std::fmod(shown_[j].y0 - cy * kLayerSpeed[2], h);
+                if (x < 0.0f) x += w;
+                if (y < 0.0f) y += h;
+                d.x0 = d.x1 = x;
+                d.y0 = d.y1 = y;
+                if (y < 108.0f || hidden_at(x, y)) d.intensity = 0.0f;
+            }
+        }
+        for (const Star& base : stars_) {
+            // Its place on its layer, wrapped around the picture, below the texts.
+            Star st = base;
+            st.x = std::fmod(base.x - cx * kLayerSpeed[base.layer], w);
+            st.y = std::fmod(base.y - cy * kLayerSpeed[base.layer], h);
+            if (st.x < 0.0f) st.x += w;
+            if (st.y < 0.0f) st.y += h;
+            if (st.y < 108.0f || st.x < 4.0f || st.x > w - 4.0f) continue;
+            if (hidden_at(st.x, st.y)) continue;
             const float twinkle = 0.65f + 0.35f * std::sin(t * st.speed + st.phase);
             lines.push_back({st.x, st.y, st.x, st.y, st.light * twinkle, 0xFFFFFF, 0});
             paint(lines.back(), st.rgb);

@@ -47,6 +47,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace {
@@ -3211,6 +3212,9 @@ void test_llander_rom(const std::string& path) {
         ae::Launcher le;
         le.request(1, 0);
         auto bcd = [&](uint16_t a) { return (e.peek(a) >> 4) * 10 + (e.peek(a) & 15); };
+        std::vector<std::pair<float, float>> sky_then;
+        std::set<int> sky_steps;
+        int sky_still = 0;
         int normal = 0, star_frames = 0, under = 0, lit = 0, unlit = 0, close = 0, dusty = 0, high = 0, high_dust = 0;
         int low_frames = 0, red = 0, plain = 0, dim = 0, bright = 0, white_bad = 0;
         double dys = 0.0, dxs = 0.0;
@@ -3269,6 +3273,22 @@ void test_llander_rom(const std::string& path) {
                     if (s.y0 == s.y1 && s.x1 - s.x0 > 4.0f && s.intensity < 0.25f) ++glow;
                 }
                 if (stars > 60) ++star_frames;
+                // The parallax: the same stars, 40 frames apart, glided by
+                // the lander's move, each layer its own step.
+                if (t == 400 || t == 440) {
+                    std::vector<std::pair<float, float>> now;
+                    for (size_t k = n; k < l.size(); ++k)
+                        if (l[k].x0 == l[k].x1 && l[k].y0 == l[k].y1 && l[k].intensity < 0.4f) now.push_back({l[k].x0, l[k].y0});
+                    if (t == 400) sky_then = now;
+                    else
+                        for (const auto& [x, y] : now) {
+                            float best = 1e9f, bx = 0.0f;
+                            for (const auto& [x0, y0] : sky_then)
+                                if (std::hypot(x - x0, y - y0) < best) best = std::hypot(x - x0, y - y0), bx = x - x0;
+                            if (best < 0.01f) ++sky_still;
+                            else if (best < 12.0f) sky_steps.insert(int(std::lround(bx * 4.0f)));
+                        }
+                }
                 // From the first time the game shows the sites on.
                 if (glow >= 16) ++lit;
                 else if (lit > 0) ++unlit;
@@ -3305,6 +3325,8 @@ void test_llander_rom(const std::string& path) {
                     "high %d, %d with dust; low fuel %d frames (%d red, %d plain; white: %d dim, %d bright)\n",
                     normal, star_frames, under, lit, unlit, close, dusty, high, high_dust, low_frames, red, plain, dim, bright);
         check(normal > 300 && star_frames == normal && under == 0, "a starry sky in the normal view, behind the relief");
+        std::printf("  parallax: %d stars still, %zu different steps\n", sky_still, sky_steps.size());
+        check(sky_still < 5 && sky_steps.size() >= 3, "the stars glide on three layers as the lander moves");
         // (At most a frame as the view changes to the close one.)
         check(lit > normal * 9 / 10 && unlit <= 2, "the landing sites lit on every frame, the game's blinking or not");
         check(close > 100 && dusty > close * 8 / 10 && high > 100 && high_dust == 0, "dust raised near the ground only");
