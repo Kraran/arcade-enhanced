@@ -803,7 +803,8 @@ std::vector<uint8_t> Galaga::save_state() const {
     out.insert(out.end(), sound_regs_.begin(), sound_regs_.end());
     for (uint32_t v : voice_acc_) put64(v);
     for (int64_t v : cpu_time_) put64(uint64_t(v));
-    out.push_back(uint8_t(irq_[0] | irq_[1] << 1 | vblank_ << 2 | n06_state_ << 3 | n06_stretch_ << 4 | booted_ << 5));
+    out.push_back(uint8_t(int(irq_[0]) | int(irq_[1]) << 1 | int(vblank_) << 2 | int(n06_state_) << 3 | int(n06_stretch_) << 4 |
+                          int(booted_) << 5));
     out.push_back(n06_control_);
     put64(uint64_t(n06_next_));
     put64(uint64_t(n06_period_));
