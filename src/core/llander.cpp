@@ -1,4 +1,5 @@
 #include "core/llander.h"
+#include "core/game_text.h"
 #include "core/stereo.h"
 
 #include <algorithm>
@@ -511,6 +512,12 @@ bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     bonus_wait_ = 0;
     clear_fx();
     return true;
+}
+
+void LunarLander::set_text_language(int lang) {
+    Board::set_text_language(lang);
+    const uint8_t v = lang == GlFr ? 0x04 : lang == GlEs ? 0x08 : lang == GlDe ? 0x0C : 0;
+    dsw1 = uint8_t((dsw1 & ~0x0C) | v);
 }
 
 } // namespace ae

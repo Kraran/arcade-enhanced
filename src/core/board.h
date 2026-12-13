@@ -114,6 +114,12 @@ public:
     // The same for Galaxian.
     virtual void set_galaxian_dips(const GalaxianDips& dips) { (void)dips; }
 
+    // The language of the game's own texts (core/game_text.h), 0 for the
+    // original English. Raster games translate what they print; Atari's
+    // vector games set their language switches.
+    virtual void set_text_language(int lang) { text_language_ = lang; }
+    int text_language() const { return text_language_; }
+
     // What the game keeps in its work RAM, for the side panel, the scores
     // and the launcher.
     virtual bool game_running() const = 0;     // a game is played (not the attract mode)
@@ -158,6 +164,9 @@ public:
         (void)data;
         return false;
     }
+
+protected:
+    int text_language_ = 0;
 };
 
 } // namespace ae

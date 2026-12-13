@@ -307,4 +307,5 @@ ROWS = [
 ["Aucun artwork trouvé", "No artwork found", "No se encontró ningún artwork", "Nenhum artwork encontrado", "Kein Artwork gefunden", "Nessun artwork trovato", "Intet artwork fundet", "Geen artwork gevonden", "Fant ingen artwork", "Nie znaleziono artworku", "Оформление не найдено", "Inget artwork hittades", "Görsel bulunamadı"],
 ["Artwork illisible : ", "Unreadable artwork: ", "Artwork ilegible: ", "Artwork ilegível: ", "Artwork nicht lesbar: ", "Artwork illeggibile: ", "Ulæseligt artwork: ", "Onleesbare artwork: ", "Uleselig artwork: ", "Nieczytelny artwork: ", "Оформление не читается: ", "Oläsbart artwork: ", "Okunamayan görsel: "],
 [" vues", " views", " vistas", " vistas", " Ansichten", " viste", " visninger", " weergaven", " visninger", " widoki", " видов", " vyer", " görünüm"],
+["Langue du jeu", "Game language", "Idioma del juego", "Idioma do jogo", "Spielsprache", "Lingua del gioco", "Spillets sprog", "Taal van het spel", "Spillets språk", "Język gry", "Язык игры", "Spelets språk", "Oyun dili"],
 ]

@@ -1,5 +1,6 @@
 #include "core/astdelux.h"
 
+#include "core/game_text.h"
 #include "core/stereo.h"
 
 #include <algorithm>
@@ -906,6 +907,12 @@ bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     spins_.fill(Spin{});
     clear_bursts();
     return true;
+}
+
+void AsteroidsDeluxe::set_text_language(int lang) {
+    Board::set_text_language(lang);
+    const uint8_t v = lang == GlDe ? 1 : lang == GlFr ? 2 : lang == GlEs ? 3 : 0;
+    dsw1 = uint8_t((dsw1 & ~0x03) | v);
 }
 
 } // namespace ae

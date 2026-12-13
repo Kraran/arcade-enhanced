@@ -268,6 +268,11 @@ bool Settings::load(const std::filesystem::path& path) {
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
     if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
     if (auto v = get("language")) language = language_index(*v);
+    if (auto v = get("game_language")) {
+        // Unknown: the original texts.
+        game_language = language_index(*v);
+        if (game_language == kFrench && *v != "fr") game_language = kEnglish;
+    }
     if (auto v = get("ui_sounds")) ui_sounds = to_bool(*v);
     if (auto v = get("integer_scale")) integer_scale = to_bool(*v);
     if (auto v = get("smoothing")) smoothing = std::clamp(std::atoi(v->c_str()), 0, 3);
@@ -344,6 +349,7 @@ bool Settings::save(const std::filesystem::path& path) const {
     f << "menu_left=" << menu_left << "\n";
     f << "menu_autohide=" << menu_autohide << "\n";
     f << "language=" << kLanguages[std::clamp(language, 0, kLanguageCount - 1)].id << "\n";
+    f << "game_language=" << kLanguages[std::clamp(game_language, 0, kLanguageCount - 1)].id << "\n";
     f << "ui_sounds=" << ui_sounds << "\n";
     f << "integer_scale=" << integer_scale << "\n";
     f << "renderer=" << renderer << "\n";

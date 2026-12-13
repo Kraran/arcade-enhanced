@@ -158,6 +158,9 @@ public:
     // Switch bank P8: right coin multiplier, language, free play, fuel per
     // coin (MAME's defaults: x1, English, normal, 750).
     uint8_t dsw1 = 0x80;
+    // The language switches (P8 3-4): English, French, Spanish, German; the
+    // other languages stay in English.
+    void set_text_language(int lang) override;
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);

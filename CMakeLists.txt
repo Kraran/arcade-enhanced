@@ -70,6 +70,8 @@ add_library(ae_core STATIC
     src/core/motion.cpp
     src/core/pacman_motion.cpp
     src/core/launcher.cpp
+    src/core/game_text.cpp
+    src/core/game_text_tables.cpp
     src/core/scoreboard.cpp
     src/core/rewind.cpp
     src/core/state_file.cpp
@@ -84,7 +86,7 @@ if(WIN32)
     target_link_libraries(ae_core PUBLIC shell32) # CommandLineToArgvW
 endif()
 if(MSVC)
-    target_compile_options(ae_core PRIVATE /W4)
+    target_compile_options(ae_core PRIVATE /W4 /utf-8)
 else()
     target_compile_options(ae_core PRIVATE -Wall -Wextra)
 endif()
