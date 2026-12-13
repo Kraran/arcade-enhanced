@@ -427,6 +427,33 @@ void test_galaxian_stars() {
 }
 
 
+void test_galaga_fx() {
+    std::printf("Galaga light effects (per game, set by the profile)\n");
+    ae::Settings s;
+    check(s.gal_fx, "default: on (Enhanced)");
+    s.select_game("galaga");
+    s.profile = ae::ProfileOriginal;
+    s.apply_profile();
+    check(!s.gal_fx, "Original: off");
+    s.profile = ae::ProfileEnhanced;
+    s.apply_profile();
+    check(s.gal_fx && s.profile_matches(), "Enhanced: on");
+    s.gal_fx = false;
+    check(!s.profile_matches(), "off by hand: no longer Enhanced");
+    const auto p = dir() / "gal_fx.ini";
+    check(s.save(p), "saved");
+    check(read(p).find("galaga.gal_fx=0") != std::string::npos, "written with the galaga. prefix");
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    b.select_game("galaga");
+    check(!b.gal_fx, "Galaga gets its choice back");
+    ae::Settings inv;
+    inv.profile = ae::ProfileOriginal;
+    inv.apply_profile();
+    check(inv.profile_matches(), "Space Invaders' profile ignores the Galaga effects");
+}
+
+
 int main() {
     test_defaults();
     test_round_trip();
@@ -437,6 +464,7 @@ int main() {
     test_pacman_rules();
     test_galaxian_rules();
     test_galaxian_stars();
+    test_galaga_fx();
     std::error_code ec;
     fs::remove_all(dir(), ec);
     std::printf("%d checks, %d failed\n", checks, failures);

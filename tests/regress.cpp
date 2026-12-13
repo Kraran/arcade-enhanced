@@ -3828,6 +3828,7 @@ void test_galaga_rom(const std::string& path) {
     {
         const std::vector<uint8_t> before = h.save_state(); // the tests below go on from here
         ae::GalagaMotion m;
+        m.effects = false; // the explosions' dots alone
         int sparks_seen = 0, brighter_later = 0, morphs_seen = 0;
         for (int f = 0; f < 1500; ++f) {
             const int k = int(h.frame_count());
@@ -3860,6 +3861,52 @@ void test_galaga_rom(const std::string& path) {
         for (int i = 0; i < 64; ++i) none = none && !off.morph[size_t(i)];
         check(morphs_seen > 0 && none, "off: the game's own pictures");
         h.load_state(before);
+    }
+
+    // Light effects, on the attract demo (beam, docking at ~frame 4980):
+    // the tractor beam glows and its tiles fade in and out, shots leave
+    // trails, scores rise, the rescued fighter's docking pulses.
+    {
+        G a;
+        a.load_roms(path);
+        while (a.booting()) a.run_frame();
+        ae::GalagaMotion m;
+        m.turning = m.explosions = false; // the effects alone
+        int beam_frames = 0, beam_glows = 0, fades = 0, shot_frames = 0, trails = 0, score_frames = 0, risen = 0;
+        while (a.frame_count() < 5200) {
+            a.run_frame();
+            m.update(a);
+            const double t = double(a.frame_count());
+            const G::Placement p = m.placement(t - 0.5), now = a.placement();
+            bool beam = false;
+            for (int offs = 0x40; offs < 0x3C0 && !beam; ++offs) beam = a.peek(uint16_t(0x8000 + offs)) >= 0x4E && a.peek(uint16_t(0x8000 + offs)) < 0x80;
+            if (beam) {
+                ++beam_frames;
+                beam_glows += p.beam_glow > 1.0f;
+            }
+            fades += !p.tile_fades.empty();
+            bool shot = false;
+            for (int i = 0; i < 64; ++i) {
+                const int code = a.peek(uint16_t(0x8B80 + 2 * i)) & 0x7F;
+                if (now.y[size_t(i)] <= -8 || now.y[size_t(i)] >= 216) continue;
+                shot = shot || (code >= 0x30 && code <= 0x33);
+                if (code >= 0x34 && code <= 0x3A) {
+                    ++score_frames;
+                    risen += p.x[size_t(i)] < now.x[size_t(i)] - 0.5;
+                }
+            }
+            if (shot) {
+                ++shot_frames;
+                for (const auto& sp : p.sparks) trails += sp.radius > 0.0f;
+            }
+        }
+        check(beam_frames > 100 && beam_glows == beam_frames && fades > 20, "the tractor beam glows and fades in and out");
+        check(shot_frames > 50 && trails > shot_frames, "shots leave glowing trails");
+        check(score_frames > 20 && risen > score_frames / 2, "scores rise where they show");
+        check(m.dockings_seen() >= 1, "the rescued fighter's docking pulses");
+        m.effects = false;
+        const G::Placement off = m.placement(double(a.frame_count()) - 0.5);
+        check(off.tile_fades.empty() && off.beam_glow == 0.0f && off.sparks.empty(), "effects off: the game's own picture");
     }
 
     // Stereo: each effect at its place; mono is the board's mix.

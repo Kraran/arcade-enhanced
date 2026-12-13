@@ -694,6 +694,30 @@ int Galaga::turned_pen(int code, bool fx, bool fy, double c, double sn, double u
     return sprites_[size_t(code & 0x7F) * 256 + size_t(fy ? 15 - y : y) * 16 + size_t(fx ? 15 - x : x)];
 }
 
+namespace {
+// One box blur pass (radius r) over a w x h picture of 3 floats a pixel,
+// along its rows (horiz) or columns, the edges repeated.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+void box_blur(const float* in, float* out, int w, int h, int r, bool horiz) {
+    const int n = horiz ? w : h, m = horiz ? h : w;
+    const long step = horiz ? 3 : long(w) * 3, lane = horiz ? long(w) * 3 : 3;
+    const float inv = 1.0f / float(2 * r + 1);
+    // Prefix sums over the line padded by r repeated edge values each side.
+    std::vector<float> sums(static_cast<size_t>(n + 2 * r + 1), 0.0f);
+    for (int j = 0; j < m; ++j)
+        for (int ch = 0; ch < 3; ++ch) {
+            const long base = long(j) * lane + ch;
+            for (int p = 0; p < n + 2 * r; ++p) {
+                const int src = std::clamp(p - r, 0, n - 1);
+                sums[size_t(p) + 1] = sums[size_t(p)] + in[base + long(src) * step];
+            }
+            for (int i = 0; i < n; ++i) out[base + long(i) * step] = (sums[size_t(i + 2 * r + 1)] - sums[size_t(i)]) * inv;
+        }
+}
+} // namespace
+
 int Galaga::drawn_pen(int code, int flips, int x, int y) const {
     const bool fx = flips & 1, fy = flips & 2;
     const int sizex = (flips >> 2) & 1, sizey = (flips >> 3) & 1;
@@ -862,22 +886,94 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
 
     // Playfield on top: 36 columns x 28 rows, the pen 15 transparent.
     const uint8_t* tlut = rom_.data() + kTileLut;
+    std::array<int16_t, 0x400> fade{};
+    fade.fill(-1);
+    for (size_t j = 0; j < pl.tile_fades.size(); ++j)
+        if (pl.tile_fades[j].offs >= 0 && pl.tile_fades[j].offs < 0x400) fade[size_t(pl.tile_fades[j].offs)] = int16_t(j);
+    // The beam's light, gathered apart and spread (blurred) over the picture.
+    static thread_local std::vector<float> glow;
+    int gx0 = NW, gy0 = NH, gx1 = -1, gy1 = -1;
+    if (pl.beam_glow > 0.0f) glow.assign(size_t(NW) * size_t(NH) * 3, 0.0f);
     for (int col = 0; col < 36; ++col)
         for (int row = 0; row < 28; ++row) {
             const int r2 = row + 2, c2 = col - 2;
             const int offs = (c2 & 0x20) ? r2 + ((c2 & 0x1F) << 5) : c2 + (r2 << 5);
             if (offs < 0x40 && hidden[size_t(offs)]) continue;
-            const int code = vram_[size_t(offs)] & 0x7F;
-            const int colour = vram_[0x400 + size_t(offs)] & 0x3F;
+            int code = vram_[size_t(offs)] & 0x7F;
+            int colour = vram_[0x400 + size_t(offs)] & 0x3F;
+            float alpha = 1.0f;
+            if (fade[size_t(offs)] >= 0) {
+                const Placement::TileFade& tf = pl.tile_fades[size_t(fade[size_t(offs)])];
+                code = tf.code & 0x7F;
+                colour = tf.colour & 0x3F;
+                alpha = std::clamp(tf.alpha, 0.0f, 1.0f);
+                if (alpha <= 0.0f) continue;
+            }
+            const bool beam = pl.beam_glow > 0.0f && code >= 0x4E;
             const uint8_t* px = &tiles_[size_t(code) * 64];
             for (int y = 0; y < 8 * k; ++y) {
-                uint32_t* dst = &native[size_t(row * 8 * k + y) * size_t(NW) + size_t(col * 8 * k)];
+                const size_t line = size_t(row * 8 * k + y) * size_t(NW) + size_t(col * 8 * k);
+                uint32_t* dst = &native[line];
                 for (int x = 0; x < 8 * k; ++x) {
                     const int pen = tlut[colour * 4 + px[(y / k) * 8 + x / k]] & 0x0F;
-                    if (pen != 0x0F) dst[x] = palette_[size_t(16 + pen)];
+                    if (pen == 0x0F) continue;
+                    const uint32_t c = palette_[size_t(16 + pen)];
+                    if (alpha >= 1.0f) {
+                        dst[x] = c;
+                    } else {
+                        auto mix = [&](int sh) {
+                            const float v = float((dst[x] >> sh) & 255) * (1.0f - alpha) + float((c >> sh) & 255) * alpha;
+                            return uint32_t(std::lround(v)) << sh;
+                        };
+                        dst[x] = mix(16) | mix(8) | mix(0);
+                    }
+                    if (beam) {
+                        float* gp = &glow[(line + size_t(x)) * 3];
+                        gp[0] += float((c >> 16) & 255) * alpha;
+                        gp[1] += float((c >> 8) & 255) * alpha;
+                        gp[2] += float(c & 255) * alpha;
+                        gx0 = std::min(gx0, col * 8 * k + x);
+                        gx1 = std::max(gx1, col * 8 * k + x);
+                        gy0 = std::min(gy0, row * 8 * k + y);
+                        gy1 = std::max(gy1, row * 8 * k + y);
+                    }
                 }
             }
         }
+    if (gx1 >= 0) {
+        // Two box blurs of 3 game pixels each way (close to a Gaussian),
+        // added over the picture.
+        const int r = 3 * k / 2 + 1;
+        gx0 = std::max(gx0 - 2 * r, 0);
+        gy0 = std::max(gy0 - 2 * r, 0);
+        gx1 = std::min(gx1 + 2 * r, NW - 1);
+        gy1 = std::min(gy1 + 2 * r, NH - 1);
+        const int w = gx1 - gx0 + 1, h = gy1 - gy0 + 1;
+        std::vector<float> a(size_t(w) * size_t(h) * 3), b(a.size());
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int ch = 0; ch < 3; ++ch)
+                    a[(size_t(y) * size_t(w) + size_t(x)) * 3 + size_t(ch)] =
+                        glow[((size_t(gy0 + y) * size_t(NW)) + size_t(gx0 + x)) * 3 + size_t(ch)];
+        auto pass = [&](const std::vector<float>& in, std::vector<float>& out, bool horiz) {
+            box_blur(in.data(), out.data(), w, h, r, horiz);
+        };
+        pass(a, b, true);
+        pass(b, a, false);
+        pass(a, b, true);
+        pass(b, a, false);
+        const float s = pl.beam_glow;
+        for (int y = 0; y < h; ++y) {
+            uint32_t* row = &native[size_t(gy0 + y) * size_t(NW) + size_t(gx0)];
+            for (int x = 0; x < w; ++x) {
+                const float* g = &a[(size_t(y) * size_t(w) + size_t(x)) * 3];
+                auto add = [&](int sh, float v) {
+                    return uint32_t(std::min(255.0f, float((row[x] >> sh) & 255) + v * s)) << sh;
+                };
+                row[x] = add(16, g[0]) | add(8, g[1]) | add(0, g[2]);
+            }
+        }
+    }
 
     // Upright: the monitor is turned a quarter clockwise.
     const int UW = kScreenWidth * k, UH = kScreenHeight * k;
