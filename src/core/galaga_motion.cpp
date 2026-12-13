@@ -297,18 +297,18 @@ Galaga::Placement GalagaMotion::placement(double t, double* star_shift) const {
                 if (age >= d.life) continue;
                 const double q = age / d.life;
                 const double travel = age * (1.0 - 0.5 * q); // slowing to half speed
-                auto mix = [](uint32_t a, uint32_t c, double u) {
+                auto mix = [](uint32_t from, uint32_t to, double u) {
                     auto ch = [&](int s) {
-                        return uint32_t(std::lround(double((a >> s) & 255) * (1.0 - u) + double((c >> s) & 255) * u)) << s;
+                        return uint32_t(std::lround(double((from >> s) & 255) * (1.0 - u) + double((to >> s) & 255) * u)) << s;
                     };
                     return ch(16) | ch(8) | ch(0);
                 };
                 uint32_t rgb = q < 0.25   ? mix(d.rgb, 0xFFE08Cu, q / 0.25)
                                : q < 0.6 ? mix(0xFFE08Cu, 0xFF7820u, (q - 0.25) / 0.35)
                                          : mix(0xFF7820u, 0x8C1400u, (q - 0.6) / 0.4);
-                const double a = (1.0 - q) * (1.0 - q) * 0.9;
+                const double glow = (1.0 - q) * (1.0 - q) * 0.9;
                 p.sparks.push_back({b.cx + d.x + d.vx * travel, b.cy + d.y + d.vy * travel, rgb, float(0.9 + 1.3 * q),
-                                    float(a)});
+                                    float(glow)});
             }
         }
     return p;
