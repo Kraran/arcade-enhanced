@@ -1,7 +1,14 @@
-Mets ici ta ROM « invaders.zip » (jeu de 1978, carte 8080).
-Si elle est présente, le jeu démarre directement.
+Mets ici tes ROM, au format MAME, sous leur nom MAME :
+  invaders.zip  (Space Invaders)
+  pacman.zip    (Pac-Man, ou puckman.zip)
+  galaxian.zip  (Galaxian, ou galaxianm.zip)
+  galaga.zip    (Galaga, rév. B, avec 51xx.bin et 54xx.bin)
+  astdelux.zip  (Asteroids Deluxe, rév. 3)
+  llander.zip   (Lunar Lander, rév. 2)
+Les jeux présents sont « Prêts à jouer » sur l'écran de choix.
 
-Put your "invaders.zip" ROM here. If it is present, the game starts at once.
+Put your ROMs here, in MAME format, under their MAME names (see above).
+The games found are "Ready to play" on the game selection screen.
 
 Aucune ROM n'est fournie : elle doit provenir de ta propre copie.
 No ROM is included: it must come from your own copy.

@@ -86,9 +86,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          # Hand-written notes in docs/release-notes/<tag>.md come first, the
+          # notes generated from the pull requests are appended after them.
+          notes=()
+          if [[ -f "docs/release-notes/${GITHUB_REF_NAME}.md" ]]; then
+            notes=(--notes-file "docs/release-notes/${GITHUB_REF_NAME}.md")
+          fi
           gh release create "${GITHUB_REF_NAME}" \
             "build/ArcadeEnhanced-${{ steps.ver.outputs.version }}-windows-x64.zip" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Arcade Enhanced ${{ steps.ver.outputs.version }}" \
+            "${notes[@]}" \
             --generate-notes \
             --verify-tag
