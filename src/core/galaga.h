@@ -10,6 +10,7 @@
 #pragma once
 
 #include "board.h"
+#include "game_text.h"
 #include "mb88.h"
 #include "z80.h"
 
@@ -159,6 +160,10 @@ public:
     const std::vector<uint16_t>& star_pixels() const { return star_frame_; }
 
     uint8_t peek(uint16_t addr) const;
+    // The playfield's tile code and colour at `offs` (0-0x3FF) as drawn: the
+    // texts in the game language (codes 0x80 on: letters the font lacks).
+    uint8_t shown_code(int offs) const { return uint8_t(shown_text().first[size_t(offs)]); }
+    uint8_t shown_colour(int offs) const { return vram_[0x400 + size_t(shown_text().second[size_t(offs)])]; }
     void poke(uint16_t addr, uint8_t v);
 
     // The sound of the last frame at kSoundRate, mono, for tests: the
@@ -304,7 +309,12 @@ private:
     bool booted_ = false;
 
     // Decoded graphics and colours.
-    std::vector<uint8_t> tiles_;   // 256 x 64 two-bit pixels
+    std::vector<uint8_t> tiles_;   // 256 x 64 two-bit pixels; 0x80 on: the letters of text_.extra
+    TileText text_;                // the texts, for the game language (game_text.h)
+    mutable std::vector<uint16_t> text_codes_, text_colours_;
+    mutable uint64_t text_frame_ = ~uint64_t(0);
+    mutable int text_lang_ = -1;
+    std::pair<const std::vector<uint16_t>&, const std::vector<uint16_t>&> shown_text() const;
     std::vector<uint8_t> sprites_; // 128 x 256
     std::array<uint32_t, 32> palette_{};
     std::array<uint32_t, 64> star_palette_{};

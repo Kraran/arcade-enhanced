@@ -45,6 +45,7 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -826,6 +827,21 @@ void test_game_texts() {
                                          U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<> =*?-", false);
     for (const auto& p : inv) std::printf("  %s\n", p.c_str());
     check(inv.empty(), "Space Invaders: every translation fits and has its letters");
+    struct Set {
+        std::span<const ae::GamePhrase> phrases;
+        const char* game;
+        std::u32string_view font;
+    };
+    const Set bold[] = {
+        {ae::pacman_phrases(), "pacman", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !-\"./pts"},
+        {ae::galaxian_phrases(), "galaxian", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:pts"},
+        {ae::galaga_phrases(), "galaga", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.!%"},
+    };
+    for (const Set& b : bold) {
+        const auto problems = ae::phrase_problems(b.phrases, b.game, b.font, true);
+        for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+        check(problems.empty(), (std::string(b.game) + ": every translation fits and has its letters").c_str());
+    }
     for (char32_t c : ae::letters_used(ae::invaders_phrases()))
         check(c < 0x400 || ae::fallback_glyph_thin(c) || ae::latin_twin(c) != c, "Cyrillic letter drawn");
 
@@ -865,6 +881,26 @@ void test_game_texts_rom(const std::string& rom_path) {
     check(same == en, "English: the picture as the game drew it");
     check(fr != en && ru != fr, "French and Russian texts drawn");
     check(again == fr, "a translated picture is left alone");
+}
+
+// A tile game's texts in French, then back in English, on its attract mode
+// after `frames` frames (a text on screen).
+void test_tile_texts_rom(const char* id, const std::string& rom_path, int frames) {
+    std::printf("game texts (%s)\n", id);
+    std::unique_ptr<ae::Board> b = ae::find_game(id)->make();
+    if (!b->load_roms(rom_path).ok) return;
+    for (int f = 0; f < frames; ++f) b->run_frame();
+    const ae::GameInfo& gi = b->info();
+    std::vector<uint32_t> en(size_t(gi.width) * size_t(gi.height)), fr(en.size()), ru(en.size()), back(en.size());
+    b->render_rgb(en.data());
+    b->set_text_language(ae::GlFr);
+    b->render_rgb(fr.data());
+    b->set_text_language(ae::GlRu);
+    b->render_rgb(ru.data());
+    b->set_text_language(ae::kGameEnglish);
+    b->render_rgb(back.data());
+    check(fr != en && ru != fr, (std::string(id) + ": French and Russian texts drawn").c_str());
+    check(back == en, (std::string(id) + ": English is the game's own picture").c_str());
 }
 
 void test_rewind_synthetic() {
@@ -4101,6 +4137,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
         test_pacman_rom(args[1].substr(9));
+        test_tile_texts_rom("pacman", args[1].substr(9), 700);
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
         test_astdelux_rom(args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
@@ -4110,8 +4147,10 @@ int main(int argc, char** argv) {
         test_llander_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_galaga_rom(args[1].substr(9));
+        test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
+        test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
     } else if (args.size() > 1) {
         test_rom(args[1]);
         test_launcher_rom(args[1]);

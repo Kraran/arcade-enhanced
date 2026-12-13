@@ -91,12 +91,23 @@ std::vector<TextPlacement> translate_row(const std::u32string& row, std::span<co
             if (e >= 0 && e < n && letter(row[size_t(e)])) e = -1; // a longer word
             if (e < 0 && p.typed) {
                 // Typed so far: a prefix of two letters or more, blank after.
-                int k = 0;
-                while (k < int(pat.size()) && s + k < n && row[size_t(s + k)] == pat[size_t(k)]) ++k;
+                // ('#' takes the letters there are.)
+                int k = 0, c = s;
+                while (k < int(pat.size()) && c < n) {
+                    if (pat[size_t(k)] == U'#') {
+                        if (!letter(row[size_t(c)])) break;
+                        while (c < n && letter(row[size_t(c)])) ++c;
+                    } else if (row[size_t(c)] != pat[size_t(k)]) {
+                        break;
+                    } else {
+                        ++c;
+                    }
+                    ++k;
+                }
                 bool blank = k >= 2 && k < int(pat.size());
-                for (int j = k; blank && j < int(pat.size()) && s + j < n; ++j) blank = row[size_t(s + j)] == U' ';
+                for (int j = c; blank && j < s + int(pat.size()) && j < n; ++j) blank = row[size_t(j)] == U' ';
                 if (blank) {
-                    e = s + int(pat.size());
+                    e = std::max(c, s + int(pat.size()));
                     shown = k;
                 }
             }
@@ -259,6 +270,89 @@ std::vector<std::string> phrase_problems(std::span<const GamePhrase> phrases, co
         }
     }
     return out;
+}
+
+// ---------------------------------------------------------------- tile games
+
+int TileText::encode(char32_t c) const {
+    c = latin_twin(c);
+    if (c == U' ') return blank;
+    for (int i = 0; i < 256; ++i)
+        if (decode[size_t(i)] == c) return i;
+    const size_t k = extra.find(c);
+    return k == std::u32string::npos ? -1 : extra_base + int(k);
+}
+
+std::u32string missing_letters(std::span<const GamePhrase> phrases, const std::array<char32_t, 256>& decode) {
+    std::u32string out;
+    for (char32_t c : letters_used(phrases))
+        if (c != U' ' && std::find(decode.begin(), decode.end(), c) == decode.end()) out.push_back(c);
+    return out;
+}
+
+void append_glyph_tiles(std::vector<uint8_t>& tiles, const std::u32string& extra, uint8_t ink,
+                        void (*upright)(int x, int y, int& ux, int& uy)) {
+    for (char32_t c : extra) {
+        const uint8_t* g = fallback_glyph_bold(c);
+        const size_t at = tiles.size();
+        tiles.resize(at + 64, 0);
+        if (!g) continue;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x) {
+                int ux = 0, uy = 0;
+                upright(x, y, ux, uy);
+                if (g[uy] & (0x80 >> ux)) tiles[at + size_t(y * 8 + x)] = ink;
+            }
+    }
+}
+
+uint8_t tile_ink(const uint8_t* tile) {
+    int count[4] = {};
+    for (int i = 0; i < 64; ++i) ++count[tile[i] & 3];
+    int best = 1;
+    for (int k = 2; k < 4; ++k)
+        if (count[k] > count[best]) best = k;
+    return uint8_t(best);
+}
+
+bool translate_tiles(const uint8_t* ram, size_t size, const TileText& t, std::span<const GamePhrase> phrases,
+                     int lang, std::vector<uint16_t>& codes, std::vector<uint16_t>& colour_of) {
+    codes.resize(size);
+    colour_of.resize(size);
+    for (size_t i = 0; i < size; ++i) {
+        codes[i] = ram[i];
+        colour_of[i] = uint16_t(i);
+    }
+    if (lang <= kGameEnglish || lang >= kGameLanguageCount || phrases.empty()) return false;
+    bool any = false;
+    std::u32string row(size_t(t.cols), U' ');
+    for (int r = 0; r < t.rows; ++r) {
+        bool letters = false;
+        for (int c = 0; c < t.cols; ++c) {
+            const int at = t.cell[size_t(r * t.cols + c)];
+            const char32_t ch = at < 0 ? U' ' : t.decode[ram[size_t(at)]];
+            row[size_t(c)] = ch;
+            letters = letters || (ch != U' ' && ch != 0);
+        }
+        if (!letters) continue;
+        for (const TextPlacement& tp : translate_row(row, phrases, lang)) {
+            const int source = t.cell[size_t(r * t.cols + tp.source)];
+            for (int c = tp.clear_from; c < tp.clear_to; ++c) {
+                const int at = t.cell[size_t(r * t.cols + c)];
+                if (at >= 0) codes[size_t(at)] = t.blank;
+            }
+            for (size_t k = 0; k < tp.text.size(); ++k) {
+                const int c = tp.start + int(k);
+                const int at = c >= 0 && c < t.cols ? t.cell[size_t(r * t.cols + c)] : -1;
+                const int code = t.encode(tp.text[k]);
+                if (at < 0 || code < 0) continue;
+                codes[size_t(at)] = uint16_t(code);
+                if (source >= 0) colour_of[size_t(at)] = uint16_t(source);
+            }
+            any = true;
+        }
+    }
+    return any;
 }
 
 // ---------------------------------------------------------------- Space Invaders

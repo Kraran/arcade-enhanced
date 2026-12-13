@@ -284,6 +284,36 @@ void Galaga::load_image(const std::vector<uint8_t>& image) {
                     uint8_t(((b >> (7 - k)) & 1) << 1 | ((b >> (3 - k)) & 1));
             }
 
+    // The texts: 36 rows of 28 cells upright (as Pac-Man), digits 0-9, A from
+    // 0x0A, 0x24 blank. The letters the font lacks take codes 0x80 on (the
+    // board draws codes 0-0x7F only).
+    text_ = {};
+    text_.rows = 36;
+    text_.cols = 28;
+    for (int urow = 0; urow < 36; ++urow)
+        for (int ucol = 0; ucol < 28; ++ucol) {
+            const int r2 = 27 - ucol + 2, c2 = urow - 2;
+            text_.cell.push_back((c2 & 0x20) ? r2 + ((c2 & 0x1F) << 5) : c2 + (r2 << 5));
+        }
+    for (int c = 0; c < 10; ++c) text_.decode[size_t(c)] = U'0' + char32_t(c);
+    for (int c = 0; c < 26; ++c) text_.decode[size_t(0x0A + c)] = U'A' + char32_t(c);
+    text_.decode[0x24] = U' ';
+    text_.decode[0x26] = U'-';
+    text_.decode[0x2A] = U'.';
+    text_.decode[0x2C] = U'!';
+    text_.decode[0x29] = U'%';
+    text_.blank = 0x24;
+    text_.extra_base = 0x80;
+    text_.extra = missing_letters(galaga_phrases(), text_.decode);
+    std::vector<uint8_t> extra;
+    append_glyph_tiles(extra, text_.extra, tile_ink(&tiles_[0x0A * 64]), [](int x, int y, int& ux, int& uy) {
+        ux = 7 - y;
+        uy = x;
+    });
+    std::copy(extra.begin(), extra.begin() + std::min<std::ptrdiff_t>(std::ptrdiff_t(extra.size()), 128 * 64),
+              tiles_.begin() + 0x80 * 64);
+    text_frame_ = ~uint64_t(0);
+
     // Colours: 1 k, 470, 220 ohms for red and green, 470, 220 for blue.
     std::vector<std::vector<double>> w;
     resistor_weights({{1000, 470, 220}, {1000, 470, 220}, {470, 220}}, {0, 0, 0}, w);
@@ -305,6 +335,7 @@ void Galaga::reset() {
     mcu51_->reset();
     mcu54_->reset();
     vram_.fill(0);
+    text_frame_ = ~uint64_t(0);
     for (auto& r : ram_) r.fill(0);
     misc_.fill(0);
     video_.fill(0);
@@ -899,17 +930,17 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
             const int r2 = row + 2, c2 = col - 2;
             const int offs = (c2 & 0x20) ? r2 + ((c2 & 0x1F) << 5) : c2 + (r2 << 5);
             if (offs < 0x40 && hidden[size_t(offs)]) continue;
-            int code = vram_[size_t(offs)] & 0x7F;
-            int colour = vram_[0x400 + size_t(offs)] & 0x3F;
+            int code = shown_code(offs);
+            int colour = shown_colour(offs) & 0x3F;
             float alpha = 1.0f;
             if (fade[size_t(offs)] >= 0) {
                 const Placement::TileFade& tf = pl.tile_fades[size_t(fade[size_t(offs)])];
-                code = tf.code & 0x7F;
+                code = tf.code;
                 colour = tf.colour & 0x3F;
                 alpha = std::clamp(tf.alpha, 0.0f, 1.0f);
                 if (alpha <= 0.0f) continue;
             }
-            const bool beam = pl.beam_glow > 0.0f && code >= 0x4E;
+            const bool beam = pl.beam_glow > 0.0f && code >= 0x4E && code < 0x80; // 0x80 on: translated letters
             const uint8_t* px = &tiles_[size_t(code) * 64];
             for (int y = 0; y < 8 * k; ++y) {
                 const size_t line = size_t(row * 8 * k + y) * size_t(NW) + size_t(col * 8 * k);
@@ -1152,6 +1183,7 @@ bool Galaga::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 8 + 3 * Z80::kStateSize + 2 * MB88::kStateSize + vram_.size() + 3 * 0x400 + 8 + 8 + 32 +
                         3 * 8 + 5 * 8 + 1 + 1 + 8 + 8 + 3 + 3 + 8 + 3 + 8 + 8 + 8 + 8 + 8 + 8 + 8 * Filters::kValues;
     if (data.size() != size) return false;
+    text_frame_ = ~uint64_t(0);
     const uint8_t* p = data.data();
     auto get64 = [&]() {
         uint64_t v = 0;
@@ -1200,6 +1232,17 @@ bool Galaga::load_state(const std::vector<uint8_t>& data) {
     wsg_acc_ = 0.0f;
     wsg_count_ = 0;
     return true;
+}
+
+std::pair<const std::vector<uint16_t>&, const std::vector<uint16_t>&> Galaga::shown_text() const {
+    if (text_frame_ != frames_ || text_lang_ != text_language_) {
+        std::array<uint8_t, 0x400> codes;
+        for (size_t i = 0; i < codes.size(); ++i) codes[i] = vram_[i] & 0x7F;
+        translate_tiles(codes.data(), codes.size(), text_, galaga_phrases(), text_language_, text_codes_, text_colours_);
+        text_frame_ = frames_;
+        text_lang_ = text_language_;
+    }
+    return {text_codes_, text_colours_};
 }
 
 } // namespace ae

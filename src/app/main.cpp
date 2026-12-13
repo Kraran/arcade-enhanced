@@ -6069,7 +6069,8 @@ struct App {
     //   shot FILE | state | quit       PNG of the next picture / log the menu state / stop
     //   game ID                        select a game without its ROM (invaders, pacman): its menus
     //   menu PAGE                      open the menu on a page (home, options, game, picture, crt,
-    //                                  artwork, sound, controls, interface, language, advanced)
+    //                                  artwork, sound, controls, interface, language, game-language,
+    //                                  advanced)
     //   items                          log the lines of the page on screen ("ITEMS ...")
     // "state" also logs SCREEN: selection screen, its cursor, game, ROM loaded, language.
     // At most one command runs per frame (see run_test_input()).

@@ -155,7 +155,36 @@ void Galaxian::load_image(const std::vector<uint8_t>& image) {
                 sprites_[size_t(s) * 256 + size_t(y) * 16 + size_t(x)] = pixel(byte, 7 - (x & 7));
             }
     for (int i = 0; i < 32; ++i) palette_[size_t(i)] = prom_colour(rom_[kColours + size_t(i)]);
+
+    // The texts: each tile column is an upright row (31 at the bottom), the
+    // tile rows 29 to 2 its 28 visible cells left to right. Digits 0-9,
+    // 0x10 blank, letters from 0x11, the tiles "PTS" A0-A2 as p t s.
+    text_ = {};
+    text_.rows = 32;
+    text_.cols = 28;
+    for (int urow = 0; urow < 32; ++urow)
+        for (int ucol = 0; ucol < 28; ++ucol) text_.cell.push_back((29 - ucol) * 32 + urow);
+    for (int c = 0; c < 10; ++c) text_.decode[size_t(c)] = U'0' + char32_t(c);
+    for (int c = 0; c < 26; ++c) text_.decode[size_t(0x11 + c)] = U'A' + char32_t(c);
+    text_.decode[0x10] = U' ';
+    text_.decode[0x2B] = U'-';
+    text_.decode[0xA3] = U':';
+    text_.decode[0xA0] = U'p';
+    text_.decode[0xA1] = U't';
+    text_.decode[0xA2] = U's';
+    text_.blank = 0x10;
+    text_.extra = missing_letters(galaxian_phrases(), text_.decode);
+    append_glyph_tiles(tiles_, text_.extra, tile_ink(&tiles_[0x11 * 64]), [](int x, int y, int& ux, int& uy) {
+        ux = 7 - y;
+        uy = x;
+    });
     reset();
+}
+
+const std::vector<uint16_t>& Galaxian::shown_codes() const {
+    static thread_local std::vector<uint16_t> codes, colour_of;
+    translate_tiles(vram_.data(), vram_.size(), text_, galaxian_phrases(), text_language_, codes, colour_of);
+    return codes;
 }
 
 void Galaxian::reset() {
@@ -359,12 +388,13 @@ void Galaxian::render_native(uint32_t* native) const {
     // Tiles: 32 x 32, each column scrolled vertically on its own, pen 0
     // transparent.
     const uint32_t hidden = credit_rows();
+    const std::vector<uint16_t>& codes = shown_codes();
     for (int col = 0; col < 32; ++col) {
         const int scroll = obj_[size_t(col) * 2];
         const int colour = obj_[size_t(col) * 2 + 1] & 7;
         for (int row = 0; row < kNativeHeight; ++row) {
             const int ty = (row + kFirstLine + scroll) & 0xFF;
-            const uint8_t code = vram_[size_t(ty >> 3) * 32 + size_t(col)];
+            const uint16_t code = codes[size_t(ty >> 3) * 32 + size_t(col)];
             if (col == 31 && (hidden >> (ty >> 3) & 1)) continue;
             const uint8_t* px = &tiles_[size_t(code) * 64 + size_t(ty & 7) * 8];
             uint32_t* dst = native + size_t(row) * kNativeWidth + size_t(col) * 8;
@@ -466,7 +496,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     static thread_local struct Cache {
         const Galaxian* board = nullptr;
         uint64_t frame = ~uint64_t(0);
-        int k = 0, level = -1;
+        int k = 0, level = -1, lang = 0;
         bool stars_drawn = false;
         std::vector<uint32_t> stars; // native k-times, kClear where none
         std::vector<Strip> strips;
@@ -475,6 +505,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     for (int col = 0; col < 32; ++col)
         if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
     bool same = cache.board == this && cache.frame == frames_ && cache.k == k && cache.level == level &&
+                cache.lang == text_language_ &&
                 cache.stars_drawn == (stars_on_ && draw_stars) &&
                 cache.strips.size() == bounds.size();
     for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
@@ -483,6 +514,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         cache.frame = frames_;
         cache.k = k;
         cache.level = level;
+        cache.lang = text_language_;
         cache.stars_drawn = stars_on_ && draw_stars;
         cache.stars.clear();
         if (stars_on_ && draw_stars) {
@@ -507,6 +539,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         // Tiles: the columns that scroll together (the swarm, the ship) as
         // one strip of all 256 lines.
         const uint32_t hidden = credit_rows();
+        const std::vector<uint16_t>& codes = shown_codes();
         cache.strips.clear();
         for (size_t g = 0; g < bounds.size(); ++g) {
             const int c0 = bounds[g], c1 = g + 1 < bounds.size() ? bounds[g + 1] - 1 : 31;
@@ -517,7 +550,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
                 const int colour = obj_[size_t(col) * 2 + 1] & 7;
                 for (int ty = 0; ty < 256; ++ty) {
                     if (col == 31 && (hidden >> (ty >> 3) & 1)) continue;
-                    const uint8_t code = vram_[size_t(ty >> 3) * 32 + size_t(col)];
+                    const uint16_t code = codes[size_t(ty >> 3) * 32 + size_t(col)];
                     const uint8_t* px = &tiles_[size_t(code) * 64 + size_t(ty & 7) * 8];
                     for (int x = 0; x < 8; ++x)
                         if (px[x]) {

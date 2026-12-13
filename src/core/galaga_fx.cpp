@@ -28,7 +28,7 @@ constexpr double kScoreGhostFrames = 24.0;
 constexpr double kDockFrames = 90.0;
 constexpr int kFighterLine = 257; // the fighters' native x (bottom line)
 
-bool beam_tile(int code) { return code >= 0x4E; }
+bool beam_tile(int code) { return code >= 0x4E && code < 0x80; } // 0x80 on: translated letters
 bool shot_code(int code) { return code >= 0x30 && code <= 0x33; }
 bool score_code(int code) { return code >= 0x34 && code <= 0x3A; }
 
@@ -53,7 +53,7 @@ void GalagaMotion::reset_fx() {
 void GalagaMotion::update_fx(const Galaga& g, uint64_t f) {
     // Playfield tiles: note when each appears, keep those that go.
     for (int offs = kTileFirst; offs < kTileEnd; ++offs) {
-        const uint8_t code = g.peek(uint16_t(0x8000 + offs)) & 0x7F, colour = g.peek(uint16_t(0x8400 + offs)) & 0x3F;
+        const uint8_t code = g.shown_code(offs), colour = g.shown_colour(offs) & 0x3F; // the texts translated
         TileState& ts = tiles_[size_t(offs)];
         if (code == ts.code && colour == ts.colour) continue;
         const bool was_blank = ts.code == kBlankTile, blank = code == kBlankTile;

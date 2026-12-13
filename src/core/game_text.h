@@ -9,6 +9,7 @@
 // drawn in the same style as each game's font.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -81,6 +82,41 @@ std::u32string letters_used(std::span<const GamePhrase> phrases);
 // game nor the fallback font has (for the tests): "game: pattern [lang]".
 std::vector<std::string> phrase_problems(std::span<const GamePhrase> phrases, const char* game,
                                          std::u32string_view font, bool bold);
+
+// ---------------------------------------------------------------- tile games
+
+// A tile game's text: its cells upright, row by row (the offset of each in
+// the tile RAM, -1 for none), and what its tile codes are.
+struct TileText {
+    int rows = 0, cols = 0;
+    std::vector<int> cell;                // rows x cols offsets in the tile RAM
+    std::array<char32_t, 256> decode{};   // code -> letter, U' ' blank, 0 not a letter
+    uint8_t blank = 0;                    // the code drawn for a blank cell
+    std::u32string extra;                 // letters drawn from the fallback font: codes extra_base + index
+    int extra_base = 256;
+    // The code that draws `c`: the game's own, else extra_base + its place
+    // in `extra`, else -1.
+    int encode(char32_t c) const;
+};
+
+// The codes to draw: `codes` gets the tile RAM with the translated texts
+// (size `size`, codes over 255 from `extra`), and `colour_of` the offset
+// whose colour each cell takes (itself, or the first letter of the original
+// text for the cells a longer translation takes). Returns whether anything
+// was translated.
+bool translate_tiles(const uint8_t* ram, size_t size, const TileText& t, std::span<const GamePhrase> phrases,
+                     int lang, std::vector<uint16_t>& codes, std::vector<uint16_t>& colour_of);
+
+// Adds a tile (64 pixels, `ink` where lit) to `tiles` for each letter of
+// `extra`, bold style. `upright(x, y, ux, uy)` gives the upright place of
+// the native tile pixel x, y, for a turned monitor.
+void append_glyph_tiles(std::vector<uint8_t>& tiles, const std::u32string& extra, uint8_t ink,
+                        void (*upright)(int x, int y, int& ux, int& uy));
+// The most used non-zero pixel of a tile: the pen of a game's letters.
+uint8_t tile_ink(const uint8_t* tile);
+
+// The letters of `phrases` a font of `decode` lacks (the fallback ones).
+std::u32string missing_letters(std::span<const GamePhrase> phrases, const std::array<char32_t, 256>& decode);
 
 class Machine;
 // Space Invaders: its texts translated in the picture of Machine::render_mono().
