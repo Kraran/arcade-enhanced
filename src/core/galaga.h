@@ -215,6 +215,16 @@ public:
             float alpha = 1.0f;  // its strength (soft glows)
         };
         std::vector<Spark> sparks;
+        // Playfield tiles drawn see-through (alpha 0..1): fading in, or gone
+        // from the video RAM and fading out (then drawn from code and colour).
+        struct TileFade {
+            int offs; // video RAM cell, 0x040-0x3BF
+            uint8_t code, colour;
+            float alpha;
+        };
+        std::vector<TileFade> tile_fades;
+        // The tractor beam's tiles (0x4E-0x7F) lit with a soft glow of this strength (0: none).
+        float beam_glow = 0.0f;
     };
     // A sprite picture's pen as drawn (flips, double sizes as the hardware
     // puts the four parts), at (x, y) of its 16 or 32 pixel square.

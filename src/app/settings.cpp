@@ -62,7 +62,8 @@ bool Settings::profile_matches() const {
     ref.apply_profile();
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
-           ((active_game != "galaxian" && active_game != "galaga") || ref.gal_stars == gal_stars) && ref.vector_glow == vector_glow &&
+           ((active_game != "galaxian" && active_game != "galaga") || ref.gal_stars == gal_stars) &&
+           (active_game != "galaga" || ref.gal_fx == gal_fx) && ref.vector_glow == vector_glow &&
            (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
            ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors)) &&
            (active_game != "llander" || (ref.ll_stars == ll_stars && ref.ll_pads == ll_pads));
@@ -77,6 +78,7 @@ void Settings::apply_profile() {
         invader_explosions = false;
         persistence = 0;
         gal_stars = false;
+        gal_fx = false;
         ast_halo = false;
         ast_flame = false;
         ast_colors = false;
@@ -93,6 +95,7 @@ void Settings::apply_profile() {
         // crisp; Galaga neither, its fast stars would streak.
         persistence = active_game == "astdelux" || active_game == "llander" || active_game == "galaga" ? 0 : 2;
         gal_stars = true;
+        gal_fx = true;
         ast_halo = true;
         ast_flame = true;
         ast_colors = true;
@@ -102,14 +105,14 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 30> Settings::kGameKeys = {
+const std::array<const char*, 31> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert",
     "ll_fuel_bonus",
     // The picture profile and the settings it decides: each game has its own.
-    "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars",
+    "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
     "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads",
 };
 
@@ -136,6 +139,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"invader_explosions", invader_explosions ? "1" : "0"},
         {"persistence", std::to_string(persistence)},
         {"gal_stars", gal_stars ? "1" : "0"},
+        {"gal_fx", gal_fx ? "1" : "0"},
         {"vector_glow", std::to_string(vector_glow)},
         {"ast_halo", ast_halo ? "1" : "0"},
         {"ast_flame", ast_flame ? "1" : "0"},
@@ -171,6 +175,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "invader_explosions") invader_explosions = to_bool(v);
     else if (k == "persistence") persistence = std::clamp(n, 0, 10);
     else if (k == "gal_stars") gal_stars = to_bool(v);
+    else if (k == "gal_fx") gal_fx = to_bool(v);
     else if (k == "vector_glow") vector_glow = std::clamp(n, 0, 10);
     else if (k == "ast_halo") ast_halo = to_bool(v);
     else if (k == "ast_flame") ast_flame = to_bool(v);

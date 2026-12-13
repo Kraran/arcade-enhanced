@@ -372,6 +372,7 @@ struct MenuItem {
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga)
+    bool galaga_only = false;                  // Options > Game: a Galaga setting, hidden for the other games
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
     bool vector_fx_only = false;               // Options > Game: colours and flame of Asteroids Deluxe and Lunar Lander
     bool llander_only = false;                 // Options > Game: a Lunar Lander setting, hidden for the other games
@@ -2207,16 +2208,21 @@ struct App {
         // Galaga's: the sprites and the stars between their last two places
         // (without the pixel smoothing, which then shows the true frames);
         // the turns and wing beats also at 60 Hz, one step per frame, as
-        // Pac-Man's poses. Not in a screenshot.
+        // Pac-Man's poses. The light effects (beam glow, shot trails, rising
+        // scores, docking pulse, fades) also without smooth motion. Not in a
+        // screenshot.
         const bool galaga_shot = capture_pending || !test_shot.empty();
         if (galaga() && level == 0 &&
             (interpolating() ||
-             (settings.smooth_motion && (settings.invader_poses || settings.invader_explosions) && !galaga_shot))) {
+             ((settings.gal_fx ||
+               (settings.smooth_motion && (settings.invader_poses || settings.invader_explosions))) &&
+              !galaga_shot))) {
             const bool true_shot = galaga_shot;
             const double tg = true_shot ? double(board->frame_count()) : display_time();
             if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
-            galaga_motion.turning = settings.invader_poses;
-            galaga_motion.explosions = settings.invader_explosions;
+            galaga_motion.turning = settings.smooth_motion && settings.invader_poses;
+            galaga_motion.explosions = settings.smooth_motion && settings.invader_explosions;
+            galaga_motion.effects = settings.gal_fx;
             galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
             const size_t ng = frame_rgb.size();
             if (pixels.size() != ng) {
@@ -3158,6 +3164,10 @@ struct App {
             m.sky_only = true;
             return m;
         };
+        auto galaga_only = [](MenuItem m) {
+            m.galaga_only = true;
+            return m;
+        };
         auto astdelux_only = [](MenuItem m) {
             m.astdelux_only = true;
             return m;
@@ -3405,6 +3415,14 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr}),
+            // Galaga: the beam's glow, the shots' trails, the rising scores, the
+            // docking flash, the texts fading in and out (profile).
+            galaga_only({fixed(T("Effets lumineux", "Light effects")), [this] { return on_off(settings.gal_fx); }, nullptr,
+             [this](int) {
+                 settings.gal_fx = !settings.gal_fx;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
             group_header(T("Retour arrière et avance rapide", "Rewind and fast forward")),
             {fixed(T("Retour arrière", "Rewind")),
              [this] { return settings.rewind_seconds ? std::to_string(settings.rewind_seconds) + " s" : on_off(false); },
@@ -3510,7 +3528,7 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
+                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.galaga_only && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
                    (m.poses_only && !invaders() && !is_pacman && !galaga()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga());
         });
         if (!invaders()) {

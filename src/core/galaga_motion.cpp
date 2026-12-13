@@ -15,6 +15,7 @@ void GalagaMotion::update(const Galaga& g) {
         morphs_ = {};
         last_change_ = {};
         bursts_.clear();
+        reset_fx();
     }
     prev_ = cur_;
     cur_.places = g.placement();
@@ -26,6 +27,7 @@ void GalagaMotion::update(const Galaga& g) {
     cur_.star_step = g.last_star_step();
     frame_ = f;
     frames_ = std::min(frames_ + 1, 2);
+    update_fx(g, f);
     if (frames_ < 2) return;
     // Finished explosions fade out.
     bursts_.erase(std::remove_if(bursts_.begin(), bursts_.end(),
@@ -311,6 +313,7 @@ Galaga::Placement GalagaMotion::placement(double t, double* star_shift) const {
                                     float(glow)});
             }
         }
+    if (effects) place_fx(t, p);
     return p;
 }
 

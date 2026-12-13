@@ -36,6 +36,7 @@ public:
         morphs_ = {};
         last_change_ = {};
         bursts_.clear();
+        reset_fx();
     }
     // After every emulated frame.
     void update(const Galaga& g);
@@ -60,6 +61,13 @@ public:
     bool turning = true;
     // Animated explosions on (setting "explosions").
     bool explosions = true;
+    // Light effects on (setting "light effects", galaga_fx.cpp): the
+    // tractor beam glowing and growing smoothly, the shots' trails, the
+    // scores rising and fading, a flash when the captured fighter docks,
+    // the texts (stage, ready, game over...) fading in and out.
+    bool effects = true;
+    // Dockings of a rescued fighter seen (for tests).
+    int dockings_seen() const { return dockings_seen_; }
 
 private:
     struct Snapshot {
@@ -110,6 +118,41 @@ private:
     Snapshot prev_, cur_;
     uint64_t frame_ = 0; // frame_count() of cur_
     int frames_ = 0;     // frames seen since reset() (up to 2)
+
+    // Light effects (galaga_fx.cpp).
+    void reset_fx();
+    void update_fx(const Galaga& g, uint64_t f);
+    void place_fx(double t, Galaga::Placement& p) const;
+    static constexpr int kTileFirst = 0x40, kTileEnd = 0x3C0; // the playfield's cells
+    static constexpr uint8_t kBlankTile = 0x24;
+    struct TileState {
+        uint8_t code = kBlankTile, colour = 0;
+        uint64_t since = 0; // frame it appeared (0: no fade in)
+    };
+    struct TileGhost {
+        int offs;
+        uint8_t code, colour;
+        uint64_t gone; // frame it went
+    };
+    std::array<TileState, 0x400> tiles_{};
+    std::vector<TileGhost> tile_ghosts_;
+    bool tiles_known_ = false;
+    struct ShotPoint {
+        uint64_t frame;
+        double x, y; // centre
+    };
+    std::array<std::vector<ShotPoint>, 64> shot_trail_{};
+    std::map<int, uint32_t> shot_colour_; // code * 64 + colour -> mean colour
+    std::array<uint64_t, 64> score_since_{};
+    struct ScoreGhost {
+        double x, y;  // corner when it went
+        uint64_t gone;
+        std::vector<Galaga::Placement::Spark> dots; // relative to the corner
+    };
+    std::vector<ScoreGhost> score_ghosts_;
+    bool docked_ = false;
+    uint64_t dock_frame_ = 0;
+    int dockings_seen_ = 0;
 };
 
 } // namespace ae

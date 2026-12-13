@@ -179,6 +179,7 @@ ROWS = [
  "Enhanced: все улучшения Galaxian на чётких пикселях. Измени любую строку, чтобы перейти в «Свой».",
  "Enhanced: alla Galaxian-förbättringar med skarpa pixlar. Ändra en rad för att gå över till Anpassad.",
  "Enhanced: keskin piksellerde tüm Galaxian iyileştirmeleri. Özel'e geçmek için bir satırı değiştir."],
+["Effets lumineux", "Light effects", "Efectos de luz", "Efeitos de luz", "Lichteffekte", "Effetti luminosi", "Lyseffekter", "Lichteffecten", "Lyseffekter", "Efekty świetlne", "Световые эффекты", "Ljuseffekter", "Işık efektleri"],
 ["Fond étoilé", "Star field", "Fondo estrellado", "Fundo estrelado", "Sternenhimmel", "Sfondo stellato", "Stjernebaggrund", "Sterrenhemel", "Stjernebakgrunn", "Tło gwiezdne", "Звёздный фон", "Stjärnhimmel", "Yıldızlı arka plan"],
 ["Parallaxe", "Parallax", "Paralaje", "Paralaxe", "Parallaxe", "Parallasse", "Parallakse", "Parallax", "Parallakse", "Paralaksa", "Параллакс", "Parallax", "Paralaks"],
 ["Poussée", "Thrust", "Empuje", "Propulsão", "Schub", "Spinta", "Fremdrift", "Stuwkracht", "Fremdrift", "Ciąg", "Тяга", "Dragkraft", "İtki"],
