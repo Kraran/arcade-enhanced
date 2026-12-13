@@ -6,6 +6,7 @@
 #pragma once
 
 #include "board.h"
+#include "game_text.h"
 #include "z80.h"
 
 #include <algorithm>
@@ -218,8 +219,9 @@ private:
     uint64_t frames_ = 0;
 
     // Decoded once from the ROM: a 2-bit pixel per byte, colours as XRGB.
-    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels
+    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels, then the letters of text_.extra
     std::vector<uint8_t> sprites_; // 64 sprites x 256 pixels
+    TileText text_;                // the texts, for the game language (game_text.h)
     std::array<uint32_t, 32> palette_{};
 
     std::vector<float> sound_; // this frame, at kSoundRate

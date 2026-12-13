@@ -169,6 +169,9 @@ public:
     // and L8 (coinage, through the POKEY's pot inputs), as MAME's defaults
     // except 3 ships at start instead of 2.
     uint8_t dsw1 = 0x04;
+    // The language switches (R5 1-2): English, German, French, Spanish;
+    // the other languages stay in English.
+    void set_text_language(int lang) override;
     uint8_t dsw2 = 0xFD;
 
     // Attract mode texts "1 COIN 1 CREDIT" and "CREDITS 0", by where the

@@ -8,6 +8,7 @@
 // played by a script and checked for determinism, score, credits, high score
 // restore and save state round trips.
 
+#include "core/game_text.h"
 #include "core/games.h"
 #include "core/pacman.h"
 #include "core/astdelux.h"
@@ -44,6 +45,7 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -813,6 +815,92 @@ void test_languages() {
     check(ae::language_index("xx") == ae::kFrench && ae::language_index("tr") == ae::kTurkish, "language ids");
     check(ae::place_text(ae::kEnglish, 1) == "2nd place" && ae::place_text(ae::kFrench, 0) == "1re place" &&
           ae::place_text(ae::language_index("sv"), 2) == "3:e plats", "places in the top 10");
+}
+
+// The games' own texts: the tables, the matching of a row of cells.
+void test_game_texts() {
+    std::printf("game texts\n");
+    check(ae::kGameLanguageCount == ae::kLanguageCount, "game languages: the interface's list");
+    check(std::strcmp(ae::kLanguages[ae::GlRu].id, "ru") == 0 && std::strcmp(ae::kLanguages[ae::GlTr].id, "tr") == 0,
+          "game languages in the same order");
+    const auto inv = ae::phrase_problems(ae::invaders_phrases(), "invaders",
+                                         U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<> =*?-", false);
+    for (const auto& p : inv) std::printf("  %s\n", p.c_str());
+    check(inv.empty(), "Space Invaders: every translation fits and has its letters");
+    struct Set {
+        std::span<const ae::GamePhrase> phrases;
+        const char* game;
+        std::u32string_view font;
+    };
+    const Set bold[] = {
+        {ae::pacman_phrases(), "pacman", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !-\"./pts"},
+        {ae::galaxian_phrases(), "galaxian", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:pts"},
+        {ae::galaga_phrases(), "galaga", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.!%"},
+    };
+    for (const Set& b : bold) {
+        const auto problems = ae::phrase_problems(b.phrases, b.game, b.font, true);
+        for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+        check(problems.empty(), (std::string(b.game) + ": every translation fits and has its letters").c_str());
+    }
+    for (char32_t c : ae::letters_used(ae::invaders_phrases()))
+        check(c < 0x400 || ae::fallback_glyph_thin(c) || ae::latin_twin(c) != c, "Cyrillic letter drawn");
+
+    const auto row = [](const char* s) { return ae::utf8_to_u32(s); };
+    auto placed = ae::translate_row(row(" SCORE<1> HI-SCORE SCORE<2> "), ae::invaders_phrases(), ae::GlEs);
+    check(placed.size() == 3 && placed[1].text == U"RECORD" && placed[1].start == 11 && placed[1].clear_from == 10 &&
+              placed[1].clear_to == 18 && placed[0].text == U"PUNTOS<1>" && placed[0].start == 0 &&
+              placed[2].text == U"PUNTOS<2>" && placed[2].start == 19,
+          "a header of three texts: the middle one centred, the others outwards");
+    placed = ae::translate_row(row("  PLAY PLAYER<2>  "), ae::invaders_phrases(), ae::GlDe);
+    check(placed.size() == 1 && placed[0].text == U"DRAN SPIELER<2>", "the longest text first, '#' carried over");
+    placed = ae::translate_row(row(" =30 PO    "), ae::invaders_phrases(), ae::GlFr);
+    check(placed.size() == 1 && placed[0].text == U"=30 PO" && placed[0].start == 1, "a typed text shows as far");
+    check(ae::translate_row(row(" XSCORE<1> "), ae::invaders_phrases(), ae::GlFr).empty() &&
+              ae::translate_row(row(" SCORE<1>X "), ae::invaders_phrases(), ae::GlFr).empty(),
+          "only whole words");
+    check(ae::translate_row(row(" HI-SCORE "), ae::invaders_phrases(), ae::kGameEnglish).empty(), "English: untouched");
+}
+
+// Space Invaders' texts translated in the picture.
+void test_game_texts_rom(const std::string& rom_path) {
+    std::printf("game texts (ROM)\n");
+    ae::RomLoadResult rom = ae::load_invaders_rom(rom_path);
+    if (!rom.ok) return;
+    ae::Machine m;
+    m.load_rom(rom.program);
+    for (int f = 0; f < 600; ++f) m.run_frame(); // the score table
+    std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> en{}, fr{}, again{}, ru{};
+    m.render_mono(en);
+    fr = ru = en;
+    ae::translate_invaders(m, fr.data(), ae::GlFr);
+    again = fr;
+    ae::translate_invaders(m, again.data(), ae::GlFr);
+    ae::translate_invaders(m, ru.data(), ae::GlRu);
+    std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> same = en;
+    ae::translate_invaders(m, same.data(), ae::kGameEnglish);
+    check(same == en, "English: the picture as the game drew it");
+    check(fr != en && ru != fr, "French and Russian texts drawn");
+    check(again == fr, "a translated picture is left alone");
+}
+
+// A tile game's texts in French, then back in English, on its attract mode
+// after `frames` frames (a text on screen).
+void test_tile_texts_rom(const char* id, const std::string& rom_path, int frames) {
+    std::printf("game texts (%s)\n", id);
+    std::unique_ptr<ae::Board> b = ae::find_game(id)->make();
+    if (!b->load_roms(rom_path).ok) return;
+    for (int f = 0; f < frames; ++f) b->run_frame();
+    const ae::GameInfo& gi = b->info();
+    std::vector<uint32_t> en(size_t(gi.width) * size_t(gi.height)), fr(en.size()), ru(en.size()), back(en.size());
+    b->render_rgb(en.data());
+    b->set_text_language(ae::GlFr);
+    b->render_rgb(fr.data());
+    b->set_text_language(ae::GlRu);
+    b->render_rgb(ru.data());
+    b->set_text_language(ae::kGameEnglish);
+    b->render_rgb(back.data());
+    check(fr != en && ru != fr, (std::string(id) + ": French and Russian texts drawn").c_str());
+    check(back == en, (std::string(id) + ": English is the game's own picture").c_str());
 }
 
 void test_rewind_synthetic() {
@@ -4044,10 +4132,12 @@ int main(int argc, char** argv) {
     test_scoreboard();
     test_rewind_synthetic();
     test_languages();
+    test_game_texts();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
         test_pacman_rom(args[1].substr(9));
+        test_tile_texts_rom("pacman", args[1].substr(9), 700);
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
         test_astdelux_rom(args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
@@ -4057,8 +4147,10 @@ int main(int argc, char** argv) {
         test_llander_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_galaga_rom(args[1].substr(9));
+        test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
+        test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
     } else if (args.size() > 1) {
         test_rom(args[1]);
         test_launcher_rom(args[1]);
@@ -4068,6 +4160,7 @@ int main(int argc, char** argv) {
         test_game_over_rom(args[1]);
         test_stereo_rom(args[1]);
         test_rewind_rom(args[1]);
+        test_game_texts_rom(args[1]);
     }
     else std::printf("(no ROM given: game tests skipped)\n");
     std::printf("%d checks, %d failed\n", checks, failures);

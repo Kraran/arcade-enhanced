@@ -658,6 +658,8 @@ const Row kRows[] = {
      {"Artwork ilegible: ", "Artwork ilegível: ", "Artwork nicht lesbar: ", "Artwork illeggibile: ", "Ulæseligt artwork: ", "Onleesbare artwork: ", "Uleselig artwork: ", "Nieczytelny artwork: ", "Оформление не читается: ", "Oläsbart artwork: ", "Okunamayan görsel: "}},
     {" vues", " views",
      {" vistas", " vistas", " Ansichten", " viste", " visninger", " weergaven", " visninger", " widoki", " видов", " vyer", " görünüm"}},
+    {"Langue du jeu", "Game language",
+     {"Idioma del juego", "Idioma do jogo", "Spielsprache", "Lingua del gioco", "Spillets sprog", "Taal van het spel", "Spillets språk", "Język gry", "Язык игры", "Spelets språk", "Oyun dili"}},
 };
 
 const size_t kRowCount = sizeof kRows / sizeof kRows[0];

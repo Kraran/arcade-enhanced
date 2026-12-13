@@ -8,6 +8,7 @@
 #pragma once
 
 #include "board.h"
+#include "game_text.h"
 #include "galaxian_sound.h"
 #include "z80.h"
 
@@ -206,7 +207,10 @@ private:
     int boot_frames_ = 0;
 
     // Decoded once from the ROM: a 2-bit pixel per byte, colours as XRGB.
-    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels
+    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels, then the letters of text_.extra
+    TileText text_;                // the texts, for the game language (game_text.h)
+    // The tile codes to draw: the texts translated.
+    const std::vector<uint16_t>& shown_codes() const;
     std::vector<uint8_t> sprites_; // 64 sprites x 256 pixels
     std::array<uint32_t, 32> palette_{};
 

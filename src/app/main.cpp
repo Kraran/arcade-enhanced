@@ -21,6 +21,7 @@
 #include "../core/llander.h"
 #include "../core/galaxian.h"
 #include "../core/galaga.h"
+#include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
 #include "../core/motion.h"
@@ -404,7 +405,7 @@ struct MenuPage {
 // Home is the main menu (no game in progress), Pause the menu opened during a game.
 // About is no longer a page (the About window), kept so the numbers stay put.
 enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Language, Advanced,
-                  Rom, About, Scores, Initials, Count };
+                  Rom, About, Scores, Initials, GameLanguage, Count };
 
 struct Confirm {
     std::string question;
@@ -876,6 +877,7 @@ struct App {
         launcher.cancel();
         settings.select_game(g.info->id);
         settings.apply_profile(); // the profile of this game
+        board->set_text_language(settings.game_language);
         settings.last_game = g.info->id;
         scoreboard.set_max_score(g.info->max_score);
         load_scores();
@@ -1037,6 +1039,13 @@ struct App {
                std::to_string(settings.ll_fuel_bonus);
     }
     std::string applied_rules;
+    // The games' own texts (core/game_text.h): set at once, the picture follows.
+    void apply_text_language() {
+        board->set_text_language(settings.game_language);
+        if (!rom_loaded || board->vectors()) return;
+        if (invaders()) take_mono();
+        upload_frame();
+    }
     void apply_cabinet_rules() {
         machine.dips.lives = settings.lives;
         machine.dips.bonus_at_1000 = settings.bonus_at_1000;
@@ -1861,6 +1870,7 @@ struct App {
         machine.render_mono(mono);
         ae::Launcher::hide_credit_counter(mono.data());
         ae::Launcher::hide_insert_coin(machine, mono.data());
+        ae::translate_invaders(machine, mono.data(), machine.text_language());
     }
 
     // Space Invaders' sound port 3: vibration and light bar on the shots and
@@ -2823,6 +2833,7 @@ struct App {
         page.cursor = first_enabled(page, 0, 1);
         if (p == Page::Scores) page.cursor = int(page.items.size()) - 1; // "Back", not "Clear"
         if (p == Page::Language) page.cursor = settings.language;
+        if (p == Page::GameLanguage) page.cursor = settings.game_language;
         page.scroll = 0;
         beep(UiSound::Select);
     }
@@ -3423,6 +3434,15 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr}),
+            // The texts the game prints itself (GAME OVER...), in a language of their own.
+            [this] {
+                MenuItem m{fixed(T("Langue du jeu", "Game language")),
+                           [this] { return std::string(ae::kLanguages[settings.game_language].name); },
+                           [this] { push_page(Page::GameLanguage); }, nullptr, nullptr, nullptr};
+                m.submenu = true;
+                m.value_flag = [this] { return std::string(ae::kLanguages[settings.game_language].id); };
+                return m;
+            }(),
             group_header(T("Retour arrière et avance rapide", "Rewind and fast forward")),
             {fixed(T("Retour arrière", "Rewind")),
              [this] { return settings.rewind_seconds ? std::to_string(settings.rewind_seconds) + " s" : on_off(false); },
@@ -4010,6 +4030,24 @@ struct App {
             lp.items.push_back(std::move(li));
         }
         lp.items.push_back(back_item());
+
+        // The games' own texts: the same list.
+        auto& glp = pages[size_t(Page::GameLanguage)];
+        glp.title = T("Langue du jeu", "Game language");
+        glp.columns = 2;
+        glp.items.clear();
+        for (int k = 0; k < ae::kLanguageCount; ++k) {
+            MenuItem li{fixed(ae::kLanguages[k].name), nullptr,
+                        [this, k] {
+                            settings.game_language = k;
+                            apply_text_language();
+                        },
+                        nullptr, nullptr, nullptr};
+            li.flag = ae::kLanguages[k].id;
+            li.checked = [this, k] { return settings.game_language == k; };
+            glp.items.push_back(std::move(li));
+        }
+        glp.items.push_back(back_item());
 
         auto& sc = pages[size_t(Page::Scores)];
         sc.title = T("Meilleurs scores", "Best scores");
@@ -6031,7 +6069,8 @@ struct App {
     //   shot FILE | state | quit       PNG of the next picture / log the menu state / stop
     //   game ID                        select a game without its ROM (invaders, pacman): its menus
     //   menu PAGE                      open the menu on a page (home, options, game, picture, crt,
-    //                                  artwork, sound, controls, interface, language, advanced)
+    //                                  artwork, sound, controls, interface, language, game-language,
+    //                                  advanced)
     //   items                          log the lines of the page on screen ("ITEMS ...")
     // "state" also logs SCREEN: selection screen, its cursor, game, ROM loaded, language.
     // At most one command runs per frame (see run_test_input()).
@@ -6176,7 +6215,7 @@ struct App {
                 static const std::pair<const char*, Page> kPages[] = {
                     {"home", Page::Home}, {"options", Page::Options}, {"game", Page::Game}, {"picture", Page::Picture},
                     {"crt", Page::Crt}, {"artwork", Page::Artwork}, {"sound", Page::Sound},
-                    {"controls", Page::Controls}, {"interface", Page::Interface}, {"language", Page::Language},
+                    {"controls", Page::Controls}, {"interface", Page::Interface}, {"language", Page::Language}, {"game-language", Page::GameLanguage},
                     {"advanced", Page::Advanced}};
                 bool found = false;
                 for (const auto& [name, page] : kPages)

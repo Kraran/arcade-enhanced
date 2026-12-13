@@ -65,6 +65,7 @@ void test_defaults() {
     check(s.profile == ae::ProfileEnhanced, "no file: Enhanced profile");
     check(s.volume == 70 && s.lives == 3 && s.rewind_seconds == 30 && s.fast_forward == 3, "no file: defaults kept");
     check(s.language == ae::kFrench, "no file: French");
+    check(s.game_language == ae::kEnglish, "no file: games in English (original)");
     check(s.keys[size_t(ae::Action::Fire)] == SDL_SCANCODE_SPACE, "default fire key: Space");
     check(s.buttons[size_t(ae::Action::Fire)] == SDL_GAMEPAD_BUTTON_SOUTH, "default fire button: south");
 }
@@ -93,6 +94,7 @@ void test_round_trip() {
     a.menu_left = true;
     a.menu_autohide = true;
     a.language = ae::kTurkish;
+    a.game_language = ae::kFrench;
     a.ui_sounds = false;
     a.integer_scale = true;
     a.smoothing = 2;
@@ -131,7 +133,8 @@ void test_round_trip() {
           "sound and controllers");
     check(b.lives == 5 && b.bonus_at_1000 && b.rewind_seconds == 60 && b.fast_forward == 8 && b.state_slot == 4,
           "rules, rewind, slot");
-    check(b.theme == a.theme && b.menu_left && b.menu_autohide && b.language == ae::kTurkish && !b.ui_sounds,
+    check(b.theme == a.theme && b.menu_left && b.menu_autohide && b.language == ae::kTurkish && !b.ui_sounds &&
+              b.game_language == ae::kFrench,
           "interface");
     check(b.integer_scale && b.smoothing == 2 && b.renderer == "direct3d11" && !b.smooth_motion && !b.invader_poses &&
               !b.invader_explosions && b.persistence == 9,
@@ -195,6 +198,7 @@ void test_invalid_values() {
                                "smoothing=7\r\n"
                                "persistence=abc\r\n"
                                "language=xx\r\n"
+                               "game_language=yy\r\n"
                                "theme=no-such-theme\r\n"
                                "last_initials=ab1\r\n"
                                "key.fire=NoSuchKey\r\n"
@@ -216,6 +220,7 @@ void test_invalid_values() {
     check(s.smoothing == 3, "smoothing clamped");
     check(s.persistence == 0, "not a number: 0");
     check(s.language == ae::kFrench, "unknown language: French");
+    check(s.game_language == ae::kEnglish, "unknown game language: the original English");
     check(s.theme == 0, "unknown theme: the first one");
     check(s.last_initials == "AAA", "initials other than 3 capitals are refused");
     check(s.keys[size_t(ae::Action::Fire)] == SDL_SCANCODE_SPACE, "unknown key name: default kept");

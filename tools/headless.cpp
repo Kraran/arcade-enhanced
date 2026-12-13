@@ -1,13 +1,14 @@
 // Headless runner: executes a game without a window, for tests and CI.
 //
 // usage: headless <rom.zip|dir> [--game invaders|pacman|galaxian|astdelux] [--frames N] [--shot FRAME:out.ppm]...
-//                 [--wav out.wav] [--play]
+//                 [--wav out.wav] [--play] [--lang N]
 //   --game   the game (else found from the file name, then from the content)
 //   --play   inserts a coin, starts a game and moves/fires automatically
 // Space Invaders: black and white picture (as the board), sound synthesized
 // and the count of each sound trigger. Other games (Pac-Man, Galaxian): colour picture
 // and the board's own sound.
 
+#include "../src/core/game_text.h"
 #include "../src/core/games.h"
 #include "../src/core/machine.h"
 #include "../src/core/path_utf8.h"
@@ -29,6 +30,7 @@ namespace {
 bool write_ppm(const std::string& path, const ae::Machine& m) {
     std::array<uint8_t, ae::Machine::kScreenWidth * ae::Machine::kScreenHeight> px{};
     m.render_mono(px);
+    ae::translate_invaders(m, px.data(), m.text_language());
     FILE* f = ae::open_file(ae::path_from_utf8(path), "wb");
     if (!f) return false;
     std::fprintf(f, "P6\n%d %d\n255\n", ae::Machine::kScreenWidth, ae::Machine::kScreenHeight);
@@ -149,12 +151,14 @@ int main(int argc, char** argv) {
     bool play = false;
     std::map<uint64_t, std::string> shots;
     std::string wav, game_id;
+    int lang = 0;
     for (int i = 2; i < argc; ++i) {
         const std::string& a = args[size_t(i)];
         if (a == "--frames" && i + 1 < argc) frames = std::strtoull(args[size_t(++i)].c_str(), nullptr, 10);
         else if (a == "--play") play = true;
         else if (a == "--wav" && i + 1 < argc) wav = args[size_t(++i)];
         else if (a == "--game" && i + 1 < argc) game_id = args[size_t(++i)];
+        else if (a == "--lang" && i + 1 < argc) lang = std::atoi(args[size_t(++i)].c_str());
         else if (a == "--shot" && i + 1 < argc) {
             std::string s = args[size_t(++i)];
             auto colon = s.find(':');
@@ -181,6 +185,7 @@ int main(int argc, char** argv) {
         const ae::RomLoadResult r = b->load_roms(args[1]);
         for (const auto& msg : r.messages) std::printf("rom: %s\n", msg.c_str());
         if (!r.ok) return 1;
+        b->set_text_language(lang);
         return run_board(*b, frames, play, shots, wav);
     }
 
@@ -190,6 +195,7 @@ int main(int argc, char** argv) {
 
     ae::Machine m;
     m.load_rom(rom.program);
+    m.set_text_language(lang);
 
     constexpr int kRate = 48000;
     ae::SoundSynth synth(kRate);

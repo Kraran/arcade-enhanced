@@ -147,6 +147,35 @@ void PacMan::load_image(const std::vector<uint8_t>& image) {
                     uint8_t(((b >> (7 - k)) & 1) << 1 | ((b >> (3 - k)) & 1));
             }
     for (int i = 0; i < 32; ++i) palette_[size_t(i)] = prom_colour(rom_[kColours + size_t(i)]);
+
+    // The texts: 36 rows of 28 cells upright, letters in ASCII, digits as
+    // tiles 0-9 or ASCII, 0x40 blank; the three tiles "PTS" as p t s.
+    text_ = {};
+    text_.rows = 36;
+    text_.cols = 28;
+    for (int urow = 0; urow < 36; ++urow)
+        for (int ucol = 0; ucol < 28; ++ucol) {
+            const int r2 = 27 - ucol + 2, c2 = urow - 2;
+            text_.cell.push_back((c2 & 0x20) ? r2 + ((c2 & 0x1F) << 5) : c2 + (r2 << 5));
+        }
+    for (int c = 'A'; c <= 'Z'; ++c) text_.decode[size_t(c)] = char32_t(c);
+    for (int c = 0; c < 10; ++c) text_.decode[size_t('0' + c)] = text_.decode[size_t(c)] = U'0' + char32_t(c);
+    text_.decode[0x40] = U' ';
+    text_.decode[0x5B] = U'!';
+    text_.decode[0x3B] = U'-';
+    text_.decode[0x26] = U'"';
+    text_.decode[0x25] = U'.';
+    text_.decode[0x3A] = U'/';
+    text_.decode[0x5D] = U'p';
+    text_.decode[0x5E] = U't';
+    text_.decode[0x5F] = U's';
+    text_.blank = 0x40;
+    text_.extra = missing_letters(pacman_phrases(), text_.decode);
+    // Native tile pixel x, y is upright x 7 - y, y x (the monitor turned).
+    append_glyph_tiles(tiles_, text_.extra, tile_ink(&tiles_[size_t('A') * 64]), [](int x, int y, int& ux, int& uy) {
+        ux = 7 - y;
+        uy = x;
+    });
     reset();
 }
 
@@ -337,14 +366,18 @@ void PacMan::render_tiles(uint32_t* native) const {
             }
         }
 
+    // The texts in the game language.
+    static thread_local std::vector<uint16_t> codes, colour_of;
+    translate_tiles(ram_.data(), 0x400, text_, pacman_phrases(), text_language_, codes, colour_of);
+
     // Playfield: 36 columns x 28 rows of tiles. The two left and two right
     // columns (the score and the lives, upright) are stored apart.
     for (int col = 0; col < 36; ++col)
         for (int row = 0; row < 28; ++row) {
             const int r2 = row + 2, c2 = col - 2;
             const int offs = (c2 & 0x20) ? r2 + ((c2 & 0x1F) << 5) : c2 + (r2 << 5);
-            const uint8_t code = ram_[size_t(offs)];
-            const int colour = ram_[0x400 + size_t(offs)] & 0x1F;
+            const uint16_t code = codes[size_t(offs)];
+            const int colour = ram_[0x400 + size_t(colour_of[size_t(offs)])] & 0x1F;
             if (offs < 0x40 && hidden[size_t(offs)]) continue; // stays black
             const uint8_t* px = &tiles_[size_t(code) * 64];
             for (int y = 0; y < 8; ++y) {
