@@ -32,8 +32,9 @@ public:
     void reset() {
         frames_ = 0;
         turns_ = {};
-        beats_ = {};
+        morphs_ = {};
         last_change_ = {};
+        bursts_.clear();
     }
     // After every emulated frame.
     void update(const Galaga& g);
@@ -51,8 +52,13 @@ public:
     int turns_matched() const { return turns_matched_; }
     // Wing beats seen (for tests).
     int beats_seen() const { return beats_seen_; }
+    // Explosion steps and finished explosions seen (for tests).
+    int blast_steps() const { return blast_steps_; }
+    int bursts_seen() const { return bursts_seen_; }
     // Smooth turning and wing beats on (setting "in-between poses").
     bool turning = true;
+    // Animated explosions on (setting "explosions").
+    bool explosions = true;
 
 private:
     struct Snapshot {
@@ -66,20 +72,31 @@ private:
         double angle = 0.0;  // the new picture turned by this looks like the old one
         double period = 1.0; // frames the turn takes
     };
-    struct Beat {
+    struct Morph {
         uint64_t frame = 0; // the frame the new picture came (0: none)
         double period = kBeatFrames;
         const std::vector<Galaga::MorphPixel>* trips = nullptr;
+        int colour_from = 0;
+        bool blast = false; // an explosion step (else a wing beat)
     };
-    // The pixels' trips from one picture to the other (cached).
-    const std::vector<Galaga::MorphPixel>* trips(const Galaga& g, int code_a, int code_b, int flips);
+    // The dots of a finished explosion, flying on.
+    struct Burst {
+        double t0;              // display time it starts
+        double cx, cy;          // centre, native pixels
+        double duration, speed; // frames; growth of the distances per frame
+        std::vector<Galaga::Placement::Spark> dots; // places relative to the centre
+    };
+    static int blast_index(int code, int flips);
+    // The pixels' trips from one picture to the other, in a 32 x 32 frame (cached).
+    const std::vector<Galaga::MorphPixel>* trips(const Galaga& g, int code_a, int flips_a, int code_b, int flips_b);
     // The angle that turns the new picture into the old one (0: not a turn).
     double turn_between(const Galaga& g, int code_a, int flips_a, int code_b, int flips_b);
 
     std::array<Turn, 64> turns_{};
-    std::array<Beat, 64> beats_{};
+    std::array<Morph, 64> morphs_{};
+    std::vector<Burst> bursts_;
     std::map<int, std::vector<Galaga::MorphPixel>> trips_;
-    int beats_seen_ = 0;
+    int beats_seen_ = 0, blast_steps_ = 0, bursts_seen_ = 0;
     std::array<uint64_t, 64> last_change_{};
     int turns_seen_ = 0, turns_matched_ = 0;
     Snapshot prev_, cur_;

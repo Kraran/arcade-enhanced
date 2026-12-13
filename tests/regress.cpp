@@ -3787,6 +3787,8 @@ void test_galaga_rom(const std::string& path) {
             for (int i = 0; i < 64; ++i) {
                 const auto* tr = start.morph[size_t(i)];
                 if (!tr || start.morph_t[size_t(i)] != 0.0) continue;
+                const int now_code = h.peek(uint16_t(0x8B80 + 2 * i)) & 0x7F;
+                if ((now_code & 6) != 6 || (now_code >= 0x20 && now_code < 0x50)) continue; // an explosion
                 ++beats;
                 beats_mid += half.morph[size_t(i)] == tr && half.morph_t[size_t(i)] > 0.0;
                 const int code = h.peek(uint16_t(0x8B80 + 2 * i)) & 0x7F, flips = h.peek(uint16_t(0x9B80 + 2 * i)) & 3;
@@ -3801,9 +3803,9 @@ void test_galaga_rom(const std::string& path) {
                     return v;
                 };
                 std::set<int> from, to;
-                for (const auto& px2 : *tr) {
-                    from.insert(px2.pen_from * 256 + px2.fy * 16 + px2.fx);
-                    to.insert(px2.pen_to * 256 + px2.ty * 16 + px2.tx);
+                for (const auto& px2 : *tr) { // in a 32 x 32 frame, the picture in its middle
+                    from.insert(px2.pen_from * 256 + (px2.fy - 8) * 16 + (px2.fx - 8));
+                    to.insert(px2.pen_to * 256 + (px2.ty - 8) * 16 + (px2.tx - 8));
                 }
                 beats_exact += from == pic(code ^ 1) && to == pic(code);
             }
@@ -3819,6 +3821,44 @@ void test_galaga_rom(const std::string& path) {
             for (int x = 0; same && x < G::kScreenWidth * 4; ++x)
                 same = big[size_t(y) * G::kScreenWidth * 4 + size_t(x)] == px[size_t(y / 4) * G::kScreenWidth + size_t(x / 4)];
         check(same, "at the frame itself the smooth picture is the game's, 4 times larger");
+    }
+
+    // Explosions: each picture's dots fly to the next one's, the last
+    // one's fly on and fade; off, the game's pictures.
+    {
+        const std::vector<uint8_t> before = h.save_state(); // the tests below go on from here
+        ae::GalagaMotion m;
+        int sparks_seen = 0, brighter_later = 0, morphs_seen = 0;
+        for (int f = 0; f < 1500; ++f) {
+            const int k = int(h.frame_count());
+            h.inputs = {};
+            h.inputs.p1_left = (k / 70) % 2 == 0;
+            h.inputs.p1_right = !h.inputs.p1_left;
+            h.inputs.p1_fire = k % 16 < 4;
+            h.run_frame();
+            m.update(h);
+            const double t = double(h.frame_count());
+            const G::Placement a = m.placement(t - 0.5), b = m.placement(t + 4.0);
+            if (!a.sparks.empty()) {
+                ++sparks_seen;
+                auto lum = [](const G::Placement& p) {
+                    double v = 0;
+                    for (const auto& s2 : p.sparks) v += double((s2.rgb >> 16 & 255) + (s2.rgb >> 8 & 255) + (s2.rgb & 255));
+                    return v / double(std::max<size_t>(p.sparks.size(), 1));
+                };
+                brighter_later += !b.sparks.empty() && lum(b) > lum(a) + 1e-9;
+            }
+            for (int i = 0; i < 64; ++i) morphs_seen += a.morph[size_t(i)] != nullptr;
+        }
+        check(m.blast_steps() >= 10 && m.bursts_seen() >= 2, "explosions are followed picture to picture");
+        check(sparks_seen > 5 && brighter_later == 0, "a finished explosion's dots fly on and fade");
+        m.explosions = false;
+        m.turning = false;
+        const G::Placement off = m.placement(double(h.frame_count()) - 0.5);
+        bool none = off.sparks.empty();
+        for (int i = 0; i < 64; ++i) none = none && !off.morph[size_t(i)];
+        check(morphs_seen > 0 && none, "off: the game's own pictures");
+        h.load_state(before);
     }
 
     // Stereo: each effect at its place; mono is the board's mix.

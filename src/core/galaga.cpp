@@ -694,6 +694,24 @@ int Galaga::turned_pen(int code, bool fx, bool fy, double c, double sn, double u
     return sprites_[size_t(code & 0x7F) * 256 + size_t(fy ? 15 - y : y) * 16 + size_t(fx ? 15 - x : x)];
 }
 
+int Galaga::drawn_pen(int code, int flips, int x, int y) const {
+    const bool fx = flips & 1, fy = flips & 2;
+    const int sizex = (flips >> 2) & 1, sizey = (flips >> 3) & 1;
+    static constexpr int kPart[2][2] = {{0, 1}, {2, 3}};
+    const int px = x >> 4, py = y >> 4;
+    if (px > sizex || py > sizey || x < 0 || y < 0) return 0;
+    const int c = code + kPart[py ^ (sizey * fy)][px ^ (sizex * fx)];
+    const int u = x & 15, v = y & 15;
+    return sprites_[size_t(c & 0x7F) * 256 + size_t(fy ? 15 - v : v) * 16 + size_t(fx ? 15 - u : u)];
+}
+
+bool Galaga::pen_rgb(int colour, int pen, uint32_t& rgb) const {
+    const int c = rom_[kSpriteLut + size_t((colour & 0x3F) * 4 + (pen & 3))] & 0x0F;
+    if (c == 0x0F) return false;
+    rgb = palette_[size_t(c)];
+    return true;
+}
+
 Galaga::Placement Galaga::placement() const {
     // As the video hardware places them: 64 entries, two bytes in each of
     // the three RAMs at 0x380.
@@ -743,11 +761,12 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
         const bool fx = s3[offs] & 1, fy = s3[offs] & 2;
         const int sizex = (s3[offs] >> 2) & 1, sizey = (s3[offs] >> 3) & 1;
         const int sx = int(std::lround(pl.x[size_t(i)] * k)), sy = int(std::lround(pl.y[size_t(i)] * k));
-        if (pl.morph[size_t(i)] && !sizex && !sizey) {
-            // Between two poses: each pixel on its way, a k x k block on the fine grid.
+        if (pl.morph[size_t(i)]) {
+            // Between two pictures: each pixel on its way, a k x k block on the fine grid.
             const double a = pl.morph_t[size_t(i)];
+            const int colour_from = pl.morph_colour[size_t(i)] & 0x3F;
             for (const MorphPixel& m : *pl.morph[size_t(i)]) {
-                const int pen = lut[colour * 4 + (a < 0.5 ? m.pen_from : m.pen_to)] & 0x0F;
+                const int pen = a < 0.5 ? lut[colour_from * 4 + m.pen_from] & 0x0F : lut[colour * 4 + m.pen_to] & 0x0F;
                 if (pen == 0x0F) continue;
                 const int x0 = sx + int(std::lround((m.fx + (m.tx - m.fx) * a) * k));
                 const int y0 = sy + int(std::lround((m.fy + (m.ty - m.fy) * a) * k));
@@ -795,6 +814,12 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
                     }
                 }
             }
+    }
+
+    for (const Placement::Spark& sp : pl.sparks) {
+        const int x0 = int(std::lround(sp.x * k)), y0 = int(std::lround(sp.y * k));
+        for (int ny = std::max(y0, 0); ny < std::min(y0 + k, NH); ++ny)
+            for (int nx = std::max(x0, 0); nx < std::min(x0 + k, NW); ++nx) native[size_t(ny) * size_t(NW) + size_t(nx)] = sp.rgb;
     }
 
     // "CREDIT" and its number, on one of the two bottom rows (upright),
