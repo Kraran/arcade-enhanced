@@ -3677,26 +3677,39 @@ void test_astdelux_rom(const std::string& path) {
         check(last_lives == 1, "the last ship of the game seen once");
         check(fire_left + fire_right > 0 && fire_wrong <= (fire_left + fire_right) / 4,
               "the shots heard on the ship's side");
-        // The game asks for initials (shield confirms each letter), then
-        // writes its table to the EAROM, best first.
-        const int final_score = a.score(0);
+        // The best scores are the application's: the game asks for no
+        // initials (its table held out of reach while it looks), leaves its
+        // EAROM alone, and its table shows the application's list.
+        const std::array<uint8_t, 64> earom = a.earom();
+        bool asked = false;
         for (int u = 0; u < 900; ++u) {
             a.inputs = {};
             a.inputs.p1_button3 = (u >= 300 && u < 310) || (u >= 360 && u < 370) || (u >= 420 && u < 430);
             a.run_frame();
+            asked = asked || a.peek(0x42) != 0xFF || a.peek(0x43) != 0xFF;
         }
-        const std::vector<ae::ScoreEntry> t = a.score_table();
-        // (With two players, both enter initials in turn: checked alone.)
-        if (players == 1)
-            check(!t.empty() && std::any_of(t.begin(), t.end(), [&](const ae::ScoreEntry& e) { return e.score == final_score; }),
-                  "the game writes the score in its EAROM table");
-        bool sorted = true;
-        for (size_t i = 1; i < t.size(); ++i) sorted = sorted && t[i - 1].score >= t[i].score;
-        check(sorted, "the table is best first");
-        // The EAROM goes through nvram() and back.
-        ae::AsteroidsDeluxe b;
-        b.load_roms(path);
-        check(b.set_nvram(a.nvram()) && b.high_score() == a.high_score(), "the EAROM survives a restart");
+        check(!asked && a.score(0) > 0, "the game asks for no initials");
+        check(a.earom() == earom, "the game leaves its EAROM alone");
+        check(a.score_table().empty() && a.nvram().empty() && a.high_score() == 0,
+              "the best scores are the application's: none given, none shown");
+        a.set_score_list({{"ABC", 54320}, {"---", 1500}, {"Z9 ", 100}});
+        a.run_frame();
+        check(a.high_score() == 54320 && a.peek(0x23) == 0x20 && a.peek(0x24) == 0x43 && a.peek(0x25) == 0x05 &&
+                  a.peek(0x44) == 0x0B && a.peek(0x45) == 0x0C && a.peek(0x46) == 0x0D,
+              "the application's best score and initials in the game's table");
+        check(a.peek(0x26) == 0x00 && a.peek(0x27) == 0x15 && a.peek(0x47) == 0 && a.peek(0x49) == 0 &&
+                  a.peek(0x29) == 0x00 && a.peek(0x2A) == 0x01 && a.peek(0x4A) == 0x24 && a.peek(0x4B) == 0x0A &&
+                  a.peek(0x4C) == 0 && a.peek(0x2C) == 0 && a.peek(0x4D) == 0,
+              "the rest of the list, \"---\" as spaces, nothing past it");
+        // The EAROM earlier versions saved (as the game wrote it after
+        // "AAA" for 2180): its entries carried over into the application's.
+        std::vector<uint8_t> old(64, 0);
+        const uint8_t entry[7] = {0x80, 0x21, 0x00, 0x0B, 0x0B, 0x0B, 0xC2};
+        std::copy(entry, entry + 7, old.begin());
+        const std::vector<ae::ScoreEntry> imp = a.import_nvram(old);
+        check(imp.size() == 1 && imp[0].score == 2180 && imp[0].initials == "AAA", "the old EAROM's entries carried over");
+        check(a.import_nvram(std::vector<uint8_t>(64, 0)).empty() && a.import_nvram({1, 2, 3}).empty(),
+              "nothing from a blank or wrong EAROM");
     }
     {
         // Save states replay exactly, display list included.

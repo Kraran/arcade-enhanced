@@ -1086,7 +1086,8 @@ struct App {
         if (keeps_own_scores()) return; // read from the board once its ROM is loaded
         if (scoreboard.load(scores_path())) return;
         {
-            // Galaga's own table, kept by earlier versions: carried over once.
+            // The game's own table that earlier versions kept (Galaga's RAM
+            // table, Asteroids Deluxe's EAROM): carried over once.
             std::ifstream n(nvram_path(), std::ios::binary);
             const std::vector<uint8_t> data((std::istreambuf_iterator<char>(n)), std::istreambuf_iterator<char>());
             const std::vector<ae::ScoreEntry> old = data.empty() ? std::vector<ae::ScoreEntry>{} : board->import_nvram(data);
@@ -1113,9 +1114,10 @@ struct App {
     int best_score() const { return scoreboard.best(); }
 
     // Games that keep their own table of best scores, initials included, in
-    // a memory kept at power off (Asteroids Deluxe's EAROM): the game asks for
-    // the initials itself, that memory is saved in nvram.bin, and the table
-    // shown is the game's.
+    // a memory kept at power off: the game asks for the initials itself,
+    // that memory is saved in nvram.bin, and the table shown is the game's.
+    // (None now: Asteroids Deluxe and Galaga did, until the application's
+    // top 10 and initials page took over.)
     bool keeps_own_scores() const { return !board->nvram().empty(); }
     std::vector<uint8_t> nvram_saved;
     bool nvram_untrusted = false; // the last game was rewound: what it writes there is undone
@@ -1829,6 +1831,7 @@ struct App {
         // up to date at every frame, the game only ever raising it).
         bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
         if (restore_hs && best_score() > board->high_score() && !rewind_used && !rules_changed) board->set_high_score(best_score());
+        board->set_score_list(scoreboard.entries()); // games that show a whole table (Asteroids Deluxe)
         const uint64_t t_emu = SDL_GetTicksNS();
         board->run_frame();
         perf.emulate += SDL_GetTicksNS() - t_emu;
