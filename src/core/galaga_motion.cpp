@@ -46,13 +46,32 @@ void GalagaMotion::update(const Galaga& g) {
         if ((last == 4 || last == 13) && (ca != cb || !near || prev_.flips[i] != cur_.flips[i])) {
             ++bursts_seen_;
             const bool fighter = last == 13;
-            Burst b{double(f) - 1.0, prev_.places.x[i] + 16.0, prev_.places.y[i] + 16.0, fighter ? 24.0 : 12.0,
-                    fighter ? 0.04 : 0.07, {}};
+            Burst b{double(f) - 1.0, prev_.places.x[i] + 16.0, prev_.places.y[i] + 16.0, fighter ? kEmberFrames : 12.0,
+                    fighter, {}};
             for (int y = 0; y < 32; ++y)
                 for (int x = 0; x < 32; ++x) {
                     uint32_t rgb = 0;
                     const int pen = g.drawn_pen(ca, prev_.flips[i], x, y);
-                    if (pen && g.pen_rgb(prev_.colour[i], pen, rgb)) b.dots.push_back({x + 0.5 - 16.0, y + 0.5 - 16.0, rgb});
+                    if (!pen || !g.pen_rgb(prev_.colour[i], pen, rgb)) continue;
+                    const double rx = x + 0.5 - 16.0, ry = y + 0.5 - 16.0;
+                    if (!fighter) { // an enemy's: the dots go on spreading as they did, and fade
+                        b.dots.push_back({rx, ry, rx * 0.07, ry * 0.07, 12.0, rgb});
+                        continue;
+                    }
+                    // The fighter's: each dot its own speed, a little off the
+                    // radius, and its own life (fixed per dot, no flicker).
+                    uint32_t h = uint32_t(x * 73856093) ^ uint32_t(y * 19349663) ^ uint32_t(f * 83492791u);
+                    auto rnd = [&h]() {
+                        h ^= h << 13;
+                        h ^= h >> 17;
+                        h ^= h << 5;
+                        return double(h & 0xFFFF) / 65535.0;
+                    };
+                    // Speed not by distance (the square picture would grow as a
+                    // square): every dot outward at its own pace, the cloud
+                    // rounding out, the middle opening up.
+                    const double dir = std::atan2(ry, rx) + (rnd() - 0.5) * 0.9, sp = 0.2 + 0.5 * rnd();
+                    b.dots.push_back({rx, ry, std::cos(dir) * sp, std::sin(dir) * sp, kEmberFrames * (0.55 + 0.45 * rnd()), rgb});
                 }
             if (!b.dots.empty()) bursts_.push_back(std::move(b));
         }
@@ -259,10 +278,37 @@ Galaga::Placement GalagaMotion::placement(double t, double* star_shift) const {
         for (const Burst& b : bursts_) {
             const double age = t - b.t0;
             if (age < 0.0 || age >= b.duration) continue;
-            const double grow = 1.0 + b.speed * age, fade = 1.0 - age / b.duration;
-            for (const Galaga::Placement::Spark& d : b.dots) {
-                auto ch = [&](int s) { return uint32_t(std::lround(double((d.rgb >> s) & 0xFF) * fade)) << s; };
-                p.sparks.push_back({b.cx + d.x * grow - 0.5, b.cy + d.y * grow - 0.5, ch(16) | ch(8) | ch(0)});
+            if (!b.soft) {
+                const double fade = 1.0 - age / b.duration;
+                for (const Dot& d : b.dots) {
+                    auto ch = [&](int s) { return uint32_t(std::lround(double((d.rgb >> s) & 0xFF) * fade)) << s; };
+                    p.sparks.push_back({b.cx + d.x + d.vx * age - 0.5, b.cy + d.y + d.vy * age - 0.5, ch(16) | ch(8) | ch(0)});
+                }
+                continue;
+            }
+            // The fighter's: a flash, then embers that slow down, swell into
+            // soft glows (no pixel grid), cool from their colour through
+            // yellow and orange to dark red, and die out one by one.
+            if (age < 8.0) {
+                const double q = age / 8.0;
+                p.sparks.push_back({b.cx, b.cy, 0xFFF0C8u, float(10.0 + 10.0 * q), float(0.55 * (1.0 - q) * (1.0 - q))});
+            }
+            for (const Dot& d : b.dots) {
+                if (age >= d.life) continue;
+                const double q = age / d.life;
+                const double travel = age * (1.0 - 0.5 * q); // slowing to half speed
+                auto mix = [](uint32_t a, uint32_t c, double u) {
+                    auto ch = [&](int s) {
+                        return uint32_t(std::lround(double((a >> s) & 255) * (1.0 - u) + double((c >> s) & 255) * u)) << s;
+                    };
+                    return ch(16) | ch(8) | ch(0);
+                };
+                uint32_t rgb = q < 0.25   ? mix(d.rgb, 0xFFE08Cu, q / 0.25)
+                               : q < 0.6 ? mix(0xFFE08Cu, 0xFF7820u, (q - 0.25) / 0.35)
+                                         : mix(0xFF7820u, 0x8C1400u, (q - 0.6) / 0.4);
+                const double a = (1.0 - q) * (1.0 - q) * 0.9;
+                p.sparks.push_back({b.cx + d.x + d.vx * travel, b.cy + d.y + d.vy * travel, rgb, float(0.9 + 1.3 * q),
+                                    float(a)});
             }
         }
     return p;
