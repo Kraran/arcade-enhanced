@@ -190,6 +190,9 @@ void AsteroidsDeluxe::write(uint16_t addr, uint8_t v) {
     addr &= 0x7FFF;
     if (addr < 0x0400 || (addr >= 0x4000 && addr < 0x4800)) {
         poke(addr, v);
+        // The game ends (players' count with bit 7 set) and then looks
+        // whether its players enter the table: see hold_table().
+        if (addr == kPlayers && booted_) hold_table();
         return;
     }
     if (addr >= 0x2C00 && addr < 0x2C10) {
@@ -291,6 +294,7 @@ void AsteroidsDeluxe::run_frame() {
     while (cycles_ < end) {
         if (cycles_ >= next_nmi_) {
             next_nmi_ += kCyclesPerNmi;
+            if (booted_) hold_table(); // before the game can look at it
             cpu_.nmi(); // the self-test switch, which stops it, is off
         }
         const int n = cpu_.step();
@@ -298,6 +302,7 @@ void AsteroidsDeluxe::run_frame() {
         step_sound(n);
     }
     ++frames_;
+    if (booted_) hold_table();
     update_places();
     keep_positions();
     match_groups();
@@ -811,10 +816,11 @@ int AsteroidsDeluxe::score(int player) const {
 
 int AsteroidsDeluxe::lives() const { return booted_ ? peek(current_player() ? kLives2 : kLives1) : 0; }
 
-std::vector<ScoreEntry> AsteroidsDeluxe::score_table() const {
+std::vector<ScoreEntry> AsteroidsDeluxe::import_nvram(const std::vector<uint8_t>& d) const {
     std::vector<ScoreEntry> out;
-    for (int i = 0; i + kEaromEntry <= int(earom_.size()); i += kEaromEntry) {
-        const uint8_t* e = &earom_[size_t(i)];
+    if (d.size() != earom_.size()) return out;
+    for (int i = 0; i + kEaromEntry <= int(d.size()); i += kEaromEntry) {
+        const uint8_t* e = &d[size_t(i)];
         const int score = bcd(e[2]) * 10000 + bcd(e[1]) * 100 + bcd(e[0]);
         if (score == 0) continue;
         std::string initials;
@@ -828,20 +834,47 @@ std::vector<ScoreEntry> AsteroidsDeluxe::score_table() const {
     return out;
 }
 
+void AsteroidsDeluxe::set_score_list(const std::vector<ScoreEntry>& list) {
+    table_.fill(0);
+    const auto to_bcd = [](int v) { return uint8_t((v / 10) << 4 | (v % 10)); };
+    for (size_t e = 0; e < list.size() && e < 10; ++e) {
+        const int v = std::clamp(list[e].score, 0, 999999);
+        table_[e * 3] = to_bcd(v % 100);
+        table_[e * 3 + 1] = to_bcd(v / 100 % 100);
+        table_[e * 3 + 2] = to_bcd(v / 10000);
+        for (size_t k = 0; k < 3 && k < list[e].initials.size(); ++k) {
+            // "---" (a record from before the table) and the rest: spaces.
+            const char c = list[e].initials[k];
+            table_[30 + e * 3 + k] = (c >= 'A' && c <= 'Z') ? uint8_t(0x0B + c - 'A') : (c >= '0' && c <= '9') ? uint8_t(1 + c - '0') : 0;
+        }
+    }
+    if (booted_) hold_table();
+}
+
+void AsteroidsDeluxe::hold_table() {
+    // While the game looks whether its players enter the table (from the
+    // moment it sets bit 7 of the players' count to the moment it clears
+    // it, within one pass of its main loop), every entry is 999999: no
+    // score beats one, the game asks for no initials (verified on rev 3).
+    // The rest of the time, the application's list, which the attract mode
+    // and the top of the screen show.
+    const bool checking = peek(kPlayers) & 0x80;
+    for (int i = 0; i < 30; ++i) {
+        poke(uint16_t(kTableScores + i), checking ? 0x99 : table_[size_t(i)]);
+        poke(uint16_t(kTableInitials + i), table_[size_t(30 + i)]);
+    }
+    // No player in the table: the game goes on without asking for initials
+    // (the application asks).
+    poke(kTableRank, 0xFF);
+    poke(kTableRank + 1, 0xFF);
+}
+
 int AsteroidsDeluxe::high_score() const {
-    int best = 0;
-    for (const ScoreEntry& e : score_table()) best = std::max(best, e.score);
-    return best;
+    return bcd(table_[2]) * 10000 + bcd(table_[1]) * 100 + bcd(table_[0]);
 }
 
-// The game keeps its own table in the EAROM: nothing to restore.
+// The application gives its whole list (set_score_list).
 void AsteroidsDeluxe::set_high_score(int) {}
-
-bool AsteroidsDeluxe::set_nvram(const std::vector<uint8_t>& d) {
-    if (d.size() != earom_.size()) return false;
-    std::copy(d.begin(), d.end(), earom_.begin());
-    return true;
-}
 
 // ---------------------------------------------------------------- save states
 

@@ -90,6 +90,12 @@ public:
     // The EAROM holds the high score table: entries of 7 bytes (score BCD
     // low byte first, three letters, a check byte), best first.
     static constexpr int kEaromEntry = 7;
+    // The game's working table (verified on rev 3), read from the EAROM at
+    // power on: ten scores (3 bytes BCD, low byte first, best first), then
+    // their initials (3 letters each: 0 space, 1..10 digits, 0x0B A..0x24 Z),
+    // and each player's place in it once the game is over (0xFF: none),
+    // which makes the game ask for the initials.
+    static constexpr uint16_t kTableScores = 0x23, kTableInitials = 0x44, kTableRank = 0x42;
 
     AsteroidsDeluxe();
 
@@ -158,12 +164,14 @@ public:
     int high_score() const override;
     void set_high_score(int score) override;
     bool booting() const override { return !booted_; }
-    // The game has its own high score table, with the initials, which it
-    // keeps in its EAROM: the application saves that memory, and shows the
-    // table instead of asking for initials itself.
-    std::vector<ScoreEntry> score_table() const override;
-    std::vector<uint8_t> nvram() const override { return {earom_.begin(), earom_.end()}; }
-    bool set_nvram(const std::vector<uint8_t>& d) override;
+    // The best scores are the application's (its top 10, its initials
+    // page): the game's table of ten in RAM is held to the application's
+    // list, so the attract mode and the top of the screen show them, and
+    // the game never puts a player in it (no initials asked by the game).
+    void set_score_list(const std::vector<ScoreEntry>& list) override;
+    // The EAROM that earlier versions saved (nvram.bin: 64 bytes), read
+    // back for the application's table.
+    std::vector<ScoreEntry> import_nvram(const std::vector<uint8_t>& data) const override;
 
     // Switch bank R5 (language, ships, minimum plays, difficulty, bonus)
     // and L8 (coinage, through the POKEY's pot inputs), as MAME's defaults
@@ -207,6 +215,7 @@ private:
     void dvg_go();
     void earom_control(uint8_t v);
     void step_sound(int cycles);
+    void hold_table();
 
     M6502 cpu_;
     std::vector<uint8_t> rom_;          // the loaded image (0x8000 bytes)
@@ -222,6 +231,9 @@ private:
     // EAROM: address and data latches, control lines.
     std::array<uint8_t, 64> earom_{};
     uint8_t earom_addr_ = 0, earom_in_ = 0, earom_out_ = 0, earom_ctrl_ = 0;
+    // The application's best scores, as the game's table holds them
+    // (scores then initials, as at kTableScores and kTableInitials).
+    std::array<uint8_t, 60> table_{};
 
     // The lines of the last display list, in picture units, and the
     // frame's list being drawn.

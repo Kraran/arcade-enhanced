@@ -159,6 +159,9 @@ public:
         (void)data;
         return {};
     }
+    // The application's table of best scores, best first (given at every
+    // frame), for games that show a whole table of their own.
+    virtual void set_score_list(const std::vector<ScoreEntry>& list) { (void)list; }
     virtual std::vector<uint8_t> nvram() const { return {}; }
     virtual bool set_nvram(const std::vector<uint8_t>& data) {
         (void)data;
