@@ -372,16 +372,16 @@ Pour tester les menus à la manette et au joystick sans matériel : `AE_TEST_INP
 
 ## Publier une version
 
-La version vient du tag : pousser un tag `vX.Y.Z` lance `.github/workflows/release.yml`, qui compile sous Windows avec `-DAE_VERSION=X.Y.Z` (numéro de version de l'exécutable et nom du ZIP), lance les tests, vérifie le contenu du ZIP (aucune ROM, aucune archive), puis crée la release GitHub avec `ArcadeEnhanced-X.Y.Z-windows-x64.zip` et des notes générées à partir des pull requests.
+La version vient du tag : pousser un tag `vX.Y.Z` lance `.github/workflows/release.yml`, qui compile sous Windows avec `-DAE_VERSION=X.Y.Z` (numéro de version de l'exécutable et nom du ZIP), lance les tests, vérifie le contenu du ZIP (aucune ROM, aucune archive), puis crée la release GitHub avec `ArcadeEnhanced-X.Y.Z-windows-x64.zip`. Ses notes commencent par `docs/release-notes/vX.Y.Z.md` s'il existe (écrit à la main avant le tag), suivi des notes générées à partir des pull requests.
 
 ```
 git checkout main
 git pull
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
-Un tag qui n'est pas de la forme `vX.Y.Z` fait échouer le workflow. Pour refaire une release, supprime d'abord la release et le tag sur GitHub. En local, `cmake -S . -B build -DAE_VERSION=1.2.0` donne le même numéro (sans cette option, c'est la valeur par défaut de `AE_VERSION` dans `CMakeLists.txt`). Le workflow ne pousse rien sur `main` : il ne fait que compiler et publier.
+Un tag qui n'est pas de la forme `vX.Y.Z` fait échouer le workflow. Pour refaire une release, supprime d'abord la release et le tag sur GitHub. En local, `cmake -S . -B build -DAE_VERSION=1.3.0` donne le même numéro (sans cette option, c'est la valeur par défaut de `AE_VERSION` dans `CMakeLists.txt`). Le workflow ne pousse rien sur `main` : il ne fait que compiler et publier.
 
 ## Ajouter un thème
 
