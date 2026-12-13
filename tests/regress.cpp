@@ -3843,7 +3843,8 @@ void test_galaga_rom(const std::string& path) {
                 ++sparks_seen;
                 auto lum = [](const G::Placement& p) {
                     double v = 0;
-                    for (const auto& s2 : p.sparks) v += double((s2.rgb >> 16 & 255) + (s2.rgb >> 8 & 255) + (s2.rgb & 255));
+                    for (const auto& s2 : p.sparks)
+                        v += double((s2.rgb >> 16 & 255) + (s2.rgb >> 8 & 255) + (s2.rgb & 255)) * double(s2.alpha);
                     return v / double(std::max<size_t>(p.sparks.size(), 1));
                 };
                 brighter_later += !b.sparks.empty() && lum(b) > lum(a) + 1e-9;

@@ -211,6 +211,8 @@ public:
         struct Spark {
             double x, y;
             uint32_t rgb;
+            float radius = 0.0f; // 0: a pixel (k x k block); else a soft round glow, added to what is under
+            float alpha = 1.0f;  // its strength (soft glows)
         };
         std::vector<Spark> sparks;
     };

@@ -28,6 +28,7 @@ public:
     static constexpr int kMaxStep = 8;   // farther in one frame: a jump (a new sprite, a reused entry)
     static constexpr int kMaxTurnFrames = 4; // a slower turn is shown over this many frames
     static constexpr int kBeatFrames = 32;   // the game's wing beat: a picture shown this long
+    static constexpr double kEmberFrames = 40.0; // the fighter's explosion dying out, at most
 
     void reset() {
         frames_ = 0;
@@ -80,11 +81,18 @@ private:
         bool blast = false; // an explosion step (else a wing beat)
     };
     // The dots of a finished explosion, flying on.
+    struct Dot {
+        double x, y;   // place relative to the centre
+        double vx, vy; // speed, native pixels per frame
+        double life;   // frames
+        uint32_t rgb;
+    };
     struct Burst {
-        double t0;              // display time it starts
-        double cx, cy;          // centre, native pixels
-        double duration, speed; // frames; growth of the distances per frame
-        std::vector<Galaga::Placement::Spark> dots; // places relative to the centre
+        double t0;       // display time it starts
+        double cx, cy;   // centre, native pixels
+        double duration; // frames
+        bool soft;       // the fighter's: glowing embers that slow, cool and fade
+        std::vector<Dot> dots;
     };
     static int blast_index(int code, int flips);
     // The pixels' trips from one picture to the other, in a 32 x 32 frame (cached).

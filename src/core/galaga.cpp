@@ -817,6 +817,26 @@ void Galaga::render_scaled(uint32_t* out, int k, const Placement& pl, double sta
     }
 
     for (const Placement::Spark& sp : pl.sparks) {
+        if (sp.radius > 0.0f) {
+            // A soft glow: light added, falling off smoothly to the rim.
+            const double r = double(sp.radius) * k, cxk = sp.x * k, cyk = sp.y * k;
+            const int ya = std::max(int(std::floor(cyk - r)), 0), yb = std::min(int(std::ceil(cyk + r)), NH - 1);
+            const int xa = std::max(int(std::floor(cxk - r)), 0), xb = std::min(int(std::ceil(cxk + r)), NW - 1);
+            const double sr = double((sp.rgb >> 16) & 255) * sp.alpha, sg = double((sp.rgb >> 8) & 255) * sp.alpha,
+                         sb = double(sp.rgb & 255) * sp.alpha;
+            for (int ny = ya; ny <= yb; ++ny)
+                for (int nx = xa; nx <= xb; ++nx) {
+                    const double dx = (nx + 0.5 - cxk) / r, dy = (ny + 0.5 - cyk) / r, d2 = dx * dx + dy * dy;
+                    if (d2 >= 1.0) continue;
+                    const double w = (1.0 - d2) * (1.0 - d2);
+                    uint32_t& dst = native[size_t(ny) * size_t(NW) + size_t(nx)];
+                    auto add = [&](int sh, double v) {
+                        return uint32_t(std::min(255.0, double((dst >> sh) & 255) + v * w)) << sh;
+                    };
+                    dst = add(16, sr) | add(8, sg) | add(0, sb);
+                }
+            continue;
+        }
         const int x0 = int(std::lround(sp.x * k)), y0 = int(std::lround(sp.y * k));
         for (int ny = std::max(y0, 0); ny < std::min(y0 + k, NH); ++ny)
             for (int nx = std::max(x0, 0); nx < std::min(x0 + k, NW); ++nx) native[size_t(ny) * size_t(NW) + size_t(nx)] = sp.rgb;
