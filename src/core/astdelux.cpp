@@ -858,7 +858,7 @@ void AsteroidsDeluxe::hold_table() {
     // score beats one, the game asks for no initials (verified on rev 3).
     // The rest of the time, the application's list, which the attract mode
     // and the top of the screen show.
-    const bool checking = peek(kPlayers) & 0x80;
+    const bool checking = (peek(kPlayers) & 0x80) != 0;
     for (int i = 0; i < 30; ++i) {
         poke(uint16_t(kTableScores + i), checking ? 0x99 : table_[size_t(i)]);
         poke(uint16_t(kTableInitials + i), table_[size_t(30 + i)]);
