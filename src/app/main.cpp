@@ -763,6 +763,11 @@ struct App {
             std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
             if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
         }
+        // Berzerk: hausjam's widescreen view (16:9) rather than the 4:3
+        // cabinet bezel MAME lists first.
+        if (!invaders() && std::string_view(board->info().id) == "berzerkf")
+            for (const auto& n : names)
+                if (n == "Hausjam_Artwork") return n;
         // Galaga: MAME's artwork has no wide view; Franck's choice is the
         // Xbox Live Arcade one (16:9), zoomed on the game.
         if (galaga())
@@ -2706,6 +2711,50 @@ struct App {
             const float base = r.y + r.h - u * 0.8f;
             ui.triangle({cx - u * 0.7f, base}, {cx + u * 0.7f, base}, {cx, base - u * 1.1f}, c);
             ui.fill({cx - u * 0.9f, base - u * 0.35f, u * 1.8f, u * 0.2f}, c);
+            return;
+        }
+        if (std::string_view(g.id) == "berzerkf") {
+            // A room of the maze: walls with a gap, a stick man firing at
+            // two robots, and the bouncing smiley coming in at the door.
+            const float lw = std::max(2.0f, u * 0.22f);
+            const float x0 = r.x + u * 0.9f, x1 = r.x + r.w - u * 0.9f, y0 = r.y + u * 0.9f, y1 = r.y + r.h - u * 0.9f;
+            const float gap = u * 1.6f;
+            ui.fill({x0, y0, (x1 - x0 - gap) / 2, lw}, dim);
+            ui.fill({x0 + (x1 - x0 + gap) / 2, y0, (x1 - x0 - gap) / 2, lw}, dim);
+            ui.fill({x0, y1 - lw, x1 - x0, lw}, dim);
+            ui.fill({x0, y0, lw, (y1 - y0 - gap) / 2}, dim);
+            ui.fill({x0, y0 + (y1 - y0 + gap) / 2, lw, (y1 - y0 - gap) / 2}, dim);
+            ui.fill({x1 - lw, y0, lw, y1 - y0}, dim);
+            ui.fill({cx + u * 0.6f, y0, lw, (y1 - y0) * 0.45f}, dim);
+            auto man = [&](float x, float y, float s, ae::Color col) {
+                ui.circle(x, y - s * 1.1f, s * 0.28f, col);
+                ui.fill({x - s * 0.1f, y - s * 0.8f, s * 0.2f, s * 0.9f}, col);
+                ui.fill({x - s * 0.1f, y - s * 0.6f, s * 0.7f, s * 0.16f}, col); // the arm, firing right
+                ui.fill({x - s * 0.35f, y + s * 0.1f, s * 0.16f, s * 0.6f}, col);
+                ui.fill({x + s * 0.2f, y + s * 0.1f, s * 0.16f, s * 0.6f}, col);
+            };
+            auto robot = [&](float x, float y, float s, ae::Color col) {
+                ui.fill({x - s * 0.35f, y - s * 1.2f, s * 0.7f, s * 0.45f}, col);
+                ui.fill({x - s * 0.55f, y - s * 0.7f, s * 1.1f, s * 0.75f}, col);
+                ui.fill({x - s * 0.4f, y + s * 0.05f, s * 0.22f, s * 0.6f}, col);
+                ui.fill({x + s * 0.18f, y + s * 0.05f, s * 0.22f, s * 0.6f}, col);
+            };
+            const float s = u * 0.7f;
+            const float mx = x0 + u * 2.2f, my = cy + u * 0.6f;
+            man(mx, my, s, c);
+            const float bob = lit ? float(std::sin(t * 5.0)) * u * 0.08f : 0.0f;
+            robot(x1 - u * 2.0f, cy - u * 1.2f + bob, s, th.title);
+            robot(x1 - u * 3.4f, y1 - u * 1.3f - bob, s, th.title.alpha(0.8f));
+            if (lit) {
+                const float p = float(std::fmod(t * 1.5, 1.0));
+                const float sx = mx + s * 0.6f + p * (x1 - u * 2.6f - mx);
+                ui.fill({sx, my - s * 0.55f, u * 0.6f, std::max(1.5f, u * 0.08f)}, th.title);
+            }
+            const float hop = lit ? std::abs(float(std::sin(t * 4.0))) * u * 0.9f : 0.0f;
+            const float ox = x0 + u * 0.6f, oy = y1 - u * 1.2f - hop;
+            ui.circle(ox, oy, u * 0.55f, c);
+            ui.circle(ox - u * 0.18f, oy - u * 0.12f, u * 0.08f, ae::Color{0, 0, 0, 255});
+            ui.circle(ox + u * 0.18f, oy - u * 0.12f, u * 0.08f, ae::Color{0, 0, 0, 255});
             return;
         }
         ui.ring(cx, cy, u * 2.5f, std::max(2.0f, u * 0.2f), c);

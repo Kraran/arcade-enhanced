@@ -57,6 +57,8 @@ add_library(ae_core STATIC
     src/core/galaga_fx.cpp
     src/core/mb88.cpp
     src/core/galaga.cpp
+    src/core/s14001a.cpp
+    src/core/berzerk.cpp
     src/core/starfield.cpp
     src/core/machine.cpp
     src/core/games.cpp
@@ -128,6 +130,10 @@ if(AE_BUILD_TOOLS)
     set(AE_ASTDELUX_ROM "" CACHE FILEPATH "The user's astdelux.zip, for the Asteroids Deluxe tests (never committed)")
     if(AE_ASTDELUX_ROM)
         add_test(NAME regress_astdelux COMMAND ae_regress --astdelux=${AE_ASTDELUX_ROM})
+    endif()
+    set(AE_BERZERK_ROM "" CACHE FILEPATH "The user's berzerkf.zip (or berzerk.zip), for the Berzerk tests (never committed)")
+    if(AE_BERZERK_ROM)
+        add_test(NAME regress_berzerk COMMAND ae_regress --berzerk=${AE_BERZERK_ROM})
     endif()
     set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
     if(AE_LLANDER_ROM)
