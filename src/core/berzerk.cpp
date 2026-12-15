@@ -1,0 +1,628 @@
+#include "core/berzerk.h"
+
+#include "core/game_text.h"
+
+#include <algorithm>
+#include <cstring>
+#include <type_traits>
+
+namespace ae {
+
+namespace {
+
+// Known dumps, as catalogued by MAME. Checksums only, never contents.
+const std::vector<RomSet>& rom_sets() {
+    using B = Berzerk;
+    static const std::vector<RomSet> sets = {
+        {"berzerkf",
+         {
+             {"berzerk_rc31f_1c.rom0.1c", B::kProgram + 0x0000, 0x800, "f2b02dcdc3fe1de28cace39055a88f6aa0798fd1"},
+             {"berzerk_rc31f_1d.rom1.1d", B::kProgram + 0x1000, 0x800, "86ac3717ec26aeb2632583a65de6a0c2e7ea7419"},
+             {"berzerk_rc31f_3d.rom2.3d", B::kProgram + 0x1800, 0x800, "906d0acdee208a0bf714bd06be99321722b531c6"},
+             {"berzerk_rc31f_5d.rom3.5d", B::kProgram + 0x2000, 0x800, "50f4ba2b59423a48c1d51fc6e4d9ea098d6f3743"},
+             {"berzerk_rc31f_6d.rom4.6d", B::kProgram + 0x2800, 0x800, "f0b65bdd1f225c151a93ea62812b4bb64969acac"},
+             {"berzerk_rc31f_5c.rom5.5c", B::kProgram + 0x3000, 0x800, "f8d137cd26535efe92780560d2f69f12d3f0fa42"},
+             {"berzerk_rvof_1c.1c", B::kSpeech + 0x000, 0x800, "b8c22db0f6e86d90f3c2ac9ff9e9d0ccff314919"},
+             {"berzerk_rvof_2c.2c", B::kSpeech + 0x800, 0x800, "f346f0ac9813812f2e3fe68ebbf79151975babcb"},
+         }},
+        {"berzerk",
+         {
+             {"berzerk_rc31_1c.rom0.1c", B::kProgram + 0x0000, 0x800, "fae2647f12f1cd82826db61b53b116a5e0c9f995"},
+             {"berzerk_rc31_1d.rom1.1d", B::kProgram + 0x1000, 0x800, "69af170c4a39a3494dcd180737e5c87b455f9203"},
+             {"berzerk_rc31_3d.rom2.3d", B::kProgram + 0x1800, 0x800, "a0b7842f6a5f86c16d80d78e7012c78b3ea11d1d"},
+             {"berzerk_rc31_5d.rom3.5d", B::kProgram + 0x2000, 0x800, "07f849aa39f1e3db938187ffde4a46a588156ddc"},
+             {"berzerk_rc31_6d.rom4.6d", B::kProgram + 0x2800, 0x800, "5a5e549ec0e4803ab2d1eac6b3e7171aedf28244"},
+             {"berzerk_rc31a_5c.rom5.5c", B::kProgram + 0x3000, 0x800, "31acef9583546671debe768e3d5c695ba1b9f7e0"},
+             {"berzerk_r_vo_1c.1c", B::kSpeech + 0x000, 0x800, "f12fed8712f20fa8213f606c4049a8144bfea42e"},
+             {"berzerk_r_vo_2c.2c", B::kSpeech + 0x800, 0x800, "20a6611ad6ec19409ac138bdae7bdfaeab6c47cf"},
+         }},
+    };
+    return sets;
+}
+
+constexpr uint32_t kStateMagic = 0x315A4542; // "BEZ1"
+
+// IRQs (held until taken) and NMIs (pulses), by the line they fall on.
+constexpr int kIrqLines[] = {128, 256};
+constexpr int kNmiLines[] = {16, 48, 80, 112, 144, 176, 208, 240};
+
+// 74LS181 in logic mode, one bit: F for select s, inputs a and b.
+constexpr int alu_bit(int s, int a, int b) {
+    const int s0 = s & 1, s1 = s >> 1 & 1, s2 = s >> 2 & 1, s3 = s >> 3 & 1;
+    const int nb = b ^ 1;
+    const int ap = (a | (b & s0) | (s1 & nb)) ^ 1;
+    const int bp = ((nb & s2 & a) | (a & b & s3)) ^ 1;
+    return ((ap ^ 1) & bp) ^ 1;
+}
+
+uint8_t alu(int s, uint8_t a, uint8_t b) {
+    uint8_t f = 0;
+    for (int k = 0; k < 8; ++k) f = uint8_t(f | alu_bit(s, a >> k & 1, b >> k & 1) << k);
+    return f;
+}
+
+uint8_t reverse8(uint8_t v) {
+    uint8_t r = 0;
+    for (int k = 0; k < 8; ++k) r = uint8_t(r | ((v >> k) & 1) << (7 - k));
+    return r;
+}
+
+// The 16 colours: red, green, blue and intensity bits through 750 ohm
+// resistors (Wells-Gardner monitor), as MAME weighs them: a colour bit alone
+// gives 108, with intensity 255.
+uint32_t pen(int c) {
+    auto level = [&](int bit) -> uint32_t {
+        if (!(c >> bit & 1)) return 0;
+        return (c & 8) ? 255u : 108u;
+    };
+    return level(0) << 16 | level(1) << 8 | level(2);
+}
+
+constexpr int kBaseVolume = 32767 / 6;
+
+template <typename T>
+void put_pod(std::vector<uint8_t>& out, const T& v) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    const auto* p = reinterpret_cast<const uint8_t*>(&v);
+    out.insert(out.end(), p, p + sizeof(T));
+}
+
+template <typename T>
+bool get_pod(const uint8_t*& p, const uint8_t* end, T& v) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    if (size_t(end - p) < sizeof(T)) return false;
+    std::memcpy(&v, p, sizeof(T));
+    p += sizeof(T);
+    return true;
+}
+
+} // namespace
+
+const GameInfo Berzerk::kInfo = {
+    "berzerkf", "Berzerk", "Stern", 1980, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999990,
+};
+
+Berzerk::Berzerk()
+    : cpu_(Z80::Bus{
+          [this](uint16_t a) { return read(a); },
+          [this](uint16_t a, uint8_t v) { write(a, v); },
+          [this](uint16_t port) { return in(uint8_t(port)); },
+          [this](uint16_t port, uint8_t v) { out(uint8_t(port), v); },
+      }),
+      rom_(kImageSize, 0xFF) {}
+
+RomLoadResult Berzerk::load_roms(const std::string& path) {
+    RomLoadResult r = load_rom_set(path, rom_sets(), kImageSize);
+    if (r.ok) load_image(r.program);
+    return r;
+}
+
+void Berzerk::load_image(const std::vector<uint8_t>& image) {
+    rom_ = image;
+    rom_.resize(kImageSize, 0);
+    std::fill(rom_.begin() + 0x3800, rom_.begin() + kProgramSize, uint8_t(0xFF)); // socket ROM6 is empty
+    std::fill(rom_.begin() + 0x0800, rom_.begin() + 0x1000, uint8_t(0xFF));       // RAM there
+    speech_.set_rom(rom_.data() + kSpeech, kSpeechSize);
+    reset();
+}
+
+void Berzerk::reset() {
+    cpu_.reset();
+    video_.fill(0);
+    colour_.fill(0);
+    magic_control_ = 0;
+    last_shift_ = 0;
+    intercept_ = false;
+    irq_enabled_ = nmi_enabled_ = irq_line_ = false;
+    led_ = false;
+    booted_ = false;
+    t_ = 0;
+    cycle_debt_ = 0;
+    frames_ = 0;
+    sfx_ = Sfx{};
+    speech_.reset();
+    speech_gain_ = 0.0f;
+    speech_divisor_ = 16;
+    sfx_next_ = speech_next_ = 0;
+    speech_out_ = 0;
+    sound_.clear();
+    // The battery backed RAM (credits, bookkeeping) keeps its contents.
+}
+
+// ---------------------------------------------------------------- memory
+
+uint8_t Berzerk::peek(uint16_t addr) const {
+    if (addr < 0x0800) return rom_[addr];
+    if (addr < 0x1000) return ram_[addr & 0x3FF];
+    if (addr < 0x4000) return rom_[addr];
+    if (addr < 0x8000) return video_[addr & 0x1FFF];
+    if (addr < 0xC000) return colour_[addr & 0x7FF];
+    return 0;
+}
+
+void Berzerk::poke(uint16_t addr, uint8_t v) {
+    if (addr >= 0x0800 && addr < 0x1000) ram_[addr & 0x3FF] = v;
+    else if (addr >= 0x4000 && addr < 0x8000) video_[addr & 0x1FFF] = v;
+    else if (addr >= 0x8000 && addr < 0xC000) colour_[addr & 0x7FF] = v;
+}
+
+uint8_t Berzerk::read(uint16_t addr) { return peek(addr); }
+
+void Berzerk::write(uint16_t addr, uint8_t v) {
+    if (addr >= 0x6000 && addr < 0x8000) magic_write(uint16_t(addr & 0x1FFF), v);
+    else poke(addr, v);
+}
+
+// The "magic RAM": the byte written is shifted (with the 7 low bits of the
+// one written before), maybe mirrored, then combined with the video byte by
+// the ALU. A bit set in both sets the collision flag.
+void Berzerk::magic_write(uint16_t offset, uint8_t data) {
+    const uint8_t current = video_[offset];
+    uint8_t shifted = uint8_t((uint16_t(last_shift_) << 8 | data) >> (magic_control_ & 7));
+    if (magic_control_ & 0x08) shifted = reverse8(shifted);
+    if (shifted & current) intercept_ = false;
+    video_[offset] = uint8_t(alu(magic_control_ >> 4, shifted, current) ^ 0xFF);
+    last_shift_ = data & 0x7F;
+}
+
+int Berzerk::vpos() const {
+    const int line = int(std::clamp<int64_t>(t_, 0, kCyclesPerFrame - 1) / kCyclesPerLine);
+    return (256 + line) % kLines; // the frame starts as the vertical blank does
+}
+
+uint8_t Berzerk::in(uint8_t port) {
+    if (port >= 0x40 && port <= 0x47) return audio_read(port - 0x40);
+    switch (port) {
+    case 0x48: { // player 1
+        uint8_t v = 0xFF;
+        if (inputs.p1_left) v &= uint8_t(~0x01);
+        if (inputs.p1_right) v &= uint8_t(~0x02);
+        if (inputs.p1_up) v &= uint8_t(~0x04);
+        if (inputs.p1_down) v &= uint8_t(~0x08);
+        if (inputs.p1_fire) v &= uint8_t(~0x10);
+        return v;
+    }
+    case 0x49: { // system
+        uint8_t v = 0xFF;
+        if (inputs.start1) v &= uint8_t(~0x01);
+        if (inputs.start2) v &= uint8_t(~0x02);
+        if (inputs.coin) v &= uint8_t(~0x80);
+        return v;
+    }
+    case 0x4A: { // player 2 (cocktail), upright cabinet switch
+        uint8_t v = 0xFF;
+        if (inputs.p2_left) v &= uint8_t(~0x01);
+        if (inputs.p2_right) v &= uint8_t(~0x02);
+        if (inputs.p2_up) v &= uint8_t(~0x04);
+        if (inputs.p2_down) v &= uint8_t(~0x08);
+        if (inputs.p2_fire) v &= uint8_t(~0x10);
+        return v;
+    }
+    case 0x4C: nmi_enabled_ = true; return 0;
+    case 0x4D: nmi_enabled_ = false; return 0;
+    case 0x4E: {
+        const int v = vpos();
+        const bool v256 = v < 32 || v >= 256;
+        return uint8_t((intercept_ ? 0 : 0x80) | (v256 ? 1 : 0));
+    }
+    default: break;
+    }
+    if (port >= 0x60 && port < 0x80) {
+        switch (port & 7) {
+        case 0: return dip_f3;
+        case 1: return dip_f2;
+        case 2: return f6_;
+        case 3: return f5_;
+        case 4: return f4_;
+        case 5: return 0x7E; // free game and bookkeeping buttons up
+        case 6: led_ = false; return 0;
+        default: led_ = true; return 0;
+        }
+    }
+    return 0;
+}
+
+void Berzerk::out(uint8_t port, uint8_t v) {
+    if (port >= 0x40 && port <= 0x47) {
+        audio_write(port - 0x40, v);
+        return;
+    }
+    switch (port) {
+    case 0x4B:
+        magic_control_ = v;
+        last_shift_ = 0;
+        intercept_ = true;
+        break;
+    case 0x4C: nmi_enabled_ = true; break;
+    case 0x4D: nmi_enabled_ = false; break;
+    case 0x4F: irq_enabled_ = v & 1; break;
+    default:
+        if (port >= 0x60 && port < 0x80) {
+            if ((port & 7) == 6) led_ = false;
+            else if ((port & 7) == 7) led_ = true;
+        }
+        break;
+    }
+}
+
+// ---------------------------------------------------------------- frame
+
+void Berzerk::run_frame() {
+    sound_.clear();
+    t_ = cycle_debt_;
+    int line = int(t_ / kCyclesPerLine);
+    for (; line < kLines; ++line) {
+        const int v = (256 + line) % kLines;
+        for (int l : kIrqLines)
+            if (v == l && irq_enabled_) irq_line_ = true;
+        for (int l : kNmiLines)
+            if (v == l && nmi_enabled_) t_ += cpu_.nmi();
+        const int64_t end = int64_t(line + 1) * kCyclesPerLine;
+        while (t_ < end) {
+            int used = 0;
+            if (irq_line_) {
+                used = cpu_.interrupt(0xFC);
+                if (used) irq_line_ = false;
+            }
+            if (!used) used = cpu_.step();
+            t_ += used;
+        }
+    }
+    sound_to(kCyclesPerFrame);
+    cycle_debt_ = t_ - kCyclesPerFrame;
+    sfx_next_ -= int64_t(kCyclesPerFrame) * kSfxNum;
+    speech_next_ -= int64_t(kCyclesPerFrame) * kSfxNum;
+    t_ = cycle_debt_;
+    ++frames_;
+    hold_table();
+}
+
+void Berzerk::render_rgb(uint32_t* out) const {
+    uint32_t pens[16];
+    for (int c = 0; c < 16; ++c) pens[c] = pen(c);
+    for (int y = 0; y < kScreenHeight; ++y) {
+        const int row = y + kFirstLine;
+        uint32_t* dst = out + size_t(y) * kScreenWidth;
+        for (int col = 0; col < 32; ++col) {
+            const int offs = row * 32 + col;
+            uint8_t data = video_[size_t(offs)];
+            const uint8_t colour = colour_[size_t(((offs >> 2) & 0x07E0) | (offs & 0x001F))];
+            for (int i = 0; i < 8; ++i) {
+                const uint32_t p = pens[i < 4 ? colour >> 4 : colour & 0x0F];
+                dst[col * 8 + i] = (data & 0x80) ? p : 0;
+                data = uint8_t(data << 1);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- sound
+
+void Berzerk::audio_write(int reg, uint8_t v) {
+    sound_to(t_);
+    if (reg == 4) {
+        switch (v >> 6) {
+        case 0: // a word to say: data, then a pulse on START
+            speech_.set_word(uint8_t(v & 0x3F));
+            speech_.set_start(true);
+            speech_.set_start(false);
+            break;
+        case 1: // volume, and the clock: 2.5 MHz / (16 - n) / 8
+            speech_gain_ = float(v >> 3 & 7) / 7.0f;
+            speech_divisor_ = 16 - (v & 7);
+            break;
+        default: break; // not connected
+        }
+        return;
+    }
+    if (reg == 6) { // sound effects control latch: the top two bits pick the register
+        const int which = v >> 6;
+        if (which == 0) sfx_.sfxctrl = v;
+        else sfx_.volume[which - 1] = ((v & 7) * kBaseVolume) / 7;
+        return;
+    }
+    // The 6840.
+    Sfx::Timer* t = sfx_.t;
+    switch (reg) {
+    case 0:
+        if (t[1].cr & 0x01) t[0].cr = v;
+        else t[2].cr = v;
+        break;
+    case 1: t[1].cr = v; break;
+    case 2: sfx_.msb_latch = v; break;
+    default: { // 3, 5, 7: a channel's latch, loaded at once unless CR4
+        const int ch = (reg - 3) / 2;
+        t[ch].timer = uint16_t(sfx_.msb_latch << 8 | v);
+        if (!(t[ch].cr & 0x10)) t[ch].counter = t[ch].timer;
+        break;
+    }
+    }
+}
+
+uint8_t Berzerk::audio_read(int reg) {
+    sound_to(t_);
+    switch (reg) {
+    case 4: return speech_.busy() ? 0x00 : 0x40;
+    case 0: // unused
+    case 1: // status: not emulated (as MAME)
+    case 6: return 0;
+    case 2: { // channel 0's MSB, latching its LSB
+        sfx_.lsb_latch = uint8_t(sfx_.t[0].counter);
+        return uint8_t(sfx_.t[0].counter >> 8);
+    }
+    default: return sfx_.lsb_latch; // 3, 5, 7
+    }
+}
+
+namespace {
+
+void apply_clock(Berzerk::Sfx::Timer& t, int clocks) {
+    if (t.cr & 0x04) { // dual 8-bit
+        uint8_t lo = uint8_t(t.counter), hi = uint8_t(t.counter >> 8);
+        while (clocks > lo) {
+            clocks -= lo + 1;
+            lo = uint8_t(t.timer);
+            if (hi-- == 0) {
+                t.state = 0;
+                lo = uint8_t(t.timer);
+                hi = uint8_t(t.timer >> 8);
+            } else if (hi == 0) {
+                t.state = 1;
+                ++t.clocks;
+            }
+        }
+        lo = uint8_t(lo - clocks);
+        t.counter = uint16_t(hi << 8 | lo);
+    } else {
+        while (clocks > t.counter) {
+            clocks -= t.counter + 1;
+            t.state ^= 1;
+            t.clocks += t.state;
+            t.counter = t.timer;
+        }
+        t.counter = uint16_t(t.counter - clocks);
+    }
+}
+
+} // namespace
+
+int Berzerk::noise(int clocks) {
+    int n = 0;
+    uint32_t* l = sfx_.lfsr;
+    for (int i = 0; i < clocks; ++i) {
+        const uint32_t x = (l[3] ^ l[2]) >> 31;
+        l[3] = l[3] << 1 | l[2] >> 31;
+        l[2] = l[2] << 1 | l[1] >> 31;
+        l[1] = l[1] << 1 | l[0] >> 31;
+        l[0] = l[0] << 1 | (x ^ sfx_.lfsr_oldxor);
+        sfx_.lfsr_oldxor = x;
+        if ((l[2] & 0x03) == 0x01) ++n;
+    }
+    return n;
+}
+
+// One sample of the 6840 board at its rate: half a 6840 clock on average.
+int Berzerk::sfx_sample() {
+    Sfx::Timer* t = sfx_.t;
+    // 6840 clock = 3.579545 MHz / 4, samples at / 2: one clock every other sample.
+    sfx_.phase ^= 1;
+    const int clocks = sfx_.phase;
+    if (t[0].cr & 0x01) return 0;                      // everything held in reset
+    const bool noisy = (t[0].cr & t[1].cr & t[2].cr & 0x02) == 0;
+    int s = 0, noise_clocks = 0;
+    if (noisy && !(sfx_.sfxctrl & 0x01)) noise_clocks = noise(clocks);
+    const int32_t c0 = t[0].clocks;
+    apply_clock(t[0], (t[0].cr & 0x02) ? clocks : noise_clocks);
+    if (t[0].state && !(sfx_.sfxctrl & 0x02) && (t[0].cr & 0x80)) s += sfx_.volume[0];
+    if (noisy && (sfx_.sfxctrl & 0x01)) noise_clocks = noise(t[0].clocks - c0);
+    apply_clock(t[1], (t[1].cr & 0x02) ? clocks : noise_clocks);
+    if (t[1].state && (t[1].cr & 0x80)) s += sfx_.volume[1];
+    int c2 = (t[2].cr & 0x02) ? clocks : noise_clocks;
+    if (t[2].cr & 0x01) { // divide by 8
+        c2 += t[2].leftovers;
+        t[2].leftovers = uint8_t(c2 % 8);
+        c2 /= 8;
+    }
+    apply_clock(t[2], c2);
+    if (t[2].state && (t[2].cr & 0x80)) s += sfx_.volume[2];
+    return s;
+}
+
+void Berzerk::sound_to(int64_t t) {
+    const int64_t target = std::min<int64_t>(t, kCyclesPerFrame) * kSfxNum;
+    const int64_t speech_period = int64_t(speech_divisor_) * 8 * kSfxNum;
+    while (sfx_next_ <= target) {
+        while (speech_next_ <= sfx_next_) {
+            speech_out_ = speech_.clock();
+            speech_next_ += speech_period;
+        }
+        const int s = sfx_sample();
+        // MAME's mix: the speech chip (-7..8 over 8) at 0.5 times its volume,
+        // the effects board (16-bit, max 3 x 32767/6) at 0.33.
+        sound_.push_back(float(speech_out_) / 8.0f * 0.5f * speech_gain_ + float(s) / 32768.0f * 0.33f);
+        sfx_next_ += kSfxDen;
+    }
+    while (speech_next_ <= target) {
+        speech_out_ = speech_.clock();
+        speech_next_ += speech_period;
+    }
+}
+
+void Berzerk::mix_sound(float* out, int frames, int rate) {
+    (void)rate;
+    const size_t n = sound_.size();
+    if (!n || frames <= 0) return;
+    const double step = double(n) / frames;
+    for (int j = 0; j < frames; ++j) {
+        const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+        float sum = 0.0f;
+        for (size_t k = a; k < b && k < n; ++k) sum += sound_[k];
+        const float v = sum / float(b - a);
+        out[2 * j] += v;
+        out[2 * j + 1] += v;
+    }
+}
+
+void Berzerk::set_text_language(int lang) {
+    Board::set_text_language(lang);
+    // The program speaks English, German, French or Spanish (switches F3
+    // 7-8); the voice is the speech ROM's. The original of this set is French.
+    const uint8_t v = lang == GlDe ? 0x40 : lang == GlEs ? 0xC0 : 0x80;
+    dip_f3 = uint8_t((dip_f3 & ~0xC0) | v);
+}
+
+// ---------------------------------------------------------------- RAM facts
+
+namespace {
+int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
+uint8_t to_bcd(int v) { return uint8_t((v / 10 % 10) << 4 | (v % 10)); }
+} // namespace
+
+bool Berzerk::game_running() const { return booted_ && peek(kMode) == kModeGame; }
+
+int Berzerk::credits() const {
+    if (!booted_) return 0;
+    return (peek(kCreditTens) >> 4) * 10 + (peek(kCreditUnits) >> 4);
+}
+
+int Berzerk::players() const { return game_running() && peek(kPlayers) == 2 ? 2 : 1; }
+int Berzerk::current_player() const { return peek(kPlayerUp) == 2 ? 1 : 0; }
+
+int Berzerk::score(int player) const {
+    if (!booted_) return 0;
+    const uint16_t a = uint16_t(kScores + (player ? 3 : 0));
+    return bcd(peek(a)) * 10000 + bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(uint16_t(a + 2)));
+}
+
+int Berzerk::lives() const { return game_running() ? peek(kLives) : 0; }
+
+int Berzerk::high_score() const {
+    return bcd(table_[0]) * 10000 + bcd(table_[1]) * 100 + bcd(table_[2]);
+}
+
+void Berzerk::set_high_score(int score) {
+    // The table follows set_score_list(); a best score alone (no list yet)
+    // goes first.
+    if (high_score() >= score) return;
+    score = std::clamp(score, 0, 999990);
+    table_[0] = to_bcd(score / 10000);
+    table_[1] = to_bcd(score / 100 % 100);
+    table_[2] = to_bcd(score % 100);
+    for (int k = 3; k < kTableEntry; ++k)
+        if (!table_[size_t(k)]) table_[size_t(k)] = ' ';
+}
+
+void Berzerk::set_score_list(const std::vector<ScoreEntry>& list) {
+    table_.fill(0);
+    for (size_t i = 0; i < list.size() && i < size_t(kTableEntries); ++i) {
+        const int v = std::clamp(list[i].score, 0, 999990);
+        if (v <= 0) break;
+        uint8_t* e = &table_[i * kTableEntry];
+        e[0] = to_bcd(v / 10000);
+        e[1] = to_bcd(v / 100 % 100);
+        e[2] = to_bcd(v % 100);
+        for (size_t k = 0; k < 3; ++k) {
+            const char c = k < list[i].initials.size() ? list[i].initials[k] : ' ';
+            e[3 + k] = uint8_t((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ? c : ' ');
+        }
+    }
+}
+
+void Berzerk::hold_table() {
+    const uint8_t mode = peek(kMode);
+    if (!booted_) {
+        if (mode != kModeAttract) return;
+        booted_ = true;
+    }
+    if (mode == kModeAttract) {
+        for (size_t i = 0; i < table_.size(); ++i) video_[(kTable & 0x1FFF) + i] = table_[i];
+        return;
+    }
+    // In a game: no place in the table for anyone.
+    for (int i = 0; i < kTableEntries; ++i) {
+        uint8_t* e = &video_[(kTable & 0x1FFF) + size_t(i * kTableEntry)];
+        e[0] = 0x99;
+        e[1] = 0x99;
+        e[2] = 0x90;
+    }
+}
+
+// ---------------------------------------------------------------- state
+
+std::vector<uint8_t> Berzerk::save_state() const {
+    std::vector<uint8_t> out;
+    put_pod(out, kStateMagic);
+    cpu_.save(out);
+    out.insert(out.end(), ram_.begin(), ram_.end());
+    out.insert(out.end(), video_.begin(), video_.end());
+    out.insert(out.end(), colour_.begin(), colour_.end());
+    const uint8_t flags = uint8_t((intercept_ ? 1 : 0) | (irq_enabled_ ? 2 : 0) | (nmi_enabled_ ? 4 : 0) |
+                                  (irq_line_ ? 8 : 0) | (led_ ? 16 : 0) | (booted_ ? 32 : 0));
+    out.push_back(magic_control_);
+    out.push_back(last_shift_);
+    out.push_back(flags);
+    put_pod(out, cycle_debt_);
+    put_pod(out, frames_);
+    put_pod(out, sfx_);
+    put_pod(out, speech_.state());
+    put_pod(out, speech_gain_);
+    put_pod(out, speech_divisor_);
+    put_pod(out, sfx_next_);
+    put_pod(out, speech_next_);
+    put_pod(out, speech_out_);
+    return out;
+}
+
+bool Berzerk::load_state(const std::vector<uint8_t>& data) {
+    const uint8_t* p = data.data();
+    const uint8_t* end = p + data.size();
+    uint32_t magic = 0;
+    if (!get_pod(p, end, magic) || magic != kStateMagic) return false;
+    const size_t fixed = Z80::kStateSize + ram_.size() + video_.size() + colour_.size() + 3;
+    if (size_t(end - p) < fixed) return false;
+    if (!cpu_.load(p, Z80::kStateSize)) return false;
+    p += Z80::kStateSize;
+    std::memcpy(ram_.data(), p, ram_.size()); p += ram_.size();
+    std::memcpy(video_.data(), p, video_.size()); p += video_.size();
+    std::memcpy(colour_.data(), p, colour_.size()); p += colour_.size();
+    magic_control_ = *p++;
+    last_shift_ = *p++;
+    const uint8_t flags = *p++;
+    intercept_ = flags & 1;
+    irq_enabled_ = flags & 2;
+    nmi_enabled_ = flags & 4;
+    irq_line_ = flags & 8;
+    led_ = flags & 16;
+    booted_ = flags & 32;
+    S14001A::State sp;
+    if (!get_pod(p, end, cycle_debt_) || !get_pod(p, end, frames_) || !get_pod(p, end, sfx_) || !get_pod(p, end, sp) ||
+        !get_pod(p, end, speech_gain_) || !get_pod(p, end, speech_divisor_) || !get_pod(p, end, sfx_next_) ||
+        !get_pod(p, end, speech_next_) || !get_pod(p, end, speech_out_) || p != end)
+        return false;
+    speech_.state() = sp;
+    t_ = cycle_debt_;
+    sound_.clear();
+    return true;
+}
+
+} // namespace ae

@@ -15,6 +15,8 @@
 #include "core/llander.h"
 #include "core/galaxian.h"
 #include "core/galaga.h"
+#include "core/berzerk.h"
+#include "core/s14001a.h"
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
@@ -1521,6 +1523,9 @@ void test_games() {
           "galaxian.zip is Galaxian's set");
     check(ae::game_for_rom_name("galaga.zip") == ae::find_game("galaga") && ae::find_game("galaga")->available(),
           "galaga.zip is Galaga's set");
+    check(ae::game_for_rom_name("berzerkf.zip") == ae::find_game("berzerkf") &&
+              ae::game_for_rom_name("berzerk.zip") == ae::find_game("berzerkf") && ae::find_game("berzerkf")->available(),
+          "berzerkf.zip and berzerk.zip are Berzerk's sets");
     check(ae::game_for_rom_name("invaders") == &games.front(), "an invaders folder is Space Invaders'");
     check(ae::game_for_rom_name("other.zip") == nullptr, "an unknown name belongs to no game");
     auto b = games.front().make();
@@ -3759,6 +3764,161 @@ void test_mb88_synthetic() {
 }
 
 // Galaga, from the player's ROM set (MAME galaga).
+// Berzerk without the ROM: the magic RAM (shifter, flipper, ALU) and its
+// collision flag, run by a small program.
+void test_berzerk_synthetic() {
+    std::printf("berzerk (synthetic)\n");
+    using B = ae::Berzerk;
+    std::vector<uint8_t> img(B::kImageSize, 0xFF);
+    const uint8_t prog[] = {
+        0x31, 0x00, 0x44,       // LD SP,4400
+        0x3E, 0x00, 0xD3, 0x4B, // magic: no shift, copy
+        0x3E, 0xF0, 0x32, 0x00, 0x60, // (6000) <- F0
+        0x3E, 0x01, 0xD3, 0x4B, // shift by one
+        0x3E, 0x81, 0x32, 0x01, 0x60, // (6001) <- 81 >> 1 = 40
+        0x3E, 0x08, 0xD3, 0x4B, // flipped
+        0x3E, 0x03, 0x32, 0x02, 0x60, // (6002) <- C0
+        0x3E, 0x00, 0xD3, 0x4B, // copy again: the flag is set (no collision)
+        0xDB, 0x4E, 0x32, 0x00, 0x08, // (0800) <- intercept, no collision yet
+        0x3E, 0x10, 0x32, 0x00, 0x60, // (6000) <- 10 over F0: collision
+        0xDB, 0x4E, 0x32, 0x01, 0x08, // (0801) <- intercept
+        0x3E, 0x60, 0xD3, 0x4B, // ALU function 6: A xor B, inverted
+        0x3E, 0xFF, 0x32, 0x03, 0x60, // (6003) <- not (FF xor 00) = 00... as the board
+        0x76,                   // HALT
+    };
+    std::copy(std::begin(prog), std::end(prog), img.begin());
+    B b;
+    b.load_image(img);
+    b.run_frame();
+    check(b.peek(0x4000) == 0x10, "magic RAM: copy");
+    check(b.peek(0x4001) == 0x40, "magic RAM: shift right by one");
+    check(b.peek(0x4002) == 0xC0, "magic RAM: flipped");
+    check((b.peek(0x0800) & 0x80) == 0 && (b.peek(0x0801) & 0x80) != 0, "collision flag");
+    check(b.peek(0x4003) == 0x00, "ALU A xor B, inverted");
+    // The speech chip stays silent with nothing to say.
+    ae::S14001A sp;
+    std::vector<uint8_t> rom(0x1000, 0);
+    sp.set_rom(rom.data(), rom.size());
+    bool quiet = true;
+    for (int i = 0; i < 1000; ++i) quiet = quiet && sp.clock() == 0;
+    check(quiet && !sp.busy(), "speech chip idle and silent");
+}
+
+void test_berzerk_rom(const std::string& path) {
+    std::printf("berzerk (ROM)\n");
+    using B = ae::Berzerk;
+    B b;
+    const ae::RomLoadResult r = b.load_roms(path);
+    check(r.ok && r.verified, "Berzerk ROM loads and is verified");
+    if (!r.ok) return;
+    b.set_score_list({{"FFC", 5000}, {"ABC", 120}});
+    int boot = 0;
+    while (b.booting() && boot < 1200) { b.run_frame(); ++boot; }
+    check(!b.booting() && boot > 400 && boot < 700, "the attract mode starts after about 10 s");
+    check(!b.game_running() && b.credits() == 0 && b.high_score() == 5000, "attract mode, no credit, our best score");
+    check(b.peek(B::kTable) == 0x00 && b.peek(B::kTable + 1) == 0x50 && b.peek(B::kTable + 3) == 'F' &&
+              b.peek(B::kTable + 6 + 2) == 0x20 && b.peek(B::kTable + 12) == 0,
+          "the game's table holds the application's list");
+    // The coin: counted quickly enough for the launcher.
+    b.inputs.coin = true;
+    int counted = -1;
+    for (int f = 0; f < 60 && counted < 0; ++f) {
+        if (f == 5) b.inputs.coin = false;
+        b.run_frame();
+        if (b.credits() == 1) counted = f;
+    }
+    b.inputs = {};
+    check(counted >= 0 && counted < b.coin_count_frames(), "a coin is counted before the launcher would insert another");
+    for (int f = 0; f < 30; ++f) b.run_frame();
+    check(b.credits() == 1, "one coin, one credit");
+
+    B fresh;
+    fresh.load_roms(path);
+    fresh.set_score_list({{"FFC", 5000}});
+    while (fresh.booting()) fresh.run_frame();
+    ae::Launcher l;
+    l.request(1);
+    int started = -1;
+    for (int f = 0; f < 900 && started < 0; ++f) {
+        if (l.drive(fresh, fresh.inputs) == ae::Launcher::Result::Started) started = f;
+        fresh.run_frame();
+    }
+    check(started >= 0 && fresh.game_running() && fresh.players() == 1 && fresh.current_player() == 0 &&
+              fresh.lives() == 3 && fresh.credits() == 0,
+          "the launcher starts a one player game with 3 lives");
+
+    // Play: walk and fire around until the game ends.
+    std::vector<float> sound;
+    bool spoke = false;
+    int lives_lost = 0, last = fresh.lives(), score = 0, frames = 0;
+    const std::vector<uint8_t> state = fresh.save_state();
+    for (; frames < 30000 && fresh.game_running(); ++frames) {
+        fresh.inputs = {};
+        const int ph = (frames / 40) % 8;
+        fresh.inputs.p1_fire = frames % 10 < 5;
+        fresh.inputs.p1_right = ph == 0 || ph == 4;
+        fresh.inputs.p1_up = ph == 1 || ph == 5;
+        fresh.inputs.p1_left = ph == 2 || ph == 6;
+        fresh.inputs.p1_down = ph == 3 || ph == 7;
+        fresh.run_frame();
+        spoke = spoke || fresh.speech_busy();
+        if (frames < 600) sound.insert(sound.end(), fresh.frame_sound().begin(), fresh.frame_sound().end());
+        if (fresh.lives() < last) ++lives_lost;
+        last = fresh.lives();
+        score = std::max(score, fresh.score(0));
+    }
+    check(!fresh.game_running() && frames < 30000 && lives_lost >= 2, "lives are lost and the game ends");
+    check(score > 0 && score % 10 == 0, "points scored");
+    check(spoke, "the robots speak");
+    float peak = 0.0f;
+    for (float v : sound) peak = std::max(peak, std::abs(v));
+    check(peak > 0.05f && peak < 0.7f, "sound at MAME's level");
+    check(fresh.peek(0x42F9) == B::kModeAttract && fresh.peek(B::kTable + 3) == 'F',
+          "no initials asked by the game: straight back to the attract mode and our table");
+
+    // Save states: the same frames again give the same picture.
+    B again;
+    again.load_roms(path);
+    check(again.load_state(state), "state loads");
+    B copy;
+    copy.load_roms(path);
+    copy.load_state(state);
+    for (int f = 0; f < 300; ++f) {
+        again.run_frame();
+        copy.run_frame();
+    }
+    std::vector<uint32_t> p1(size_t(B::kScreenWidth) * B::kScreenHeight), p2(p1.size());
+    again.render_rgb(p1.data());
+    copy.render_rgb(p2.data());
+    int lit = 0;
+    for (uint32_t v : p1) lit += v != 0;
+    check(p1 == p2 && lit > 500, "a loaded state runs the same, the room drawn");
+    check(again.save_state() == copy.save_state(), "and saves the same");
+
+    // Two players.
+    B two;
+    two.load_roms(path);
+    while (two.booting()) two.run_frame();
+    ae::Launcher l2;
+    l2.request(2);
+    started = -1;
+    for (int f = 0; f < 900 && started < 0; ++f) {
+        if (l2.drive(two, two.inputs) == ae::Launcher::Result::Started) started = f;
+        two.run_frame();
+    }
+    check(started >= 0 && two.players() == 2 && two.current_player() == 0, "a two player game starts");
+    bool p2_up = false;
+    for (int f = 0; f < 6000 && !p2_up; ++f) {
+        two.inputs = {};
+        two.inputs.p1_fire = f % 10 < 5;
+        two.inputs.p1_right = (f / 60) % 2 == 0;
+        two.inputs.p1_up = (f / 60) % 2 == 1;
+        two.run_frame();
+        p2_up = two.current_player() == 1;
+    }
+    check(p2_up, "player 2 takes over");
+}
+
 void test_galaga_rom(const std::string& path) {
     std::printf("galaga (ROM)\n");
     using G = ae::Galaga;
@@ -4146,6 +4306,7 @@ int main(int argc, char** argv) {
     test_rewind_synthetic();
     test_languages();
     test_game_texts();
+    test_berzerk_synthetic();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
@@ -4161,6 +4322,8 @@ int main(int argc, char** argv) {
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_galaga_rom(args[1].substr(9));
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
+    } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
+        test_berzerk_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
         test_tile_texts_rom("galaxian", args[1].substr(11), 1400);

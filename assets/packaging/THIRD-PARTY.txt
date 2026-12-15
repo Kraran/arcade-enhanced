@@ -22,7 +22,10 @@ Brad Oliver, Bernd Wiebelt and Allard van der Bas), and the Galaga board
 field in src/core/galaga.cpp, after starfield_05xx.cpp by Robert
 Hildinger; the 54xx filters, after galaga_a.cpp by Derrick Renaud; the
 06xx, 51xx and 54xx wiring, after namco06/51/54.cpp by Mike Harris and
-Aaron Giles), same licence:
+Aaron Giles), and the Berzerk board (src/core/berzerk.cpp, after MAME's
+berzerk.cpp by Zsolt Vasvari, Aaron Giles, R. Belmont and Jonathan
+Gevaryahu, and exidysound.cpp by Aaron Giles; src/core/s14001a.cpp, after
+s14001a.cpp by Jonathan Gevaryahu and Ed Bernard), same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,
