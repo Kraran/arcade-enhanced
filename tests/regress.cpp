@@ -16,6 +16,7 @@
 #include "core/galaxian.h"
 #include "core/galaga.h"
 #include "core/berzerk.h"
+#include "core/berzerk_fx.h"
 #include "core/s14001a.h"
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
@@ -3831,6 +3832,25 @@ void test_berzerk_rom(const std::string& path) {
     check(counted >= 0 && counted < b.coin_count_frames(), "a coin is counted before the launcher would insert another");
     for (int f = 0; f < 30; ++f) b.run_frame();
     check(b.credits() == 1, "one coin, one credit");
+    {
+        // The credits digit: drawn by the game, not shown.
+        std::vector<uint32_t> px(size_t(B::kScreenWidth) * B::kScreenHeight);
+        b.render_rgb(px.data());
+        int drawn = 0, shown = 0;
+        for (int y = B::kCreditTop; y <= B::kCreditBottom; ++y)
+            for (int x = 120; x < 136; ++x) {
+                drawn += (b.peek(uint16_t(0x4000 + (y + B::kFirstLine) * 32 + x / 8)) >> (7 - x % 8)) & 1;
+                shown += px[size_t(y) * B::kScreenWidth + size_t(x)] != 0;
+            }
+        b.hide_credit_text = false;
+        std::vector<uint32_t> raw(px.size());
+        b.render_rgb(raw.data());
+        b.hide_credit_text = true;
+        int raw_shown = 0;
+        for (int y = B::kCreditTop; y <= B::kCreditBottom; ++y)
+            for (int x = 120; x < 136; ++x) raw_shown += raw[size_t(y) * B::kScreenWidth + size_t(x)] != 0;
+        check(drawn > 5 && shown == 0 && raw_shown == drawn, "the credits digit is hidden (shown when asked)");
+    }
 
     B fresh;
     fresh.load_roms(path);
@@ -3855,6 +3875,9 @@ void test_berzerk_rom(const std::string& path) {
     float most_left = 0.0f, most_right = 0.0f;
     const std::vector<uint8_t> state = fresh.save_state();
     std::vector<float> st(2 * 800);
+    ae::BerzerkFx fx;
+    size_t most_sparks = 0, most_flashes = 0;
+    bool fx_drawn = false, otto_seen = false, voice_differs = false, voice_bounded = true;
     for (; frames < 30000 && fresh.game_running(); ++frames) {
         fresh.inputs = {};
         const int ph = (frames / 40) % 8;
@@ -3869,6 +3892,34 @@ void test_berzerk_rom(const std::string& path) {
         if (fresh.lives() < last) ++lives_lost;
         last = fresh.lives();
         score = std::max(score, fresh.score(0));
+        fx.update(fresh);
+        most_sparks = std::max(most_sparks, fx.sparks());
+        most_flashes = std::max(most_flashes, fx.flashes());
+        otto_seen = otto_seen || ae::BerzerkFx::otto_record(fresh) >= 0;
+        if (!fx_drawn && fx.sparks() > 20) {
+            std::vector<uint32_t> big, plain(size_t(B::kScreenWidth) * B::kScreenHeight);
+            fx.compose(fresh, double(fresh.frame_count()) + 3.0, big);
+            fresh.render_rgb(plain.data());
+            int brighter = 0;
+            const int W = B::kScreenWidth * ae::BerzerkFx::kFactor;
+            for (size_t i = 0; i < big.size(); ++i) {
+                const uint32_t p = plain[(i / size_t(W)) / 4 * B::kScreenWidth + (i % size_t(W)) / 4];
+                brighter += big[i] != p;
+            }
+            fx_drawn = big.size() == size_t(W) * B::kScreenHeight * 4 && brighter > 200;
+        }
+        if (fresh.speech_busy() && frames % 7 == 0) {
+            std::vector<float> plain(2 * 800, 0.0f), clear(2 * 800, 0.0f);
+            fresh.set_stereo(0.0f);
+            fresh.mix_sound(plain.data(), 800, 48000);
+            fresh.clear_voice = true;
+            fresh.mix_sound(clear.data(), 800, 48000);
+            fresh.clear_voice = false;
+            for (size_t i = 0; i < plain.size(); ++i) {
+                voice_differs = voice_differs || std::abs(plain[i] - clear[i]) > 0.01f;
+                voice_bounded = voice_bounded && std::abs(clear[i]) < 1.0f;
+            }
+        }
         const auto& ev = fresh.events();
         shots += ev.shot;
         robot_hits += ev.robot_hit;
@@ -3896,6 +3947,9 @@ void test_berzerk_rom(const std::string& path) {
     check(!fresh.game_running() && frames < 30000 && lives_lost >= 2, "lives are lost and the game ends");
     check(shots > 10 && robot_hits >= 1, "the player's shots and the robots blowing up are seen");
     check(deaths == lives_lost && last_lives == 1, "each death seen, the last one once");
+    check(most_sparks > 40 && most_flashes >= 1 && fx_drawn, "robots burst into sparks, the player's death flashes");
+    check(otto_seen, "Evil Otto found");
+    check(voice_differs && voice_bounded, "the clearer voice is filtered, without clipping");
     check(most_left < -0.3f && most_right > 0.3f && off_centre > 100 && wide > 50,
           "the effects are heard at their place, left and right");
     check(score > 0 && score % 10 == 0, "points scored");

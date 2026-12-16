@@ -70,6 +70,7 @@ struct Settings {
     // Lunar Lander: fuel added per point scored by a landing (0 = none, as on
     // the cabinet, where only coins add fuel; 1 to 3).
     int ll_fuel_bonus = 2;
+    bool bz_voice = false;   // Berzerk: a clearer voice (filtered), off = the chip as the cabinet plays it
     bool ll_fuel_alert = true; // Lunar Lander: low fuel blinks the FUEL line, shakes the pad, colours its light
     int rewind_seconds = 30;     // play kept for the rewind (hotkey + left): 0 (off), 10, 20, 30 or 60 s
     int fast_forward = 3;        // speed while fast forwarding (hotkey + right): 2, 3, 4 or 8 times
@@ -123,7 +124,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 31> kGameKeys;
+    static const std::array<const char*, 32> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

@@ -4,6 +4,7 @@
 #include "core/stereo.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <type_traits>
@@ -314,12 +315,21 @@ void Berzerk::run_frame() {
 void Berzerk::render_rgb(uint32_t* out) const {
     uint32_t pens[16];
     for (int c = 0; c < 16; ++c) pens[c] = pen(c);
+    // The credits (one or two digits, bytes 15-16 of lines 213-221) stand
+    // alone at the bottom centre: hidden when nothing touches them (the
+    // attract mode's "BONUS" line runs through the same place).
+    bool hide_credits = hide_credit_text;
+    for (int y = kCreditTop; hide_credits && y <= kCreditBottom; ++y)
+        for (int col : {13, 14, 17, 18})
+            if (video_[size_t((y + kFirstLine) * 32 + col)]) hide_credits = false;
     for (int y = 0; y < kScreenHeight; ++y) {
         const int row = y + kFirstLine;
         uint32_t* dst = out + size_t(y) * kScreenWidth;
+        const bool credit_line = hide_credits && y >= kCreditTop && y <= kCreditBottom;
         for (int col = 0; col < 32; ++col) {
             const int offs = row * 32 + col;
             uint8_t data = video_[size_t(offs)];
+            if (credit_line && (col == 15 || col == 16)) data = 0;
             const uint8_t colour = colour_[size_t(((offs >> 2) & 0x07E0) | (offs & 0x001F))];
             for (int i = 0; i < 8; ++i) {
                 const uint32_t p = pens[i < 4 ? colour >> 4 : colour & 0x0F];
@@ -485,38 +495,77 @@ void Berzerk::sound_to(int64_t t) {
     }
 }
 
+// A biquad (RBJ cookbook), direct form 1.
+void Berzerk::Biquad::set(int type, double f, double q, double gain_db, double rate) {
+    const double w = 2.0 * 3.14159265358979323846 * f / rate, c = std::cos(w), sn = std::sin(w);
+    const double alpha = sn / (2.0 * q), A = std::pow(10.0, gain_db / 40.0);
+    double b0, b1, b2, a0, a1, a2;
+    if (type == 0) { // low pass
+        b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2;
+        a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha;
+    } else if (type == 1) { // high pass
+        b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2;
+        a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha;
+    } else { // peak
+        b0 = 1 + alpha * A; b1 = -2 * c; b2 = 1 - alpha * A;
+        a0 = 1 + alpha / A; a1 = -2 * c; a2 = 1 - alpha / A;
+    }
+    k[0] = float(b0 / a0); k[1] = float(b1 / a0); k[2] = float(b2 / a0);
+    k[3] = float(a1 / a0); k[4] = float(a2 / a0);
+}
+
+float Berzerk::Biquad::run(float x) {
+    const float y = k[0] * x + k[1] * x1 + k[2] * x2 - k[3] * y1 - k[4] * y2;
+    x2 = x1; x1 = x;
+    y2 = y1; y1 = y;
+    return y;
+}
+
+float Berzerk::clear_voice_sample(float v, int rate) {
+    // The speech chip's steps are harsh: keep the band of a voice (cut the
+    // rumble under 150 Hz and the hiss over 3.6 kHz, two poles each), lift
+    // its presence around 1.8 kHz.
+    if (rate != voice_rate_) {
+        voice_rate_ = rate;
+        voice_filter_[0].set(1, 150.0, 0.707, 0.0, rate);
+        voice_filter_[1].set(0, 3600.0, 0.707, 0.0, rate);
+        voice_filter_[2].set(2, 1800.0, 1.0, 4.0, rate);
+    }
+    for (auto& f : voice_filter_) v = f.run(v);
+    return v * kClearVoiceGain;
+}
+
 void Berzerk::mix_sound(float* out, int frames, int rate) {
     const size_t n = sound_.size();
     if (!n || frames <= 0) return;
     const double step = double(n) / frames;
-    if (stereo_ > 0.0f && sfx_out_.size() == n && speech_buf_.size() == n) {
-        // The effect at the place of what makes it (the board plays one at a
-        // time), gliding there; the voice in the middle.
-        const float glide = rate > 0 ? std::min(1.0f, 1.0f / (kPanGlideSeconds * float(rate))) : 1.0f;
-        for (int j = 0; j < frames; ++j) {
-            const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
-            float fx = 0.0f, voice = 0.0f;
+    const bool split = sfx_out_.size() == n && speech_buf_.size() == n;
+    const bool stereo = stereo_ > 0.0f && split;
+    const bool clear = clear_voice && split && rate > 0;
+    // The effect at the place of what makes it (the board plays one at a
+    // time), gliding there; the voice in the middle.
+    const float glide = rate > 0 ? std::min(1.0f, 1.0f / (kPanGlideSeconds * float(rate))) : 1.0f;
+    for (int j = 0; j < frames; ++j) {
+        const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+        float fx = 0.0f, voice = 0.0f;
+        if (split) {
             for (size_t k = a; k < b && k < n; ++k) {
                 fx += sfx_out_[k];
                 voice += speech_buf_[k];
             }
-            fx /= float(b - a);
-            voice /= float(b - a);
-            effect_pan_ += (effect_place_ - effect_pan_) * glide;
-            float g[2];
-            pan_gains(effect_pan_ * stereo_, g);
-            out[2 * j] += voice + fx * g[0];
-            out[2 * j + 1] += voice + fx * g[1];
+        } else {
+            for (size_t k = a; k < b && k < n; ++k) fx += sound_[k];
         }
-        return;
-    }
-    for (int j = 0; j < frames; ++j) {
-        const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
-        float sum = 0.0f;
-        for (size_t k = a; k < b && k < n; ++k) sum += sound_[k];
-        const float v = sum / float(b - a);
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        fx /= float(b - a);
+        voice /= float(b - a);
+        if (clear) voice = clear_voice_sample(voice, rate);
+        float g[2] = {1.0f, 1.0f};
+        if (stereo) {
+            effect_pan_ += (effect_place_ - effect_pan_) * glide;
+            pan_gains(effect_pan_ * stereo_, g);
+        }
+        out[2 * j] += voice + fx * g[0];
+        out[2 * j + 1] += voice + fx * g[1];
     }
 }
 

@@ -121,6 +121,16 @@ public:
     // one effect at a time, and this changes when a new one starts.
     static constexpr uint16_t kSoundScript = 0x0885;
 
+    // A clearer voice: the speech filtered to a voice's band, its presence
+    // lifted (off: the chip as the cabinet plays it).
+    bool clear_voice = false;
+    static constexpr float kClearVoiceGain = 1.1f;
+
+    // The credits shown at the bottom centre (picture lines, game pixels
+    // 120-135): the launcher inserts the coins, so hidden by default.
+    bool hide_credit_text = true;
+    static constexpr int kCreditTop = 212, kCreditBottom = 222;
+
     // Operator switches (MAME's F2 to F6 banks, active as read by the CPU).
     uint8_t dip_f2 = 0xFC; // colour test off, bonus lives at 5000 and 10000
     uint8_t dip_f3 = 0xBC; // tests off, language French (the berzerkf set)
@@ -173,6 +183,15 @@ private:
     uint8_t audio_read(int reg);
     void hold_table();
     void watch();               // the events of the frame, and where the effect comes from
+    float clear_voice_sample(float v, int rate);
+    struct Biquad {
+        float k[5] = {1, 0, 0, 0, 0};
+        float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        void set(int type, double f, double q, double gain_db, double rate); // 0 low, 1 high pass, 2 peak
+        float run(float x);
+    };
+    Biquad voice_filter_[3];
+    int voice_rate_ = 0;
 
     Z80 cpu_;
     std::vector<uint8_t> rom_;

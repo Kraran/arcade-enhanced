@@ -660,6 +660,10 @@ const Row kRows[] = {
      {" vistas", " vistas", " Ansichten", " viste", " visninger", " weergaven", " visninger", " widoki", " видов", " vyer", " görünüm"}},
     {"Langue du jeu", "Game language",
      {"Idioma del juego", "Idioma do jogo", "Spielsprache", "Lingua del gioco", "Spillets sprog", "Taal van het spel", "Spillets språk", "Język gry", "Язык игры", "Spelets språk", "Oyun dili"}},
+    {"Voix", "Voice",
+     {"Voz", "Voz", "Stimme", "Voce", "Stemme", "Stem", "Stemme", "Głos", "Голос", "Röst", "Ses"}},
+    {"Plus claire", "Clearer",
+     {"Más clara", "Mais clara", "Klarer", "Più chiara", "Klarere", "Helderder", "Klarere", "Wyraźniejszy", "Чётче", "Klarare", "Daha net"}},
 };
 
 const size_t kRowCount = sizeof kRows / sizeof kRows[0];
