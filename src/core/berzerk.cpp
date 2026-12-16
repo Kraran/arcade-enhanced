@@ -1,8 +1,10 @@
 #include "core/berzerk.h"
 
 #include "core/game_text.h"
+#include "core/stereo.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <type_traits>
 
@@ -80,6 +82,10 @@ uint32_t pen(int c) {
 
 constexpr int kBaseVolume = 32767 / 6;
 
+// Saved byte for byte: no padding, whose bytes would be anything.
+static_assert(std::has_unique_object_representations_v<Berzerk::Sfx>);
+static_assert(sizeof(S14001A::State) == 42, "S14001A::State has padding");
+
 template <typename T>
 void put_pod(std::vector<uint8_t>& out, const T& v) {
     static_assert(std::is_trivially_copyable_v<T>);
@@ -146,6 +152,11 @@ void Berzerk::reset() {
     sfx_next_ = speech_next_ = 0;
     speech_out_ = 0;
     sound_.clear();
+    sfx_out_.clear();
+    speech_buf_.clear();
+    events_ = {};
+    watch_valid_ = false;
+    effect_place_ = effect_pan_ = 0.0f;
     // The battery backed RAM (credits, bookkeeping) keeps its contents.
 }
 
@@ -269,6 +280,8 @@ void Berzerk::out(uint8_t port, uint8_t v) {
 
 void Berzerk::run_frame() {
     sound_.clear();
+    sfx_out_.clear();
+    speech_buf_.clear();
     t_ = cycle_debt_;
     int line = int(t_ / kCyclesPerLine);
     for (; line < kLines; ++line) {
@@ -295,6 +308,7 @@ void Berzerk::run_frame() {
     t_ = cycle_debt_;
     ++frames_;
     hold_table();
+    watch();
 }
 
 void Berzerk::render_rgb(uint32_t* out) const {
@@ -459,7 +473,10 @@ void Berzerk::sound_to(int64_t t) {
         const int s = sfx_sample();
         // MAME's mix: the speech chip (-7..8 over 8) at 0.5 times its volume,
         // the effects board (16-bit, max 3 x 32767/6) at 0.33.
-        sound_.push_back(float(speech_out_) / 8.0f * 0.5f * speech_gain_ + float(s) / 32768.0f * 0.33f);
+        const float voice = float(speech_out_) / 8.0f * 0.5f * speech_gain_, fx = float(s) / 32768.0f * 0.33f;
+        sound_.push_back(voice + fx);
+        sfx_out_.push_back(fx);
+        speech_buf_.push_back(voice);
         sfx_next_ += kSfxDen;
     }
     while (speech_next_ <= target) {
@@ -469,10 +486,30 @@ void Berzerk::sound_to(int64_t t) {
 }
 
 void Berzerk::mix_sound(float* out, int frames, int rate) {
-    (void)rate;
     const size_t n = sound_.size();
     if (!n || frames <= 0) return;
     const double step = double(n) / frames;
+    if (stereo_ > 0.0f && sfx_out_.size() == n && speech_buf_.size() == n) {
+        // The effect at the place of what makes it (the board plays one at a
+        // time), gliding there; the voice in the middle.
+        const float glide = rate > 0 ? std::min(1.0f, 1.0f / (kPanGlideSeconds * float(rate))) : 1.0f;
+        for (int j = 0; j < frames; ++j) {
+            const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+            float fx = 0.0f, voice = 0.0f;
+            for (size_t k = a; k < b && k < n; ++k) {
+                fx += sfx_out_[k];
+                voice += speech_buf_[k];
+            }
+            fx /= float(b - a);
+            voice /= float(b - a);
+            effect_pan_ += (effect_place_ - effect_pan_) * glide;
+            float g[2];
+            pan_gains(effect_pan_ * stereo_, g);
+            out[2 * j] += voice + fx * g[0];
+            out[2 * j + 1] += voice + fx * g[1];
+        }
+        return;
+    }
     for (int j = 0; j < frames; ++j) {
         const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
         float sum = 0.0f;
@@ -489,6 +526,120 @@ void Berzerk::set_text_language(int lang) {
     // 7-8); the voice is the speech ROM's. The original of this set is French.
     const uint8_t v = lang == GlDe ? 0x40 : lang == GlEs ? 0xC0 : 0x80;
     dip_f3 = uint8_t((dip_f3 & ~0xC0) | v);
+}
+
+// ---------------------------------------------------------------- events
+
+float Berzerk::stereo_position(int x) {
+    // Things are 8 pixels wide; the room spans the whole picture.
+    return std::clamp(float(x + 4 - kScreenWidth / 2) / float(kScreenWidth / 2 - 4), -1.0f, 1.0f);
+}
+
+void Berzerk::watch() {
+    events_ = {};
+    if (!game_running()) {
+        watch_valid_ = false;
+        return;
+    }
+    // Event kinds, the stronger last: when a new effect starts with several
+    // things happening, it is the strongest one's (the game's own order: a
+    // robot's shot cuts the player's, the player's death cuts everything).
+    enum { None, Shot, RobotShot, RobotHit, Extra, Death };
+    static_assert(Death < kKinds);
+    auto happened = [&](int kind, float place) {
+        kind_frame_[size_t(kind)] = frames_;
+        kind_place_[size_t(kind)] = place;
+    };
+    const int px = peek(kPlayerX), py = peek(kPlayerY);
+    const uint8_t lives = peek(kLives), up = peek(kPlayerUp);
+    const uint16_t script = uint16_t(peek(kSoundScript) | peek(kSoundScript + 1) << 8);
+    std::array<uint8_t, kObjectCount> flags{};
+    std::array<uint8_t, kShotCount> dirs{};
+    for (int i = 0; i < kObjectCount; ++i) flags[size_t(i)] = peek(uint16_t(kObjects + i * kObjectSize + kObjectFlags));
+    for (int i = 0; i < kShotCount; ++i) dirs[size_t(i)] = peek(uint16_t(kShots + i * kShotSize));
+    if (!watch_valid_) {
+        kind_frame_.fill(0);
+        pending_ = false;
+        effect_kind_ = None;
+    } else {
+        auto fresh = [&](int kind) { return kind_frame_[size_t(kind)] == frames_; };
+        auto x_of = [&](int i) { return peek(uint16_t(kObjects + i * kObjectSize + kObjectX)); };
+        auto y_of = [&](int i) { return peek(uint16_t(kObjects + i * kObjectSize + kObjectY)); };
+        // A record just hit: the player's own (at its place, give or take the
+        // explosion picture's offset) or a robot's. Evil Otto is never hit,
+        // but is flagged too when it catches the player.
+        auto just_hit = [&](int i) {
+            const uint8_t was = object_flags_[size_t(i)];
+            return (flags[size_t(i)] & 0x80) && !(was & 0x80) && (was & 0x7F);
+        };
+        int dying = -1, best = 3; // the player record is where its block says (a robot may die right beside)
+        for (int i = 0; i < kObjectCount; ++i) {
+            if (!just_hit(i)) continue;
+            const int d = std::abs(x_of(i) - px) + std::abs(y_of(i) - py);
+            if (d < best) {
+                best = d;
+                dying = i;
+            }
+        }
+        for (int i = 0; i < kObjectCount; ++i) {
+            if (!just_hit(i)) continue;
+            if (i == dying) {
+                events_.death = true;
+                const bool two = peek(kPlayers) == 2;
+                events_.last_life = lives <= 1 && (!two || peek(kOtherLives) == 0);
+                happened(Death, stereo_position(px));
+            } else if (!fresh(RobotHit)) {
+                events_.robot_hit = true;
+                happened(RobotHit, stereo_position(x_of(i)));
+            }
+        }
+        // A shot leaves (its head gets a direction).
+        for (int i = 0; i < kShotCount; ++i) {
+            if (!dirs[size_t(i)] || shot_dirs_[size_t(i)]) continue;
+            if (i < kPlayerShots) {
+                events_.shot = true;
+                happened(Shot, stereo_position(px));
+            } else {
+                events_.robot_shot = true;
+                happened(RobotShot, stereo_position(peek(uint16_t(kShots + i * kShotSize + 2))));
+            }
+        }
+        if (up == player_up_ && lives == lives_ + 1) {
+            events_.extra_life = true;
+            happened(Extra, 0.0f);
+        }
+        // A new effect comes from the strongest thing that happened in the
+        // four frames before or the two after its start (a shot shows a
+        // frame after its sound starts, an explosion's sound a few frames
+        // after the hit).
+        if (script != script_) {
+            pending_ = true;
+            pending_from_ = frames_ >= 4 ? frames_ - 4 : 0;
+            pending_until_ = frames_ + 2;
+            effect_kind_ = None;
+        }
+        if (pending_) {
+            for (int k = Death; k > None; --k) {
+                const uint64_t f = kind_frame_[size_t(k)];
+                if (f && f >= pending_from_) {
+                    effect_kind_ = k;
+                    effect_place_ = kind_place_[size_t(k)];
+                    pending_ = false;
+                    break;
+                }
+            }
+            if (frames_ >= pending_until_) pending_ = false;
+        } else if (effect_kind_ != None && fresh(effect_kind_)) {
+            // The same effect again (robots firing one after another): at the new place.
+            effect_place_ = kind_place_[size_t(effect_kind_)];
+        }
+    }
+    object_flags_ = flags;
+    shot_dirs_ = dirs;
+    script_ = script;
+    lives_ = lives;
+    player_up_ = up;
+    watch_valid_ = true;
 }
 
 // ---------------------------------------------------------------- RAM facts
@@ -622,6 +773,10 @@ bool Berzerk::load_state(const std::vector<uint8_t>& data) {
     speech_.state() = sp;
     t_ = cycle_debt_;
     sound_.clear();
+    sfx_out_.clear();
+    speech_buf_.clear();
+    events_ = {};
+    watch_valid_ = false;
     return true;
 }
 

@@ -3851,7 +3851,10 @@ void test_berzerk_rom(const std::string& path) {
     std::vector<float> sound;
     bool spoke = false;
     int lives_lost = 0, last = fresh.lives(), score = 0, frames = 0;
+    int shots = 0, robot_hits = 0, deaths = 0, last_lives = 0, wide = 0, off_centre = 0;
+    float most_left = 0.0f, most_right = 0.0f;
     const std::vector<uint8_t> state = fresh.save_state();
+    std::vector<float> st(2 * 800);
     for (; frames < 30000 && fresh.game_running(); ++frames) {
         fresh.inputs = {};
         const int ph = (frames / 40) % 8;
@@ -3866,8 +3869,35 @@ void test_berzerk_rom(const std::string& path) {
         if (fresh.lives() < last) ++lives_lost;
         last = fresh.lives();
         score = std::max(score, fresh.score(0));
+        const auto& ev = fresh.events();
+        shots += ev.shot;
+        robot_hits += ev.robot_hit;
+        deaths += ev.death;
+        last_lives += ev.last_life;
+        // Stereo: the effect at its place.
+        most_left = std::min(most_left, fresh.effect_place());
+        most_right = std::max(most_right, fresh.effect_place());
+        std::fill(st.begin(), st.end(), 0.0f);
+        fresh.set_stereo(1.0f);
+        fresh.mix_sound(st.data(), 800, 48000);
+        float diff = 0.0f;
+        for (int j = 0; j < 800; ++j) diff = std::max(diff, std::abs(st[size_t(2 * j)] - st[size_t(2 * j + 1)]));
+        if (diff > 0.01f) ++wide;
+        if (std::abs(fresh.effect_place()) > 0.3f) ++off_centre;
+        if (frames == 1000) {
+            std::fill(st.begin(), st.end(), 0.0f);
+            fresh.set_stereo(0.0f);
+            fresh.mix_sound(st.data(), 800, 48000);
+            bool same = true;
+            for (int j = 0; j < 800; ++j) same = same && st[size_t(2 * j)] == st[size_t(2 * j + 1)];
+            check(same, "stereo off: both channels the same, as the cabinet");
+        }
     }
     check(!fresh.game_running() && frames < 30000 && lives_lost >= 2, "lives are lost and the game ends");
+    check(shots > 10 && robot_hits >= 1, "the player's shots and the robots blowing up are seen");
+    check(deaths == lives_lost && last_lives == 1, "each death seen, the last one once");
+    check(most_left < -0.3f && most_right > 0.3f && off_centre > 100 && wide > 50,
+          "the effects are heard at their place, left and right");
     check(score > 0 && score % 10 == 0, "points scored");
     check(spoke, "the robots speak");
     float peak = 0.0f;
