@@ -22,6 +22,7 @@
 #include "../core/galaxian.h"
 #include "../core/galaga.h"
 #include "../core/berzerk.h"
+#include "../core/berzerk_fx.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -374,6 +375,7 @@ struct MenuItem {
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga)
+    bool berzerk_only = false;                 // Options > Game: a Berzerk setting
     bool galaga_only = false;                  // Options > Game: a Galaga setting, hidden for the other games
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
     bool vector_fx_only = false;               // Options > Game: colours and flame of Asteroids Deluxe and Lunar Lander
@@ -588,6 +590,7 @@ struct App {
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
+    ae::BerzerkFx bz_fx;            // Berzerk's light effects
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
@@ -921,6 +924,7 @@ struct App {
         pac_motion.reset();
         gal_motion.reset();
         galaga_motion.reset();
+        bz_fx.reset();
         rewind.clear();
         audio.synth.reset();
         rom_loaded = true;
@@ -981,6 +985,7 @@ struct App {
         pac_motion.reset();
         gal_motion.reset();
         galaga_motion.reset();
+        bz_fx.reset();
         rewind.clear();
         rewind_used = false;
         audio.synth.reset();
@@ -1030,6 +1035,7 @@ struct App {
         audio.synth.muted = settings.muted;
         audio.synth.stereo = float(settings.stereo) / 100.0f;
         board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
+        if (berzerk()) static_cast<ae::Berzerk&>(*board).clear_voice = settings.bz_voice;
     }
 
     // The cabinet rules (DIP switches) are set on the board only when it is
@@ -1546,6 +1552,7 @@ struct App {
         pac_motion.reset();
         gal_motion.reset();
         galaga_motion.reset();
+        bz_fx.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = machine.sound_port3();
@@ -1776,6 +1783,7 @@ struct App {
             pac_motion.reset();
             gal_motion.reset();
             galaga_motion.reset();
+        bz_fx.reset();
         }
         if (!test_lines.empty())
             SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -1804,6 +1812,7 @@ struct App {
             pac_motion.reset();
             gal_motion.reset();
             galaga_motion.reset();
+        bz_fx.reset();
             pac_motion.update(static_cast<const ae::PacMan&>(*board));
         }
         if (invaders()) {
@@ -1852,6 +1861,10 @@ struct App {
             gal_motion.update(static_cast<const ae::Galaxian&>(*board));
         } else if (galaga()) {
             galaga_motion.update(static_cast<const ae::Galaga&>(*board));
+        } else if (berzerk()) {
+            bz_fx.explosions = settings.invader_explosions;
+            bz_fx.glow = settings.gal_fx;
+            bz_fx.update(static_cast<const ae::Berzerk&>(*board));
         }
         if (game_running() && !launcher.busy()) rewind.push(board->save_state());
         if (shown) audio.push(*board, inv, pacer.emu_rate);
@@ -2252,6 +2265,30 @@ struct App {
         // Pac-Man's poses. The light effects (beam glow, shot trails, rising
         // scores, docking pulse, fades) also without smooth motion. Not in a
         // screenshot.
+        // Berzerk's light effects: robots bursting, the death flash, the
+        // halos (not in a screenshot, which shows the true frame).
+        const bool bz_shot = capture_pending || !test_shot.empty();
+        if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx) && !bz_shot) {
+            if (!ensure_game_texture(ae::BerzerkFx::kFactor, false)) return;
+            bz_fx.explosions = settings.invader_explosions;
+            bz_fx.glow = settings.gal_fx;
+            bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
+            const size_t nb = frame_rgb.size();
+            if (pixels.size() != nb) {
+                pixels.assign(nb, 0);
+                upload_all = true;
+            }
+            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail);
+            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
+            const uint64_t t_up = SDL_GetTicksNS();
+            perf.img_colour += t_up - t_img;
+            SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
+            upload_all = false;
+            const uint64_t t_end = SDL_GetTicksNS();
+            perf.img_upload += t_end - t_up;
+            perf.image += t_end - t_img;
+            return;
+        }
         const bool galaga_shot = capture_pending || !test_shot.empty();
         if (galaga() && level == 0 &&
             (interpolating() ||
@@ -3141,6 +3178,7 @@ struct App {
         pac_motion.reset();
         gal_motion.reset();
         galaga_motion.reset();
+        bz_fx.reset();
         rewind.clear();
         audio.synth.reset();
         last_port3 = 0;
@@ -3252,6 +3290,10 @@ struct App {
         };
         auto galaga_only = [](MenuItem m) {
             m.galaga_only = true;
+            return m;
+        };
+        auto berzerk_only = [](MenuItem m) {
+            m.berzerk_only = true;
             return m;
         };
         auto astdelux_only = [](MenuItem m) {
@@ -3509,6 +3551,10 @@ struct App {
                  profile_touched();
              },
              nullptr, nullptr}),
+            // Berzerk: the speech chip as it is, or filtered to a clearer voice.
+            berzerk_only({fixed(T("Voix", "Voice")),
+             [this] { return std::string(settings.bz_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); },
+             nullptr, [this](int) { settings.bz_voice = !settings.bz_voice; }, nullptr, nullptr}),
             // The texts the game prints itself (GAME OVER...), in a language of their own.
             [this] {
                 MenuItem m{fixed(T("Langue du jeu", "Game language")),
@@ -3623,8 +3669,8 @@ struct App {
         std::erase_if(g.items, [&](const MenuItem& m) {
             return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                    (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.galaga_only && !galaga()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
-                   (m.poses_only && !invaders() && !is_pacman && !galaga()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga());
+                   (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.galaga_only && !galaga() && !berzerk()) || (m.berzerk_only && !berzerk()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
+                   (m.poses_only && !invaders() && !is_pacman && !galaga()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk());
         });
         if (!invaders()) {
             // Pac-Man: the same profiles, without the explosions of Space Invaders.
