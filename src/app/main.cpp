@@ -21,6 +21,7 @@
 #include "../core/llander.h"
 #include "../core/galaxian.h"
 #include "../core/galaga.h"
+#include "../core/berzerk.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -475,6 +476,7 @@ struct App {
     bool galaga() const { return !invaders() && std::string_view(board->info().id) == "galaga"; }
     bool astdelux() const { return !invaders() && std::string_view(board->info().id) == "astdelux"; }
     bool llander() const { return !invaders() && std::string_view(board->info().id) == "llander"; }
+    bool berzerk() const { return !invaders() && std::string_view(board->info().id) == "berzerkf"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }
@@ -765,7 +767,7 @@ struct App {
         }
         // Berzerk: hausjam's widescreen view (16:9) rather than the 4:3
         // cabinet bezel MAME lists first.
-        if (!invaders() && std::string_view(board->info().id) == "berzerkf")
+        if (berzerk())
             for (const auto& n : names)
                 if (n == "Hausjam_Artwork") return n;
         // Galaga: MAME's artwork has no wide view; Franck's choice is the
@@ -1937,6 +1939,23 @@ struct App {
         if (ev.extra_life) flash = 1.0f;
     }
 
+    // Berzerk: the shot, a robot blowing up, the player hit, the bonus life.
+    void on_berzerk_events() {
+        const auto& ev = static_cast<const ae::Berzerk&>(*board).events();
+        if (!ev.any()) return;
+        if (!test_lines.empty())
+            SDL_Log("BERZERK f=%llu shot=%d robot_shot=%d robot_hit=%d death=%d last=%d bonus=%d",
+                    (unsigned long long)board->frame_count(), int(ev.shot), int(ev.robot_shot), int(ev.robot_hit),
+                    int(ev.death), int(ev.last_life), int(ev.extra_life));
+        if (ev.death) {
+            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+            flash_light(ev.last_life ? 1.6 : 0.8);
+        } else if (ev.shot || ev.robot_hit) {
+            rumble(Rumble::Shot);
+        }
+        if (ev.extra_life) flash = 1.0f;
+    }
+
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events() {
         const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
@@ -2016,6 +2035,10 @@ struct App {
         }
         if (astdelux()) {
             on_asteroids_events();
+            return;
+        }
+        if (berzerk()) {
+            on_berzerk_events();
             return;
         }
         if (std::string_view(info().id) != "pacman") return;
@@ -3937,7 +3960,7 @@ struct App {
         // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
         // voices) and Galaxian (its four sources). A board that does not place
         // its sounds gets no such setting.
-        if (!invaders() && !pacman() && !galaxian() && !galaga() && !astdelux() && !llander()) {
+        if (!invaders() && !pacman() && !galaxian() && !galaga() && !astdelux() && !llander() && !berzerk()) {
             s.items.erase(s.items.begin() + 2);
             s.body = nullptr;
         }

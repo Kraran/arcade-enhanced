@@ -13,11 +13,23 @@
 #include "s14001a.h"
 #include "z80.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
 
 namespace ae {
+
+// What happened in the last frame of a game, read from the work RAM.
+struct BerzerkEvents {
+    bool shot = false;       // the player fires
+    bool robot_shot = false; // a robot fires
+    bool robot_hit = false;  // a robot blows up
+    bool death = false;      // the player is hit (a shot, a robot, a wall, Evil Otto)
+    bool last_life = false;  // ... and it was the last one of the game
+    bool extra_life = false; // a bonus life
+    bool any() const { return shot || robot_shot || robot_hit || death || extra_life; }
+};
 
 class Berzerk : public Board {
 public:
@@ -52,6 +64,7 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
     void set_text_language(int lang) override;
 
     bool game_running() const override;
@@ -90,6 +103,23 @@ public:
     // Credits, kept in the 4-bit battery backed RAM: tens in the high
     // nibble of 0x08A4, units in that of 0x08A5.
     static constexpr uint16_t kCreditTens = 0x08A4, kCreditUnits = 0x08A5;
+    // The things on screen: a pool of 13 records (the player, Evil Otto, up
+    // to 11 robots, in any order) linked together. Flags at +5: 0 for a free
+    // record, bit 7 set from the moment it is hit (blowing up); x at +12 and
+    // y at +14, in pixels from the top left corner of the picture.
+    static constexpr uint16_t kObjects = 0x4063;
+    static constexpr int kObjectSize = 0x32, kObjectCount = 13;
+    static constexpr int kObjectFlags = 5, kObjectX = 12, kObjectY = 14;
+    // The player up's place, kept in its block as well.
+    static constexpr uint16_t kPlayerX = 0x4347, kPlayerY = 0x4348;
+    // Shots in flight: 8 bytes each, the head then the tail (direction, step,
+    // x, y); direction 0 for none, bits 1 left, 2 right, 4 up, 8 down.
+    // Slots 0-1 are the player's, 2-5 the robots'.
+    static constexpr uint16_t kShots = 0x437B;
+    static constexpr int kShotSize = 8, kShotCount = 6, kPlayerShots = 2;
+    // The script of the sound effect being played (16 bits): the game plays
+    // one effect at a time, and this changes when a new one starts.
+    static constexpr uint16_t kSoundScript = 0x0885;
 
     // Operator switches (MAME's F2 to F6 banks, active as read by the CPU).
     uint8_t dip_f2 = 0xFC; // colour test off, bonus lives at 5000 and 10000
@@ -101,6 +131,12 @@ public:
     // The samples of the last frame (6840 clock / 2), for tests.
     const std::vector<float>& frame_sound() const { return sound_; }
     bool speech_busy() const { return speech_.busy(); }
+    // What the last frame brought (nothing out of a game).
+    const BerzerkEvents& events() const { return events_; }
+    // Where the effect playing comes from, -1 left to 1 right.
+    float effect_place() const { return effect_place_; }
+    // A picture x (left edge of a thing 8 pixels wide) as a place.
+    static float stereo_position(int x);
     bool led() const { return led_; }
 
     // The 6840 timer board (Exidy's design, also on Berzerk).
@@ -109,6 +145,7 @@ public:
             uint8_t cr = 0;
             uint8_t state = 0;
             uint8_t leftovers = 0;
+            uint8_t pad = 0; // explicit, so that a saved state has no stray bytes
             uint16_t timer = 0;
             uint16_t counter = 0;
             int32_t clocks = 0;
@@ -135,6 +172,7 @@ private:
     void audio_write(int reg, uint8_t v);
     uint8_t audio_read(int reg);
     void hold_table();
+    void watch();               // the events of the frame, and where the effect comes from
 
     Z80 cpu_;
     std::vector<uint8_t> rom_;
@@ -164,6 +202,26 @@ private:
     int64_t speech_next_ = 0; // the next clock edge of the speech chip
     int speech_out_ = 0;
     std::vector<float> sound_;
+    std::vector<float> sfx_out_;    // the effects alone (stereo)
+    std::vector<float> speech_buf_; // the voice alone (stereo: in the middle)
+
+    // Events and stereo. Not saved: after a load, one frame primes them.
+    BerzerkEvents events_;
+    bool watch_valid_ = false;
+    std::array<uint8_t, kObjectCount> object_flags_{};
+    std::array<uint8_t, kShotCount> shot_dirs_{};
+    uint16_t script_ = 0;
+    uint8_t lives_ = 0, player_up_ = 0;
+    // Per kind of event (see watch()): the last frame it happened, and where.
+    static constexpr int kKinds = 6;
+    std::array<uint64_t, kKinds> kind_frame_{};
+    std::array<float, kKinds> kind_place_{};
+    uint64_t pending_until_ = 0, pending_from_ = 0; // a new effect, its source not found yet
+    bool pending_ = false;
+    int effect_kind_ = 0;        // what the effect playing is (0: not known)
+    float effect_place_ = 0.0f;  // where the effect comes from
+    float effect_pan_ = 0.0f;    // where it is heard (gliding there)
+    float stereo_ = 1.0f;
 };
 
 } // namespace ae

@@ -33,6 +33,7 @@ public:
     struct State {
         bool phase1 = false;
         uint8_t state_p1 = 0, state_p2 = 0;
+        uint8_t pad0 = 0; // explicit, so that a saved state has no stray bytes
         uint16_t dar_hi_p1 = 0, dar_hi_p2 = 0; // DAR bits 13-5
         uint16_t dar_lo_p1 = 0, dar_lo_p2 = 0; // DAR bits 4-0
         uint16_t cwar_p1 = 0, cwar_p2 = 0;
@@ -48,6 +49,7 @@ public:
         bool busy_p1 = false;
         bool start = false;
         uint8_t word = 0;
+        uint8_t pad1 = 0;
     };
     State& state() { return s_; }
     const State& state() const { return s_; }
