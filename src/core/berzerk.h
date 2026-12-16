@@ -112,6 +112,13 @@ public:
     static constexpr int kObjectFlags = 5, kObjectX = 12, kObjectY = 14;
     // The player up's place, kept in its block as well.
     static constexpr uint16_t kPlayerX = 0x4347, kPlayerY = 0x4348;
+    // When the player leaves a room, the game scrolls it out in steps of 8
+    // pixels, one every 5 frames: 27 steps up (out by the bottom), 26 down,
+    // 32 sideways. This byte counts the steps left (a slot of the stack:
+    // meaningful only during the scroll), from 2 frames after the player's
+    // place jumps to the next room's door.
+    static constexpr uint16_t kRoomScroll = 0x42F1;
+    static constexpr int kScrollStep = 8, kScrollFrames = 5;
     // Shots in flight: 8 bytes each, the head then the tail (direction, step,
     // x, y); direction 0 for none, bits 1 left, 2 right, 4 up, 8 down.
     // Slots 0-1 are the player's, 2-5 the robots'.

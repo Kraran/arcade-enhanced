@@ -664,6 +664,16 @@ const Row kRows[] = {
      {"Voz", "Voz", "Stimme", "Voce", "Stemme", "Stem", "Stemme", "Głos", "Голос", "Röst", "Ses"}},
     {"Plus claire", "Clearer",
      {"Más clara", "Mais clara", "Klarer", "Più chiara", "Klarere", "Helderder", "Klarere", "Wyraźniejszy", "Чётче", "Klarare", "Daha net"}},
+    {"Changement de salle", "Room change",
+     {"Cambio de sala", "Mudança de sala", "Raumwechsel", "Cambio di stanza", "Rumskift", "Kamerwissel", "Romskifte", "Zmiana pokoju", "Смена комнаты", "Rumsbyte", "Oda geçişi"}},
+    {"Fluide", "Smooth",
+     {"Fluido", "Suave", "Fließend", "Fluido", "Glidende", "Vloeiend", "Glidende", "Płynna", "Плавная", "Mjuk", "Akıcı"}},
+    {"Compteur de robots", "Robot counter",
+     {"Contador de robots", "Contador de robôs", "Roboterzähler", "Contatore di robot", "Robottæller", "Robotteller", "Robotteller", "Licznik robotów", "Счётчик роботов", "Roboträknare", "Robot sayacı"}},
+    {"Robots", "Robots",
+     {"Robots", "Robôs", "Roboter", "Robot", "Robotter", "Robots", "Roboter", "Roboty", "Роботы", "Robotar", "Robotlar"}},
+    {"Bonus", "Bonus",
+     {"Bonus", "Bônus", "Bonus", "Bonus", "Bonus", "Bonus", "Bonus", "Bonus", "Бонус", "Bonus", "Bonus"}},
 };
 
 const size_t kRowCount = sizeof kRows / sizeof kRows[0];
