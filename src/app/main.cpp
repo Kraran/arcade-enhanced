@@ -1864,6 +1864,7 @@ struct App {
         } else if (berzerk()) {
             bz_fx.explosions = settings.invader_explosions;
             bz_fx.glow = settings.gal_fx;
+            bz_fx.rooms = settings.bz_rooms;
             bz_fx.update(static_cast<const ae::Berzerk&>(*board));
         }
         if (game_running() && !launcher.busy()) rewind.push(board->save_state());
@@ -2268,10 +2269,11 @@ struct App {
         // Berzerk's light effects: robots bursting, the death flash, the
         // halos (not in a screenshot, which shows the true frame).
         const bool bz_shot = capture_pending || !test_shot.empty();
-        if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx) && !bz_shot) {
+        if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.bz_rooms) && !bz_shot) {
             if (!ensure_game_texture(ae::BerzerkFx::kFactor, false)) return;
             bz_fx.explosions = settings.invader_explosions;
             bz_fx.glow = settings.gal_fx;
+            bz_fx.rooms = settings.bz_rooms;
             bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
             const size_t nb = frame_rgb.size();
             if (pixels.size() != nb) {
@@ -3555,6 +3557,18 @@ struct App {
             berzerk_only({fixed(T("Voix", "Voice")),
              [this] { return std::string(settings.bz_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); },
              nullptr, [this](int) { settings.bz_voice = !settings.bz_voice; }, nullptr, nullptr}),
+            // Berzerk: the room gliding out at an even pace and the rooms
+            // fading in and out (profile), the robots counted beside the game.
+            berzerk_only({fixed(T("Changement de salle", "Room change")),
+             [this] { return std::string(settings.bz_rooms ? T("Fluide", "Smooth") : T("Original", "Original")); },
+             nullptr,
+             [this](int) {
+                 settings.bz_rooms = !settings.bz_rooms;
+                 profile_touched();
+             },
+             nullptr, nullptr}),
+            berzerk_only({fixed(T("Compteur de robots", "Robot counter")), [this] { return on_off(settings.bz_counter); },
+             nullptr, [this](int) { settings.bz_counter = !settings.bz_counter; }, nullptr, nullptr}),
             // The texts the game prints itself (GAME OVER...), in a language of their own.
             [this] {
                 MenuItem m{fixed(T("Langue du jeu", "Game language")),
@@ -4414,6 +4428,7 @@ struct App {
         if (game_started) {
             draw_game_texture();
             draw_shield_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
+            draw_robot_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
             bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
             if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
             if (paused && !in_menu)
@@ -4486,6 +4501,7 @@ struct App {
             artwork_screen = false;
         });
         draw_shield_gauge(shown, region);
+        draw_robot_counter(shown, region);
         bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
         if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
         if (paused && !in_menu)
@@ -4564,6 +4580,87 @@ struct App {
         octagon(box * 0.36f - std::max(1.0f, ui.px(3)), ae::Color{0, 0, 0, 255});
         const float s = box * 0.14f, sy = by + box / 2;
         ui.triangle({cx + s * 1.3f, sy}, {cx - s, sy - s * 0.9f}, {cx - s, sy + s * 0.9f}, up ? cyan : orange);
+    }
+
+    // Berzerk: the robots left in the room and its bonus, in the band at the
+    // right of the game (within 16:9 of the game's height): a robot for each
+    // of the room's, lit in the robots' colour while it stands, dark once
+    // destroyed; under them the bonus (10 points a robot), dim until the
+    // last one falls, then lit. Fades out between rooms.
+    float counter_shown = 0.0f;
+    int counter_left = 0, counter_total = 0;
+    uint32_t counter_colour = 0;
+    double bonus_since = -1.0;
+    void draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
+        if (!berzerk() || !settings.bz_counter) return;
+        const bool on = board->game_running() && bz_fx.room_known();
+        if (on) {
+            if (bz_fx.robots_left() == 0 && counter_left > 0) bonus_since = seconds();
+            counter_left = bz_fx.robots_left();
+            counter_total = bz_fx.room_robots();
+            counter_colour = bz_fx.robot_colour();
+        } else if (!board->game_running()) {
+            counter_total = 0;
+        }
+        counter_shown += ((on ? 1.0f : 0.0f) - counter_shown) * 0.15f;
+        if (std::fabs((on ? 1.0f : 0.0f) - counter_shown) < 0.01f) counter_shown = on ? 1.0f : 0.0f;
+        if (counter_shown <= 0.0f || counter_total <= 0) return;
+        const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
+        const float band = right - (g.x + g.w);
+        if (band < ui.px(40)) return;
+        const auto& bz = static_cast<const ae::Berzerk&>(*board);
+        const std::vector<uint8_t> picture = ae::BerzerkFx::robot_picture(bz);
+        const float k = counter_shown;
+        const float cx = g.x + g.w + band / 2;
+        const float panel_w = std::min(band * 0.78f, ui.px(190));
+        constexpr int kCols = 2;
+        const int rows_n = (counter_total + kCols - 1) / kCols;
+        const float gap = panel_w * 0.10f;
+        const float cell = std::max(1.0f, std::floor((panel_w - gap * (kCols + 1)) / float(kCols * 8)));
+        const float icon_w = cell * 8, icon_h = cell * 11;
+        const float label_h = ui.line_height(ae::Font::Small);
+        const float score_h = ui.line_height(ae::Font::Heading);
+        const float grid_h = float(rows_n) * icon_h + float(rows_n - 1) * gap * 0.7f;
+        const float panel_h = gap + label_h + gap * 0.6f + grid_h + gap * 1.2f + label_h + score_h + gap;
+        const float top = g.y + (g.h - panel_h) / 2;
+        const ae::Theme& th = ui.th();
+        ui.fill({cx - panel_w / 2, top, panel_w, panel_h}, ae::Color{0, 0, 0, uint8_t(255 * k)});
+        ui.outline({cx - panel_w / 2, top, panel_w, panel_h}, ae::Color{0x20, 0x30, 0xA0, 255}.alpha(k),
+                   std::max(1.0f, ui.px(2)));
+        float y = top + gap;
+        ui.text(ae::Font::Small, cx, y, ui.label(T("Robots", "Robots")), th.text.alpha(k), ae::Align::Center);
+        y += label_h + gap * 0.6f;
+        // The robots, lit while they stand.
+        // (at full brightness: some levels' robots are dark)
+        const int cr = int((counter_colour >> 16) & 255), cg = int((counter_colour >> 8) & 255), cb = int(counter_colour & 255);
+        const int cm = std::max({cr, cg, cb, 1});
+        const ae::Color lit{uint8_t(cr * 235 / cm), uint8_t(cg * 235 / cm), uint8_t(cb * 235 / cm), 255};
+        const ae::Color dark{48, 48, 58, 255};
+        std::array<std::string, 11> rows;
+        std::array<const char*, 11> ptrs{};
+        for (int j = 0; j < 11; ++j) {
+            const uint8_t bits = picture.size() == 11 ? picture[size_t(j)] : uint8_t(j == 0 || j == 10 ? 0x3C : 0x7E);
+            for (int i = 0; i < 8; ++i) rows[size_t(j)] += (bits & (0x80 >> i)) ? 'X' : '.';
+            ptrs[size_t(j)] = rows[size_t(j)].c_str();
+        }
+        const float grid_w = float(kCols) * icon_w + float(kCols - 1) * gap;
+        for (int n = 0; n < counter_total; ++n) {
+            const int col = n % kCols, row = n / kCols;
+            const float x = cx - grid_w / 2 + float(col) * (icon_w + gap);
+            const float iy = y + float(row) * (icon_h + gap * 0.7f);
+            ui.pixels(ptrs.data(), 11, x, iy, cell, (n < counter_left ? lit : dark).alpha(k));
+        }
+        y += grid_h + gap * 1.2f;
+        // The bonus: dim until earned, then lit (a pulse for a moment).
+        const bool earned = counter_left == 0;
+        const double since = earned && bonus_since >= 0.0 ? seconds() - bonus_since : 99.0;
+        const float pulse = since < 2.0 ? 0.5f + 0.5f * float(std::cos(since * 2.0 * 6.2831853)) : 1.0f;
+        const ae::Color gold{255, 214, 72, 255};
+        const ae::Color bonus_c = earned ? gold.alpha(k * (0.55f + 0.45f * pulse)) : ae::Color{90, 90, 100, 255}.alpha(k);
+        ui.text(ae::Font::Small, cx, y, ui.label(T("Bonus", "Bonus")), bonus_c, ae::Align::Center);
+        y += label_h;
+        ui.text(ae::Font::Heading, cx, y, std::to_string(counter_total * ae::BerzerkFx::kRobotPoints), bonus_c,
+                ae::Align::Center);
     }
 
     // Corner size of the game frame and the bezel: the theme's panel corners,

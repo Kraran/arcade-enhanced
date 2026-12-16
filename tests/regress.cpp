@@ -3805,6 +3805,120 @@ void test_berzerk_synthetic() {
     check(quiet && !sp.busy(), "speech chip idle and silent");
 }
 
+// Berzerk: walls crackling and arcing into the player, the room gliding
+// out and the rooms fading, the robots counted (from a game just started).
+void berzerk_rooms(ae::Berzerk& b, const std::vector<uint8_t>& start) {
+    using B = ae::Berzerk;
+    using Fx = ae::BerzerkFx;
+    // Straight up into the wall above the door.
+    check(b.load_state(start), "back to the start of the game");
+    Fx fx;
+    size_t most_zaps = 0;
+    bool electro = false, faded_out = false, faded_in = false, counted = false;
+    const int lives = b.lives();
+    for (int f = 0; f < 1200 && b.lives() == lives; ++f) {
+        b.inputs = {};
+        b.inputs.p1_up = true;
+        b.run_frame();
+        fx.update(b);
+        most_zaps = std::max(most_zaps, fx.zaps());
+        electro = electro || fx.electrocuted();
+        counted = counted || (fx.room_known() && fx.room_robots() == 11 && fx.robots_left() == 11);
+    }
+    for (int f = 0; f < 200 && !faded_in; ++f) {
+        b.inputs = {};
+        b.run_frame();
+        fx.update(b);
+        faded_out = faded_out || fx.room_change() == Fx::Room::FadeOut;
+        faded_in = faded_in || (faded_out && fx.room_change() == Fx::Room::FadeIn);
+    }
+    check(counted, "the first room's 11 robots counted");
+    check(most_zaps >= 1 && electro, "the wall crackles near the player, arcs on contact");
+    check(faded_out && faded_in, "after the death the room fades out, the next one in");
+
+    // Out by the bottom door: a walk found on the walls (8 x 16 player).
+    check(b.load_state(start), "back to the start of the game");
+    fx.reset();
+    std::vector<uint32_t> px(size_t(B::kScreenWidth) * B::kScreenHeight);
+    bool slid = false, even = true, came_in = false, mid_drawn = false, recounted = false;
+    double last_off = 0.0, most_off = 0.0;
+    int slide_frames = 0;
+    for (int f = 0; f < 6000 && b.game_running() && !(came_in && recounted); ++f) {
+        b.render_rgb(px.data());
+        const int x0 = b.peek(B::kPlayerX), y0 = b.peek(B::kPlayerY);
+        auto wall = [&](int x, int y) {
+            if (x < 0 || y < 0 || x >= B::kScreenWidth || y >= B::kScreenHeight) return false;
+            const uint32_t c = px[size_t(y) * B::kScreenWidth + size_t(x)];
+            return (c & 0xFFFF00) == 0 && (c & 0xFF);
+        };
+        auto free_at = [&](int x, int y) {
+            for (int yy = y - 2; yy < y + 19; ++yy)
+                for (int xx = x - 2; xx < x + 10; ++xx)
+                    if (wall(xx, yy)) return false;
+            return true;
+        };
+        std::vector<int> prev(size_t(B::kScreenWidth) * B::kScreenHeight, -1);
+        std::vector<int> queue{y0 * 256 + x0};
+        prev[size_t(queue[0])] = queue[0];
+        int goal = -1;
+        for (size_t q = 0; q < queue.size() && goal < 0; ++q) {
+            const int c = queue[q], cx = c % 256, cy = c / 256;
+            if (cy >= 190 && free_at(cx, cy)) goal = c;
+            for (int d = 0; d < 4 && goal < 0; ++d) {
+                const int nx = cx + (d == 0) - (d == 1), ny = cy + (d == 2) - (d == 3);
+                if (nx < 0 || ny < 0 || nx > 248 || ny > 205) continue;
+                const int n = ny * 256 + nx;
+                if (prev[size_t(n)] >= 0 || !free_at(nx, ny)) continue;
+                prev[size_t(n)] = c;
+                queue.push_back(n);
+            }
+        }
+        b.inputs = {};
+        if (goal >= 0) {
+            int c = goal;
+            while (prev[size_t(c)] != c && prev[size_t(c)] != y0 * 256 + x0) c = prev[size_t(c)];
+            int nx = c % 256, ny = c / 256;
+            if (c == y0 * 256 + x0) ny = y0 + 1, nx = x0;
+            b.inputs.p1_right = nx > x0;
+            b.inputs.p1_left = nx < x0;
+            b.inputs.p1_down = ny > y0;
+            b.inputs.p1_up = ny < y0;
+        }
+        b.run_frame();
+        fx.update(b);
+        const double t = double(b.frame_count());
+        if (fx.room_change() == Fx::Room::Slide) {
+            const double off = fx.slide_offset(t);
+            if (slid && (off < last_off || off - last_off > 2.2)) even = false;
+            slid = true;
+            last_off = off;
+            most_off = std::max(most_off, off);
+            if (++slide_frames == 60) {
+                // The composed room is the old one, moved by the offset.
+                std::vector<uint32_t> big;
+                fx.compose(b, t, big);
+                const int W = B::kScreenWidth * Fx::kFactor;
+                const int o = int(std::lround(off * Fx::kFactor));
+                int same = 0, lit = 0;
+                for (int y = 0; y + o < Fx::kMazeHeight * Fx::kFactor; y += 3)
+                    for (int x = 0; x < W; x += 3) {
+                        const uint32_t c = big[size_t(y) * size_t(W) + size_t(x)];
+                        lit += c != 0;
+                        same += c != 0 && (c & 0xFFFF00) == 0;
+                    }
+                mid_drawn = lit > 200 && same == lit;
+            }
+        } else if (slid && fx.room_change() == Fx::Room::FadeIn) {
+            came_in = true;
+        }
+        if (came_in && fx.room_known() && fx.room_robots() > 0 && fx.robots_left() == fx.room_robots()) recounted = true;
+    }
+    check(slid && even, "the room glides out at an even pace (at most 2.2 pixels a frame)");
+    check(most_off >= 200.0, "until it is out of sight");
+    check(mid_drawn, "the old room drawn in the walls' blue while it glides");
+    check(came_in && recounted, "the next room fades in, its robots counted");
+}
+
 void test_berzerk_rom(const std::string& path) {
     std::printf("berzerk (ROM)\n");
     using B = ae::Berzerk;
@@ -4001,6 +4115,7 @@ void test_berzerk_rom(const std::string& path) {
         p2_up = two.current_player() == 1;
     }
     check(p2_up, "player 2 takes over");
+    berzerk_rooms(fresh, state);
 }
 
 void test_galaga_rom(const std::string& path) {

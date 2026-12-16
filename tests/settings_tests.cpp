@@ -458,6 +458,32 @@ void test_galaga_fx() {
     check(inv.profile_matches(), "Space Invaders' profile ignores the Galaga effects");
 }
 
+void test_berzerk_rooms() {
+    std::printf("Berzerk room changes (profile) and robot counter (per game)\n");
+    ae::Settings s;
+    s.select_game("berzerkf");
+    check(s.bz_rooms && s.bz_counter, "default: smooth room changes, the counter shown");
+    s.profile = ae::ProfileOriginal;
+    s.apply_profile();
+    check(!s.bz_rooms && s.bz_counter && s.profile_matches(), "Original: the game's own room changes; the counter apart");
+    s.profile = ae::ProfileEnhanced;
+    s.apply_profile();
+    check(s.bz_rooms && s.profile_matches(), "Enhanced: smooth");
+    s.bz_rooms = false;
+    check(!s.profile_matches(), "off by hand: no longer Enhanced");
+    s.bz_counter = false;
+    const auto p = dir() / "bz_rooms.ini";
+    check(s.save(p), "saved");
+    check(read(p).find("berzerkf.bz_rooms=0") != std::string::npos &&
+              read(p).find("berzerkf.bz_counter=0") != std::string::npos,
+          "written with the berzerkf. prefix");
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    b.select_game("berzerkf");
+    check(!b.bz_rooms && !b.bz_counter, "Berzerk gets its choices back");
+    b.select_game("galaga");
+    check(b.bz_counter, "other games keep the default");
+}
 
 int main() {
     test_defaults();
@@ -470,6 +496,7 @@ int main() {
     test_galaxian_rules();
     test_galaxian_stars();
     test_galaga_fx();
+    test_berzerk_rooms();
     std::error_code ec;
     fs::remove_all(dir(), ec);
     std::printf("%d checks, %d failed\n", checks, failures);
