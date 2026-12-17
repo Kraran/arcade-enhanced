@@ -1810,11 +1810,13 @@ struct App {
         if (pacman()) {
             // Going backwards, the gliding has no sense: every frame is shown as it was.
             pac_motion.reset();
-            gal_motion.reset();
-            galaga_motion.reset();
-        bz_fx.reset();
             pac_motion.update(static_cast<const ae::PacMan&>(*board));
         }
+        if (galaxian()) gal_motion.reset();
+        if (galaga()) galaga_motion.reset();
+        // Berzerk's effects (sparks, flashes, room changes) kept from the
+        // frames rewound past would be drawn over the frame shown.
+        if (berzerk()) bz_fx.reset();
         if (invaders()) {
             take_mono();
             // Going backwards, the gliding has no sense: every frame is shown as it was.
