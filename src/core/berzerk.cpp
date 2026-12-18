@@ -83,24 +83,182 @@ uint32_t pen(int c) {
 
 constexpr int kBaseVolume = 32767 / 6;
 
-// Saved byte for byte: no padding, whose bytes would be anything.
+// The sound board and the speech chip are saved field by field, little
+// endian, in the order and size of their members: the same bytes as the
+// structures in memory on the platforms supported (little endian, no
+// padding), but without depending on the compiler's layout.
 static_assert(std::has_unique_object_representations_v<Berzerk::Sfx>);
-static_assert(sizeof(S14001A::State) == 42, "S14001A::State has padding");
+static_assert(sizeof(Berzerk::Sfx) == 72, "Sfx layout");
+static_assert(sizeof(S14001A::State) == 42, "S14001A::State layout");
 
-template <typename T>
-void put_pod(std::vector<uint8_t>& out, const T& v) {
-    static_assert(std::is_trivially_copyable_v<T>);
-    const auto* p = reinterpret_cast<const uint8_t*>(&v);
-    out.insert(out.end(), p, p + sizeof(T));
+class Writer {
+public:
+    explicit Writer(std::vector<uint8_t>& out) : out_(out) {}
+    void u8(uint8_t v) { out_.push_back(v); }
+    void b(bool v) { u8(v ? 1 : 0); }
+    void u16(uint16_t v) {
+        u8(uint8_t(v));
+        u8(uint8_t(v >> 8));
+    }
+    void u32(uint32_t v) {
+        u16(uint16_t(v));
+        u16(uint16_t(v >> 16));
+    }
+    void u64(uint64_t v) {
+        u32(uint32_t(v));
+        u32(uint32_t(v >> 32));
+    }
+    void i32(int32_t v) { u32(uint32_t(v)); }
+    void i64(int64_t v) { u64(uint64_t(v)); }
+    void f32(float v) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, 4);
+        u32(bits);
+    }
+
+private:
+    std::vector<uint8_t>& out_;
+};
+
+class Reader {
+public:
+    Reader(const uint8_t* p, const uint8_t* end) : p_(p), end_(end) {}
+    bool u8(uint8_t& v) {
+        if (p_ == end_) return false;
+        v = *p_++;
+        return true;
+    }
+    bool b(bool& v) {
+        uint8_t x = 0;
+        if (!u8(x)) return false;
+        v = x != 0;
+        return true;
+    }
+    bool u16(uint16_t& v) {
+        uint8_t a = 0, c = 0;
+        if (!u8(a) || !u8(c)) return false;
+        v = uint16_t(a | c << 8);
+        return true;
+    }
+    bool u32(uint32_t& v) {
+        uint16_t a = 0, c = 0;
+        if (!u16(a) || !u16(c)) return false;
+        v = uint32_t(a) | uint32_t(c) << 16;
+        return true;
+    }
+    bool u64(uint64_t& v) {
+        uint32_t a = 0, c = 0;
+        if (!u32(a) || !u32(c)) return false;
+        v = uint64_t(a) | uint64_t(c) << 32;
+        return true;
+    }
+    bool i32(int32_t& v) {
+        uint32_t x = 0;
+        if (!u32(x)) return false;
+        v = int32_t(x);
+        return true;
+    }
+    bool i64(int64_t& v) {
+        uint64_t x = 0;
+        if (!u64(x)) return false;
+        v = int64_t(x);
+        return true;
+    }
+    bool f32(float& v) {
+        uint32_t bits = 0;
+        if (!u32(bits)) return false;
+        std::memcpy(&v, &bits, 4);
+        return true;
+    }
+    bool bytes(uint8_t* dst, size_t n) {
+        if (size_t(end_ - p_) < n) return false;
+        std::memcpy(dst, p_, n);
+        p_ += n;
+        return true;
+    }
+    const uint8_t* pos() const { return p_; }
+    bool at_end() const { return p_ == end_; }
+
+private:
+    const uint8_t* p_;
+    const uint8_t* end_;
+};
+
+void put_sfx(Writer& w, const Berzerk::Sfx& s) {
+    for (const Berzerk::Sfx::Timer& t : s.t) {
+        w.u8(t.cr);
+        w.u8(t.state);
+        w.u8(t.leftovers);
+        w.u8(t.pad);
+        w.u16(t.timer);
+        w.u16(t.counter);
+        w.i32(t.clocks);
+    }
+    for (int32_t v : s.volume) w.i32(v);
+    w.u8(s.msb_latch);
+    w.u8(s.lsb_latch);
+    w.u8(s.sfxctrl);
+    w.u8(s.phase);
+    w.u32(s.lfsr_oldxor);
+    for (uint32_t v : s.lfsr) w.u32(v);
 }
 
-template <typename T>
-bool get_pod(const uint8_t*& p, const uint8_t* end, T& v) {
-    static_assert(std::is_trivially_copyable_v<T>);
-    if (size_t(end - p) < sizeof(T)) return false;
-    std::memcpy(&v, p, sizeof(T));
-    p += sizeof(T);
-    return true;
+bool get_sfx(Reader& r, Berzerk::Sfx& s) {
+    bool ok = true;
+    for (Berzerk::Sfx::Timer& t : s.t)
+        ok = ok && r.u8(t.cr) && r.u8(t.state) && r.u8(t.leftovers) && r.u8(t.pad) && r.u16(t.timer) &&
+             r.u16(t.counter) && r.i32(t.clocks);
+    for (int32_t& v : s.volume) ok = ok && r.i32(v);
+    ok = ok && r.u8(s.msb_latch) && r.u8(s.lsb_latch) && r.u8(s.sfxctrl) && r.u8(s.phase) && r.u32(s.lfsr_oldxor);
+    for (uint32_t& v : s.lfsr) ok = ok && r.u32(v);
+    return ok;
+}
+
+void put_speech(Writer& w, const S14001A::State& s) {
+    w.b(s.phase1);
+    w.u8(s.state_p1);
+    w.u8(s.state_p2);
+    w.u8(s.pad0);
+    w.u16(s.dar_hi_p1);
+    w.u16(s.dar_hi_p2);
+    w.u16(s.dar_lo_p1);
+    w.u16(s.dar_lo_p2);
+    w.u16(s.cwar_p1);
+    w.u16(s.cwar_p2);
+    w.b(s.stop_p1);
+    w.b(s.stop_p2);
+    w.b(s.voiced_p1);
+    w.b(s.voiced_p2);
+    w.b(s.silence_p1);
+    w.b(s.silence_p2);
+    w.u8(s.length_p1);
+    w.u8(s.length_p2);
+    w.u8(s.xrepeat_p1);
+    w.u8(s.xrepeat_p2);
+    w.u8(s.delta_old_p1);
+    w.u8(s.delta_old_p2);
+    w.u8(s.output_p1);
+    w.u8(s.output_p2);
+    w.b(s.dar_carry_p2);
+    w.b(s.ppq_carry_p2);
+    w.b(s.repeat_carry_p2);
+    w.b(s.length_carry_p2);
+    w.u16(s.rom_addr_p1);
+    w.u16(s.rom_addr_p2);
+    w.b(s.busy_p1);
+    w.b(s.start);
+    w.u8(s.word);
+    w.u8(s.pad1);
+}
+
+bool get_speech(Reader& r, S14001A::State& s) {
+    return r.b(s.phase1) && r.u8(s.state_p1) && r.u8(s.state_p2) && r.u8(s.pad0) && r.u16(s.dar_hi_p1) &&
+           r.u16(s.dar_hi_p2) && r.u16(s.dar_lo_p1) && r.u16(s.dar_lo_p2) && r.u16(s.cwar_p1) && r.u16(s.cwar_p2) &&
+           r.b(s.stop_p1) && r.b(s.stop_p2) && r.b(s.voiced_p1) && r.b(s.voiced_p2) && r.b(s.silence_p1) &&
+           r.b(s.silence_p2) && r.u8(s.length_p1) && r.u8(s.length_p2) && r.u8(s.xrepeat_p1) && r.u8(s.xrepeat_p2) &&
+           r.u8(s.delta_old_p1) && r.u8(s.delta_old_p2) && r.u8(s.output_p1) && r.u8(s.output_p2) &&
+           r.b(s.dar_carry_p2) && r.b(s.ppq_carry_p2) && r.b(s.repeat_carry_p2) && r.b(s.length_carry_p2) &&
+           r.u16(s.rom_addr_p1) && r.u16(s.rom_addr_p2) && r.b(s.busy_p1) && r.b(s.start) && r.u8(s.word) && r.u8(s.pad1);
 }
 
 } // namespace
@@ -474,7 +632,9 @@ int Berzerk::sfx_sample() {
 
 void Berzerk::sound_to(int64_t t) {
     const int64_t target = std::min<int64_t>(t, kCyclesPerFrame) * kSfxNum;
-    const int64_t speech_period = int64_t(speech_divisor_) * 8 * kSfxNum;
+    // The game sets 9 to 16 (16 - 3 bits); a loaded state is checked, and
+    // this keeps a bad value from never advancing the speech clock.
+    const int64_t speech_period = int64_t(std::clamp(speech_divisor_, 9, 16)) * 8 * kSfxNum;
     while (sfx_next_ <= target) {
         while (speech_next_ <= sfx_next_) {
             speech_out_ = speech_.clock();
@@ -771,7 +931,8 @@ void Berzerk::hold_table() {
 
 std::vector<uint8_t> Berzerk::save_state() const {
     std::vector<uint8_t> out;
-    put_pod(out, kStateMagic);
+    Writer w(out);
+    w.u32(kStateMagic);
     cpu_.save(out);
     out.insert(out.end(), ram_.begin(), ram_.end());
     out.insert(out.end(), video_.begin(), video_.end());
@@ -781,45 +942,83 @@ std::vector<uint8_t> Berzerk::save_state() const {
     out.push_back(magic_control_);
     out.push_back(last_shift_);
     out.push_back(flags);
-    put_pod(out, cycle_debt_);
-    put_pod(out, frames_);
-    put_pod(out, sfx_);
-    put_pod(out, speech_.state());
-    put_pod(out, speech_gain_);
-    put_pod(out, speech_divisor_);
-    put_pod(out, sfx_next_);
-    put_pod(out, speech_next_);
-    put_pod(out, speech_out_);
+    w.i64(cycle_debt_);
+    w.u64(frames_);
+    put_sfx(w, sfx_);
+    put_speech(w, speech_.state());
+    w.f32(speech_gain_);
+    w.i32(speech_divisor_);
+    w.i64(sfx_next_);
+    w.i64(speech_next_);
+    w.i32(speech_out_);
     return out;
 }
 
+// Everything is read and checked before the board is touched: a truncated
+// or impossible state returns false and leaves the board as it was.
 bool Berzerk::load_state(const std::vector<uint8_t>& data) {
-    const uint8_t* p = data.data();
-    const uint8_t* end = p + data.size();
+    Reader r(data.data(), data.data() + data.size());
     uint32_t magic = 0;
-    if (!get_pod(p, end, magic) || magic != kStateMagic) return false;
-    const size_t fixed = Z80::kStateSize + ram_.size() + video_.size() + colour_.size() + 3;
-    if (size_t(end - p) < fixed) return false;
-    if (!cpu_.load(p, Z80::kStateSize)) return false;
-    p += Z80::kStateSize;
-    std::memcpy(ram_.data(), p, ram_.size()); p += ram_.size();
-    std::memcpy(video_.data(), p, video_.size()); p += video_.size();
-    std::memcpy(colour_.data(), p, colour_.size()); p += colour_.size();
-    magic_control_ = *p++;
-    last_shift_ = *p++;
-    const uint8_t flags = *p++;
+    if (!r.u32(magic) || magic != kStateMagic) return false;
+    const uint8_t* cpu_bytes = r.pos();
+    Z80 cpu = cpu_;
+    if (data.size() - size_t(cpu_bytes - data.data()) < Z80::kStateSize || !cpu.load(cpu_bytes, Z80::kStateSize))
+        return false;
+    std::array<uint8_t, 0x400> ram{};
+    std::array<uint8_t, 0x2000> video{};
+    std::array<uint8_t, 0x800> colour{};
+    uint8_t magic_control = 0, last_shift = 0, flags = 0;
+    int64_t cycle_debt = 0, sfx_next = 0, speech_next = 0;
+    uint64_t frames = 0;
+    Sfx sfx;
+    S14001A::State sp;
+    float speech_gain = 0.0f;
+    int32_t speech_divisor = 0, speech_out = 0;
+    r = Reader(cpu_bytes + Z80::kStateSize, data.data() + data.size()); // past the CPU bytes
+    if (!r.bytes(ram.data(), ram.size()) || !r.bytes(video.data(), video.size()) ||
+        !r.bytes(colour.data(), colour.size()) || !r.u8(magic_control) || !r.u8(last_shift) || !r.u8(flags) ||
+        !r.i64(cycle_debt) || !r.u64(frames) || !get_sfx(r, sfx) || !get_speech(r, sp) || !r.f32(speech_gain) ||
+        !r.i32(speech_divisor) || !r.i64(sfx_next) || !r.i64(speech_next) || !r.i32(speech_out) || !r.at_end())
+        return false;
+
+    // Values the board can never reach by itself (see run_frame, sound_to
+    // and audio_write): the last instruction may run past the end of the
+    // frame by a few cycles; the next 6840 sample and speech clock edge are
+    // at most one period ahead of the frame's end.
+    constexpr int64_t kFrame = int64_t(kCyclesPerFrame) * kSfxNum;
+    constexpr int64_t kMaxSpeechPeriod = 16 * 8 * kSfxNum;
+    if (cycle_debt < -int64_t(kCyclesPerFrame) || cycle_debt > 64) return false;
+    if (speech_divisor < 9 || speech_divisor > 16) return false;
+    if (!std::isfinite(speech_gain) || speech_gain < 0.0f || speech_gain > 1.0f) return false;
+    if (sfx_next < -kFrame || sfx_next > kSfxDen) return false;
+    if (speech_next < -kFrame || speech_next > kMaxSpeechPeriod) return false;
+    for (const Sfx::Timer& t : sfx.t)
+        if (t.leftovers > 7) return false;
+    if (sfx.phase > 1) return false;
+    if (sp.state_p1 > 7 || sp.state_p2 > 7) return false;
+    if (speech_out < -7 || speech_out > 8) return false;
+
+    cpu_ = cpu;
+    ram_ = ram;
+    video_ = video;
+    colour_ = colour;
+    magic_control_ = magic_control;
+    last_shift_ = last_shift;
     intercept_ = flags & 1;
     irq_enabled_ = flags & 2;
     nmi_enabled_ = flags & 4;
     irq_line_ = flags & 8;
     led_ = flags & 16;
     booted_ = flags & 32;
-    S14001A::State sp;
-    if (!get_pod(p, end, cycle_debt_) || !get_pod(p, end, frames_) || !get_pod(p, end, sfx_) || !get_pod(p, end, sp) ||
-        !get_pod(p, end, speech_gain_) || !get_pod(p, end, speech_divisor_) || !get_pod(p, end, sfx_next_) ||
-        !get_pod(p, end, speech_next_) || !get_pod(p, end, speech_out_) || p != end)
-        return false;
+    cycle_debt_ = cycle_debt;
+    frames_ = frames;
+    sfx_ = sfx;
     speech_.state() = sp;
+    speech_gain_ = speech_gain;
+    speech_divisor_ = speech_divisor;
+    sfx_next_ = sfx_next;
+    speech_next_ = speech_next;
+    speech_out_ = speech_out;
     t_ = cycle_debt_;
     sound_.clear();
     sfx_out_.clear();
