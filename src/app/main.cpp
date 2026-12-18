@@ -2253,15 +2253,10 @@ struct App {
             if (!ensure_game_texture(kg, sf > 1)) return;
             gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
             const size_t ng = frame_rgb.size();
-            if (pixels.size() != ng) {
-                pixels.assign(ng, 0);
-                upload_all = true;
-            }
             if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail);
-            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
-            SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * kg * int(sizeof(uint32_t)));
+            SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
             upload_all = false;
             const uint64_t t_end = SDL_GetTicksNS();
             perf.img_upload += t_end - t_up;
@@ -2284,15 +2279,10 @@ struct App {
             bz_fx.rooms = settings.bz_rooms;
             bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
             const size_t nb = frame_rgb.size();
-            if (pixels.size() != nb) {
-                pixels.assign(nb, 0);
-                upload_all = true;
-            }
             if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail);
-            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
-            SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
+            SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
             upload_all = false;
             const uint64_t t_end = SDL_GetTicksNS();
             perf.img_upload += t_end - t_up;
@@ -2313,15 +2303,10 @@ struct App {
             galaga_motion.effects = settings.gal_fx;
             galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
             const size_t ng = frame_rgb.size();
-            if (pixels.size() != ng) {
-                pixels.assign(ng, 0);
-                upload_all = true;
-            }
             if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail);
-            std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
-            SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
+            SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
             upload_all = false;
             const uint64_t t_end = SDL_GetTicksNS();
             perf.img_upload += t_end - t_up;
@@ -2350,16 +2335,11 @@ struct App {
                 frame_rgb.swap(smoothed_rgb);
             }
         }
-        if (pixels.size() != n) {
-            pixels.assign(n, 0);
-            upload_all = true;
-        }
         const int glow = settings.persistence;
         if (glow > 0) ae::apply_persistence(frame_rgb.data(), n, glow, trail);
-        std::copy(frame_rgb.begin(), frame_rgb.end(), pixels.begin());
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
-        SDL_UpdateTexture(texture, nullptr, pixels.data(), pic_w() * k * int(sizeof(uint32_t)));
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * k * int(sizeof(uint32_t)));
         upload_all = false;
         const uint64_t t_end = SDL_GetTicksNS();
         perf.img_upload += t_end - t_up;
