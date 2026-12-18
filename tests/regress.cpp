@@ -3805,6 +3805,143 @@ void test_berzerk_synthetic() {
     check(quiet && !sp.busy(), "speech chip idle and silent");
 }
 
+// Berzerk save states: round trip, and truncated or impossible states
+// refused without touching the board (no ROM: a small program driving the
+// sound board and the speech chip).
+void test_berzerk_state() {
+    std::printf("berzerk states (synthetic)\n");
+    using B = ae::Berzerk;
+    std::vector<uint8_t> img(B::kImageSize, 0xFF);
+    const uint8_t prog[] = {
+        0x31, 0x00, 0x44,             // LD SP,4400
+        0x3E, 0x40, 0xD3, 0x44,       // speech: volume 0, clock divisor 16
+        0x3E, 0x07, 0xD3, 0x44,       // word 7
+        0x3E, 0x3D, 0xD3, 0x44,       // volume 7, clock divisor 13
+        0x3E, 0x05, 0xD3, 0x46,       // effects control
+        0x3E, 0x4F, 0xD3, 0x46,       // volume of channel 1
+        0x3E, 0x00, 0xD3, 0x42,       // MSB latch
+        0x3E, 0x20, 0xD3, 0x43,       // channel 1 latch
+        0x3E, 0x82, 0xD3, 0x41,       // channel 1 control
+        0x3C,                         // INC A
+        0x32, 0x00, 0x08,             // (0800) <- A
+        0x18, 0xFA,                   // JR back
+    };
+    std::copy(std::begin(prog), std::end(prog), img.begin());
+    B a;
+    a.load_image(img);
+    for (int f = 0; f < 30; ++f) a.run_frame();
+    const std::vector<uint8_t> saved = a.save_state();
+
+    // Round trip: the same state, and the same frames and sound after it.
+    B b;
+    b.load_image(img);
+    for (int f = 0; f < 5; ++f) b.run_frame();
+    check(b.load_state(saved), "berzerk: state loaded");
+    check(b.save_state() == saved, "berzerk: state saved back identical");
+    bool same = true;
+    for (int f = 0; f < 20; ++f) {
+        a.run_frame();
+        b.run_frame();
+        same = same && a.save_state() == b.save_state() && a.frame_sound() == b.frame_sound();
+    }
+    check(same, "berzerk: same run after loading the state");
+
+    // Offsets in the state (see Berzerk::save_state).
+    const size_t kDebt = 4 + 38 + 0x400 + 0x2000 + 0x800 + 3;
+    const size_t kSfx = kDebt + 16;
+    const size_t kSpeech = kSfx + 72;
+    const size_t kGain = kSpeech + 42;
+    const size_t kDiv = kGain + 4;
+    const size_t kSfxNext = kDiv + 4;
+    const size_t kSpeechNext = kSfxNext + 8;
+    const size_t kOut = kSpeechNext + 8;
+    check(saved.size() == kOut + 4, "berzerk: state size as expected");
+    auto put32 = [](std::vector<uint8_t>& v, size_t at, uint32_t x) {
+        for (int k = 0; k < 4; ++k) v[at + size_t(k)] = uint8_t(x >> (8 * k));
+    };
+    auto put64 = [&](std::vector<uint8_t>& v, size_t at, uint64_t x) {
+        put32(v, at, uint32_t(x));
+        put32(v, at + 4, uint32_t(x >> 32));
+    };
+
+    // Every truncation, extra bytes, and bad values: refused, board unchanged.
+    const std::vector<uint8_t> before = b.save_state();
+    bool refused = true, unchanged = true;
+    auto refuse = [&](const std::vector<uint8_t>& bad) {
+        refused = refused && !b.load_state(bad);
+        unchanged = unchanged && b.save_state() == before;
+    };
+    for (size_t n = 0; n < saved.size(); ++n) refuse(std::vector<uint8_t>(saved.begin(), saved.begin() + long(n)));
+    {
+        std::vector<uint8_t> extra = saved;
+        extra.push_back(0);
+        refuse(extra);
+    }
+    {
+        std::vector<uint8_t> bad = saved;
+        bad[0] ^= 0xFF;
+        refuse(bad);
+    }
+    // A change early in the state (the RAM) must not be applied when a later
+    // field is bad: the old load_state overwrote the board before checking.
+    auto with_ram_changed = [&](std::vector<uint8_t> v) {
+        v[4 + 38 + 0x10] ^= 0x5A;
+        return v;
+    };
+    for (uint32_t d : {0u, 1u, 8u, 17u, 0xFFFFFFFFu, 0x80000000u}) {
+        std::vector<uint8_t> bad = with_ram_changed(saved);
+        put32(bad, kDiv, d);
+        refuse(bad);
+    }
+    for (uint32_t g : {0x7FC00000u, 0x7F800000u, 0xBF800000u, 0x40000000u}) { // NaN, +inf, -1, 2
+        std::vector<uint8_t> bad = with_ram_changed(saved);
+        put32(bad, kGain, g);
+        refuse(bad);
+    }
+    {
+        std::vector<uint8_t> bad = with_ram_changed(saved);
+        put64(bad, kDebt, uint64_t(-1000000));
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        put64(bad, kDebt, 1000000);
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        put64(bad, kSfxNext, uint64_t(-1) << 40);
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        put64(bad, kSpeechNext, 1ull << 40);
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        bad[kSfx + 2] = 9; // timer 0 leftovers
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        bad[kSfx + 12 + 2] = 8; // timer 1 leftovers
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        bad[kSfx + 51] = 2; // phase
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        bad[kSpeech + 1] = 8; // speech state
+        refuse(bad);
+        bad = with_ram_changed(saved);
+        put32(bad, kOut, 9);
+        refuse(bad);
+    }
+    check(refused, "berzerk: truncated, longer or impossible states refused");
+    check(unchanged, "berzerk: a refused state leaves the board unchanged");
+
+    // Every divisor the game can set (9 to 16) loads, and the board runs on.
+    bool divisors = true;
+    for (uint32_t d = 9; d <= 16; ++d) {
+        std::vector<uint8_t> ok = saved;
+        put32(ok, kDiv, d);
+        divisors = divisors && b.load_state(ok) && b.save_state() == ok;
+        b.run_frame();
+    }
+    check(divisors, "berzerk: speech divisors 9 to 16 accepted");
+    check(b.load_state(saved) && b.save_state() == saved, "berzerk: good state still loads");
+}
+
 // Berzerk: walls crackling and arcing into the player, the room gliding
 // out and the rooms fading, the robots counted (from a game just started).
 void berzerk_rooms(ae::Berzerk& b, const std::vector<uint8_t>& start) {
@@ -4506,6 +4643,7 @@ int main(int argc, char** argv) {
     test_languages();
     test_game_texts();
     test_berzerk_synthetic();
+    test_berzerk_state();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
