@@ -1,0 +1,136 @@
+#include "app.h"
+
+// Artwork: finding and loading the player's MAME artwork, its views, and what
+// depends on it (colour overlay, DIP switches shown by the artwork).
+
+namespace ae::app {
+
+std::string App::find_artwork() const {
+    const std::string id = info().id;
+    // SDL_GetBasePath() ends with a separator: drop it, or the first
+    // parent_path() would only remove that separator.
+    fs::path dir = base_dir;
+    if (!dir.has_filename()) dir = dir.parent_path();
+    std::error_code ec;
+    for (int up = 0; up < 4 && !dir.empty(); ++up) {
+        fs::path a = up == 0 ? artwork_dir : dir / "artwork";
+        for (const fs::path& c : {a / (id + ".zip"), a / id})
+            if (fs::exists(c, ec)) return path_str(c);
+        fs::path parent = dir.parent_path();
+        if (parent == dir) break;
+        dir = parent;
+    }
+    return {};
+}
+
+std::vector<std::string> App::split_list(const std::string& s) {
+    std::vector<std::string> out;
+    size_t a = 0;
+    while (a <= s.size()) {
+        size_t b = s.find('|', a);
+        if (b == std::string::npos) b = s.size();
+        if (b > a) out.push_back(s.substr(a, b - a));
+        a = b + 1;
+    }
+    return out;
+}
+
+std::string App::join_list(const std::vector<std::string>& v) {
+    std::string s;
+    for (const auto& x : v) s += (s.empty() ? "" : "|") + x;
+    return s;
+}
+
+void App::select_artwork_view(const std::string& name) {
+    const ae::layout::View* v = artwork.view(name);
+    if (!v) return;
+    settings.artwork_view = name;
+    settings.artwork_hidden = join_list(v->hidden_by_default);
+    rebuild_pending = true;
+    if (rom_loaded) upload_frame();
+}
+
+std::string App::default_artwork_view() const {
+    const std::vector<std::string> names = artwork.view_names();
+    for (const auto& n : names) {
+        std::string low = n;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
+    }
+    // Berzerk: hausjam's widescreen view (16:9) rather than the 4:3
+    // cabinet bezel MAME lists first.
+    if (berzerk())
+        for (const auto& n : names)
+            if (n == "Hausjam_Artwork") return n;
+    // Galaga: MAME's artwork has no wide view; Franck's choice is the
+    // Xbox Live Arcade one (16:9), zoomed on the game.
+    if (galaga())
+        for (const auto& n : names)
+            if (n == "XBLA_Artwork") return n;
+    return names.front();
+}
+
+bool App::load_artwork(const std::string& path) {
+    if (path.empty()) {
+        artwork.close();
+        artwork_status = T("Aucun artwork trouvé", "No artwork found");
+        rebuild_pending = true;
+        return false;
+    }
+    std::string err;
+    if (!artwork.open(path, err)) {
+        SDL_Log("artwork %s: %s", path.c_str(), err.c_str());
+        artwork_status = std::string(T("Artwork illisible : ", "Unreadable artwork: ")) + err;
+        rebuild_pending = true;
+        return false;
+    }
+    if (!artwork.view(settings.artwork_view)) select_artwork_view(default_artwork_view());
+    artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
+                     T(" vues", " views");
+    SDL_Log("artwork: %s", path.c_str());
+    rebuild_pending = true;
+    if (rom_loaded) upload_frame();
+    return true;
+}
+
+bool App::game_added() const { return artwork_screen || parallax_sky(); }
+
+bool App::parallax_sky() const { return (galaxian() || galaga()) && settings.gal_stars && game_started; }
+
+bool App::artwork_active() const {
+    return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
+}
+
+int App::effective_palette() const {
+    if (settings.palette != 0 || !artwork_active()) return settings.palette;
+    const std::vector<std::string> hidden = split_list(settings.artwork_hidden);
+    for (const auto& it : artwork.view(settings.artwork_view)->items)
+        if (it.blend == ae::layout::Blend::Multiply &&
+            std::find(hidden.begin(), hidden.end(), it.collection) == hidden.end())
+            return kPaletteUnderOverlay;
+    return 0;
+}
+
+uint32_t App::dip_port() const {
+    if (!invaders()) return 0;
+    return uint32_t((std::clamp(settings.lives, 3, 6) - 3) & 0x03) | (settings.bonus_at_1000 ? 0x08u : 0u);
+}
+
+std::string App::pretty(std::string s) {
+    std::replace(s.begin(), s.end(), '_', ' ');
+    return s;
+}
+
+void App::install_artwork(const std::string& path) {
+    std::error_code ec;
+    fs::path src = path_of(path), dst = artwork_dir / (std::string(info().id) + ".zip");
+    if (!fs::is_directory(src, ec) && !fs::equivalent(src, dst, ec)) {
+        fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+        if (!ec) src = dst;
+    }
+    settings.artwork = true;
+    load_artwork(path_str(src));
+    notify(artwork_status);
+}
+
+} // namespace ae::app
