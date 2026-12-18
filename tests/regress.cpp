@@ -627,6 +627,76 @@ void test_persistence() {
     check(a[0] == 0, "level 0 leaves no trail");
 }
 
+// The timed afterglow fades at the same speed in real time whatever the
+// refresh rate, and keeps the look of the old per-frame decay at 60 Hz.
+void test_persistence_time() {
+    std::printf("persistence over time\n");
+    // A pixel lit white, then dark: its brightness after `seconds`.
+    auto fade = [](int level, double hz, double seconds, bool timed) {
+        std::vector<uint32_t> trail, rest;
+        uint32_t px = 0xFFFFFF;
+        ae::apply_persistence(&px, 1, level, trail);
+        const int steps = int(std::lround(hz * seconds));
+        // Exactly `seconds` over the steps, so the rates are compared at the same instant.
+        const float dt = float(seconds / steps);
+        for (int i = 0; i < steps; ++i) {
+            px = 0;
+            if (timed) ae::apply_persistence(&px, 1, level, trail, dt, rest);
+            else ae::apply_persistence(&px, 1, level, trail);
+        }
+        return int(px & 0xFF);
+    };
+    const double rates[] = {60.0, 75.0, 100.0, 144.0, 165.0};
+    for (int level : {2, 6, 10}) {
+        // Before: one decay per drawn frame, so faster at a higher rate.
+        if (level == 6)
+            check(fade(level, 165.0, 0.1, false) < fade(level, 60.0, 0.1, false) / 2,
+                  "per frame, the trail fades much faster at 165 Hz than at 60 Hz");
+        for (double at : {0.05, 0.1, 0.2}) {
+            const int ref = fade(level, 60.0, at, true);
+            for (double hz : rates) {
+                const int v = fade(level, hz, at, true);
+                char msg[160];
+                std::snprintf(msg, sizeof msg, "level %d: after %.2f s, %d at %.0f Hz, %d at 60 Hz", level, at, v, hz, ref);
+                check(std::abs(v - ref) <= 4, msg);
+            }
+        }
+        // 60 Hz keeps the old look: within a few levels while the trail is visible.
+        for (double at : {0.05, 0.1}) {
+            const int was = fade(level, 60.0, at, false), now = fade(level, 60.0, at, true);
+            char msg[160];
+            std::snprintf(msg, sizeof msg, "level %d: at 60 Hz after %.2f s, %d now, %d before", level, at, now, was);
+            check(std::abs(now - was) <= 5, msg);
+        }
+        // The trail goes fully dark, at 60 Hz and at 165 Hz.
+        for (double hz : {60.0, 165.0}) check(fade(level, hz, 3.0, true) == 0, "the timed trail goes fully dark");
+    }
+    // One 1/60 s step is the old decay, within rounding: compare the factor.
+    for (int level = 1; level <= 10; ++level) {
+        const double old_k = double(uint32_t(ae::persistence_decay(level) * 256.0f + 0.5f)) / 256.0;
+        const double new_k = double(ae::persistence_factor(level, 1.0f / 60.0f)) / 65536.0;
+        check(std::abs(old_k - new_k) < 0.002, "a 1/60 s step keeps the level's decay");
+    }
+    // No time passed: nothing fades. A long gap counts as 0.25 s at most.
+    check(ae::persistence_factor(6, 0.0f) == 65536, "no fade without time");
+    check(ae::persistence_factor(6, 5.0f) == ae::persistence_factor(6, 0.25f), "a long gap counts as 0.25 s");
+    // The part below 1 is reset with the trail, and a lit pixel is exact.
+    {
+        std::vector<uint32_t> trail, rest;
+        uint32_t px[2] = {0x80C040, 0x000000};
+        ae::apply_persistence(px, 2, 6, trail, 1.0f / 144.0f, rest);
+        check(px[0] == 0x80C040 && px[1] == 0, "timed: a first frame is unchanged");
+        px[0] = 0;
+        px[1] = 0x30FF50;
+        ae::apply_persistence(px, 2, 6, trail, 1.0f / 144.0f, rest);
+        check(px[1] == 0x30FF50, "timed: a lit pixel stays at full brightness");
+        check(((px[0] >> 16) & 0xFF) > 0x70 && ((px[0] >> 16) & 0xFF) < 0x80, "timed: at 144 Hz one step fades a little");
+        uint32_t small[1] = {0xFFFFFF};
+        ae::apply_persistence(small, 1, 6, trail, 1.0f / 60.0f, rest);
+        check(trail.size() == 1 && rest.size() == 1 && rest[0] == 0, "timed: the trail and its rest follow the size");
+    }
+}
+
 void test_layout() {
     std::printf("artwork layout\n");
     // A small layout written for this test, shaped like MAME ones.
@@ -4819,6 +4889,7 @@ int main(int argc, char** argv) {
     test_smoothing();
     test_smoothing_colour();
     test_persistence();
+    test_persistence_time();
     test_layout();
     test_motion_synthetic();
     test_scoreboard();
