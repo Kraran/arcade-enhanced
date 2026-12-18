@@ -254,103 +254,33 @@ struct App {
 
     // ------------------------------------------------------------ paths
 
-    void setup_paths() {
-        const char* base = SDL_GetBasePath();
-        base_dir = base ? path_of(base) : fs::current_path();
-        roms_dir = base_dir / "roms";
-        save_dir = base_dir / "save";
-        artwork_dir = base_dir / "artwork";
-        captures_dir = base_dir / "captures"; // made on the first F12
-        std::error_code ec;
-        fs::create_directories(roms_dir, ec);
-        fs::create_directories(artwork_dir, ec);
-        fs::create_directories(save_dir, ec);
-        if (ec || !fs::is_directory(save_dir)) {
-            if (char* pref = SDL_GetPrefPath("ArcadeEnhanced", "ArcadeEnhanced")) {
-                save_dir = path_of(pref);
-                SDL_free(pref);
-            }
-        }
-        SDL_Log("roms: %s", path_str(roms_dir).c_str());
-        SDL_Log("save: %s", path_str(save_dir).c_str());
-    }
-    fs::path settings_path() const { return save_dir / "settings.ini"; }
+    void setup_paths();
+    fs::path settings_path() const;
     // Each game keeps its scores and states in its own folder, save/<game>.
-    fs::path game_dir() const { return save_dir / info().id; }
-    fs::path hiscore_path() const { return game_dir() / "hiscore.txt"; } // before the table: read once
-    fs::path scores_path() const { return game_dir() / "scores.txt"; }
-    fs::path nvram_path() const { return game_dir() / "nvram.bin"; } // games that keep their own table (EAROM)
-    fs::path autosave_path() const { return game_dir() / "autosave.state"; }
+    fs::path game_dir() const;
+    fs::path hiscore_path() const; // before the table: read once
+    fs::path scores_path() const;
+    fs::path nvram_path() const; // games that keep their own table (EAROM)
+    fs::path autosave_path() const;
     // Save state slots 1 to 9 (slot 1 keeps the name of the single slot of
     // the first versions).
-    fs::path slot_path() const {
-        return game_dir() / ("slot" + std::to_string(std::clamp(settings.state_slot, 1, 9)) + ".state");
-    }
+    fs::path slot_path() const;
     // Versions before the game choice kept Space Invaders' files right in
     // "save": they move to save/invaders once (a file already there wins).
-    void migrate_save_files() {
-        std::error_code ec;
-        const fs::path dst = save_dir / "invaders";
-        fs::create_directories(dst, ec);
-        std::vector<std::string> names = {"scores.txt", "hiscore.txt", "autosave.state"};
-        for (int i = 1; i <= 9; ++i) names.push_back("slot" + std::to_string(i) + ".state");
-        for (const std::string& n : names) {
-            const fs::path from = save_dir / n, to = dst / n;
-            if (!fs::exists(from, ec) || fs::exists(to, ec)) continue;
-            fs::rename(from, to, ec);
-            if (ec) { // another drive, a locked file: copy instead
-                ec.clear();
-                fs::copy_file(from, to, ec);
-            }
-            SDL_Log("save: %s moved to %s", n.c_str(), path_str(dst).c_str());
-        }
-    }
-    bool slot_used() const { std::error_code ec; return fs::exists(slot_path(), ec); }
-    std::string slot_suffix() const {
-        return std::string(T(" (emplacement ", " (slot ")) + std::to_string(settings.state_slot) + ")";
-    }
-    bool save_state_now() {
-        const bool ok = rom_loaded && save_state_to(slot_path());
-        notify(ok ? T("État sauvé", "State saved") + slot_suffix() : std::string(T("Échec de la sauvegarde", "Save failed")));
-        beep(ok ? UiSound::Select : UiSound::Error);
-        return ok;
-    }
-    bool load_state_now() {
-        const bool ok = rom_loaded && load_state_from(slot_path(), game_in_progress());
-        notify(ok ? T("État chargé", "State loaded") + slot_suffix()
-                  : T("Pas d'état sauvé", "No saved state") + slot_suffix());
-        beep(ok ? UiSound::Select : UiSound::Error);
-        return ok;
-    }
-    void change_slot(int dir) {
-        settings.state_slot = (settings.state_slot - 1 + dir + 9) % 9 + 1;
-        notify(std::string(T("Emplacement ", "Slot ")) + std::to_string(settings.state_slot) +
-               (slot_used() ? "" : T(" (vide)", " (empty)")));
-        beep(UiSound::Move);
-    }
+    void migrate_save_files();
+    bool slot_used() const;
+    std::string slot_suffix() const;
+    bool save_state_now();
+    bool load_state_now();
+    void change_slot(int dir);
 
-    void save_settings() {
-        if (settings.save(settings_path())) {
-            settings_save_failed = false;
-            return;
-        }
-        SDL_Log("settings: cannot write %s", path_str(settings_path()).c_str());
-        // Once per failure, not at every menu page closed.
-        if (!settings_save_failed) notify(T("Impossible d'enregistrer les réglages", "Cannot save the settings"));
-        settings_save_failed = true;
-    }
+    void save_settings();
     bool settings_save_failed = false;
 
     // ------------------------------------------------------------ messages
 
-    void notify(const std::string& text) {
-        osd = text;
-        if (!test_lines.empty()) SDL_Log("NOTIFY %s", text.c_str());
-        osd_until = SDL_GetTicksNS() + 2'500'000'000ull;
-    }
-    void beep(UiSound::Kind k) {
-        if (settings.ui_sounds && !settings.muted) ui_sound.play(k, float(settings.volume) / 100.0f);
-    }
+    void notify(const std::string& text);
+    void beep(UiSound::Kind k);
 
     // ------------------------------------------------------------ ROM
 
@@ -3943,89 +3873,21 @@ struct App {
     // Glass of the simulated monitor around the picture, in picture widths / heights.
     static constexpr float kGlassSide = 0.075f, kGlassTop = 0.03f;
 
-    void compute_layout() {
-        int ow = 0, oh = 0;
-        SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
-        Layout l;
-        l.w = float(ow);
-        l.h = float(oh);
-        l.side = l.w / std::max(1.0f, l.h) >= 1.2f;
-        float u = l.side ? std::min(l.w / 1920.0f, l.h / 1080.0f) : std::min(l.w / 1080.0f, l.h / 1920.0f);
-        ui.configure(settings.theme, u);
-        const float m = ui.px(22);
-        SDL_FRect region;
-        if (l.side) {
-            float pw = std::min(ui.px(660), l.w * 0.46f);
-            SDL_FRect panel{settings.menu_left ? m : l.w - pw - m, m, pw, l.h - 2 * m};
-            region = {settings.menu_left ? pw + 2 * m : m, m, l.w - pw - 3 * m, l.h - 2 * m};
-            // Auto-hide: the panel slides out past its edge and the game (or its
-            // artwork, then edge to edge) grows into the whole window.
-            step_panel_slide(l, panel);
-            const float kp = panel_ease(panel_slide), kr = panel_ease(region_slide);
-            const float hidden_x = settings.menu_left ? -pw - m : l.w + m;
-            panel.x = hidden_x + (panel.x - hidden_x) * kp;
-            if (kr < 1.0f) {
-                const float e = (game_started && artwork_active()) ? 0.0f : m;
-                const SDL_FRect full{e, e, l.w - 2 * e, l.h - 2 * e};
-                region = {full.x + (region.x - full.x) * kr, full.y + (region.y - full.y) * kr,
-                          full.w + (region.w - full.w) * kr, full.h + (region.h - full.h) * kr};
-            }
-            l.panel = panel;
-        } else {
-            float pw = std::min(l.w - 2 * m, ui.px(720));
-            l.panel = {(l.w - pw) / 2, m, pw, l.h - 2 * m};
-            region = {0, 0, l.w, l.h};
-        }
-        l.region = region;
-        const float pw = float(pic_w()), ph = float(pic_h());
-        // Without artwork the game sits on a monitor's glass, a bit wider
-        // and taller than the picture, with round corners.
-        const bool glass = !(game_started && artwork_active());
-        const float mx = glass ? kGlassSide * pw : 0.0f, my = glass ? kGlassTop * ph : 0.0f;
-        float fit = std::min(region.w / (pw + 2 * mx), region.h / (ph + 2 * my));
-        float scale = fit;
-        if (settings.integer_scale && fit >= 1.0f) scale = std::floor(fit);
-        float gw = std::floor(pw * scale), gh = std::floor(ph * scale);
-        l.game = {std::floor(region.x + (region.w - gw) / 2), std::floor(region.y + (region.h - gh) / 2), gw, gh};
-        const float sx = std::floor(mx * scale), sy = std::floor(my * scale);
-        l.screen = {l.game.x - sx, l.game.y - sy, gw + 2 * sx, gh + 2 * sy};
-        layout = l;
-    }
+    void compute_layout();
 
     // Whether the side panel should be out, and whether the game makes room
     // for it. Both, unless menu_autohide is on and a game is being played with
     // nothing to show in the panel. Like a taskbar, the pointer touching the
     // window edge on the panel's side brings the panel back over the game, and
     // keeps it while it stays over the panel.
-    bool panel_needed() const {
-        if (!settings.menu_autohide || in_menu || paused || confirm || initials) return true;
-        return !(game_running() || launcher.busy());
-    }
+    bool panel_needed() const;
     // Only the edge opens it: a pointer left over the panel after clicking
     // "1 player" does not keep it out.
-    bool panel_peeked(const Layout& l, const SDL_FRect& panel) {
-        const float edge = std::max(2.0f, ui.px(6));
-        const float m = panel.y; // the margin around the panel
-        if (mouse_x < 0.0f) panel_peek = false;
-        else if (settings.menu_left ? mouse_x <= edge : mouse_x >= l.w - edge) panel_peek = true;
-        else if (settings.menu_left ? mouse_x > panel.x + panel.w + m : mouse_x < panel.x - m) panel_peek = false;
-        return panel_peek;
-    }
+    bool panel_peeked(const Layout& l, const SDL_FRect& panel);
     // Moves both slides toward their wanted state, at the real time elapsed.
-    void step_panel_slide(const Layout& l, const SDL_FRect& panel) {
-        const uint64_t now = SDL_GetTicksNS();
-        const float dt = panel_slide_at ? std::min(0.1f, float(now - panel_slide_at) * 1e-9f) : 1.0f;
-        panel_slide_at = now;
-        constexpr float kSlideSeconds = 0.45f;
-        const float step = dt / kSlideSeconds;
-        auto move = [step](float& v, bool out) { v = out ? std::min(1.0f, v + step) : std::max(0.0f, v - step); };
-        const bool needed = panel_needed();
-        if (needed) panel_peek = false;
-        move(panel_slide, needed || panel_peeked(l, panel));
-        move(region_slide, needed);
-    }
-    static float panel_ease(float t) { return t * t * (3.0f - 2.0f * t); }
-    bool panel_hidden() const { return layout.side && panel_slide <= 0.0f; }
+    void step_panel_slide(const Layout& l, const SDL_FRect& panel);
+    static float panel_ease(float t);
+    bool panel_hidden() const;
 
     // ------------------------------------------------------------ drawing
 
