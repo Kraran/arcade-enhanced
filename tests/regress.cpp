@@ -3529,6 +3529,47 @@ void test_llander_rom(const std::string& path) {
     check(d.save_state() == later, "a loaded state runs on exactly as the original");
 }
 
+// Asteroids Deluxe without the ROM: a state saved while the DVG is still
+// drawing keeps its halt time (the game reads VG HALT) when loaded.
+void test_astdelux_state() {
+    std::printf("astdelux states (synthetic)\n");
+    using A = ae::AsteroidsDeluxe;
+    std::vector<uint8_t> img(A::kImageSize, 0);
+    const uint8_t prog[] = {
+        0x8D, 0x00, 0x30, // STA $3000: DVG GO
+        0x4C, 0x03, 0x60, // JMP $6003
+    };
+    std::copy(std::begin(prog), std::end(prog), img.begin() + 0x6000);
+    img[0x7FFC] = 0x00;
+    img[0x7FFD] = 0x60;
+    // Vector RAM: LABS (512, 512); then long vectors at scale 9, and JMPL back
+    // to them, so the drawing lasts far longer than a frame.
+    auto put = [&](int pc, uint16_t w) {
+        img[size_t(0x4000 + pc * 2)] = uint8_t(w);
+        img[size_t(0x4000 + pc * 2 + 1)] = uint8_t(w >> 8);
+    };
+    put(0, 0xA200);
+    put(1, 0x0200);
+    for (int i = 2; i < 40; i += 2) {
+        put(i, 0x9100);
+        put(i + 1, 0xC100);
+    }
+    put(40, 0xE002);
+    A a;
+    a.load_image(img);
+    a.run_frame();
+    check(a.dvg_busy(), "astdelux: the DVG is still drawing at the end of the frame");
+    const std::vector<uint8_t> saved = a.save_state();
+    A b;
+    b.load_image(img);
+    check(b.load_state(saved), "astdelux: state loaded");
+    check(b.dvg_busy() == a.dvg_busy(), "astdelux: DVG busy kept by the loaded state");
+    check(b.save_state() == saved, "astdelux: state saved back identical, DVG halt time included");
+    // Once the DVG has halted, a loaded state says so too.
+    for (int f = 0; f < 400 && a.dvg_busy(); ++f) a.run_frame();
+    check(b.load_state(a.save_state()) && !b.dvg_busy(), "astdelux: DVG halted kept by the loaded state");
+}
+
 void test_astdelux_rom(const std::string& path) {
     std::printf("asteroids deluxe (ROM)\n");
     for (int players = 1; players <= 2; ++players) {
@@ -4721,6 +4762,7 @@ int main(int argc, char** argv) {
     test_galaxian_sound();
     test_mb88_synthetic();
     test_vector_synthetic();
+    test_astdelux_state();
     test_render_caches();
     test_parallax_stars();
     test_shift_register();

@@ -266,8 +266,14 @@ struct Audio {
         acc += kAudioRate / emu_rate * (1.0 + correction);
         int n = int(acc);
         acc -= n;
-        if (queued < target / 3) n += int(target / 2);
         render(b, inv, n);
+        if (queued < target / 3) {
+            // The queue is nearly empty (start, resume from pause, underrun):
+            // fill it ahead with silence. Stretching this frame's sound over
+            // more samples, as before, lowered its pitch for that frame.
+            const std::vector<float> silence(size_t(2 * int(target / 2)), 0.0f);
+            SDL_PutAudioStreamData(stream, silence.data(), int(silence.size() * sizeof(float)));
+        }
         SDL_PutAudioStreamData(stream, buf.data(), n * int(2 * sizeof(float)));
     }
     // A frame played but not heard (fast forward): the synthesizer follows
