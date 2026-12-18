@@ -577,12 +577,29 @@ struct App {
     std::array<uint8_t, W * H> mono{};
     std::vector<uint32_t> pixels;   // last picture sent, coloured, with its afterglow
     std::vector<uint8_t> row_live;  // rows of `pixels` with something lit (or still glowing)
+    std::vector<uint32_t> pixels_rest; // Space Invaders' timed afterglow: the part of each channel below 1
     std::vector<uint32_t> row_colours;
     bool upload_all = true;         // the texture needs the whole picture
     std::vector<uint8_t> smoothed; // mono frame after pixel smoothing
     std::vector<uint32_t> smoothed_rgb; // colour frame after pixel smoothing (Pac-Man)
     std::vector<uint32_t> frame_rgb; // another game's picture, as its board draws it
     std::vector<uint32_t> trail;     // its afterglow
+    std::vector<uint32_t> trail_rest; // the timed afterglow's part of each channel below 1 (persistence.h)
+    uint64_t afterglow_ns = 0;       // when the raster afterglow was last applied
+    size_t afterglow_n = 0;          // size of its trail then (0: none yet)
+    // Seconds since the raster afterglow was last applied, for its fade to
+    // follow real time (as vec_drawn_ns for the vector games). The first
+    // application, or one after the trail was reset or resized, counts as one
+    // 1/60 s step, as the vector path does. A trail reset to its size (a new
+    // picture size) is seen here.
+    float afterglow_dt(size_t n) {
+        const uint64_t now_ns = SDL_GetTicksNS();
+        const bool fresh = !afterglow_ns || afterglow_n != n || (!invaders() && trail.size() != n);
+        const float dt = fresh ? 1.0f / 60.0f : float(double(now_ns - afterglow_ns) * 1e-9);
+        afterglow_ns = now_ns;
+        afterglow_n = n;
+        return dt;
+    }
     std::vector<uint32_t> colour_map; // colour of each lit pixel for the current palette
     int colour_map_palette = -1;
     int texture_factor = 1;         // the game texture is (W x H) times this
@@ -2253,7 +2270,7 @@ struct App {
             if (!ensure_game_texture(kg, sf > 1)) return;
             gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
             const size_t ng = frame_rgb.size();
-            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail);
+            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
             SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
@@ -2279,7 +2296,7 @@ struct App {
             bz_fx.rooms = settings.bz_rooms;
             bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
             const size_t nb = frame_rgb.size();
-            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail);
+            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
             SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
@@ -2303,7 +2320,7 @@ struct App {
             galaga_motion.effects = settings.gal_fx;
             galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
             const size_t ng = frame_rgb.size();
-            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail);
+            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
             const uint64_t t_up = SDL_GetTicksNS();
             perf.img_colour += t_up - t_img;
             SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
@@ -2336,7 +2353,7 @@ struct App {
             }
         }
         const int glow = settings.persistence;
-        if (glow > 0) ae::apply_persistence(frame_rgb.data(), n, glow, trail);
+        if (glow > 0) ae::apply_persistence(frame_rgb.data(), n, glow, trail, afterglow_dt(n), trail_rest);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * k * int(sizeof(uint32_t)));
@@ -2382,13 +2399,19 @@ struct App {
         // the empty sky usually don't). Rows dark before and now are skipped.
         const int tw = W * k, th = H * k;
         const size_t row = size_t(tw);
+        bool fresh_pixels = false;
         if (pixels.size() != row * size_t(th) || row_live.size() != size_t(th)) {
             pixels.assign(row * size_t(th), 0);
             row_live.assign(size_t(th), 0);
             upload_all = true;
+            fresh_pixels = true;
         }
         const int glow = settings.persistence;
-        const uint32_t decay = uint32_t(ae::persistence_decay(glow) * 256.0f + 0.5f);
+        // The afterglow fades with the time since it was last applied.
+        if (fresh_pixels) afterglow_ns = 0; // pixels reset: one 1/60 s step
+        const float glow_dt = glow > 0 ? afterglow_dt(row * size_t(th)) : 0.0f;
+        const uint32_t decay = glow > 0 ? ae::persistence_factor(glow, glow_dt) : 0;
+        if (pixels_rest.size() != pixels.size() || fresh_pixels) pixels_rest.assign(pixels.size(), 0);
         int y0 = th, y1 = -1;
         for (int y = 0; y < th; ++y) {
             if (y % k == 0) { // the colours of this game row, one per fine pixel
@@ -2411,15 +2434,20 @@ struct App {
             for (int x = 0; x < tw; ++x) {
                 uint32_t c = colours[x] & (0u - uint32_t(in[x] != 0));
                 const uint32_t old = out[x];
+                uint32_t rest = 0;
                 if (glow > 0 && old != 0 && c != 0xFFFFFF) {
-                    // Each channel: the brighter of the new colour and the faded old one.
+                    // Each channel: the brighter of the new colour and the faded old one,
+                    // the part below 1 kept in pixels_rest.
+                    const uint32_t old_rest = pixels_rest[size_t(y) * row + size_t(x)];
                     uint32_t m = 0;
                     for (int sh = 0; sh < 24; sh += 8) {
-                        const uint32_t n = (c >> sh) & 0xFF, o = (((old >> sh) & 0xFF) * decay) >> 8;
-                        m |= std::max(n, o) << sh;
+                        uint32_t shown = (old >> sh) & 0xFF, r = (old_rest >> sh) & 0xFF;
+                        m |= ae::persistence_fade((c >> sh) & 0xFF, shown, r, decay) << sh;
+                        rest |= r << sh;
                     }
                     c = m;
                 }
+                if (glow > 0) pixels_rest[size_t(y) * row + size_t(x)] = rest;
                 diff |= old ^ c;
                 live |= c;
                 out[x] = c;
