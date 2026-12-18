@@ -289,143 +289,41 @@ struct App {
     // MAME artwork is supplied by the player, like the ROM: "<game>.zip" (or
     // a "<game>" folder, invaders.zip for Space Invaders) in the artwork
     // folder next to the program, or in an artwork folder up to three levels above it.
-    std::string find_artwork() const {
-        const std::string id = info().id;
-        // SDL_GetBasePath() ends with a separator: drop it, or the first
-        // parent_path() would only remove that separator.
-        fs::path dir = base_dir;
-        if (!dir.has_filename()) dir = dir.parent_path();
-        std::error_code ec;
-        for (int up = 0; up < 4 && !dir.empty(); ++up) {
-            fs::path a = up == 0 ? artwork_dir : dir / "artwork";
-            for (const fs::path& c : {a / (id + ".zip"), a / id})
-                if (fs::exists(c, ec)) return path_str(c);
-            fs::path parent = dir.parent_path();
-            if (parent == dir) break;
-            dir = parent;
-        }
-        return {};
-    }
+    std::string find_artwork() const;
 
-    static std::vector<std::string> split_list(const std::string& s) {
-        std::vector<std::string> out;
-        size_t a = 0;
-        while (a <= s.size()) {
-            size_t b = s.find('|', a);
-            if (b == std::string::npos) b = s.size();
-            if (b > a) out.push_back(s.substr(a, b - a));
-            a = b + 1;
-        }
-        return out;
-    }
-    static std::string join_list(const std::vector<std::string>& v) {
-        std::string s;
-        for (const auto& x : v) s += (s.empty() ? "" : "|") + x;
-        return s;
-    }
+    static std::vector<std::string> split_list(const std::string& s);
+    static std::string join_list(const std::vector<std::string>& v);
 
-    void select_artwork_view(const std::string& name) {
-        const ae::layout::View* v = artwork.view(name);
-        if (!v) return;
-        settings.artwork_view = name;
-        settings.artwork_hidden = join_list(v->hidden_by_default);
-        rebuild_pending = true;
-        if (rom_loaded) upload_frame();
-    }
+    void select_artwork_view(const std::string& name);
 
     // The view chosen when none is saved: a widened one (its name says
     // "wide" or "21:9", like the 21:9 bezels made for wide screens) fills
     // the screens of today; otherwise the first one, as MAME does.
-    std::string default_artwork_view() const {
-        const std::vector<std::string> names = artwork.view_names();
-        for (const auto& n : names) {
-            std::string low = n;
-            std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-            if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
-        }
-        // Berzerk: hausjam's widescreen view (16:9) rather than the 4:3
-        // cabinet bezel MAME lists first.
-        if (berzerk())
-            for (const auto& n : names)
-                if (n == "Hausjam_Artwork") return n;
-        // Galaga: MAME's artwork has no wide view; Franck's choice is the
-        // Xbox Live Arcade one (16:9), zoomed on the game.
-        if (galaga())
-            for (const auto& n : names)
-                if (n == "XBLA_Artwork") return n;
-        return names.front();
-    }
+    std::string default_artwork_view() const;
 
-    bool load_artwork(const std::string& path) {
-        if (path.empty()) {
-            artwork.close();
-            artwork_status = T("Aucun artwork trouvé", "No artwork found");
-            rebuild_pending = true;
-            return false;
-        }
-        std::string err;
-        if (!artwork.open(path, err)) {
-            SDL_Log("artwork %s: %s", path.c_str(), err.c_str());
-            artwork_status = std::string(T("Artwork illisible : ", "Unreadable artwork: ")) + err;
-            rebuild_pending = true;
-            return false;
-        }
-        if (!artwork.view(settings.artwork_view)) select_artwork_view(default_artwork_view());
-        artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
-                         T(" vues", " views");
-        SDL_Log("artwork: %s", path.c_str());
-        rebuild_pending = true;
-        if (rom_loaded) upload_frame();
-        return true;
-    }
+    bool load_artwork(const std::string& path);
 
     // True while the game is drawn into an artwork screen: like MAME, the
     // screen is added to what the layout drew before it.
     bool artwork_screen = false;
     // The game added over what is under it: the artwork's screen, or
     // Galaxian's parallax sky (black adds nothing).
-    bool game_added() const { return artwork_screen || parallax_sky(); }
-    bool parallax_sky() const { return (galaxian() || galaga()) && settings.gal_stars && game_started; }
+    bool game_added() const;
+    bool parallax_sky() const;
 
-    bool artwork_active() const {
-        return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
-    }
+    bool artwork_active() const;
 
     // The artwork's colour overlay already tints the screen: the colour bands
     // would tint it twice, so the picture stays white under it.
-    int effective_palette() const {
-        if (settings.palette != 0 || !artwork_active()) return settings.palette;
-        const std::vector<std::string> hidden = split_list(settings.artwork_hidden);
-        for (const auto& it : artwork.view(settings.artwork_view)->items)
-            if (it.blend == ae::layout::Blend::Multiply &&
-                std::find(hidden.begin(), hidden.end(), it.collection) == hidden.end())
-                return kPaletteUnderOverlay;
-        return 0;
-    }
+    int effective_palette() const;
 
     // Port 2 as the cabinet's DIP switches set it (drives artwork element states).
-    uint32_t dip_port() const {
-        if (!invaders()) return 0;
-        return uint32_t((std::clamp(settings.lives, 3, 6) - 3) & 0x03) | (settings.bonus_at_1000 ? 0x08u : 0u);
-    }
+    uint32_t dip_port() const;
 
-    static std::string pretty(std::string s) {
-        std::replace(s.begin(), s.end(), '_', ' ');
-        return s;
-    }
+    static std::string pretty(std::string s);
 
     // A dropped artwork is copied into the artwork folder for next time.
-    void install_artwork(const std::string& path) {
-        std::error_code ec;
-        fs::path src = path_of(path), dst = artwork_dir / (std::string(info().id) + ".zip");
-        if (!fs::is_directory(src, ec) && !fs::equivalent(src, dst, ec)) {
-            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-            if (!ec) src = dst;
-        }
-        settings.artwork = true;
-        load_artwork(path_str(src));
-        notify(artwork_status);
-    }
+    void install_artwork(const std::string& path);
 
     // Looks for a game's ROM set in the roms folder (its MAME names, then any
     // other zip for the first game), then next to the executable and in the
