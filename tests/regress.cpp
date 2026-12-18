@@ -3767,6 +3767,104 @@ void test_mb88_synthetic() {
 // Galaga, from the player's ROM set (MAME galaga).
 // Berzerk without the ROM: the magic RAM (shifter, flipper, ALU) and its
 // collision flag, run by a small program.
+// Render caches after a reset, a loaded state or a change of text language:
+// the picture must be the one drawn from scratch.
+void test_render_caches() {
+    std::printf("render caches (synthetic)\n");
+    // Pac-Man: the tiles cached by PacManMotion.
+    {
+        using P = ae::PacMan;
+        std::vector<uint8_t> img(P::kImageSize, 0);
+        const std::vector<uint8_t> prog = {0xF3, 0x18, 0xFE}; // DI ; JR $
+        std::copy(prog.begin(), prog.end(), img.begin());
+        for (int i = 0; i < 16; ++i) img[P::kGfx + 16 + size_t(i)] = 0xFF; // tile 1: every pixel 3
+        img[P::kLookup + 2 * 4 + 3] = 5;
+        img[P::kColours + 5] = 0x07;
+        P p;
+        p.load_image(img);
+        for (int f = 0; f < 5; ++f) p.run_frame();
+        ae::PacManMotion m;
+        std::vector<uint32_t> a, b;
+        const double t = double(p.frame_count());
+        m.compose(p, t, 1, a);
+        m.compose_smooth(p, t, 2, b);
+        // Another picture at the same frame count, as a loaded state can be.
+        p.poke(0x4040, 1);
+        p.poke(0x4440, 2);
+        m.reset(); // what the application does when it loads a state
+        std::vector<uint32_t> c, d;
+        m.compose(p, t, 1, c);
+        m.compose_smooth(p, t, 2, d);
+        ae::PacManMotion fresh;
+        std::vector<uint32_t> e, g;
+        fresh.compose(p, t, 1, e);
+        fresh.compose_smooth(p, t, 2, g);
+        check(c != a && c == e, "pacman: compose redraws the tiles after reset()");
+        check(d != b && d == g, "pacman: compose_smooth redraws the maze after reset()");
+        // Text language changed while paused: no new frame, no reset.
+        bool follows = true;
+        for (int lang : std::initializer_list<int>{ae::GlFr, ae::GlDe, ae::GlEs, ae::GlRu, ae::kGameEnglish}) {
+            p.set_text_language(lang);
+            std::vector<uint32_t> h, i;
+            m.compose(p, t, 1, h);
+            m.compose_smooth(p, t, 2, i);
+            ae::PacManMotion f2;
+            std::vector<uint32_t> j, k;
+            f2.compose(p, t, 1, j);
+            f2.compose_smooth(p, t, 2, k);
+            follows = follows && h == j && i == k;
+        }
+        check(follows, "pacman: compose and compose_smooth follow a change of text language");
+    }
+    // Galaxian: the stars and tile strips cached by render_scaled.
+    {
+        using G = ae::Galaxian;
+        std::vector<uint8_t> img(G::kImageSize, 0);
+        const uint8_t prog[] = {0x31, 0x00, 0x44, 0x3E, 0x01, 0x32, 0x01, 0x70, 0x76, 0x18, 0xFD};
+        std::copy(std::begin(prog), std::end(prog), img.begin());
+        const uint8_t nmi[] = {0xED, 0x45}; // RETN
+        std::copy(std::begin(nmi), std::end(nmi), img.begin() + 0x66);
+        for (int i = 8; i < 16; ++i) img[G::kGfx + size_t(i)] = img[G::kGfx + 0x800 + size_t(i)] = 0xFF; // tile 1
+        img[G::kColours + 3] = 0x07;
+        auto draw = [](G& g, std::vector<uint32_t>& out) {
+            const int k = 2;
+            out.assign(size_t(G::kScreenWidth) * size_t(G::kScreenHeight) * size_t(k * k), 0u);
+            g.render_scaled(out.data(), k, G::placement_of(g.object_ram()), 0);
+        };
+        G a, b;
+        a.load_image(img);
+        b.load_image(img);
+        for (int f = 0; f < 6; ++f) {
+            a.run_frame();
+            b.run_frame();
+        }
+        a.poke(0x5000 + 10 * 32 + 5, 1);
+        b.poke(0x5000 + 20 * 32 + 9, 1);
+        const std::vector<uint8_t> sb = b.save_state();
+        std::vector<uint32_t> pa, pb, pc, pd;
+        draw(a, pa);
+        check(a.load_state(sb), "galaxian: state loaded");
+        check(a.frame_count() == b.frame_count(), "galaxian: same frame count after the load");
+        draw(a, pc); // same board, same frame count: was the cached picture of before
+        draw(b, pb);
+        check(pa != pb && pc == pb, "galaxian: render_scaled redraws after a loaded state");
+        // Reset: back to frame 0. A board drawn at frame 0, reset, and given
+        // another picture still at frame 0.
+        G r;
+        r.load_image(img);
+        r.poke(0x5000 + 12 * 32 + 3, 1);
+        draw(r, pa);
+        r.reset();
+        r.poke(0x5000 + 15 * 32 + 7, 1);
+        draw(r, pc);
+        G fresh;
+        fresh.load_image(img);
+        fresh.poke(0x5000 + 15 * 32 + 7, 1);
+        draw(fresh, pd);
+        check(r.frame_count() == 0 && pa != pd && pc == pd, "galaxian: render_scaled redraws after reset()");
+    }
+}
+
 void test_berzerk_synthetic() {
     std::printf("berzerk (synthetic)\n");
     using B = ae::Berzerk;
@@ -4623,6 +4721,7 @@ int main(int argc, char** argv) {
     test_galaxian_sound();
     test_mb88_synthetic();
     test_vector_synthetic();
+    test_render_caches();
     test_parallax_stars();
     test_shift_register();
     test_interrupts();

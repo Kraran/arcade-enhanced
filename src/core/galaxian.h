@@ -205,6 +205,10 @@ private:
     int64_t cycle_debt_ = 0;
     uint64_t frames_ = 0;
     int boot_frames_ = 0;
+    // Changes at every reset and loaded state: render_scaled's cache of the
+    // stars and tiles cannot mistake a new picture for the one it drew at
+    // the same frame count.
+    uint64_t picture_epoch_ = 0;
 
     // Decoded once from the ROM: a 2-bit pixel per byte, colours as XRGB.
     std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels, then the letters of text_.extra

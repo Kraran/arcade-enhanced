@@ -202,6 +202,7 @@ void Galaxian::reset() {
     frame_cycles_ = 0;
     cycle_debt_ = 0;
     frames_ = 0;
+    ++picture_epoch_;
     sound_writes_.clear();
     snd_.reset();
     snd_latch_.fill(0);
@@ -496,26 +497,29 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     static thread_local struct Cache {
         const Galaxian* board = nullptr;
         uint64_t frame = ~uint64_t(0);
+        uint64_t epoch = 0;
         int k = 0, level = -1, lang = 0;
-        bool stars_drawn = false;
+        bool stars_drawn = false, credits_hidden = true;
         std::vector<uint32_t> stars; // native k-times, kClear where none
         std::vector<Strip> strips;
     } cache;
     std::vector<int> bounds; // first column of each group scrolling together
     for (int col = 0; col < 32; ++col)
         if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
-    bool same = cache.board == this && cache.frame == frames_ && cache.k == k && cache.level == level &&
-                cache.lang == text_language_ &&
+    bool same = cache.board == this && cache.frame == frames_ && cache.epoch == picture_epoch_ && cache.k == k &&
+                cache.level == level && cache.lang == text_language_ && cache.credits_hidden == hide_credit_text &&
                 cache.stars_drawn == (stars_on_ && draw_stars) &&
                 cache.strips.size() == bounds.size();
     for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
     if (!same) {
         cache.board = this;
         cache.frame = frames_;
+        cache.epoch = picture_epoch_;
         cache.k = k;
         cache.level = level;
         cache.lang = text_language_;
         cache.stars_drawn = stars_on_ && draw_stars;
+        cache.credits_hidden = hide_credit_text;
         cache.stars.clear();
         if (stars_on_ && draw_stars) {
             layer.assign(size_t(kNativeWidth) * kNativeHeight, kClear);
@@ -911,6 +915,7 @@ bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     star_origin_ = get32() % kStarPeriod;
     cycle_debt_ = int64_t(get64());
     frames_ = get64();
+    ++picture_epoch_;
     sound_writes_.clear();
     return true;
 }
