@@ -26,6 +26,8 @@ public:
         morph_.active = false;
         pac_code_ = -1;
         dying_step_ = false;
+        // The cached tiles: a loaded state can have the same frame count.
+        tiles_frame_ = maze_frame_ = ~uint64_t(0);
     }
     // After every emulated frame.
     void update(const PacMan& p);
@@ -90,9 +92,11 @@ private:
     std::vector<uint32_t> tiles_;
     uint64_t tiles_frame_ = ~uint64_t(0);
     int tiles_k_ = 0;
+    int tiles_lang_ = -1; // text language the cached tiles were drawn in
     std::vector<uint32_t> maze_, maze_smooth_;
     uint64_t maze_frame_ = ~uint64_t(0);
     int maze_level_ = 0;
+    int maze_lang_ = -1;
     std::vector<uint32_t> sprite_, sprite_smooth_;
 };
 

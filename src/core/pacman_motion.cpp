@@ -170,11 +170,12 @@ PacMan::Places PacManMotion::places(double t, int k) const {
 
 void PacManMotion::compose(const PacMan& p, double t, int k, std::vector<uint32_t>& out, bool poses) {
     const size_t n = size_t(PacMan::kScreenWidth) * PacMan::kScreenHeight * size_t(k) * size_t(k);
-    if (tiles_.size() != n || tiles_frame_ != p.frame_count() || tiles_k_ != k) {
+    if (tiles_.size() != n || tiles_frame_ != p.frame_count() || tiles_k_ != k || tiles_lang_ != p.text_language()) {
         tiles_.resize(n);
         p.render_tiles_scaled(tiles_.data(), k);
         tiles_frame_ = p.frame_count();
         tiles_k_ = k;
+        tiles_lang_ = p.text_language();
     }
     out = tiles_;
     // The sprites as the hardware has them now (codes, colours), at the glide's places.
@@ -192,12 +193,13 @@ void PacManMotion::compose(const PacMan& p, double t, int k, std::vector<uint32_
 void PacManMotion::compose_smooth(const PacMan& p, double t, int level, std::vector<uint32_t>& out, bool poses) {
     const int f = smooth_factor(level);
     const int W = PacMan::kScreenWidth, H = PacMan::kScreenHeight;
-    if (maze_frame_ != p.frame_count() || maze_level_ != level) {
+    if (maze_frame_ != p.frame_count() || maze_level_ != level || maze_lang_ != p.text_language()) {
         maze_.resize(size_t(W) * size_t(H));
         p.render_tiles_scaled(maze_.data(), 1);
         smooth(maze_.data(), W, H, level, maze_smooth_);
         maze_frame_ = p.frame_count();
         maze_level_ = level;
+        maze_lang_ = p.text_language();
     }
     out = maze_smooth_;
     // Where each sprite is: the glide's place, or the game's own when nothing glides.
