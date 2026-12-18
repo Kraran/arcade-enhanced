@@ -590,8 +590,9 @@ struct App {
     // Seconds since the raster afterglow was last applied, for its fade to
     // follow real time (as vec_drawn_ns for the vector games). The first
     // application, or one after the trail was reset or resized, counts as one
-    // 1/60 s step, as the vector path does. A trail reset to its size (a new
-    // picture size) is seen here.
+    // 1/60 s step, as the vector path does. For the colour games, a trail
+    // resized or cleared (new picture size, vector texture) is seen here; for
+    // Space Invaders, `pixels` reset is signalled by the caller.
     float afterglow_dt(size_t n) {
         const uint64_t now_ns = SDL_GetTicksNS();
         const bool fresh = !afterglow_ns || afterglow_n != n || (!invaders() && trail.size() != n);
