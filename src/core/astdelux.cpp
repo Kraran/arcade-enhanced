@@ -933,9 +933,12 @@ bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     analog_.set_thrust(latch_ & 0x08);
     samples_.clear();
     prev_ok_ = false;
-    // The picture: the display list as the memory holds it.
+    // The picture: the display list as the memory holds it. Drawing it again
+    // must not change when the DVG halts: the game reads that (VG HALT), so
+    // the saved time is kept, as Lunar Lander does.
+    const uint64_t done = dvg_done_;
     dvg_go();
-    dvg_done_ = 0;
+    dvg_done_ = done;
     booted_ = frames_ >= 3; // a state saved during the RAM test
     spins_.fill(Spin{});
     clear_bursts();
