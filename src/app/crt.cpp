@@ -80,11 +80,17 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
     // Scanlines: the lower part of every game line is darkened.
     if (scan > 0.0f) {
         const float dark = std::max(1.0f, std::round(float(factor) * (0.25f + 0.2f * scan)));
-        std::vector<SDL_FRect> lines(static_cast<size_t>(game_h));
-        for (int y = 0; y < game_h; ++y) lines[size_t(y)] = {0, float((y + 1) * factor) - dark, float(bw), dark};
+        if (lines_h_ != game_h || lines_w_ != game_w || lines_factor_ != factor || lines_dark_ != dark) {
+            lines_.resize(static_cast<size_t>(game_h));
+            for (int y = 0; y < game_h; ++y) lines_[size_t(y)] = {0, float((y + 1) * factor) - dark, float(bw), dark};
+            lines_h_ = game_h;
+            lines_w_ = game_w;
+            lines_factor_ = factor;
+            lines_dark_ = dark;
+        }
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(r, 0, 0, 0, uint8_t(220.0f * scan));
-        SDL_RenderFillRects(r, lines.data(), int(lines.size()));
+        SDL_RenderFillRects(r, lines_.data(), int(lines_.size()));
     }
 
     // Phosphor mask: aperture-grille stripes, one column each.
@@ -123,25 +129,31 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
         // Curved screen: a grid whose corners are pulled inwards.
         const int n = 32;
         const float c = 0.08f * curve;
-        std::vector<SDL_Vertex> v;
-        v.reserve(size_t((n + 1) * (n + 1)));
-        const SDL_FColor white{1, 1, 1, 1};
-        for (int j = 0; j <= n; ++j)
-            for (int i = 0; i <= n; ++i) {
-                float u = float(i) / n, t = float(j) / n;
-                float x = u * 2 - 1, y = t * 2 - 1;
-                float px = x * (1 - c * y * y), py = y * (1 - c * x * x);
-                v.push_back({{dst.x + (px + 1) * 0.5f * dst.w, dst.y + (py + 1) * 0.5f * dst.h}, white, {u, t}});
-            }
-        std::vector<int> idx;
-        idx.reserve(size_t(n * n * 6));
-        for (int j = 0; j < n; ++j)
-            for (int i = 0; i < n; ++i) {
-                int a = j * (n + 1) + i, b = a + 1, d = a + (n + 1), e = d + 1;
-                int q[6] = {a, b, e, a, e, d};
-                idx.insert(idx.end(), q, q + 6);
-            }
-        SDL_RenderGeometry(r, big_, v.data(), int(v.size()), idx.data(), int(idx.size()));
+        if (mesh_idx_.empty()) {
+            mesh_idx_.reserve(size_t(n * n * 6));
+            for (int j = 0; j < n; ++j)
+                for (int i = 0; i < n; ++i) {
+                    int a = j * (n + 1) + i, b = a + 1, d = a + (n + 1), e = d + 1;
+                    int q[6] = {a, b, e, a, e, d};
+                    mesh_idx_.insert(mesh_idx_.end(), q, q + 6);
+                }
+        }
+        if (mesh_.empty() || mesh_c_ != c || mesh_dst_.x != dst.x || mesh_dst_.y != dst.y || mesh_dst_.w != dst.w ||
+            mesh_dst_.h != dst.h) {
+            mesh_.clear();
+            mesh_.reserve(size_t((n + 1) * (n + 1)));
+            const SDL_FColor white{1, 1, 1, 1};
+            for (int j = 0; j <= n; ++j)
+                for (int i = 0; i <= n; ++i) {
+                    float u = float(i) / n, t = float(j) / n;
+                    float x = u * 2 - 1, y = t * 2 - 1;
+                    float px = x * (1 - c * y * y), py = y * (1 - c * x * x);
+                    mesh_.push_back({{dst.x + (px + 1) * 0.5f * dst.w, dst.y + (py + 1) * 0.5f * dst.h}, white, {u, t}});
+                }
+            mesh_dst_ = dst;
+            mesh_c_ = c;
+        }
+        SDL_RenderGeometry(r, big_, mesh_.data(), int(mesh_.size()), mesh_idx_.data(), int(mesh_idx_.size()));
     }
 
     // Vignette: the picture fades towards the edges.

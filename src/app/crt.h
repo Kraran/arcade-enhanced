@@ -5,6 +5,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <vector>
+
 namespace ae {
 
 // Each effect has its own strength, 0 (off) to 10.
@@ -34,6 +36,16 @@ private:
     SDL_Texture* mask_ = nullptr;  // RGB stripes, one column each, repeated over a tile
     int mask_level_ = -1;
     int factor_ = 0, w_ = 0, h_ = 0;
+
+    // Kept from one draw to the next: the scanlines and the curved mesh only
+    // change with their inputs.
+    std::vector<SDL_FRect> lines_;
+    int lines_h_ = 0, lines_w_ = 0, lines_factor_ = 0;
+    float lines_dark_ = 0.0f;
+    std::vector<SDL_Vertex> mesh_;
+    std::vector<int> mesh_idx_;
+    SDL_FRect mesh_dst_{};
+    float mesh_c_ = -1.0f;
 };
 
 } // namespace ae
