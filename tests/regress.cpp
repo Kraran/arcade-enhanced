@@ -3906,6 +3906,47 @@ void test_render_caches() {
     }
 }
 
+// Galaga without the ROM: the sound filters' charges in a state must be
+// finite, and a refused state leaves the board as it was.
+void test_galaga_state() {
+    std::printf("galaga states (synthetic)\n");
+    using G = ae::Galaga;
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    const uint8_t prog[] = {0xF3, 0x18, 0xFE}; // DI ; JR $
+    std::copy(std::begin(prog), std::end(prog), img.begin());
+    G a;
+    a.load_image(img);
+    for (int f = 0; f < 10; ++f) a.run_frame();
+    const std::vector<uint8_t> saved = a.save_state();
+    G b;
+    b.load_image(img);
+    for (int f = 0; f < 3; ++f) b.run_frame();
+    b.poke(0x8000, uint8_t(b.peek(0x8000) ^ 0x55));
+    check(b.load_state(saved) && b.save_state() == saved, "galaga: state loaded and saved back identical");
+    const std::vector<uint8_t> before = b.save_state();
+    constexpr size_t kValues = 13;
+    bool refused = true, unchanged = true;
+    for (size_t i = 0; i < kValues; ++i) {
+        for (uint64_t bits : {0x7FF8000000000000ull, 0x7FF0000000000000ull, 0xFFF0000000000000ull}) { // NaN, +inf, -inf
+            std::vector<uint8_t> bad = saved;
+            bad[0x10] ^= 0x5A; // something earlier in the state, which must not be applied
+            const size_t at = bad.size() - 8 * (kValues - i);
+            for (int k = 0; k < 8; ++k) bad[at + size_t(k)] = uint8_t(bits >> (8 * k));
+            refused = refused && !b.load_state(bad);
+            unchanged = unchanged && b.save_state() == before;
+        }
+    }
+    check(refused, "galaga: NaN or infinite filter charges refused");
+    check(unchanged, "galaga: a refused state leaves the board unchanged");
+    check(b.load_state(saved) && b.save_state() == saved, "galaga: good state still loads");
+    b.run_frame();
+    std::vector<float> snd(2 * 800, 0.0f);
+    b.mix_sound(snd.data(), 800, 48000);
+    bool finite = true;
+    for (float v : snd) finite = finite && std::isfinite(v);
+    check(finite, "galaga: sound finite after the loads");
+}
+
 void test_berzerk_synthetic() {
     std::printf("berzerk (synthetic)\n");
     using B = ae::Berzerk;
@@ -4764,6 +4805,7 @@ int main(int argc, char** argv) {
     test_vector_synthetic();
     test_astdelux_state();
     test_render_caches();
+    test_galaga_state();
     test_parallax_stars();
     test_shift_register();
     test_interrupts();

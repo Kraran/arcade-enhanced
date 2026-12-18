@@ -1191,6 +1191,17 @@ bool Galaga::load_state(const std::vector<uint8_t>& data) {
         return v;
     };
     if (get64() != kStateMagic) return false;
+    // The filters' charges, at the end: a NaN or an infinity from a damaged
+    // file would stay in the filters and spoil the sound until a reset.
+    // Checked before anything is changed, so a refused state leaves the board as it was.
+    for (size_t i = 0; i < Filters::kValues; ++i) {
+        const uint8_t* q = data.data() + data.size() - 8 * (Filters::kValues - i);
+        uint64_t bits = 0;
+        for (int k = 0; k < 8; ++k) bits |= uint64_t(q[k]) << (8 * k);
+        double v = 0.0;
+        std::memcpy(&v, &bits, 8);
+        if (!std::isfinite(v)) return false;
+    }
     for (auto& c : cpu_) {
         if (!c->load(p, Z80::kStateSize)) return false;
         p += Z80::kStateSize;
