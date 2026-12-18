@@ -220,13 +220,17 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
     }
     float mul[3];
     for (int c = 0; c < 3; ++c) mul[c] = mono_rgb[c] * tint[c];
-    // The glow's columns for each pixel column (bilinear), computed once.
-    col_x0_.resize(size_t(w));
-    col_w_.resize(size_t(w));
-    for (int x = 0; x < w; ++x) {
-        const float fx = std::clamp((float(x) + 0.5f) / float(f) - 0.5f, 0.0f, float(gw - 1));
-        col_x0_[size_t(x)] = std::min(int(fx), gw - 2 < 0 ? 0 : gw - 2);
-        col_w_[size_t(x)] = gw > 1 ? fx - float(col_x0_[size_t(x)]) : 0.0f;
+    // The glow's columns for each pixel column (bilinear): they depend on the
+    // width only, so they are kept from one picture to the next.
+    if (cols_w_ != w) {
+        col_x0_.resize(size_t(w));
+        col_w_.resize(size_t(w));
+        for (int x = 0; x < w; ++x) {
+            const float fx = std::clamp((float(x) + 0.5f) / float(f) - 0.5f, 0.0f, float(gw - 1));
+            col_x0_[size_t(x)] = std::min(int(fx), gw - 2 < 0 ? 0 : gw - 2);
+            col_w_[size_t(x)] = gw > 1 ? fx - float(col_x0_[size_t(x)]) : 0.0f;
+        }
+        cols_w_ = w;
     }
     // The phosphor's afterglow, as apply_persistence: each channel keeps the
     // brighter of the new pixel and the previous one faded.

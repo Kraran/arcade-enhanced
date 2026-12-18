@@ -44,9 +44,10 @@ private:
     std::vector<std::vector<float>> rows_; // a glow row per band
     std::vector<float> acc_;   // linear light, one value (all lines of one colour) or RGB per pixel
     std::vector<float> small_; // the glow, at a quarter of the size
-    std::vector<float> tmp_, row_;
-    std::vector<int> col_x0_;
-    std::vector<float> col_w_;
+    std::vector<float> tmp_;
+    std::vector<int> col_x0_;   // the glow's columns for each pixel column,
+    std::vector<float> col_w_;  // kept while the width stays the same
+    int cols_w_ = 0;
     std::vector<int> dirty_;   // rows touched last time (cleared at the next call)
     int w_ = 0, h_ = 0, ch_ = 1;
 };
