@@ -514,749 +514,86 @@ struct App {
 
     // The hotkey, as in RetroBat: Select (unless a game action is bound to
     // it), and Guide as well.
-    bool select_is_hotkey() const {
-        for (int i = 0; i < ae::kActionCount; ++i)
-            if (ae::Action(i) != ae::Action::Coin && settings.buttons[size_t(i)] == SDL_GAMEPAD_BUTTON_BACK) return false;
-        return true;
-    }
-    bool is_hotkey_button(SDL_GamepadButton b) const {
-        return b == SDL_GAMEPAD_BUTTON_GUIDE || (b == SDL_GAMEPAD_BUTTON_BACK && select_is_hotkey());
-    }
-    bool hotkey_held() const {
-        return pad && (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE) ||
-                       (select_is_hotkey() && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)));
-    }
+    bool select_is_hotkey() const;
+    bool is_hotkey_button(SDL_GamepadButton b) const;
+    bool hotkey_held() const;
     // Hotkey + a button during play (RetroBat's hotkeys). Left and right,
     // rewind and fast forward, are read by update_time_mode().
-    void hotkey_button(SDL_GamepadButton b) {
-        switch (b) {
-        case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_EAST:
-            open_menu();
-            beep(UiSound::Select);
-            break;
-        case SDL_GAMEPAD_BUTTON_WEST: save_state_now(); break;
-        case SDL_GAMEPAD_BUTTON_NORTH: load_state_now(); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_UP: change_slot(1); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: change_slot(-1); break;
-        case SDL_GAMEPAD_BUTTON_LEFT_STICK: if (game_started) toggle_pause(); break;
-        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: capture_pending = true; break;
-        default: break;
-        }
-    }
-    bool time_control_allowed() const {
-        return game_running() && !launcher.busy() && !in_menu && !selecting && !paused && !initials_active() && !confirm;
-    }
+    void hotkey_button(SDL_GamepadButton b);
+    bool time_control_allowed() const;
     // Called once per loop: what the held keys and buttons ask for.
-    void update_time_mode() {
-        rewind.set_capacity(size_t(settings.rewind_seconds) * 60);
-        bool back = false, fast = false;
-        const bool* k = SDL_GetKeyboardState(nullptr);
-        // Backspace rewinds, L (RetroBat) or Tab fast forwards, while held.
-        back = k[SDL_SCANCODE_BACKSPACE] && !key_bound(SDL_SCANCODE_BACKSPACE);
-        fast = (k[SDL_SCANCODE_L] && !key_bound(SDL_SCANCODE_L)) || (k[SDL_SCANCODE_TAB] && !key_bound(SDL_SCANCODE_TAB));
-        if (hotkey_held()) {
-            const bool l = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
-                           SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) < -16000;
-            const bool r = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
-                           SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) > 16000;
-            if (l || r) guide_combo = true;
-            back = back || l;
-            fast = fast || r;
-        }
-        TimeMode want = TimeMode::Normal;
-        if (time_control_allowed()) {
-            if (back && settings.rewind_seconds > 0) want = TimeMode::Rewind;
-            else if (fast && !back) want = TimeMode::Fast;
-        }
-        if (want == time_mode) return;
-        if (want == TimeMode::Rewind) {
-            // The sounds of the moment rewound from stop at once.
-            audio.cut();
-            audio.synth.reset();
-            rewind_at_start = false;
-            if (rewind.depth() == 0) notify(T("Rien à rembobiner", "Nothing to rewind"));
-        }
-        if (time_mode == TimeMode::Rewind) {
-            // Back to play from the frame shown: what followed is forgotten.
-            audio.cut();
-            audio.synth.reset();
-            last_port3 = machine.sound_port3();
-            pac_watch.reset();
-            gal_watch.reset();
-            galaga_watch.reset();
-            ast_watch.reset();
-            lander_watch.reset();
-            game_over.reset(*board);
-            motion.reset();
-            pac_motion.reset();
-            gal_motion.reset();
-            galaga_motion.reset();
-        bz_fx.reset();
-        }
-        if (!test_lines.empty())
-            SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
-                    rewind.depth(), rewind.bytes() / 1024);
-        time_mode = want;
-    }
+    void update_time_mode();
 
     // One frame back in time, shown like a played one but silent.
-    void rewind_frame() {
-        const std::vector<uint8_t>* st = rewind.step_back();
-        if (!st) {
-            rewind_at_start = true;
-            return;
-        }
-        if (!board->load_state(*st)) {
-            rewind.clear();
-            return;
-        }
-        if (!rewind_used) {
-            rewind_used = true;
-            notify(T("Retour arrière : cette partie ne comptera pas dans les records",
-                     "Rewind: this game will not count for the best scores"));
-        }
-        if (pacman()) {
-            // Going backwards, the gliding has no sense: every frame is shown as it was.
-            pac_motion.reset();
-            pac_motion.update(static_cast<const ae::PacMan&>(*board));
-        }
-        if (galaxian()) gal_motion.reset();
-        if (galaga()) galaga_motion.reset();
-        // Berzerk's effects (sparks, flashes, room changes) kept from the
-        // frames rewound past would be drawn over the frame shown.
-        if (berzerk()) bz_fx.reset();
-        if (invaders()) {
-            take_mono();
-            // Going backwards, the gliding has no sense: every frame is shown as it was.
-            motion.reset();
-            motion.update(machine, mono.data());
-            last_port3 = machine.sound_port3();
-        }
-        if (!interpolating()) upload_frame();
-        ++stat_frames;
-    }
+    void rewind_frame();
 
-    void emulate_frame() {
-        if (time_mode == TimeMode::Rewind) {
-            rewind_frame();
-            return;
-        }
-        const int n = time_mode == TimeMode::Fast ? std::clamp(settings.fast_forward, 2, 8) : 1;
-        for (int i = 0; i < n; ++i)
-            if (!play_frame(i == n - 1)) break;
-    }
+    void emulate_frame();
 
     // One frame of the game. Only the last one of a fast forward step is
     // heard and drawn.
     // False when the game just ended.
-    bool play_frame(bool shown) {
-        apply_settings_to_machine();
-        read_inputs();
-        // The game clears its high score while booting: restore ours just
-        // after (Space Invaders: at its second frame; other games keep it
-        // up to date at every frame, the game only ever raising it).
-        bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
-        if (restore_hs && best_score() > board->high_score() && !rewind_used && !rules_changed) board->set_high_score(best_score());
-        board->set_score_list(scoreboard.entries()); // games that show a whole table (Asteroids Deluxe)
-        const uint64_t t_emu = SDL_GetTicksNS();
-        board->run_frame();
-        perf.emulate += SDL_GetTicksNS() - t_emu;
-        const ae::Machine* inv = invaders() ? &machine : nullptr;
-        if (inv) {
-            take_mono();
-            motion.update(machine, mono.data());
-        } else if (pacman()) {
-            pac_motion.update(static_cast<const ae::PacMan&>(*board));
-        } else if (galaxian()) {
-            gal_motion.update(static_cast<const ae::Galaxian&>(*board));
-        } else if (galaga()) {
-            galaga_motion.update(static_cast<const ae::Galaga&>(*board));
-        } else if (berzerk()) {
-            bz_fx.explosions = settings.invader_explosions;
-            bz_fx.glow = settings.gal_fx;
-            bz_fx.rooms = settings.bz_rooms;
-            bz_fx.update(static_cast<const ae::Berzerk&>(*board));
-        }
-        if (game_running() && !launcher.busy()) rewind.push(board->save_state());
-        if (shown) audio.push(*board, inv, pacer.emu_rate);
-        else audio.skip(*board, inv, pacer.emu_rate);
-        if (inv) on_sound_events();
-        else on_pacman_events();
-        if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
-        if (board->frame_count() % 30 == 0) check_nvram();
-        if (game_over.update(*board)) {
-            time_mode = TimeMode::Normal;
-            on_game_over();
-            if (!interpolating()) upload_frame();
-            ++stat_frames;
-            return false;
-        }
-        if (!shown) return true;
-        // Between two frames (a display faster than the game), the picture is
-        // composed at every refresh instead.
-        if (!interpolating()) upload_frame();
-        ++stat_frames;
-        return true;
-    }
+    bool play_frame(bool shown);
 
     // Space Invaders' picture, without the credit counter and "INSERT COIN".
-    void take_mono() {
-        machine.render_mono(mono);
-        ae::Launcher::hide_credit_counter(mono.data());
-        ae::Launcher::hide_insert_coin(machine, mono.data());
-        ae::translate_invaders(machine, mono.data(), machine.text_language());
-    }
+    void take_mono();
 
     // Space Invaders' sound port 3: vibration and light bar on the shots and
     // explosions, a flash for an extra life.
-    void on_sound_events() {
-        for (const auto& e : machine.sound_events()) {
-            if (e.port != 3) continue;
-            uint8_t rise = uint8_t(e.value & ~last_port3);
-            if (game_running()) {
-                if (rise & 0x02) rumble(Rumble::Shot);
-                if (rise & 0x04) {
-                    const bool last = last_cannon();
-                    if (!test_lines.empty())
-                        SDL_Log("DEATH f=%llu p1=%u p2=%u turn=%02x players=%d last=%d",
-                                (unsigned long long)machine.frame_count(), machine.peek(0x21FF), machine.peek(0x22FF),
-                                machine.peek(0x2067), player_count(), int(last));
-                    rumble(last ? Rumble::GameOver : Rumble::Death);
-                    flash_light(last ? 1.6 : 0.8);
-                }
-            }
-            if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
-            last_port3 = e.value;
-        }
-    }
+    void on_sound_events();
 
     // Pac-Man's events, read from its work RAM, as Space Invaders' sound port 3
     // gives theirs: Pac-Man caught (the last life: stronger and longer), a
     // ghost eaten, the bonus life.
     // Galaxian: the shot, the ship blowing up, the bonus ship, as Space Invaders.
-    void on_galaxian_events() {
-        const auto ev = gal_watch.update(static_cast<const ae::Galaxian&>(*board));
-        if (!ev.any()) return;
-        if (!test_lines.empty())
-            SDL_Log("GALAXIAN f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
-                    int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
-        if (ev.shot) rumble(Rumble::Shot);
-        if (ev.death) {
-            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
-            flash_light(ev.last_life ? 1.6 : 0.8);
-        }
-        if (ev.extra_life) flash = 1.0f;
-    }
+    void on_galaxian_events();
 
     // Galaga: the shot, the fighter blowing up, the bonus fighter.
-    void on_galaga_events() {
-        const auto ev = galaga_watch.update(static_cast<const ae::Galaga&>(*board));
-        if (!ev.any()) return;
-        if (!test_lines.empty())
-            SDL_Log("GALAGA f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
-                    int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
-        if (ev.shot) rumble(Rumble::Shot);
-        if (ev.death) {
-            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
-            flash_light(ev.last_life ? 1.6 : 0.8);
-        }
-        if (ev.extra_life) flash = 1.0f;
-    }
+    void on_galaga_events();
 
     // Berzerk: the shot, a robot blowing up, the player hit, the bonus life.
-    void on_berzerk_events() {
-        const auto& ev = static_cast<const ae::Berzerk&>(*board).events();
-        if (!ev.any()) return;
-        if (!test_lines.empty())
-            SDL_Log("BERZERK f=%llu shot=%d robot_shot=%d robot_hit=%d death=%d last=%d bonus=%d",
-                    (unsigned long long)board->frame_count(), int(ev.shot), int(ev.robot_shot), int(ev.robot_hit),
-                    int(ev.death), int(ev.last_life), int(ev.extra_life));
-        if (ev.death) {
-            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
-            flash_light(ev.last_life ? 1.6 : 0.8);
-        } else if (ev.shot || ev.robot_hit) {
-            rumble(Rumble::Shot);
-        }
-        if (ev.extra_life) flash = 1.0f;
-    }
+    void on_berzerk_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
-    void on_asteroids_events() {
-        const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
-        // The shield: a soft hum, renewed while it is up (after a stronger shake).
-        const double now = seconds();
-        if (ast.shield_on() && now >= rumble_busy_until && now >= shield_rumble_next) {
-            rumble(Rumble::Shield);
-            shield_rumble_next = now + 0.1;
-        }
-        const auto ev = ast_watch.update(ast);
-        if (!ev.any()) return;
-        if (!test_lines.empty())
-            SDL_Log("ASTEROIDS f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
-                    int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
-        if (ev.shot) rumble(Rumble::Shot);
-        if (ev.death) {
-            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
-            flash_light(ev.last_life ? 1.6 : 0.8);
-        }
-        if (ev.extra_life) flash = 1.0f;
-    }
+    void on_asteroids_events();
 
     bool fuel_beep = false; // the game's low fuel beep, the frame before
-    void on_lander_events() {
-        const auto& ll = static_cast<const ae::LunarLander&>(*board);
-        // The thrust: a hum as strong as the engine's sound (8 steps),
-        // renewed while it burns (after a stronger shake).
-        const double now = seconds();
-        const int thrust = (ll.peek(ae::LunarLander::kPhase) & 0x40) ? ll.sound().latch() & 7 : 0;
-        if (thrust > 1 && now >= rumble_busy_until && now >= shield_rumble_next) {
-            rumble(Rumble::Thrust, float(thrust - 1) / 6.0f);
-            shield_rumble_next = now + 0.1;
-        }
-        // Low fuel: a tick with each of the game's alarm beeps.
-        const bool beep = (ll.sound().latch() & 0x10) != 0;
-        if (settings.ll_fuel_alert && ll.fuel_low() && beep && !fuel_beep) {
-            rumble(Rumble::FuelLow);
-            if (!test_lines.empty()) SDL_Log("LANDER f=%llu fuel_low=%d", (unsigned long long)board->frame_count(), ll.fuel());
-        }
-        fuel_beep = beep;
-        tell_fuel_bonus();
-        const auto ev = lander_watch.update(ll);
-        if (!ev.any()) return;
-        if (!test_lines.empty())
-            SDL_Log("LANDER f=%llu crash=%d landed=%d", (unsigned long long)board->frame_count(), int(ev.crash),
-                    int(ev.landed));
-        if (ev.crash) {
-            rumble(Rumble::Death);
-            flash_light(0.8);
-        }
-        if (ev.landed) rumble(Rumble::Landing);
-    }
+    void on_lander_events();
     // The fuel bonus of a landing, told once (the board adds it).
     uint64_t bonus_told = 0;
-    void tell_fuel_bonus() {
-        const auto& ll = static_cast<const ae::LunarLander&>(*board);
-        if (ll.last_bonus_frame() == 0 || ll.last_bonus_frame() == bonus_told) return;
-        bonus_told = ll.last_bonus_frame();
-        if (ll.last_bonus() <= 0) return;
-        notify(std::string(T("Bonus de carburant : +", "Fuel bonus: +")) + std::to_string(ll.last_bonus()));
-        if (!test_lines.empty())
-            SDL_Log("LANDER f=%llu fuel_bonus=%d fuel=%d", (unsigned long long)board->frame_count(), ll.last_bonus(), ll.fuel());
-    }
+    void tell_fuel_bonus();
 
-    void on_pacman_events() {
-        if (llander()) {
-            on_lander_events();
-            return;
-        }
-        if (galaxian()) {
-            on_galaxian_events();
-            return;
-        }
-        if (galaga()) {
-            on_galaga_events();
-            return;
-        }
-        if (astdelux()) {
-            on_asteroids_events();
-            return;
-        }
-        if (berzerk()) {
-            on_berzerk_events();
-            return;
-        }
-        if (std::string_view(info().id) != "pacman") return;
-        const auto ev = pac_watch.update(static_cast<const ae::PacMan&>(*board));
-        if (!ev.any()) return;
-        if (!test_lines.empty())
-            SDL_Log("PACMAN f=%llu death=%d last=%d eaten=%d bonus=%d", (unsigned long long)board->frame_count(),
-                    int(ev.death), int(ev.last_life), int(ev.ghost_eaten), int(ev.extra_life));
-        if (ev.ghost_eaten) rumble(Rumble::Shot);
-        if (ev.death) {
-            rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
-            flash_light(ev.last_life ? 1.6 : 0.8);
-        }
-        if (ev.extra_life) flash = 1.0f;
-    }
+    void on_pacman_events();
 
     // The picture is placed between the last two emulated frames: timer
     // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
     // Only the smooth motion (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe,
     // Lunar Lander) knows where things go between frames.
-    bool interpolating() const {
-        return (invaders() || pacman() || galaxian() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
-    }
-    double display_time() const {
-        const double f = double(board->frame_count());
-        return interpolating() ? f - 1.0 + frame_alpha : f;
-    }
+    bool interpolating() const;
+    double display_time() const;
 
     // The streaming texture the frame is uploaded to, sized for the smoothing.
-    bool ensure_game_texture(int k, bool linear) {
-        if (vector_texture && texture) {
-            SDL_DestroyTexture(texture);
-            texture = nullptr;
-        }
-        vector_texture = false;
-        if (texture && k == texture_factor && linear == texture_linear) return true;
-        if (texture && k != texture_factor) {
-            SDL_DestroyTexture(texture);
-            texture = nullptr;
-        }
-        if (!texture) {
-            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, pic_w() * k,
-                                        pic_h() * k);
-            upload_all = true; // a new texture gets the whole picture
-        }
-        texture_factor = k;
-        texture_linear = linear;
-        if (!texture) return false;
-        // Smoothed frames already have round edges: filter them when resizing.
-        SDL_SetTextureScaleMode(texture, linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
-        return true;
-    }
+    bool ensure_game_texture(int k, bool linear);
 
-    std::string palette_name(int p) const {
-        static const char* const fr[kPaletteCount] = {"Bandes", "Noir et blanc", "Phosphore vert", "Phosphore ambre",
-                                                      "Arc-en-ciel", "Néon"};
-        static const char* const en[kPaletteCount] = {"Overlay bands", "Black and white", "Green phosphor",
-                                                      "Amber phosphor", "Rainbow", "Neon"};
-        if (p < 0 || p >= kPaletteCount) p = 0;
-        return T(fr[p], en[p]);
-    }
+    std::string palette_name(int p) const;
 
-    void cycle_palette(int dir) {
-        settings.palette = (settings.palette + (dir < 0 ? kPaletteCount - 1 : 1)) % kPaletteCount;
-        if (rom_loaded) upload_frame();
-    }
+    void cycle_palette(int dir);
 
     // Another game than Space Invaders: its board draws in colour, the
     // afterglow is the only touch added.
     // A vector game: its lines drawn at the size the picture has on the
     // screen (the last size drawn), so they stay sharp at any resolution.
     uint64_t vec_drawn_ns = 0; // when the vector picture was last drawn (afterglow)
-    void upload_vector_frame(const ae::VectorList& lines) {
-        const uint64_t t_img = SDL_GetTicksNS();
-        int w = vec_target_w, h = vec_target_h;
-        if (w <= 0 || h <= 0) {
-            w = pic_w();
-            h = pic_h();
-        }
-        // Not past a 4K picture: the renderer works on the CPU.
-        const float cap = std::min(1.0f, std::min(2560.0f / float(w), 2160.0f / float(h)));
-        w = std::max(16, int(float(w) * cap));
-        h = std::max(16, int(float(h) * cap));
-        if (!texture || !vector_texture || w != vec_tex_w || h != vec_tex_h) {
-            if (texture) SDL_DestroyTexture(texture);
-            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
-            if (!texture) return;
-            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
-            vector_texture = true;
-            texture_factor = 1;
-            texture_linear = true;
-            vec_tex_w = w;
-            vec_tex_h = h;
-            trail.clear();
-        }
-        const size_t n = size_t(w) * size_t(h);
-        frame_rgb.resize(n);
-        ae::VectorRenderer::Style style;
-        style.glow = float(settings.vector_glow) * 0.07f;
-        style.afterglow = settings.persistence;
-        // The afterglow fades with the time since the last drawing.
-        const uint64_t now_ns = SDL_GetTicksNS();
-        style.dt = vec_drawn_ns ? float(double(now_ns - vec_drawn_ns) * 1e-9) : 1.0f / 60.0f;
-        vec_drawn_ns = now_ns;
-        vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);
-        const uint64_t t_up = SDL_GetTicksNS();
-        perf.img_colour += t_up - t_img;
-        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), w * int(sizeof(uint32_t)));
-        upload_all = false;
-        perf.img_upload += SDL_GetTicksNS() - t_up;
-    }
+    void upload_vector_frame(const ae::VectorList& lines);
 
     // A vector game's lines to draw: with the smooth motion, the objects at
     // their exact places (and between the last two frames when the display
     // is not locked to the game).
-    const ae::VectorList* vector_lines() {
-        if (!board->vectors()) return nullptr;
-        const ae::VectorList* lines = board->vectors();
-        if (settings.smooth_motion && game_started) {
-            if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
-            lines = board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
-        }
-        // Asteroids Deluxe: colours, a pulsing halo around the shield, a livelier thrust flame.
-        if (astdelux() && game_started) {
-            auto& ast = static_cast<ae::AsteroidsDeluxe&>(*board);
-            ast.colors = settings.ast_colors;
-            std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
-            if (artwork_active()) tint = artwork.screen_tint(artwork_options());
-            ast.set_screen_tint(tint[0], tint[1], tint[2]);
-        }
-        if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame || settings.ast_colors)) {
-            const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
-            halo_lines = *lines;
-            ast.colorize(halo_lines);
-            if (settings.ast_flame)
-                ast.add_thrust_flame(halo_lines, interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f);
-            if (settings.ast_halo && ast.shield_on())
-                ast.add_shield_halo(halo_lines, display_time() / ae::AsteroidsDeluxe::kRefreshHz);
-            return &halo_lines;
-        }
-        // Lunar Lander: colours, a livelier thrust flame, the crash.
-        if (llander() && game_started) {
-            auto& ll = static_cast<ae::LunarLander&>(*board);
-            ll.colors = settings.ast_colors;
-            std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
-            if (artwork_active()) tint = artwork.screen_tint(artwork_options());
-            ll.set_screen_tint(tint[0], tint[1], tint[2]);
-            // The scenery: the dust goes with the lively flame.
-            ll.stars = settings.ll_stars;
-            ll.pads_glow = settings.ll_pads;
-            ll.dust = settings.ast_flame;
-            ll.fuel_alert = settings.ll_fuel_alert;
-            const bool crash = settings.smooth_motion && settings.invader_explosions;
-            const bool scenery = ll.stars || ll.pads_glow || ll.dust || ll.fuel_alert;
-            if (settings.ast_flame || settings.ast_colors || crash || scenery) {
-                const float alpha = interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f;
-                halo_lines = *lines;
-                ll.colorize(halo_lines);
-                if (scenery) ll.add_scenery(halo_lines, alpha, display_time() / ae::LunarLander::kRefreshHz);
-                if (crash) ll.add_crash(halo_lines, alpha);
-                if (settings.ast_flame) ll.add_thrust_flame(halo_lines, alpha);
-                return &halo_lines;
-            }
-        }
-        return lines;
-    }
+    const ae::VectorList* vector_lines();
     ae::VectorList halo_lines;
 
-    void upload_colour_frame() {
-        if (const ae::VectorList* lines = vector_lines()) {
-            upload_vector_frame(*lines);
-            return;
-        }
-        const uint64_t t_img = SDL_GetTicksNS();
-        if (galaxian()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
-        if (galaga()) static_cast<ae::Galaga&>(*board).draw_stars = !parallax_sky();
-        // Pac-Man's smooth motion: a finer picture, the sprites between their
-        // last two places. A screenshot shows the true frame. The pixel
-        // smoothing (Scale2x/3x/4x on the colours) is the last step: on the
-        // game's own picture, or, while the sprites glide, on the maze and on
-        // each sprite apart, the sprites then placed on the finer grid.
-        const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
-        const int sf = ae::smooth_factor(level);
-        const bool gliding = pacman() && interpolating();
-        // Galaxian's: everything that moves, each layer smoothed on its own.
-        if (galaxian() && interpolating()) {
-            const bool true_shot = capture_pending || !test_shot.empty();
-            const double tg = true_shot ? double(board->frame_count()) : display_time();
-            const int kg = ae::GalaxianMotion::factor(level);
-            if (!ensure_game_texture(kg, sf > 1)) return;
-            gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
-            const size_t ng = frame_rgb.size();
-            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
-            const uint64_t t_up = SDL_GetTicksNS();
-            perf.img_colour += t_up - t_img;
-            SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
-            upload_all = false;
-            const uint64_t t_end = SDL_GetTicksNS();
-            perf.img_upload += t_end - t_up;
-            perf.image += t_end - t_img;
-            return;
-        }
-        // Galaga's: the sprites and the stars between their last two places
-        // (without the pixel smoothing, which then shows the true frames);
-        // the turns and wing beats also at 60 Hz, one step per frame, as
-        // Pac-Man's poses. The light effects (beam glow, shot trails, rising
-        // scores, docking pulse, fades) also without smooth motion. Not in a
-        // screenshot.
-        // Berzerk's light effects: robots bursting, the death flash, the
-        // halos (not in a screenshot, which shows the true frame).
-        const bool bz_shot = capture_pending || !test_shot.empty();
-        if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.bz_rooms) && !bz_shot) {
-            if (!ensure_game_texture(ae::BerzerkFx::kFactor, false)) return;
-            bz_fx.explosions = settings.invader_explosions;
-            bz_fx.glow = settings.gal_fx;
-            bz_fx.rooms = settings.bz_rooms;
-            bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
-            const size_t nb = frame_rgb.size();
-            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
-            const uint64_t t_up = SDL_GetTicksNS();
-            perf.img_colour += t_up - t_img;
-            SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
-            upload_all = false;
-            const uint64_t t_end = SDL_GetTicksNS();
-            perf.img_upload += t_end - t_up;
-            perf.image += t_end - t_img;
-            return;
-        }
-        const bool galaga_shot = capture_pending || !test_shot.empty();
-        if (galaga() && level == 0 &&
-            (interpolating() ||
-             ((settings.gal_fx ||
-               (settings.smooth_motion && (settings.invader_poses || settings.invader_explosions))) &&
-              !galaga_shot))) {
-            const bool true_shot = galaga_shot;
-            const double tg = true_shot ? double(board->frame_count()) : display_time();
-            if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
-            galaga_motion.turning = settings.smooth_motion && settings.invader_poses;
-            galaga_motion.explosions = settings.smooth_motion && settings.invader_explosions;
-            galaga_motion.effects = settings.gal_fx;
-            galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
-            const size_t ng = frame_rgb.size();
-            if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
-            const uint64_t t_up = SDL_GetTicksNS();
-            perf.img_colour += t_up - t_img;
-            SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
-            upload_all = false;
-            const uint64_t t_end = SDL_GetTicksNS();
-            perf.img_upload += t_end - t_up;
-            perf.image += t_end - t_img;
-            return;
-        }
-        // Pac-Man's in-between poses (its death), with the smooth motion, as
-        // Space Invaders': also at 60 Hz, one step per frame. Not in a screenshot.
-        const bool true_frame = capture_pending || !test_shot.empty();
-        const bool poses = pacman() && settings.smooth_motion && settings.invader_poses && !true_frame;
-        const double t = true_frame ? double(board->frame_count()) : display_time();
-        const bool posing = poses && pac_motion.posing(t);
-        const int k = sf > 1 ? sf : gliding ? ae::PacManMotion::kFactor : 1;
-        if (!ensure_game_texture(k, sf > 1)) return;
-        const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
-        const size_t n1 = size_t(pic_w()) * size_t(pic_h());
-        if (gliding || posing) {
-            const auto& pac = static_cast<const ae::PacMan&>(*board);
-            if (sf > 1) pac_motion.compose_smooth(pac, t, level, frame_rgb, poses);
-            else pac_motion.compose(pac, t, k, frame_rgb, poses);
-        } else {
-            frame_rgb.resize(n1);
-            board->render_rgb(frame_rgb.data());
-            if (sf > 1) {
-                ae::smooth(frame_rgb.data(), pic_w(), pic_h(), level, smoothed_rgb);
-                frame_rgb.swap(smoothed_rgb);
-            }
-        }
-        const int glow = settings.persistence;
-        if (glow > 0) ae::apply_persistence(frame_rgb.data(), n, glow, trail, afterglow_dt(n), trail_rest);
-        const uint64_t t_up = SDL_GetTicksNS();
-        perf.img_colour += t_up - t_img;
-        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * k * int(sizeof(uint32_t)));
-        upload_all = false;
-        const uint64_t t_end = SDL_GetTicksNS();
-        perf.img_upload += t_end - t_up;
-        perf.image += t_end - t_img;
-    }
+    void upload_colour_frame();
 
-    void upload_frame() {
-        if (!invaders()) {
-            upload_colour_frame();
-            return;
-        }
-        const uint64_t t_img = SDL_GetTicksNS();
-        take_mono();
-        const bool smoothed_picture = ae::smooth_factor(settings.smoothing) > 1;
-        const bool moving = settings.smooth_motion && game_started;
-        const int k = moving ? ae::MotionSmoother::canvas_factor(settings.smoothing) : ae::smooth_factor(settings.smoothing);
-        if (!ensure_game_texture(k, smoothed_picture)) return;
-        const uint8_t* src = mono.data();
-        if (moving) {
-            motion.set_morph(settings.invader_poses);
-            motion.set_bursts(settings.invader_explosions);
-            motion.compose(mono.data(), display_time(), settings.smoothing, canvas);
-            src = canvas.data();
-        } else if (k > 1) {
-            ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
-            src = smoothed.data();
-        }
-        const uint64_t t_composed = SDL_GetTicksNS();
-        perf.img_compose += t_composed - t_img;
-        const int palette = effective_palette();
-        if (colour_map_palette != palette) {
-            colour_map.resize(size_t(W) * size_t(H));
-            for (int y = 0; y < H; ++y)
-                for (int x = 0; x < W; ++x) colour_map[size_t(y) * W + size_t(x)] = palette_color(palette, x, y);
-            colour_map_palette = palette;
-        }
-        // Colour and afterglow in one pass, written over the last picture, which
-        // `pixels` still holds: the afterglow fades from it, and only the band
-        // of rows that changed goes to the texture (the scores, the ground and
-        // the empty sky usually don't). Rows dark before and now are skipped.
-        const int tw = W * k, th = H * k;
-        const size_t row = size_t(tw);
-        bool fresh_pixels = false;
-        if (pixels.size() != row * size_t(th) || row_live.size() != size_t(th)) {
-            pixels.assign(row * size_t(th), 0);
-            row_live.assign(size_t(th), 0);
-            upload_all = true;
-            fresh_pixels = true;
-        }
-        const int glow = settings.persistence;
-        // The afterglow fades with the time since it was last applied.
-        if (fresh_pixels) afterglow_ns = 0; // pixels reset: one 1/60 s step
-        const float glow_dt = glow > 0 ? afterglow_dt(row * size_t(th)) : 0.0f;
-        const uint32_t decay = glow > 0 ? ae::persistence_factor(glow, glow_dt) : 0;
-        if (pixels_rest.size() != pixels.size() || fresh_pixels) pixels_rest.assign(pixels.size(), 0);
-        int y0 = th, y1 = -1;
-        for (int y = 0; y < th; ++y) {
-            if (y % k == 0) { // the colours of this game row, one per fine pixel
-                const uint32_t* cm = colour_map.data() + size_t(y / k) * W;
-                row_colours.resize(row);
-                for (int x = 0, cx = 0; cx < W; ++cx)
-                    for (int j = 0; j < k; ++j, ++x) row_colours[size_t(x)] = cm[cx];
-            }
-            const uint32_t* colours = row_colours.data();
-            const uint8_t* in = src + size_t(y) * row;
-            uint32_t* out = pixels.data() + size_t(y) * row;
-            bool any_in = false;
-            for (int x = 0; x < tw && !any_in; x += 8) {
-                uint64_t v = 0;
-                std::memcpy(&v, in + x, std::min<size_t>(8, size_t(tw - x)));
-                any_in = v != 0;
-            }
-            if (!any_in && !row_live[size_t(y)]) continue; // dark before, dark now
-            uint32_t diff = 0, live = 0;
-            for (int x = 0; x < tw; ++x) {
-                uint32_t c = colours[x] & (0u - uint32_t(in[x] != 0));
-                const uint32_t old = out[x];
-                uint32_t rest = 0;
-                if (glow > 0 && old != 0 && c != 0xFFFFFF) {
-                    // Each channel: the brighter of the new colour and the faded old one,
-                    // the part below 1 kept in pixels_rest.
-                    const uint32_t old_rest = pixels_rest[size_t(y) * row + size_t(x)];
-                    uint32_t m = 0;
-                    for (int sh = 0; sh < 24; sh += 8) {
-                        uint32_t shown = (old >> sh) & 0xFF, r = (old_rest >> sh) & 0xFF;
-                        m |= ae::persistence_fade((c >> sh) & 0xFF, shown, r, decay) << sh;
-                        rest |= r << sh;
-                    }
-                    c = m;
-                }
-                if (glow > 0) pixels_rest[size_t(y) * row + size_t(x)] = rest;
-                diff |= old ^ c;
-                live |= c;
-                out[x] = c;
-            }
-            row_live[size_t(y)] = live != 0;
-            if (diff) {
-                y0 = std::min(y0, y);
-                y1 = y;
-            }
-        }
-        const uint64_t t_coloured = SDL_GetTicksNS();
-        perf.img_colour += t_coloured - t_composed;
-        const uint64_t t_trail = t_coloured;
-        if (upload_all) {
-            SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
-            upload_all = false;
-        } else if (y1 >= y0) {
-            const SDL_Rect r{0, y0, tw, y1 - y0 + 1};
-            SDL_UpdateTexture(texture, &r, pixels.data() + size_t(y0) * row, tw * int(sizeof(uint32_t)));
-        }
-        const uint64_t t_end = SDL_GetTicksNS();
-        perf.img_upload += t_end - t_trail;
-        perf.image += t_end - t_img;
-    }
+    void upload_frame();
 
     // ------------------------------------------------------------ game selection
     //
@@ -1614,11 +951,7 @@ struct App {
     // "items" log the new page even on a slow machine (UI tests).
     void run_test_input();
 
-    void shutdown() {
-        // Only a game being played: an abandoned game stays the one to resume.
-        autosave();
-        save_settings();
-    }
+    void shutdown();
 };
 
 } // namespace ae::app

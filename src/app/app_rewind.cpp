@@ -1,0 +1,365 @@
+#include "app.h"
+
+// Rewind, fast forward, hotkeys, frame emulation, per-board sound/game
+// events, and shutdown.
+
+namespace ae::app {
+
+bool App::select_is_hotkey() const {
+    for (int i = 0; i < ae::kActionCount; ++i)
+        if (ae::Action(i) != ae::Action::Coin && settings.buttons[size_t(i)] == SDL_GAMEPAD_BUTTON_BACK) return false;
+    return true;
+}
+
+bool App::is_hotkey_button(SDL_GamepadButton b) const {
+    return b == SDL_GAMEPAD_BUTTON_GUIDE || (b == SDL_GAMEPAD_BUTTON_BACK && select_is_hotkey());
+}
+
+bool App::hotkey_held() const {
+    return pad && (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE) ||
+                   (select_is_hotkey() && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)));
+}
+
+void App::hotkey_button(SDL_GamepadButton b) {
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_EAST:
+        open_menu();
+        beep(UiSound::Select);
+        break;
+    case SDL_GAMEPAD_BUTTON_WEST: save_state_now(); break;
+    case SDL_GAMEPAD_BUTTON_NORTH: load_state_now(); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: change_slot(1); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: change_slot(-1); break;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: if (game_started) toggle_pause(); break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: capture_pending = true; break;
+    default: break;
+    }
+}
+
+bool App::time_control_allowed() const {
+    return game_running() && !launcher.busy() && !in_menu && !selecting && !paused && !initials_active() && !confirm;
+}
+
+void App::update_time_mode() {
+    rewind.set_capacity(size_t(settings.rewind_seconds) * 60);
+    bool back = false, fast = false;
+    const bool* k = SDL_GetKeyboardState(nullptr);
+    // Backspace rewinds, L (RetroBat) or Tab fast forwards, while held.
+    back = k[SDL_SCANCODE_BACKSPACE] && !key_bound(SDL_SCANCODE_BACKSPACE);
+    fast = (k[SDL_SCANCODE_L] && !key_bound(SDL_SCANCODE_L)) || (k[SDL_SCANCODE_TAB] && !key_bound(SDL_SCANCODE_TAB));
+    if (hotkey_held()) {
+        const bool l = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+                       SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) < -16000;
+        const bool r = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
+                       SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) > 16000;
+        if (l || r) guide_combo = true;
+        back = back || l;
+        fast = fast || r;
+    }
+    TimeMode want = TimeMode::Normal;
+    if (time_control_allowed()) {
+        if (back && settings.rewind_seconds > 0) want = TimeMode::Rewind;
+        else if (fast && !back) want = TimeMode::Fast;
+    }
+    if (want == time_mode) return;
+    if (want == TimeMode::Rewind) {
+        // The sounds of the moment rewound from stop at once.
+        audio.cut();
+        audio.synth.reset();
+        rewind_at_start = false;
+        if (rewind.depth() == 0) notify(T("Rien à rembobiner", "Nothing to rewind"));
+    }
+    if (time_mode == TimeMode::Rewind) {
+        // Back to play from the frame shown: what followed is forgotten.
+        audio.cut();
+        audio.synth.reset();
+        last_port3 = machine.sound_port3();
+        pac_watch.reset();
+        gal_watch.reset();
+        galaga_watch.reset();
+        ast_watch.reset();
+        lander_watch.reset();
+        game_over.reset(*board);
+        motion.reset();
+        pac_motion.reset();
+        gal_motion.reset();
+        galaga_motion.reset();
+    bz_fx.reset();
+    }
+    if (!test_lines.empty())
+        SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
+                rewind.depth(), rewind.bytes() / 1024);
+    time_mode = want;
+}
+
+void App::rewind_frame() {
+    const std::vector<uint8_t>* st = rewind.step_back();
+    if (!st) {
+        rewind_at_start = true;
+        return;
+    }
+    if (!board->load_state(*st)) {
+        rewind.clear();
+        return;
+    }
+    if (!rewind_used) {
+        rewind_used = true;
+        notify(T("Retour arrière : cette partie ne comptera pas dans les records",
+                 "Rewind: this game will not count for the best scores"));
+    }
+    if (pacman()) {
+        // Going backwards, the gliding has no sense: every frame is shown as it was.
+        pac_motion.reset();
+        pac_motion.update(static_cast<const ae::PacMan&>(*board));
+    }
+    if (galaxian()) gal_motion.reset();
+    if (galaga()) galaga_motion.reset();
+    // Berzerk's effects (sparks, flashes, room changes) kept from the
+    // frames rewound past would be drawn over the frame shown.
+    if (berzerk()) bz_fx.reset();
+    if (invaders()) {
+        take_mono();
+        // Going backwards, the gliding has no sense: every frame is shown as it was.
+        motion.reset();
+        motion.update(machine, mono.data());
+        last_port3 = machine.sound_port3();
+    }
+    if (!interpolating()) upload_frame();
+    ++stat_frames;
+}
+
+void App::emulate_frame() {
+    if (time_mode == TimeMode::Rewind) {
+        rewind_frame();
+        return;
+    }
+    const int n = time_mode == TimeMode::Fast ? std::clamp(settings.fast_forward, 2, 8) : 1;
+    for (int i = 0; i < n; ++i)
+        if (!play_frame(i == n - 1)) break;
+}
+
+bool App::play_frame(bool shown) {
+    apply_settings_to_machine();
+    read_inputs();
+    // The game clears its high score while booting: restore ours just
+    // after (Space Invaders: at its second frame; other games keep it
+    // up to date at every frame, the game only ever raising it).
+    bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
+    if (restore_hs && best_score() > board->high_score() && !rewind_used && !rules_changed) board->set_high_score(best_score());
+    board->set_score_list(scoreboard.entries()); // games that show a whole table (Asteroids Deluxe)
+    const uint64_t t_emu = SDL_GetTicksNS();
+    board->run_frame();
+    perf.emulate += SDL_GetTicksNS() - t_emu;
+    const ae::Machine* inv = invaders() ? &machine : nullptr;
+    if (inv) {
+        take_mono();
+        motion.update(machine, mono.data());
+    } else if (pacman()) {
+        pac_motion.update(static_cast<const ae::PacMan&>(*board));
+    } else if (galaxian()) {
+        gal_motion.update(static_cast<const ae::Galaxian&>(*board));
+    } else if (galaga()) {
+        galaga_motion.update(static_cast<const ae::Galaga&>(*board));
+    } else if (berzerk()) {
+        bz_fx.explosions = settings.invader_explosions;
+        bz_fx.glow = settings.gal_fx;
+        bz_fx.rooms = settings.bz_rooms;
+        bz_fx.update(static_cast<const ae::Berzerk&>(*board));
+    }
+    if (game_running() && !launcher.busy()) rewind.push(board->save_state());
+    if (shown) audio.push(*board, inv, pacer.emu_rate);
+    else audio.skip(*board, inv, pacer.emu_rate);
+    if (inv) on_sound_events();
+    else on_pacman_events();
+    if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
+    if (board->frame_count() % 30 == 0) check_nvram();
+    if (game_over.update(*board)) {
+        time_mode = TimeMode::Normal;
+        on_game_over();
+        if (!interpolating()) upload_frame();
+        ++stat_frames;
+        return false;
+    }
+    if (!shown) return true;
+    // Between two frames (a display faster than the game), the picture is
+    // composed at every refresh instead.
+    if (!interpolating()) upload_frame();
+    ++stat_frames;
+    return true;
+}
+
+void App::take_mono() {
+    machine.render_mono(mono);
+    ae::Launcher::hide_credit_counter(mono.data());
+    ae::Launcher::hide_insert_coin(machine, mono.data());
+    ae::translate_invaders(machine, mono.data(), machine.text_language());
+}
+
+void App::on_sound_events() {
+    for (const auto& e : machine.sound_events()) {
+        if (e.port != 3) continue;
+        uint8_t rise = uint8_t(e.value & ~last_port3);
+        if (game_running()) {
+            if (rise & 0x02) rumble(Rumble::Shot);
+            if (rise & 0x04) {
+                const bool last = last_cannon();
+                if (!test_lines.empty())
+                    SDL_Log("DEATH f=%llu p1=%u p2=%u turn=%02x players=%d last=%d",
+                            (unsigned long long)machine.frame_count(), machine.peek(0x21FF), machine.peek(0x22FF),
+                            machine.peek(0x2067), player_count(), int(last));
+                rumble(last ? Rumble::GameOver : Rumble::Death);
+                flash_light(last ? 1.6 : 0.8);
+            }
+        }
+        if (rise & 0x10) flash = 1.0f; // extra life: the background flashes
+        last_port3 = e.value;
+    }
+}
+
+void App::on_galaxian_events() {
+    const auto ev = gal_watch.update(static_cast<const ae::Galaxian&>(*board));
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("GALAXIAN f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
+    if (ev.shot) rumble(Rumble::Shot);
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
+void App::on_galaga_events() {
+    const auto ev = galaga_watch.update(static_cast<const ae::Galaga&>(*board));
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("GALAGA f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
+    if (ev.shot) rumble(Rumble::Shot);
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
+void App::on_berzerk_events() {
+    const auto& ev = static_cast<const ae::Berzerk&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("BERZERK f=%llu shot=%d robot_shot=%d robot_hit=%d death=%d last=%d bonus=%d",
+                (unsigned long long)board->frame_count(), int(ev.shot), int(ev.robot_shot), int(ev.robot_hit),
+                int(ev.death), int(ev.last_life), int(ev.extra_life));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.shot || ev.robot_hit) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
+void App::on_asteroids_events() {
+    const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
+    // The shield: a soft hum, renewed while it is up (after a stronger shake).
+    const double now = seconds();
+    if (ast.shield_on() && now >= rumble_busy_until && now >= shield_rumble_next) {
+        rumble(Rumble::Shield);
+        shield_rumble_next = now + 0.1;
+    }
+    const auto ev = ast_watch.update(ast);
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("ASTEROIDS f=%llu shot=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), int(ev.death), int(ev.last_life), int(ev.extra_life));
+    if (ev.shot) rumble(Rumble::Shot);
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
+void App::on_lander_events() {
+    const auto& ll = static_cast<const ae::LunarLander&>(*board);
+    // The thrust: a hum as strong as the engine's sound (8 steps),
+    // renewed while it burns (after a stronger shake).
+    const double now = seconds();
+    const int thrust = (ll.peek(ae::LunarLander::kPhase) & 0x40) ? ll.sound().latch() & 7 : 0;
+    if (thrust > 1 && now >= rumble_busy_until && now >= shield_rumble_next) {
+        rumble(Rumble::Thrust, float(thrust - 1) / 6.0f);
+        shield_rumble_next = now + 0.1;
+    }
+    // Low fuel: a tick with each of the game's alarm beeps.
+    const bool beep = (ll.sound().latch() & 0x10) != 0;
+    if (settings.ll_fuel_alert && ll.fuel_low() && beep && !fuel_beep) {
+        rumble(Rumble::FuelLow);
+        if (!test_lines.empty()) SDL_Log("LANDER f=%llu fuel_low=%d", (unsigned long long)board->frame_count(), ll.fuel());
+    }
+    fuel_beep = beep;
+    tell_fuel_bonus();
+    const auto ev = lander_watch.update(ll);
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("LANDER f=%llu crash=%d landed=%d", (unsigned long long)board->frame_count(), int(ev.crash),
+                int(ev.landed));
+    if (ev.crash) {
+        rumble(Rumble::Death);
+        flash_light(0.8);
+    }
+    if (ev.landed) rumble(Rumble::Landing);
+}
+
+void App::tell_fuel_bonus() {
+    const auto& ll = static_cast<const ae::LunarLander&>(*board);
+    if (ll.last_bonus_frame() == 0 || ll.last_bonus_frame() == bonus_told) return;
+    bonus_told = ll.last_bonus_frame();
+    if (ll.last_bonus() <= 0) return;
+    notify(std::string(T("Bonus de carburant : +", "Fuel bonus: +")) + std::to_string(ll.last_bonus()));
+    if (!test_lines.empty())
+        SDL_Log("LANDER f=%llu fuel_bonus=%d fuel=%d", (unsigned long long)board->frame_count(), ll.last_bonus(), ll.fuel());
+}
+
+void App::on_pacman_events() {
+    if (llander()) {
+        on_lander_events();
+        return;
+    }
+    if (galaxian()) {
+        on_galaxian_events();
+        return;
+    }
+    if (galaga()) {
+        on_galaga_events();
+        return;
+    }
+    if (astdelux()) {
+        on_asteroids_events();
+        return;
+    }
+    if (berzerk()) {
+        on_berzerk_events();
+        return;
+    }
+    if (std::string_view(info().id) != "pacman") return;
+    const auto ev = pac_watch.update(static_cast<const ae::PacMan&>(*board));
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("PACMAN f=%llu death=%d last=%d eaten=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.death), int(ev.last_life), int(ev.ghost_eaten), int(ev.extra_life));
+    if (ev.ghost_eaten) rumble(Rumble::Shot);
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
+void App::shutdown() {
+    // Only a game being played: an abandoned game stays the one to resume.
+    autosave();
+    save_settings();
+}
+
+} // namespace ae::app

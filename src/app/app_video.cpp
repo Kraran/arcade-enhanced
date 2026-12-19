@@ -1,0 +1,374 @@
+#include "app.h"
+
+// Video: motion interpolation timing, palettes, and uploading the game
+// frame (vector, colour or monochrome) to its SDL texture.
+
+namespace ae::app {
+
+bool App::interpolating() const {
+    return (invaders() || pacman() || galaxian() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+}
+
+double App::display_time() const {
+    const double f = double(board->frame_count());
+    return interpolating() ? f - 1.0 + frame_alpha : f;
+}
+
+bool App::ensure_game_texture(int k, bool linear) {
+    if (vector_texture && texture) {
+        SDL_DestroyTexture(texture);
+        texture = nullptr;
+    }
+    vector_texture = false;
+    if (texture && k == texture_factor && linear == texture_linear) return true;
+    if (texture && k != texture_factor) {
+        SDL_DestroyTexture(texture);
+        texture = nullptr;
+    }
+    if (!texture) {
+        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, pic_w() * k,
+                                    pic_h() * k);
+        upload_all = true; // a new texture gets the whole picture
+    }
+    texture_factor = k;
+    texture_linear = linear;
+    if (!texture) return false;
+    // Smoothed frames already have round edges: filter them when resizing.
+    SDL_SetTextureScaleMode(texture, linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    return true;
+}
+
+std::string App::palette_name(int p) const {
+    static const char* const fr[kPaletteCount] = {"Bandes", "Noir et blanc", "Phosphore vert", "Phosphore ambre",
+                                                  "Arc-en-ciel", "Néon"};
+    static const char* const en[kPaletteCount] = {"Overlay bands", "Black and white", "Green phosphor",
+                                                  "Amber phosphor", "Rainbow", "Neon"};
+    if (p < 0 || p >= kPaletteCount) p = 0;
+    return T(fr[p], en[p]);
+}
+
+void App::cycle_palette(int dir) {
+    settings.palette = (settings.palette + (dir < 0 ? kPaletteCount - 1 : 1)) % kPaletteCount;
+    if (rom_loaded) upload_frame();
+}
+
+void App::upload_vector_frame(const ae::VectorList& lines) {
+    const uint64_t t_img = SDL_GetTicksNS();
+    int w = vec_target_w, h = vec_target_h;
+    if (w <= 0 || h <= 0) {
+        w = pic_w();
+        h = pic_h();
+    }
+    // Not past a 4K picture: the renderer works on the CPU.
+    const float cap = std::min(1.0f, std::min(2560.0f / float(w), 2160.0f / float(h)));
+    w = std::max(16, int(float(w) * cap));
+    h = std::max(16, int(float(h) * cap));
+    if (!texture || !vector_texture || w != vec_tex_w || h != vec_tex_h) {
+        if (texture) SDL_DestroyTexture(texture);
+        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (!texture) return;
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+        vector_texture = true;
+        texture_factor = 1;
+        texture_linear = true;
+        vec_tex_w = w;
+        vec_tex_h = h;
+        trail.clear();
+    }
+    const size_t n = size_t(w) * size_t(h);
+    frame_rgb.resize(n);
+    ae::VectorRenderer::Style style;
+    style.glow = float(settings.vector_glow) * 0.07f;
+    style.afterglow = settings.persistence;
+    // The afterglow fades with the time since the last drawing.
+    const uint64_t now_ns = SDL_GetTicksNS();
+    style.dt = vec_drawn_ns ? float(double(now_ns - vec_drawn_ns) * 1e-9) : 1.0f / 60.0f;
+    vec_drawn_ns = now_ns;
+    vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);
+    const uint64_t t_up = SDL_GetTicksNS();
+    perf.img_colour += t_up - t_img;
+    SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), w * int(sizeof(uint32_t)));
+    upload_all = false;
+    perf.img_upload += SDL_GetTicksNS() - t_up;
+}
+
+const ae::VectorList* App::vector_lines() {
+    if (!board->vectors()) return nullptr;
+    const ae::VectorList* lines = board->vectors();
+    if (settings.smooth_motion && game_started) {
+        if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
+        lines = board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
+    }
+    // Asteroids Deluxe: colours, a pulsing halo around the shield, a livelier thrust flame.
+    if (astdelux() && game_started) {
+        auto& ast = static_cast<ae::AsteroidsDeluxe&>(*board);
+        ast.colors = settings.ast_colors;
+        std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
+        if (artwork_active()) tint = artwork.screen_tint(artwork_options());
+        ast.set_screen_tint(tint[0], tint[1], tint[2]);
+    }
+    if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame || settings.ast_colors)) {
+        const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
+        halo_lines = *lines;
+        ast.colorize(halo_lines);
+        if (settings.ast_flame)
+            ast.add_thrust_flame(halo_lines, interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f);
+        if (settings.ast_halo && ast.shield_on())
+            ast.add_shield_halo(halo_lines, display_time() / ae::AsteroidsDeluxe::kRefreshHz);
+        return &halo_lines;
+    }
+    // Lunar Lander: colours, a livelier thrust flame, the crash.
+    if (llander() && game_started) {
+        auto& ll = static_cast<ae::LunarLander&>(*board);
+        ll.colors = settings.ast_colors;
+        std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
+        if (artwork_active()) tint = artwork.screen_tint(artwork_options());
+        ll.set_screen_tint(tint[0], tint[1], tint[2]);
+        // The scenery: the dust goes with the lively flame.
+        ll.stars = settings.ll_stars;
+        ll.pads_glow = settings.ll_pads;
+        ll.dust = settings.ast_flame;
+        ll.fuel_alert = settings.ll_fuel_alert;
+        const bool crash = settings.smooth_motion && settings.invader_explosions;
+        const bool scenery = ll.stars || ll.pads_glow || ll.dust || ll.fuel_alert;
+        if (settings.ast_flame || settings.ast_colors || crash || scenery) {
+            const float alpha = interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f;
+            halo_lines = *lines;
+            ll.colorize(halo_lines);
+            if (scenery) ll.add_scenery(halo_lines, alpha, display_time() / ae::LunarLander::kRefreshHz);
+            if (crash) ll.add_crash(halo_lines, alpha);
+            if (settings.ast_flame) ll.add_thrust_flame(halo_lines, alpha);
+            return &halo_lines;
+        }
+    }
+    return lines;
+}
+
+void App::upload_colour_frame() {
+    if (const ae::VectorList* lines = vector_lines()) {
+        upload_vector_frame(*lines);
+        return;
+    }
+    const uint64_t t_img = SDL_GetTicksNS();
+    if (galaxian()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
+    if (galaga()) static_cast<ae::Galaga&>(*board).draw_stars = !parallax_sky();
+    // Pac-Man's smooth motion: a finer picture, the sprites between their
+    // last two places. A screenshot shows the true frame. The pixel
+    // smoothing (Scale2x/3x/4x on the colours) is the last step: on the
+    // game's own picture, or, while the sprites glide, on the maze and on
+    // each sprite apart, the sprites then placed on the finer grid.
+    const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
+    const int sf = ae::smooth_factor(level);
+    const bool gliding = pacman() && interpolating();
+    // Galaxian's: everything that moves, each layer smoothed on its own.
+    if (galaxian() && interpolating()) {
+        const bool true_shot = capture_pending || !test_shot.empty();
+        const double tg = true_shot ? double(board->frame_count()) : display_time();
+        const int kg = ae::GalaxianMotion::factor(level);
+        if (!ensure_game_texture(kg, sf > 1)) return;
+        gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
+        const size_t ng = frame_rgb.size();
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
+    // Galaga's: the sprites and the stars between their last two places
+    // (without the pixel smoothing, which then shows the true frames);
+    // the turns and wing beats also at 60 Hz, one step per frame, as
+    // Pac-Man's poses. The light effects (beam glow, shot trails, rising
+    // scores, docking pulse, fades) also without smooth motion. Not in a
+    // screenshot.
+    // Berzerk's light effects: robots bursting, the death flash, the
+    // halos (not in a screenshot, which shows the true frame).
+    const bool bz_shot = capture_pending || !test_shot.empty();
+    if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.bz_rooms) && !bz_shot) {
+        if (!ensure_game_texture(ae::BerzerkFx::kFactor, false)) return;
+        bz_fx.explosions = settings.invader_explosions;
+        bz_fx.glow = settings.gal_fx;
+        bz_fx.rooms = settings.bz_rooms;
+        bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
+        const size_t nb = frame_rgb.size();
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
+    const bool galaga_shot = capture_pending || !test_shot.empty();
+    if (galaga() && level == 0 &&
+        (interpolating() ||
+         ((settings.gal_fx ||
+           (settings.smooth_motion && (settings.invader_poses || settings.invader_explosions))) &&
+          !galaga_shot))) {
+        const bool true_shot = galaga_shot;
+        const double tg = true_shot ? double(board->frame_count()) : display_time();
+        if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
+        galaga_motion.turning = settings.smooth_motion && settings.invader_poses;
+        galaga_motion.explosions = settings.smooth_motion && settings.invader_explosions;
+        galaga_motion.effects = settings.gal_fx;
+        galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
+        const size_t ng = frame_rgb.size();
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
+    // Pac-Man's in-between poses (its death), with the smooth motion, as
+    // Space Invaders': also at 60 Hz, one step per frame. Not in a screenshot.
+    const bool true_frame = capture_pending || !test_shot.empty();
+    const bool poses = pacman() && settings.smooth_motion && settings.invader_poses && !true_frame;
+    const double t = true_frame ? double(board->frame_count()) : display_time();
+    const bool posing = poses && pac_motion.posing(t);
+    const int k = sf > 1 ? sf : gliding ? ae::PacManMotion::kFactor : 1;
+    if (!ensure_game_texture(k, sf > 1)) return;
+    const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
+    const size_t n1 = size_t(pic_w()) * size_t(pic_h());
+    if (gliding || posing) {
+        const auto& pac = static_cast<const ae::PacMan&>(*board);
+        if (sf > 1) pac_motion.compose_smooth(pac, t, level, frame_rgb, poses);
+        else pac_motion.compose(pac, t, k, frame_rgb, poses);
+    } else {
+        frame_rgb.resize(n1);
+        board->render_rgb(frame_rgb.data());
+        if (sf > 1) {
+            ae::smooth(frame_rgb.data(), pic_w(), pic_h(), level, smoothed_rgb);
+            frame_rgb.swap(smoothed_rgb);
+        }
+    }
+    const int glow = settings.persistence;
+    if (glow > 0) ae::apply_persistence(frame_rgb.data(), n, glow, trail, afterglow_dt(n), trail_rest);
+    const uint64_t t_up = SDL_GetTicksNS();
+    perf.img_colour += t_up - t_img;
+    SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * k * int(sizeof(uint32_t)));
+    upload_all = false;
+    const uint64_t t_end = SDL_GetTicksNS();
+    perf.img_upload += t_end - t_up;
+    perf.image += t_end - t_img;
+}
+
+void App::upload_frame() {
+    if (!invaders()) {
+        upload_colour_frame();
+        return;
+    }
+    const uint64_t t_img = SDL_GetTicksNS();
+    take_mono();
+    const bool smoothed_picture = ae::smooth_factor(settings.smoothing) > 1;
+    const bool moving = settings.smooth_motion && game_started;
+    const int k = moving ? ae::MotionSmoother::canvas_factor(settings.smoothing) : ae::smooth_factor(settings.smoothing);
+    if (!ensure_game_texture(k, smoothed_picture)) return;
+    const uint8_t* src = mono.data();
+    if (moving) {
+        motion.set_morph(settings.invader_poses);
+        motion.set_bursts(settings.invader_explosions);
+        motion.compose(mono.data(), display_time(), settings.smoothing, canvas);
+        src = canvas.data();
+    } else if (k > 1) {
+        ae::smooth(mono.data(), W, H, settings.smoothing, smoothed);
+        src = smoothed.data();
+    }
+    const uint64_t t_composed = SDL_GetTicksNS();
+    perf.img_compose += t_composed - t_img;
+    const int palette = effective_palette();
+    if (colour_map_palette != palette) {
+        colour_map.resize(size_t(W) * size_t(H));
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) colour_map[size_t(y) * W + size_t(x)] = palette_color(palette, x, y);
+        colour_map_palette = palette;
+    }
+    // Colour and afterglow in one pass, written over the last picture, which
+    // `pixels` still holds: the afterglow fades from it, and only the band
+    // of rows that changed goes to the texture (the scores, the ground and
+    // the empty sky usually don't). Rows dark before and now are skipped.
+    const int tw = W * k, th = H * k;
+    const size_t row = size_t(tw);
+    bool fresh_pixels = false;
+    if (pixels.size() != row * size_t(th) || row_live.size() != size_t(th)) {
+        pixels.assign(row * size_t(th), 0);
+        row_live.assign(size_t(th), 0);
+        upload_all = true;
+        fresh_pixels = true;
+    }
+    const int glow = settings.persistence;
+    // The afterglow fades with the time since it was last applied.
+    if (fresh_pixels) afterglow_ns = 0; // pixels reset: one 1/60 s step
+    const float glow_dt = glow > 0 ? afterglow_dt(row * size_t(th)) : 0.0f;
+    const uint32_t decay = glow > 0 ? ae::persistence_factor(glow, glow_dt) : 0;
+    if (pixels_rest.size() != pixels.size() || fresh_pixels) pixels_rest.assign(pixels.size(), 0);
+    int y0 = th, y1 = -1;
+    for (int y = 0; y < th; ++y) {
+        if (y % k == 0) { // the colours of this game row, one per fine pixel
+            const uint32_t* cm = colour_map.data() + size_t(y / k) * W;
+            row_colours.resize(row);
+            for (int x = 0, cx = 0; cx < W; ++cx)
+                for (int j = 0; j < k; ++j, ++x) row_colours[size_t(x)] = cm[cx];
+        }
+        const uint32_t* colours = row_colours.data();
+        const uint8_t* in = src + size_t(y) * row;
+        uint32_t* out = pixels.data() + size_t(y) * row;
+        bool any_in = false;
+        for (int x = 0; x < tw && !any_in; x += 8) {
+            uint64_t v = 0;
+            std::memcpy(&v, in + x, std::min<size_t>(8, size_t(tw - x)));
+            any_in = v != 0;
+        }
+        if (!any_in && !row_live[size_t(y)]) continue; // dark before, dark now
+        uint32_t diff = 0, live = 0;
+        for (int x = 0; x < tw; ++x) {
+            uint32_t c = colours[x] & (0u - uint32_t(in[x] != 0));
+            const uint32_t old = out[x];
+            uint32_t rest = 0;
+            if (glow > 0 && old != 0 && c != 0xFFFFFF) {
+                // Each channel: the brighter of the new colour and the faded old one,
+                // the part below 1 kept in pixels_rest.
+                const uint32_t old_rest = pixels_rest[size_t(y) * row + size_t(x)];
+                uint32_t m = 0;
+                for (int sh = 0; sh < 24; sh += 8) {
+                    uint32_t shown = (old >> sh) & 0xFF, r = (old_rest >> sh) & 0xFF;
+                    m |= ae::persistence_fade((c >> sh) & 0xFF, shown, r, decay) << sh;
+                    rest |= r << sh;
+                }
+                c = m;
+            }
+            if (glow > 0) pixels_rest[size_t(y) * row + size_t(x)] = rest;
+            diff |= old ^ c;
+            live |= c;
+            out[x] = c;
+        }
+        row_live[size_t(y)] = live != 0;
+        if (diff) {
+            y0 = std::min(y0, y);
+            y1 = y;
+        }
+    }
+    const uint64_t t_coloured = SDL_GetTicksNS();
+    perf.img_colour += t_coloured - t_composed;
+    const uint64_t t_trail = t_coloured;
+    if (upload_all) {
+        SDL_UpdateTexture(texture, nullptr, pixels.data(), tw * int(sizeof(uint32_t)));
+        upload_all = false;
+    } else if (y1 >= y0) {
+        const SDL_Rect r{0, y0, tw, y1 - y0 + 1};
+        SDL_UpdateTexture(texture, &r, pixels.data() + size_t(y0) * row, tw * int(sizeof(uint32_t)));
+    }
+    const uint64_t t_end = SDL_GetTicksNS();
+    perf.img_upload += t_end - t_trail;
+    perf.image += t_end - t_img;
+}
+
+} // namespace ae::app
