@@ -70,9 +70,9 @@ void App::apply_settings_to_machine() {
     if (berzerk()) {
         auto& bz = static_cast<ae::Berzerk&>(*board);
         bz.clear_voice = settings.bz_voice;
-        const bool pad = show_pad();
+        const bool use_pad = show_pad();
         auto label = [&](ae::Action a) {
-            return pad ? ui.button_name(settings.buttons[size_t(a)]) : ui.key_name(settings.keys[size_t(a)]);
+            return use_pad ? ui.button_name(settings.buttons[size_t(a)]) : ui.key_name(settings.keys[size_t(a)]);
         };
         bz.set_start_keys(label(ae::Action::Start1), label(ae::Action::Start2));
     }
