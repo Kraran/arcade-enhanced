@@ -67,7 +67,15 @@ void App::apply_settings_to_machine() {
     audio.synth.muted = settings.muted;
     audio.synth.stereo = float(settings.stereo) / 100.0f;
     board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
-    if (berzerk()) static_cast<ae::Berzerk&>(*board).clear_voice = settings.bz_voice;
+    if (berzerk()) {
+        auto& bz = static_cast<ae::Berzerk&>(*board);
+        bz.clear_voice = settings.bz_voice;
+        const bool pad = show_pad();
+        auto label = [&](ae::Action a) {
+            return pad ? ui.button_name(settings.buttons[size_t(a)]) : ui.key_name(settings.keys[size_t(a)]);
+        };
+        bz.set_start_keys(label(ae::Action::Start1), label(ae::Action::Start2));
+    }
 }
 
 std::string App::rules_key() const {

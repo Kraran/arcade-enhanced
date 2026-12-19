@@ -163,6 +163,17 @@ void LunarLander::write(uint16_t addr, uint8_t v) {
     }
 }
 
+namespace {
+
+// A 12-bit DVG coordinate as a signed number (the game draws its terrain
+// from places left of the screen, 0xFFA for -6).
+int signed12(uint32_t v) {
+    v &= 0xFFF;
+    return v >= 0x800 ? int(v) - 0x1000 : int(v);
+}
+
+} // namespace
+
 void LunarLander::dvg_go() {
     booted_ = true;
     ++dvg_starts_;
@@ -173,6 +184,13 @@ void LunarLander::dvg_go() {
             return self->peek(uint16_t(0x4000 + (off & 0x1FFF)));
         },
         this, drawing_);
+    // The application inserts coins for the player: hide the attract mode's
+    // "INSERT COINS" and "N FUEL UNITS PER COIN" lines (all four languages).
+    if (hide_credit_text && !game_running() && fuel() == 0)
+        std::erase_if(drawing_, [](const VectorLine& l) {
+            const int ox = signed12(l.origin), oy = signed12(l.origin >> 16);
+            return (oy == kInsertCoinsY || oy == kFuelPerCoinY) && ox >= 250 && ox <= 500;
+        });
     for (VectorLine& l : drawing_) {
         l.x0 -= float(kLeftX);
         l.x1 -= float(kLeftX);
@@ -189,17 +207,6 @@ void LunarLander::dvg_go() {
     go_frame_ = frames_ + 1;
     dvg_done_ = cpu_.cycles + uint64_t(clocks / 8);
 }
-
-namespace {
-
-// A 12-bit DVG coordinate as a signed number (the game draws its terrain
-// from places left of the screen, 0xFFA for -6).
-int signed12(uint32_t v) {
-    v &= 0xFFF;
-    return v >= 0x800 ? int(v) - 0x1000 : int(v);
-}
-
-} // namespace
 
 std::vector<LunarLander::Group> LunarLander::groups_of(const VectorList& lines) {
     std::vector<Group> out;

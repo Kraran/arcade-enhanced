@@ -155,6 +155,11 @@ public:
     // the pedal as it is).
     static constexpr int kLeverStep = 16;
     uint8_t lever() const { return lever_; }
+    // The attract mode's "INSERT COINS" and "N FUEL UNITS PER COIN" lines
+    // (DVG y coordinates, same in all four languages): hidden by default.
+    bool hide_credit_text = true;
+    static constexpr int kInsertCoinsY = 576, kFuelPerCoinY = 528;
+
     // Switch bank P8: right coin multiplier, language, free play, fuel per
     // coin (MAME's defaults: x1, English, normal, 750).
     uint8_t dsw1 = 0x80;

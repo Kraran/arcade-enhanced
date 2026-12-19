@@ -288,6 +288,16 @@ void Berzerk::load_image(const std::vector<uint8_t>& image) {
     std::fill(rom_.begin() + 0x3800, rom_.begin() + kProgramSize, uint8_t(0xFF)); // socket ROM6 is empty
     std::fill(rom_.begin() + 0x0800, rom_.begin() + 0x1000, uint8_t(0xFF));       // RAM there
     speech_.set_rom(rom_.data() + kSpeech, kSpeechSize);
+    // Find the ROM's 9-row ASCII font table from its lookup routine
+    // (ADD HL,BC; ADD HL,HL x3; ADD HL,BC; LD BC,font_base).
+    font_base_ = 0;
+    static constexpr uint8_t kFontSig[] = {0x09, 0x29, 0x29, 0x29, 0x09, 0x01};
+    for (size_t i = 0; i + sizeof(kFontSig) + 2 <= kProgramSize; ++i) {
+        if (std::memcmp(rom_.data() + i, kFontSig, sizeof(kFontSig)) == 0) {
+            font_base_ = uint16_t(rom_[i + 6] | (rom_[i + 7] << 8));
+            break;
+        }
+    }
     reset();
 }
 
@@ -470,6 +480,86 @@ void Berzerk::run_frame() {
     watch();
 }
 
+namespace {
+
+// Berzerk's ROM font is 7-bit ASCII (0x20-0x7E): fold common UTF-8 accents
+// and dashes so localized key labels (e.g. "Entrée", "Échap", "−") stay legible.
+std::string to_berzerk_ascii(const std::string& in) {
+    std::string out;
+    for (size_t i = 0; i < in.size();) {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        if (c >= 0x20 && c <= 0x7E) {
+            out.push_back(char(c));
+            ++i;
+            continue;
+        }
+        if (c == 0xC3 && i + 1 < in.size()) {
+            const unsigned char d = static_cast<unsigned char>(in[i + 1]);
+            char repl = 0;
+            if (d >= 0x80 && d <= 0x85) repl = 'A';
+            else if (d == 0x87) repl = 'C';
+            else if (d >= 0x88 && d <= 0x8B) repl = 'E';
+            else if (d >= 0x8C && d <= 0x8F) repl = 'I';
+            else if (d == 0x91) repl = 'N';
+            else if (d >= 0x92 && d <= 0x96) repl = 'O';
+            else if (d >= 0x99 && d <= 0x9C) repl = 'U';
+            else if (d >= 0xA0 && d <= 0xA5) repl = 'a';
+            else if (d == 0xA7) repl = 'c';
+            else if (d >= 0xA8 && d <= 0xAB) repl = 'e';
+            else if (d >= 0xAC && d <= 0xAF) repl = 'i';
+            else if (d == 0xB1) repl = 'n';
+            else if (d >= 0xB2 && d <= 0xB6) repl = 'o';
+            else if (d >= 0xB9 && d <= 0xBC) repl = 'u';
+            else if (d == 0xBD || d == 0xBF) repl = 'y';
+            if (repl) out.push_back(repl);
+            i += 2;
+            continue;
+        }
+        if (c == 0xE2 && i + 2 < in.size() && static_cast<unsigned char>(in[i + 1]) == 0x88 &&
+            static_cast<unsigned char>(in[i + 2]) == 0x92) {
+            out.push_back('-');
+            i += 3;
+            continue;
+        }
+        ++i;
+    }
+    return out;
+}
+
+} // namespace
+
+void Berzerk::set_start_keys(std::string p1, std::string p2) {
+    start_key1_ = to_berzerk_ascii(p1);
+    start_key2_ = to_berzerk_ascii(p2);
+    if (start_key1_.empty()) start_key1_ = "1";
+}
+
+std::string Berzerk::start_prompt_text() const {
+    const std::string& k1 = start_key1_;
+    const std::string& k2 = start_key2_;
+    auto build = [&](const char* verb, const char* conj, const char* suffix) -> std::string {
+        const std::string two = std::string(verb) + k1 + conj + k2 + suffix;
+        if (!k2.empty() && k2 != k1 && two.size() <= 30) return two;
+        std::string one = std::string(verb) + k1 + suffix;
+        if (one.size() > 30) one.resize(30);
+        return one;
+    };
+    switch (text_language_) {
+    case GlFr: return build("Appuyez sur ", " ou ", "");
+    case GlEs: return build("Pulse ", " o ", "");
+    case GlPt: return build("Prima ", " ou ", "");
+    case GlDe: return build("Druecke ", " oder ", "");
+    case GlIt: return build("Premi ", " o ", "");
+    case GlDa: return build("Tryk ", " eller ", "");
+    case GlNl: return build("Druk ", " of ", "");
+    case GlNo: return build("Trykk ", " eller ", "");
+    case GlPl: return build("Wcisnij ", " lub ", "");
+    case GlSv: return build("Tryck ", " eller ", "");
+    case GlTr: return build("", " veya ", " basin");
+    default: return build("Press ", " or ", "");
+    }
+}
+
 void Berzerk::render_rgb(uint32_t* out) const {
     uint32_t pens[16];
     for (int c = 0; c < 16; ++c) pens[c] = pen(c);
@@ -480,19 +570,62 @@ void Berzerk::render_rgb(uint32_t* out) const {
     for (int y = kCreditTop; hide_credits && y <= kCreditBottom; ++y)
         for (int col : {13, 14, 17, 18})
             if (video_[size_t((y + kFirstLine) * 32 + col)]) hide_credits = false;
+
+    // The attract mode's "Insert Coin" banner sits between two full-width grey
+    // bars (y 184 and 205) in pen 3 (colour byte 0x33), only when credits == 0.
+    bool replace_coin = hide_credit_text && !game_running() && credits() == 0;
+    if (replace_coin) {
+        for (int col = 0; col < 32 && replace_coin; ++col) {
+            if (video_[size_t((kPromptTopBar + kFirstLine) * 32 + col)] != 0xFF ||
+                video_[size_t((kPromptBottomBar + kFirstLine) * 32 + col)] != 0xFF)
+                replace_coin = false;
+        }
+        bool any_ink = false;
+        for (int col = 4; col < 28 && replace_coin; ++col) {
+            const int offs = (kPromptY + kFirstLine) * 32 + col;
+            if (colour_[size_t(((offs >> 2) & 0x07E0) | (offs & 0x001F))] != kPromptColour) replace_coin = false;
+        }
+        for (int y = kPromptTop; y <= kPromptBottom && replace_coin && !any_ink; ++y)
+            for (int col = 0; col < 32 && !any_ink; ++col)
+                if (video_[size_t((y + kFirstLine) * 32 + col)]) any_ink = true;
+        if (!any_ink) replace_coin = false;
+    }
+
     for (int y = 0; y < kScreenHeight; ++y) {
         const int row = y + kFirstLine;
         uint32_t* dst = out + size_t(y) * kScreenWidth;
         const bool credit_line = hide_credits && y >= kCreditTop && y <= kCreditBottom;
+        const bool coin_line = replace_coin && y >= kPromptTop && y <= kPromptBottom;
         for (int col = 0; col < 32; ++col) {
             const int offs = row * 32 + col;
-            uint8_t data = video_[size_t(offs)];
+            uint8_t data = coin_line ? 0 : video_[size_t(offs)];
             if (credit_line && (col == 15 || col == 16)) data = 0;
             const uint8_t colour = colour_[size_t(((offs >> 2) & 0x07E0) | (offs & 0x001F))];
             for (int i = 0; i < 8; ++i) {
                 const uint32_t p = pens[i < 4 ? colour >> 4 : colour & 0x0F];
                 dst[col * 8 + i] = (data & 0x80) ? p : 0;
                 data = uint8_t(data << 1);
+            }
+        }
+    }
+
+    if (replace_coin && font_base_ != 0) {
+        const std::string text = start_prompt_text();
+        const int x0 = (kScreenWidth - int(text.size()) * 8) / 2;
+        const uint32_t ink = pens[kPromptColour & 0x0F];
+        for (size_t idx = 0; idx < text.size(); ++idx) {
+            const unsigned char ch = static_cast<unsigned char>(text[idx]);
+            if (ch < 0x20 || ch > 0x7E) continue;
+            const size_t goff = size_t(font_base_) + size_t(ch) * 9;
+            if (goff + 9 > kProgramSize) continue;
+            const int y0 = kPromptY + ((rom_[goff] & 0x80) ? 3 : 0);
+            for (int r = 0; r < 9; ++r) {
+                const int py = y0 + r;
+                if (py < kPromptTop || py > kPromptBottom) continue;
+                const uint8_t bits = uint8_t(rom_[goff + size_t(r)] & 0x7F);
+                uint32_t* dst = out + size_t(py) * kScreenWidth + size_t(x0 + int(idx) * 8);
+                for (int i = 0; i < 8; ++i)
+                    if (bits & (0x80 >> i)) dst[i] = ink;
             }
         }
     }
@@ -505,6 +638,8 @@ void Berzerk::audio_write(int reg, uint8_t v) {
     if (reg == 4) {
         switch (v >> 6) {
         case 0: // a word to say: data, then a pulse on START
+            // In attract mode, the only spoken phrase is "Coins detected in pocket".
+            if (hide_credit_text && !game_running()) break;
             speech_.set_word(uint8_t(v & 0x3F));
             speech_.set_start(true);
             speech_.set_start(false);
