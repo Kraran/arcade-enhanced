@@ -184,10 +184,15 @@ void App::selector_move(int vertical, int horizontal) {
         return;
     }
     const int cards = sel_card_count();
+    const int row0 = cards > 4 ? (cards + 1) / 2 : cards;
     int c = sel_cursor;
-    if (vertical > 0 && c < cards) c = cards;               // down to the buttons
-    else if (vertical < 0 && c >= cards) c = std::min(cards - 1, std::max(0, last_card)); // back up
-    else if (horizontal != 0) {
+    if (vertical > 0) {
+        if (c < row0 && row0 < cards) c = std::min(cards - 1, row0 + std::min(c, cards - row0 - 1));
+        else if (c < cards) c = cards; // down to the buttons
+    } else if (vertical < 0) {
+        if (c >= cards) c = std::min(cards - 1, std::max(0, last_card)); // back up
+        else if (c >= row0) c = std::min(row0 - 1, c - row0);
+    } else if (horizontal != 0) {
         if (c < cards) c = std::clamp(c + horizontal, 0, cards - 1);
         else c = std::clamp(c + horizontal, cards, cards + 2);
     }
