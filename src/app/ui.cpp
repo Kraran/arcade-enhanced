@@ -705,6 +705,17 @@ void Ui::polygon(const SDL_FPoint* pts, int n, Color c) {
     for (int i = 1; i + 1 < n; ++i) triangle(pts[0], pts[i], pts[i + 1], c);
 }
 
+void Ui::line(SDL_FPoint a, SDL_FPoint b, float thickness, Color c) {
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    const float len = std::hypot(dx, dy);
+    if (len < 1e-4f || thickness <= 0.0f) return;
+    const float nx = -dy / len * (thickness * 0.5f);
+    const float ny = dx / len * (thickness * 0.5f);
+    const SDL_FPoint pts[4] = {
+        {a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
+    polygon(pts, 4, c);
+}
+
 // ---------------------------------------------------------------- widgets
 
 // Animated background, in the theme's style. Entirely procedural.
