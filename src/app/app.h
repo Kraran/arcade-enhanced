@@ -102,6 +102,9 @@ struct App {
     bool invaders() const { return board == &machine; }
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
     bool galaxian() const { return !invaders() && std::string_view(board->info().id) == "galaxian"; }
+    bool mooncrst() const { return !invaders() && std::string_view(board->info().id) == "mouncrst"; }
+    // The Galaxian board (Galaxian, Moon Cresta): smooth motion, sky, events.
+    bool gal_board() const { return galaxian() || mooncrst(); }
     bool galaga() const { return !invaders() && std::string_view(board->info().id) == "galaga"; }
     bool astdelux() const { return !invaders() && std::string_view(board->info().id) == "astdelux"; }
     bool llander() const { return !invaders() && std::string_view(board->info().id) == "llander"; }

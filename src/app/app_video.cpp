@@ -6,7 +6,7 @@
 namespace ae::app {
 
 bool App::interpolating() const {
-    return (invaders() || pacman() || galaxian() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+    return (invaders() || pacman() || gal_board() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
 }
 
 double App::display_time() const {
@@ -150,7 +150,7 @@ void App::upload_colour_frame() {
         return;
     }
     const uint64_t t_img = SDL_GetTicksNS();
-    if (galaxian()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
+    if (gal_board()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
     if (galaga()) static_cast<ae::Galaga&>(*board).draw_stars = !parallax_sky();
     // Pac-Man's smooth motion: a finer picture, the sprites between their
     // last two places. A screenshot shows the true frame. The pixel
@@ -161,7 +161,7 @@ void App::upload_colour_frame() {
     const int sf = ae::smooth_factor(level);
     const bool gliding = pacman() && interpolating();
     // Galaxian's: everything that moves, each layer smoothed on its own.
-    if (galaxian() && interpolating()) {
+    if (gal_board() && interpolating()) {
         const bool true_shot = capture_pending || !test_shot.empty();
         const double tg = true_shot ? double(board->frame_count()) : display_time();
         const int kg = ae::GalaxianMotion::factor(level);

@@ -154,6 +154,7 @@ public:
         bool booming = false; // an alien explosion's tune: the tone where it blew up
     };
     SoundPlaces sound_places() const;
+    SoundPlaces moon_cresta_places(SoundPlaces p) const;
     // Centre x of the player's ship, upright, in picture pixels.
     float ship_centre_x() const;
     // Picture x to a position (clamped): the ship's centre goes from 5 to 216.
