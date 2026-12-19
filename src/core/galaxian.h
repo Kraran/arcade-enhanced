@@ -1,4 +1,6 @@
-// Emulation of the 1979 Namco "Galaxian" board: Z80 at 3.072 MHz, a 32 x 32
+// Emulation of the 1979 Namco "Galaxian" board, and of its 1980 Nichibutsu
+// variant for Moon Cresta (Variant::MoonCresta: the same parts at other
+// addresses, twice the graphics in banks, another mix of the sound): Z80 at 3.072 MHz, a 32 x 32
 // tile playfield whose columns scroll one by one, eight 16 x 16 sprites,
 // eight shots drawn by the hardware, the star field and the analog sound
 // (GalaxianSound: a tone generator, the swarm hum, the shot and the
@@ -57,6 +59,8 @@ private:
 
 class Galaxian : public Board {
 public:
+    enum class Variant { Galaxian, MoonCresta };
+
     static constexpr double kCpuClockHz = 18432000.0 / 6.0;            // 3.072 MHz
     static constexpr int kCyclesPerFrame = 384 * 264 / 2;             // 50688
     static constexpr int kCyclesPerLine = kCyclesPerFrame / 264;      // 192
@@ -69,9 +73,11 @@ public:
 
     // Loaded image layout (one block for every chip of the set).
     static constexpr uint32_t kProgram = 0x0000, kProgramSize = 0x4000;
-    static constexpr uint32_t kGfx = 0x4000, kGfxSize = 0x1000; // two bit planes of 2 KiB
-    static constexpr uint32_t kColours = 0x5000;                // 32 x 8 bits palette PROM
-    static constexpr uint32_t kImageSize = 0x5020;
+    // Graphics: two bit planes, of 2 KiB each on Galaxian (the second at
+    // kGfx + 0x800), of 4 KiB on Moon Cresta (at kGfx + 0x1000).
+    static constexpr uint32_t kGfx = 0x4000, kGfxSize = 0x2000;
+    static constexpr uint32_t kColours = 0x6000;                // 32 x 8 bits palette PROM
+    static constexpr uint32_t kImageSize = 0x6020;
 
     // Work RAM of the game program (read by the application), checked on
     // the real ROM.
@@ -88,10 +94,31 @@ public:
     static constexpr int kSwarmFirstColumn = 4, kSwarmLastColumn = 12; // tile columns of the swarm
     static constexpr int kShipColumn = 26;           // the player's ship: tiles of columns 26-29, moved by their scroll
 
-    Galaxian();
+    // The work RAM facts of each variant. Moon Cresta's (mouncrst, checked
+    // on the real ROM) differ: `state` is 1 while a game or the attract
+    // mode's demo plays, a game being played when `playing` is 1 too; `boot`
+    // is set once its start-up is over. Its player blocks swap: score1 and
+    // lives are the player up's, saved_lives1/2 the other's (score2 unused).
+    // Its scores are BCD with the high byte first; while a player plays,
+    // the other's score is kept at saved_score1 (player 1's) or 2.
+    struct Facts {
+        uint16_t credits, state, player_up, two_players, score1, score2, hi_score, lives, saved_lives1, saved_lives2;
+        uint16_t saved_score1, saved_score2;
+        uint16_t boot, playing;
+        bool swapped_blocks, high_first;
+    };
+    static constexpr Facts kGalaxianFacts = {kCredits, kState, kPlayerUp, kTwoPlayers, kScore1, kScore2,
+                                             kHiScore, kLives, kSavedLives1, kSavedLives2, 0, 0, kState, 0, false, false};
+    static const Facts kMoonCrestaFacts;
+    const Facts& facts() const { return variant_ == Variant::MoonCresta ? kMoonCrestaFacts : kGalaxianFacts; }
+
+    explicit Galaxian(Variant v = Variant::Galaxian);
+    Variant variant() const { return variant_; }
+    bool moon_cresta() const { return variant_ == Variant::MoonCresta; }
 
     static const GameInfo kInfo;
-    const GameInfo& info() const override { return kInfo; }
+    static const GameInfo kMoonCrestaInfo;
+    const GameInfo& info() const override { return moon_cresta() ? kMoonCrestaInfo : kInfo; }
 
     RomLoadResult load_roms(const std::string& path) override;
     // `image` as load_roms() builds it (kImageSize bytes).
@@ -150,6 +177,7 @@ public:
     // own behind the picture); stars_on() still tells when the game shows it.
     bool draw_stars = true;
 
+    // The board's memory as its CPU sees it (Moon Cresta: RAM at 0x8000...).
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 
@@ -180,6 +208,12 @@ public:
     bool stars_on() const { return stars_on_; }
 
 private:
+    // A Moon Cresta address as the Galaxian part at the same place (0xFFFF:
+    // nothing there); Galaxian's unchanged.
+    uint16_t galaxian_address(uint16_t addr) const;
+    // A tile or sprite code after Moon Cresta's graphics banks.
+    uint16_t tile_code(uint16_t code) const;
+    int sprite_code(int code) const;
     uint8_t read(uint16_t addr);
     void write(uint16_t addr, uint8_t v);
     uint8_t in0() const;
@@ -188,6 +222,7 @@ private:
     uint32_t credit_rows() const; // tile rows of the last column holding "CREDIT n"
     void sound_event(int reg, uint8_t v);
 
+    Variant variant_;
     Z80 cpu_;
     std::vector<uint8_t> rom_;          // the whole loaded image
     std::array<uint8_t, 0x400> ram_{};  // 0x4000-0x43FF work RAM
@@ -199,6 +234,10 @@ private:
     bool nmi_on_ = false;               // 0x7001
     bool stars_on_ = false;             // 0x7004
     bool flip_x_ = false, flip_y_ = false; // 0x7006, 0x7007 (cocktail cabinet only)
+    std::array<uint8_t, 3> gfx_bank_{}; // Moon Cresta: 0xA000-0xA002, bit 0 each
+    // Moon Cresta: the player up as the game last ran (the game puts player
+    // 1 up as it ends, the blocks not swapped back).
+    int last_up_ = 0;
     bool booted_ = false;
     uint32_t star_origin_ = 0;          // where the star generator starts this frame
     int frame_cycles_ = 0;              // cycles run in the frame under way
@@ -212,11 +251,11 @@ private:
     uint64_t picture_epoch_ = 0;
 
     // Decoded once from the ROM: a 2-bit pixel per byte, colours as XRGB.
-    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels, then the letters of text_.extra
+    std::vector<uint8_t> tiles_;   // 256 tiles x 64 pixels (Moon Cresta 512), then the letters of text_.extra
     TileText text_;                // the texts, for the game language (game_text.h)
     // The tile codes to draw: the texts translated.
     const std::vector<uint16_t>& shown_codes() const;
-    std::vector<uint8_t> sprites_; // 64 sprites x 256 pixels
+    std::vector<uint8_t> sprites_; // 64 sprites x 256 pixels (Moon Cresta 128)
     std::array<uint32_t, 32> palette_{};
 
     // Sound writes of the frame, at their cycle, played back by mix_sound().

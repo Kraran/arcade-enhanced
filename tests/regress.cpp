@@ -2872,6 +2872,138 @@ void test_galaxian_rom(const std::string& path) {
     }
 }
 
+// Moon Cresta (the mouncrst set): the Galaxian board at other addresses,
+// its graphics banks, the RAM facts the application reads.
+void test_mooncrst_rom(const std::string& path) {
+    std::printf("moon cresta (ROM)\n");
+    using G = ae::Galaxian;
+    for (int players = 1; players <= 2; ++players) {
+        G p(G::Variant::MoonCresta);
+        const ae::RomLoadResult r = p.load_roms(path);
+        check(r.ok && r.verified, "Moon Cresta ROM loads, every chip known");
+        if (!r.ok) return;
+        check(std::string_view(p.info().id) == "mouncrst" && ae::find_game("mouncrst") &&
+                  ae::game_for_rom_name("mooncrst.zip") == ae::find_game("mouncrst"),
+              "the catalogue lists Moon Cresta (mouncrst, mooncrst)");
+        ae::Launcher l;
+        ae::GameOverWatch g;
+        g.reset(p);
+        int booted = -1, started = -1, over = -1, first_death = -1, second_up = -1;
+        bool false_over = false, leftover = false, sound = false, lives_ok = false;
+        int dir = 0, max_score = 0;
+        uint32_t seed = 7;
+        std::vector<float> snd;
+        std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight);
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            if (booted < 0 && !p.booting()) booted = f;
+            if (f == 480) l.request(players);
+            if (l.drive(p, p.inputs) == ae::Launcher::Result::Started) started = f;
+            if (f % 30 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            if (started >= 0) {
+                p.inputs.p1_left = dir == 0;
+                p.inputs.p1_right = dir == 1;
+                p.inputs.p1_fire = f % 12 < 3;
+            }
+            const int lives_before = p.lives();
+            p.run_frame();
+            if (started >= 0 && started + 900 == f) lives_ok = p.lives() == 3;
+            max_score = std::max({max_score, p.score(0), p.score(1)});
+            if (started >= 0 && first_death < 0 && p.current_player() == 0 && p.lives() == lives_before - 1) first_death = f;
+            if (started >= 0 && second_up < 0 && p.current_player() == 1) second_up = f;
+            if (started >= 0 && p.credits() != 0) leftover = true;
+            if (f == 420 && players == 1) {
+                // Attract mode: "CREDIT 00" at the bottom left, hidden.
+                auto bottom_lit = [&] {
+                    p.render_rgb(px.data());
+                    int lit = 0;
+                    for (int y = 248; y < 256; ++y)
+                        for (int x = 0; x < 80; ++x) lit += px[size_t(y) * G::kScreenWidth + size_t(x)] != 0 ? 1 : 0;
+                    return lit;
+                };
+                p.draw_stars = false;
+                p.hide_credit_text = false;
+                const int shown = bottom_lit();
+                p.hide_credit_text = true;
+                const int hidden = bottom_lit();
+                p.draw_stars = true;
+                if (shown <= 20 || hidden != 0) std::printf("  CREDIT pixels: %d shown, %d hidden\n", shown, hidden);
+                check(shown > 20 && hidden == 0, "CREDIT 00 is in the attract mode and hidden");
+            }
+            if (f == 400 && players == 2) p.set_high_score(12340); // as the application restores it
+            if (started >= 0 && f < started + 1200) {
+                snd.assign(2 * 800, 0.0f);
+                p.mix_sound(snd.data(), 800, 48000);
+                for (float v : snd) sound = sound || std::fabs(v) > 0.01f;
+            }
+            if (g.update(p)) {
+                if (started < 0) false_over = true;
+                else over = f;
+            }
+        }
+        char what[96];
+        std::snprintf(what, sizeof what, "%d player(s): start-up over within 3 s", players);
+        check(booted > 0 && booted < 180, what);
+        check(!false_over, "no game over seen before the game");
+        std::snprintf(what, sizeof what, "%d player(s): game started within 4 s of the request", players);
+        check(started > 480 && started < 480 + 240, what);
+        check(!leftover, "no credit left once the game runs");
+        check(lives_ok, "3 ships once the play starts, the one in play included");
+        check(p.players() == players || over >= 0, "players counted");
+        check(sound, "the game makes sounds");
+        check(first_death > 0, "player 1 loses a ship");
+        if (players == 2) check(second_up > started, "player 2 plays too");
+        check(over > 0, "the game ends");
+        check(max_score > 0, "the scores count");
+        if (players == 2) check(g.score(0) > 0 && g.score(1) > 0, "both scores at the game's end");
+        check(p.high_score() >= std::max(p.score(0), p.score(1)) && p.high_score() > 0, "high score follows the scores");
+        if (players == 2) check(p.high_score() >= 12340, "a restored high score is kept");
+        std::printf("  booted %d, started %d, first death %d, over %d, scores %d / %d, high %d\n", booted, started, first_death,
+                    over, p.score(0), p.score(1), p.high_score());
+    }
+    {
+        // No coin: the attract mode's demo plays (its state 1), not a game.
+        G d(G::Variant::MoonCresta);
+        d.load_roms(path);
+        ae::GameOverWatch w;
+        w.reset(d);
+        bool demo = false, running = false, over = false;
+        for (int f = 0; f < 60 * 150; ++f) {
+            d.run_frame();
+            demo = demo || d.peek(G::kMoonCrestaFacts.state) == 1;
+            running = running || d.game_running();
+            over = over || w.update(d);
+        }
+        check(demo && !running && !over, "the attract mode's demo is not taken for a game");
+    }
+    {
+        // A state saved in a game, loaded in another board: the same frames after.
+        G a(G::Variant::MoonCresta), b(G::Variant::MoonCresta);
+        a.load_roms(path);
+        b.load_roms(path);
+        for (int f = 0; f < 900; ++f) {
+            a.inputs = {};
+            a.inputs.coin = f >= 600 && f < 604;
+            a.inputs.start1 = f >= 700 && f < 704;
+            a.run_frame();
+        }
+        const std::vector<uint8_t> st = a.save_state();
+        check(b.load_state(st), "moon cresta: a state loads");
+        G gal;
+        check(!gal.load_state(st), "a Moon Cresta state is refused by Galaxian");
+        std::vector<uint32_t> pa(size_t(G::kScreenWidth) * G::kScreenHeight), pb(pa.size());
+        for (int f = 0; f < 300; ++f) {
+            a.run_frame();
+            b.run_frame();
+        }
+        a.render_rgb(pa.data());
+        b.render_rgb(pb.data());
+        check(pa == pb && a.peek(0x8098) == b.peek(0x8098), "moon cresta: and runs on the same");
+    }
+}
+
 // The vector pieces without a ROM: the DVG's display list, the renderer,
 // the POKEY's tones and the thrust noise.
 void test_vector_synthetic() {
@@ -5051,6 +5183,8 @@ int main(int argc, char** argv) {
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
         test_berzerk_rom(args[1].substr(10));
+    } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
+        test_mooncrst_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_galaxian_rom(args[1].substr(11));
         test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
