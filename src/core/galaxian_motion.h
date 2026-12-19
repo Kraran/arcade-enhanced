@@ -5,6 +5,9 @@
 // places of the last two frames, on a grid k times finer. Shown one frame
 // late, as the other games' smooth motion: nothing goes beyond where the game
 // has it. The stars and the pictures of the tiles and sprites are the game's own.
+// A sprite that moves every other frame (Moon Cresta's aliens) glides over
+// both frames, half its step each, also on a 60 Hz display: shown up to one
+// frame late, never beyond where the game has it.
 #pragma once
 
 #include "galaxian.h"
@@ -39,9 +42,14 @@ public:
     static int factor(int level);
 
 private:
-    std::array<uint8_t, 0x100> prev_{}, cur_{};
+    // A sprite moving every other frame (Moon Cresta's aliens, 3-5 pixels
+    // at a time): bit 0 this frame, bit 1 the last one... (1: it moved).
+    static bool alternating_now(unsigned h) { return (h & 0xF) == 0x5; }  // moved now, not before, moved, not
+    static bool alternating_last(unsigned h) { return (h & 0xF) == 0xA; } // still now, moved before, still, moved
+    std::array<uint8_t, 0x100> prev2_{}, prev_{}, cur_{};
+    std::array<unsigned, 8> moved_{}; // each sprite's last moves
     uint64_t frame_ = 0; // frame_count() of cur_
-    int frames_ = 0;     // frames seen since reset() (up to 2)
+    int frames_ = 0;     // frames seen since reset() (up to 3)
 };
 
 } // namespace ae

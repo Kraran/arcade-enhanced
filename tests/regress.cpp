@@ -2901,6 +2901,11 @@ void test_mooncrst_rom(const std::string& path) {
         ae::MoonCrestaFx fx;
         size_t last_bursts = 0;
         int bursts = 0, sparked = 0, docks = 0, fx_mismatch = 0;
+        // The aliens moving every other frame, at whole frames (60 Hz): their
+        // big steps (4+ pixels) and stops, as the game and as shown.
+        int raw_big = 0, glide_big = 0, raw_still = 0, glide_still = 0, glide_far = 0;
+        G::Placement raw_last{}, glide_last{};
+        std::array<uint8_t, 0x100> obj_last{};
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, warble = 0, booms = 0, tone_wrong = 0;
         double left_shot = 0.0, right_shot = 0.0;
         for (int f = 0; f < 60 * 400 && over < 0; ++f) {
@@ -2926,6 +2931,27 @@ void test_mooncrst_rom(const std::string& path) {
                 last_lives += ev.last_life;
                 bonus += ev.extra_life;
                 motion.update(p);
+                {
+                    const G::Placement raw = G::placement_of(p.object_ram()), gl = motion.placement(double(p.frame_count()));
+                    const auto& obj = p.object_ram();
+                    for (size_t i = 0; p.game_running() && i < 8; ++i) {
+                        const size_t s = 0x40 + i * 4;
+                        const int code = obj[s + 1] & 0x3F;
+                        if (code < 0x20 || code > 0x2F || (obj_last[s + 1] & 0x3F) < 0x20 || (obj_last[s + 1] & 0x3F) > 0x2F) continue;
+                        const double dr = std::hypot(raw.sprite_x[i] - raw_last.sprite_x[i], raw.sprite_y[i] - raw_last.sprite_y[i]);
+                        const double dg = std::hypot(gl.sprite_x[i] - glide_last.sprite_x[i], gl.sprite_y[i] - glide_last.sprite_y[i]);
+                        if (dr > 8.0 || dg > 8.0) continue; // a new alien in the slot, a wrap
+                        raw_big += dr >= 3.5;
+                        glide_big += dg >= 3.5;
+                        raw_still += dr == 0.0;
+                        glide_still += dg == 0.0;
+                        // Never more than one step behind, nor ahead of the game.
+                        glide_far += std::hypot(gl.sprite_x[i] - raw.sprite_x[i], gl.sprite_y[i] - raw.sprite_y[i]) > 4.0;
+                    }
+                    raw_last = raw;
+                    glide_last = gl;
+                    obj_last = obj;
+                }
                 const size_t sparks_before = fx.sparks();
                 fx.update(p);
                 sparked += fx.sparks() > sparks_before + 20; // an alien's burst (its own pixels, two sparks each)
@@ -3035,11 +3061,15 @@ void test_mooncrst_rom(const std::string& path) {
         check(bonus == 0, "moon cresta: no bonus ship seen (none earned in this run, nor at the turns)");
         check(ship_min < 40 && ship_max > 180, "moon cresta: the rocket's place follows it from side to side");
         check(mismatch == 0, "moon cresta: render_scaled at a true frame is the board's picture");
+        check(raw_big > 500 && glide_big * 10 < raw_big * 6, "moon cresta: the aliens' big steps are halved at 60 Hz (not those moving every frame)");
+        check(glide_still * 100 < raw_still * 85, "moon cresta: the aliens moving every other frame do not stop every other frame (the swarm's still ones do)");
+        check(glide_far == 0, "moon cresta: the gliding aliens stay within half a step of the game's");
         check(warble > 100 && booms > 20 && tone_wrong == 0, "moon cresta: the tone follows the flying aliens or an explosion");
         if (players == 1) check(left_shot > 0.0 && right_shot > 0.0, "moon cresta: the shot is heard where the rocket is");
         std::printf("  booted %d, started %d, first death %d, over %d, scores %d / %d, high %d\n", booted, started, first_death,
                     over, p.score(0), p.score(1), p.high_score());
         std::printf("  shots %d, deaths %d, rocket %d..%d, warble %d, booms %d\n", shots, deaths, ship_min, ship_max, warble, booms);
+        std::printf("  aliens at 60 Hz: big steps %d -> %d, stops %d -> %d\n", raw_big, glide_big, raw_still, glide_still);
     }
     {
         // No coin: the attract mode's demo plays (its state 1), not a game.

@@ -27,16 +27,53 @@ int GalaxianMotion::factor(int level) { return level > 0 ? smooth_factor(level) 
 void GalaxianMotion::update(const Galaxian& g) {
     const uint64_t f = g.frame_count();
     if (frames_ > 0 && f != frame_ + 1) frames_ = 0; // not the next frame: a state, a rewind
+    if (frames_ == 0) moved_.fill(0);
+    prev2_ = prev_;
     prev_ = cur_;
     cur_ = g.object_ram();
     frame_ = f;
-    frames_ = std::min(frames_ + 1, 2);
+    frames_ = std::min(frames_ + 1, 3);
+    for (size_t i = 0; i < 8; ++i) {
+        const size_t s = 0x40 + i * 4;
+        const bool moved = frames_ >= 2 && (cur_[s] != prev_[s] || cur_[s + 3] != prev_[s + 3]);
+        moved_[i] = (moved_[i] << 1 | (moved ? 1u : 0u)) & 0xFFu;
+    }
 }
+
+namespace {
+
+// The same alien in two frames: the same colour, a short step.
+bool same_sprite(const std::array<uint8_t, 0x100>& a, const std::array<uint8_t, 0x100>& b, size_t s, int max_step) {
+    const int dy = int(int8_t(uint8_t(a[s] - b[s]))), dx = int(a[s + 3]) - int(b[s + 3]);
+    return (a[s + 2] & 7) == (b[s + 2] & 7) && std::abs(dy) <= max_step && std::abs(dx) <= max_step;
+}
+
+} // namespace
 
 Galaxian::Placement GalaxianMotion::placement(double t) const {
     Galaxian::Placement p = Galaxian::placement_of(cur_);
     if (frames_ < 2) return p;
     const double a = std::clamp(t - (double(frame_) - 1.0), 0.0, 1.0);
+    // Sprites moving every other frame: half a step a frame, one frame late.
+    std::array<bool, 8> halved{};
+    if (frames_ >= 3)
+        for (size_t i = 0; i < 8; ++i) {
+            const size_t s = 0x40 + i * 4;
+            if (alternating_now(moved_[i]) && same_sprite(cur_, prev_, s, kMaxSpriteStep)) {
+                // From the last place to half way to the new one.
+                const int dy = wrap_delta(cur_[s], prev_[s]), dx = int(cur_[s + 3]) - int(prev_[s + 3]);
+                p.sprite_y[i] = cur_[s] - dy * (1.0 - 0.5 * a);
+                p.sprite_x[i] = cur_[s + 3] - dx * (1.0 - 0.5 * a);
+                halved[i] = true;
+            } else if (alternating_last(moved_[i]) && same_sprite(prev_, prev2_, s, kMaxSpriteStep) &&
+                       same_sprite(cur_, prev_, s, 0)) {
+                // From half way to the place it stays at.
+                const int dy = wrap_delta(prev_[s], prev2_[s]), dx = int(prev_[s + 3]) - int(prev2_[s + 3]);
+                p.sprite_y[i] = cur_[s] - dy * 0.5 * (1.0 - a);
+                p.sprite_x[i] = cur_[s + 3] - dx * 0.5 * (1.0 - a);
+                halved[i] = true;
+            }
+        }
     if (a >= 1.0) return p;
     // Each column's scroll; columns scrolling together (the swarm, the ship)
     // stay together, as their values were equal.
@@ -48,7 +85,7 @@ Galaxian::Placement GalaxianMotion::placement(double t) const {
         const size_t s = 0x40 + i * 4;
         const int dy = wrap_delta(cur_[s], prev_[s]), dx = int(cur_[s + 3]) - int(prev_[s + 3]);
         // The same alien: the same colour, a short step.
-        if ((cur_[s + 2] & 7) == (prev_[s + 2] & 7) && std::abs(dy) <= kMaxSpriteStep && std::abs(dx) <= kMaxSpriteStep) {
+        if (!halved[i] && same_sprite(cur_, prev_, s, kMaxSpriteStep)) {
             p.sprite_y[i] = cur_[s] - dy * (1.0 - a);
             p.sprite_x[i] = cur_[s + 3] - dx * (1.0 - a);
         }
