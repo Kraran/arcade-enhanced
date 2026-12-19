@@ -345,72 +345,18 @@ struct App {
 
     // The power-on tests some boards show (Pac-Man's memory test and grid,
     // about 5 s) run unseen and unheard, at full speed.
-    void skip_boot() {
-        board->inputs = {};
-        for (int f = 0; f < 60 * 30 && board->booting(); ++f) board->run_frame();
-    }
+    void skip_boot();
 
-    void start_game() {
-        apply_settings_to_machine();
-        apply_cabinet_rules(); // the game reads its DIP switches while it boots
-        board->reset();
-        skip_boot();
-        motion.reset();
-        pac_motion.reset();
-        gal_motion.reset();
-        galaga_motion.reset();
-        bz_fx.reset();
-        rewind.clear();
-        rewind_used = false;
-        audio.synth.reset();
-        last_port3 = 0;
-        pac_watch.reset();
-        gal_watch.reset();
-        galaga_watch.reset();
-        ast_watch.reset();
-        lander_watch.reset();
-        game_started = true;
-        paused = false;
-        launcher.cancel();
-        game_over.reset(*board);
-        fresh_ranks.clear();
-        close_menu();
-    }
+    void start_game();
 
     // There are no credits: picking 1 or 2 players starts the game at once.
     // The machine is reset unless it is already in its attract mode, then
     // the launcher inserts the coins and presses start for the player.
     int last_mission = -1;
-    void launch(int players, int mission = -1) {
-        if (info().one_player) players = 1;
-        if (mission >= 0) last_mission = mission;
-        last_players = players;
-        nvram_untrusted = false;
-        // Rules changed in the menu since the board was reset: reset it, so
-        // that they apply to this game and its scores are judged by them.
-        if (!game_started || game_running() || rules_key() != applied_rules) start_game();
-        rewind_used = false;
-        launcher.request(players, mission);
-        paused = false;
-        close_menu();
-    }
-    void launch_from_menu(int players, int mission = -1) {
-        beep(UiSound::Select);
-        if (game_running())
-            ask(T("Abandonner la partie en cours ?", "Abandon the current game?"),
-                [this, players, mission] { launch(players, mission); });
-        else
-            launch(players, mission);
-    }
+    void launch(int players, int mission = -1);
+    void launch_from_menu(int players, int mission = -1);
 
-    void apply_settings_to_machine() {
-        machine.dips.coin_info = false; // no "1 player 1 coin" table: coins are not the player's business
-        audio.synth.volume = float(settings.volume) / 100.0f;
-        audio.synth.muted = settings.muted;
-        audio.synth.stereo = float(settings.stereo) / 100.0f;
-        board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
-        if (berzerk()) static_cast<ae::Berzerk&>(*board).clear_voice = settings.bz_voice;
-    }
+    void apply_settings_to_machine();
 
     // The cabinet rules (DIP switches) are set on the board only when it is
     // reset, never during play: Space Invaders reads its switches at each new
@@ -418,127 +364,35 @@ struct App {
     // (Space Invaders) or not (Pac-Man) without rules_changed knowing it.
     // applied_rules is what the board holds; launch() resets the board when
     // the menu's rules are no longer those, so they apply to the next game.
-    std::string rules_key() const {
-        return std::to_string(settings.lives) + "/" + std::to_string(int(settings.bonus_at_1000)) + "/" +
-               std::to_string(settings.pac_lives) + "/" + std::to_string(settings.pac_bonus) + "/" +
-               std::to_string(int(settings.pac_hard)) + "/" + std::to_string(int(settings.pac_alt_names)) + "/" +
-               std::to_string(settings.gal_lives) + "/" + std::to_string(settings.gal_bonus) + "/" +
-               std::to_string(settings.ll_fuel_bonus);
-    }
+    std::string rules_key() const;
     std::string applied_rules;
     // The games' own texts (core/game_text.h): set at once, the picture follows.
-    void apply_text_language() {
-        board->set_text_language(settings.game_language);
-        if (!rom_loaded || board->vectors()) return;
-        if (invaders()) take_mono();
-        upload_frame();
-    }
-    void apply_cabinet_rules() {
-        machine.dips.lives = settings.lives;
-        machine.dips.bonus_at_1000 = settings.bonus_at_1000;
-        ae::PacManDips d;
-        d.lives = settings.pac_lives;
-        d.bonus = settings.pac_bonus;
-        d.hard = settings.pac_hard;
-        d.alt_names = settings.pac_alt_names;
-        board->set_pacman_dips(d);
-        ae::GalaxianDips gd;
-        gd.lives = settings.gal_lives;
-        gd.bonus = settings.gal_bonus;
-        board->set_galaxian_dips(gd);
-        if (llander()) static_cast<ae::LunarLander&>(*board).fuel_bonus = settings.ll_fuel_bonus;
-        applied_rules = rules_key();
-        rules_changed = rules_differ_from_factory();
-    }
+    void apply_text_language();
+    void apply_cabinet_rules();
 
     // Whether the cabinet rules chosen for this game differ from the factory
     // ones (Space Invaders: 3 lives, extra life at 1500; Pac-Man: 3 lives,
     // extra life at 10000, normal difficulty, normal ghost names).
-    bool rules_differ_from_factory() const {
-        if (invaders()) return settings.lives != 3 || settings.bonus_at_1000;
-        if (std::string_view(info().id) == "pacman")
-            return settings.pac_lives != 3 || settings.pac_bonus != 10000 || settings.pac_hard || settings.pac_alt_names;
-        if (std::string_view(info().id) == "galaxian") return settings.gal_lives != 3 || settings.gal_bonus != 7000;
-        // Lunar Lander: the cabinet adds fuel only for coins. The bonus of 2
-        // per point is this application's rule, the records' reference;
-        // less is harder, 3 makes the records too easy.
-        if (llander()) return settings.ll_fuel_bonus > 2;
-        return false;
-    }
+    bool rules_differ_from_factory() const;
 
     // The table of best scores. The single record of earlier versions
     // becomes its first line, with "---" for initials.
-    void load_scores() {
-        scoreboard.clear();
-        if (keeps_own_scores()) return; // read from the board once its ROM is loaded
-        if (scoreboard.load(scores_path())) return;
-        {
-            // The game's own table that earlier versions kept (Galaga's RAM
-            // table, Asteroids Deluxe's EAROM): carried over once.
-            std::ifstream n(nvram_path(), std::ios::binary);
-            const std::vector<uint8_t> data((std::istreambuf_iterator<char>(n)), std::istreambuf_iterator<char>());
-            const std::vector<ae::ScoreEntry> old = data.empty() ? std::vector<ae::ScoreEntry>{} : board->import_nvram(data);
-            for (const ae::ScoreEntry& e : old)
-                scoreboard.insert(ae::Scoreboard::valid_initials(e.initials) ? e.initials : "---", e.score);
-            if (!old.empty()) {
-                save_scores();
-                return;
-            }
-        }
-        std::ifstream f(hiscore_path());
-        int v = 0;
-        if (f >> v && v > 0) {
-            scoreboard.insert("---", std::clamp(v, 0, 9999));
-            save_scores();
-        }
-    }
-    void save_scores() {
-        std::error_code ec;
-        fs::create_directories(game_dir(), ec);
-        if (!scoreboard.save(scores_path()))
-            notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
-    }
-    int best_score() const { return scoreboard.best(); }
+    void load_scores();
+    void save_scores();
+    int best_score() const;
 
     // Games that keep their own table of best scores, initials included, in
     // a memory kept at power off: the game asks for the initials itself,
     // that memory is saved in nvram.bin, and the table shown is the game's.
     // (None now: Asteroids Deluxe and Galaga did, until the application's
     // top 10 and initials page took over.)
-    bool keeps_own_scores() const { return !board->nvram().empty(); }
+    bool keeps_own_scores() const;
     std::vector<uint8_t> nvram_saved;
     bool nvram_untrusted = false; // the last game was rewound: what it writes there is undone
-    void load_nvram() {
-        if (!keeps_own_scores()) return;
-        std::ifstream f(nvram_path(), std::ios::binary);
-        std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        if (!data.empty() && !board->set_nvram(data)) SDL_Log("nvram: %s ignored (wrong size)", path_str(nvram_path()).c_str());
-        nvram_saved = board->nvram();
-        nvram_untrusted = false;
-        scores_from_board();
-    }
-    void scores_from_board() {
-        scoreboard.clear();
-        for (const ae::ScoreEntry& e : board->score_table()) scoreboard.insert(e.initials, e.score);
-    }
+    void load_nvram();
+    void scores_from_board();
     // Called now and then: the game wrote into its memory (a new best score).
-    void check_nvram() {
-        if (!keeps_own_scores() || !rom_loaded) return;
-        std::vector<uint8_t> now = board->nvram();
-        if (now == nvram_saved) return;
-        if (nvram_untrusted) {
-            board->set_nvram(nvram_saved);
-            return;
-        }
-        std::error_code ec;
-        fs::create_directories(game_dir(), ec);
-        if (!ae::write_file_atomic(nvram_path(), now.data(), now.size()))
-            notify(T("Impossible d'enregistrer les scores", "Cannot save the scores"));
-        nvram_saved = std::move(now);
-        const int before = best_score();
-        scores_from_board();
-        if (best_score() > before && before > 0) notify(T("Meilleur score !", "High score!"));
-    }
+    void check_nvram();
 
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
@@ -546,414 +400,89 @@ struct App {
     enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing, FuelLow };
     double rumble_busy_until = 0.0, shield_rumble_next = 0.0;
     // amount: Thrust only, the lever's push (0..1).
-    void rumble(Rumble kind, float amount = 1.0f) {
-        float low = 1.0f, high = 1.0f;
-        uint32_t ms = 500;
-        switch (kind) {
-        case Rumble::Thrust: low = 0.04f + 0.18f * amount; high = 0.0f; ms = 160; break; // a hum, by the push
-        case Rumble::Landing: low = 0.45f; high = 0.1f; ms = 220; break; // the legs touch down
-        case Rumble::FuelLow: low = 0.0f; high = 0.4f; ms = 90; break;    // a short tick with each low fuel beep
-        case Rumble::Shield: low = 0.16f; high = 0.0f; ms = 160; break;   // soft hum, renewed while the shield is up
-        case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short
-        case Rumble::Death: ms = 800; break;                              // very strong
-        case Rumble::GameOver: ms = 1600; break;                          // last cannon: very strong, longer
-        case Rumble::Test: ms = 250; break;                               // the strength chosen
-        }
-        // Square root: the middle of the slider already shakes firmly (50 % gives 71 %).
-        const float k = std::sqrt(float(std::clamp(settings.rumble, 0, 100)) / 100.0f);
-        auto level = [k](float v) { return uint16_t(std::lround(std::clamp(v * k, 0.0f, 1.0f) * 65535.0f)); };
-        const uint16_t lo = level(low), hi = level(high);
-        if (kind != Rumble::Shield && kind != Rumble::Thrust) rumble_busy_until = seconds() + ms / 1000.0;
-        if (!test_lines.empty()) SDL_Log("RUMBLE kind=%d low=%u high=%u ms=%u", int(kind), lo, hi, ms);
-        if (lo == 0 && hi == 0) return;
-        if (pad) SDL_RumbleGamepad(pad, lo, hi, ms);
-        if (joy) SDL_RumbleJoystick(joy, lo, hi, ms);
-    }
+    void rumble(Rumble kind, float amount = 1.0f);
 
     // Light bar (DualShock 4, DualSense): the theme accent, red while the
     // cannon explodes. Only sent when the colour changes.
     double light_flash_until = 0.0;
     uint32_t light_sent = 0xFFFFFFFF;
     SDL_Gamepad* light_pad = nullptr;
-    bool has_light() const {
-        return pad && SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad), SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
-    }
-    void flash_light(double secs) { light_flash_until = seconds() + secs; }
+    bool has_light() const;
+    void flash_light(double secs);
     // Lunar Lander's low fuel alert is on (the game's own alarm: under 100 units, flying).
-    bool lander_fuel_alarm() const {
-        return llander() && settings.ll_fuel_alert && game_started && static_cast<const ae::LunarLander&>(*board).fuel_low();
-    }
-    void update_light() {
-        if (!has_light()) return;
-        uint8_t r, g, b;
-        const double now = seconds();
-        if (!settings.pad_light) {
-            r = 0; g = 0; b = 64; // SDL's own colour for player 1
-        } else if (now < light_flash_until) {
-            // Pulses four times a second, fading with the explosion.
-            const double left = light_flash_until - now;
-            const float pulse = 0.55f + 0.45f * float(std::cos(left * 25.0));
-            r = uint8_t(std::lround(std::round(pulse * 4.0f) / 4.0f * 255.0f)); g = 0; b = 0; // 5 levels: few reports
-        } else if (lander_fuel_alarm()) {
-            // Lunar Lander's low fuel: amber, blinking twice a second.
-            const bool on = std::fmod(now, 0.5) < 0.25;
-            r = on ? 255 : 64; g = on ? 110 : 24; b = 0;
-        } else {
-            const ae::Color c = ui.th().accent;
-            r = c.r; g = c.g; b = c.b;
-        }
-        const uint32_t rgb = (uint32_t(r) << 16) | (uint32_t(g) << 8) | b;
-        if (rgb == light_sent && pad == light_pad) return;
-        light_sent = rgb;
-        light_pad = pad;
-        SDL_SetGamepadLED(pad, r, g, b);
-    }
-    bool can_rumble() const {
-        auto caps = [](SDL_PropertiesID p) {
-            return SDL_GetBooleanProperty(p, SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, false);
-        };
-        return (pad && caps(SDL_GetGamepadProperties(pad))) || (joy && caps(SDL_GetJoystickProperties(joy)));
-    }
+    bool lander_fuel_alarm() const;
+    void update_light();
+    bool can_rumble() const;
 
     // The cannon just hit was the last one of the game: no reserve left for
     // this player nor for the other one (a reserve counts the cannons still
     // to come out, so a player whose count is 0 has finished).
-    bool last_cannon() const {
-        const int me = machine.current_player();
-        return machine.reserve(me) == 0 && (machine.players() == 1 || machine.reserve(1 - me) == 0);
-    }
+    bool last_cannon() const;
 
-    void on_game_over() {
-        if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)board->frame_count());
-        rewind.clear(); // the scores are taken: no going back into this game
-        pending_entries.clear();
-        if (keeps_own_scores()) {
-            // The game asks for the initials itself; a rewound game's entry is undone.
-            nvram_untrusted = rewind_used || rules_changed;
-            if (rewind_used) notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
-            fresh_ranks.clear();
-            return;
-        }
-        if (rewind_used || rules_changed) {
-            // A rewound game, or one played with cabinet rules other than the
-            // factory ones, does not enter the best scores (fast forward gives no edge: it counts).
-            if (!test_lines.empty())
-                SDL_Log("GAMEOVER %s: scores not recorded", rewind_used ? "rewound" : "rules changed");
-            if (rewind_used)
-                notify(T("Retour arrière utilisé : score non retenu", "Rewind used: score not recorded"));
-            else
-                notify(T("Règles modifiées : score non retenu", "Rules changed: score not recorded"));
-            if (board->high_score() > best_score()) board->set_high_score(best_score());
-            fresh_ranks.clear();
-            return;
-        }
-        for (int p = 0; p < game_over.players(); ++p)
-            pending_entries.push_back({p, game_over.players(), game_over.score(p)});
-        fresh_ranks.clear();
-        next_entry();
-    }
+    void on_game_over();
     // Opens the initials page for the next player who qualifies, if any.
-    bool next_entry() {
-        while (!pending_entries.empty()) {
-            PendingEntry e = pending_entries.front();
-            pending_entries.erase(pending_entries.begin());
-            if (!scoreboard.qualifies(e.score)) continue;
-            entry = e;
-            initials.emplace(settings.last_initials);
-            initials_opened_at = SDL_GetTicksNS();
-            pad_dir_prev = controller_direction();
-            pad_dir_latched = pad_dir_prev != 0; // a direction already held waits for its release
-            if (!in_menu) {
-                in_menu = true;
-                audio.pause(true);
-            }
-            confirm.reset();
-            capture_key_for.reset();
-            capture_button_for.reset();
-            capture_joy_for.reset();
-            stack = {Page::Initials};
-            beep(UiSound::Select);
-            return true;
-        }
-        return false;
-    }
-    bool initials_active() const {
-        return in_menu && initials && !confirm && !stack.empty() && stack.back() == Page::Initials;
-    }
+    bool next_entry();
+    bool initials_active() const;
     // The first moments of the page ignore the buttons: a shot fired as the
     // game ended must not pick a letter.
-    bool initials_ready() const { return SDL_GetTicksNS() - initials_opened_at > 400'000'000ull; }
+    bool initials_ready() const;
 
-    void submit_initials() {
-        if (!initials) return;
-        const std::string text = initials->text();
-        const int rank = scoreboard.insert(text, entry.score);
-        if (rank >= 0) {
-            for (int& r : fresh_ranks)
-                if (r >= rank) ++r;
-            std::erase_if(fresh_ranks, [](int r) { return r >= ae::Scoreboard::kSize; });
-            fresh_ranks.push_back(rank);
-            save_scores();
-        }
-        settings.last_initials = text;
-        save_settings();
-        initials.reset();
-        beep(UiSound::Select);
-        if (next_entry()) return;
-        show_scores_after_game();
-    }
-    void skip_initials() {
-        initials.reset();
-        beep(UiSound::Back);
-        if (next_entry()) return;
-        if (!fresh_ranks.empty()) show_scores_after_game();
-        else close_menu();
-    }
-    void show_scores_after_game() {
-        stack = {Page::Scores}; // "Back" returns to the game
-        pages[size_t(Page::Scores)].cursor = int(pages[size_t(Page::Scores)].items.size()) - 1;
-    }
+    void submit_initials();
+    void skip_initials();
+    void show_scores_after_game();
 
-    std::string initials_note() const {
-        if (!initials) return {};
-        const int rank = scoreboard.rank_for(entry.score);
-        std::string s;
-        if (entry.players == 2) s += entry.player == 0 ? T("Joueur 1 · ", "Player 1 · ") : T("Joueur 2 · ", "Player 2 · ");
-        s += std::to_string(entry.score) + T(" points · ", " points · ");
-        s += ae::place_text(settings.language, rank);
-        return s;
-    }
+    std::string initials_note() const;
 
     // Direction in the menus: 1 up, 2 down, 3 left, 4 right. Vertical wins on
     // a diagonal. Gamepad: d-pad or left stick.
-    static int direction_of(bool up, bool down, bool left, bool right) {
-        if (up != down) return up ? 1 : 2;
-        if (left != right) return left ? 3 : 4;
-        return 0;
-    }
-    int pad_direction() const {
-        if (!pad) return 0;
-        const int16_t ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
-        const int16_t ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-        return direction_of(SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || ay < -20000,
-                            SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || ay > 20000,
-                            SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || ax < -20000,
-                            SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || ax > 20000);
-    }
+    static int direction_of(bool up, bool down, bool left, bool right);
+    int pad_direction() const;
     // Joystick: its first hat or its first two axes (digital arcade sticks
     // give one or the other). Half travel counts, for worn analogue sticks.
     struct JoyDirs {
         bool up = false, down = false, left = false, right = false;
     };
-    JoyDirs joy_dirs() const {
-        JoyDirs d;
-        if (!joy) return d;
-        if (SDL_GetNumJoystickHats(joy) > 0) {
-            const uint8_t hat = SDL_GetJoystickHat(joy, 0);
-            d.up = (hat & SDL_HAT_UP) != 0;
-            d.down = (hat & SDL_HAT_DOWN) != 0;
-            d.left = (hat & SDL_HAT_LEFT) != 0;
-            d.right = (hat & SDL_HAT_RIGHT) != 0;
-        }
-        constexpr int16_t kHalf = 16000;
-        if (SDL_GetNumJoystickAxes(joy) >= 2) {
-            const int16_t ax = SDL_GetJoystickAxis(joy, 0), ay = SDL_GetJoystickAxis(joy, 1);
-            d.left = d.left || ax < -kHalf;
-            d.right = d.right || ax > kHalf;
-            d.up = d.up || ay < -kHalf;
-            d.down = d.down || ay > kHalf;
-        }
-        return d;
-    }
-    int joy_direction() const {
-        const JoyDirs d = joy_dirs();
-        return direction_of(d.up, d.down, d.left, d.right);
-    }
-    int controller_direction() const {
-        const int p = pad_direction();
-        return p ? p : joy_direction();
-    }
-    bool joy_held(ae::JoyRole r) const {
-        return joy && SDL_GetJoystickButton(joy, settings.joy_buttons[size_t(r)]);
-    }
-    bool joy_is(int button, ae::JoyRole r) const { return button == settings.joy_buttons[size_t(r)]; }
-    void initials_step(int dir) {
-        if (!initials) return;
-        switch (dir) {
-        case 1: initials->change_letter(-1); break;
-        case 2: initials->change_letter(1); break;
-        case 3: initials->move(-1); break;
-        case 4: initials->move(1); break;
-        default: return;
-        }
-        beep(UiSound::Move);
-    }
+    JoyDirs joy_dirs() const;
+    int joy_direction() const;
+    int controller_direction() const;
+    bool joy_held(ae::JoyRole r) const;
+    bool joy_is(int button, ae::JoyRole r) const;
+    void initials_step(int dir);
     // Gamepad and joystick directions in the menus and on the initials page,
     // read at every frame (the d-pad sends no repeats of its own). A held
     // direction repeats after 0.35 s, then every 0.08 s. One held as a menu
     // opens (moving the cannon, say) waits for its release.
-    bool directions_active() const {
-        if (initials_active() || (selecting && !about)) return true;
-        return in_menu && !capture_key_for && !capture_button_for && !capture_joy_for;
-    }
-    void direction_step(int dir) {
-        if (initials_active()) {
-            initials_step(dir);
-            return;
-        }
-        if (selecting && !about) {
-            selector_move(dir == 1 ? -1 : dir == 2 ? 1 : 0, dir == 3 ? -1 : dir == 4 ? 1 : 0);
-            return;
-        }
-        switch (dir) {
-        case 1: menu_move(-1); break;
-        case 2: menu_move(1); break;
-        case 3: menu_adjust(-1); break;
-        case 4: menu_adjust(1); break;
-        default: break;
-        }
-    }
-    void poll_directions() {
-        const int pd = pad_direction();
-        const int dir = pd ? pd : joy_direction();
-        const bool active = directions_active();
-        const uint64_t now = SDL_GetTicksNS();
-        if (dir != pad_dir_prev) {
-            pad_dir_prev = dir;
-            pad_dir_latched = !active;
-            if (dir && active) {
-                last_input_pad = true;
-                last_input_joy = pd == 0;
-                direction_step(dir);
-                pad_dir_repeat_at = now + 350'000'000ull;
-            }
-        } else if (!active) {
-            pad_dir_latched = true;
-        } else if (dir && !pad_dir_latched && !confirm && !about && now >= pad_dir_repeat_at) {
-            direction_step(dir);
-            pad_dir_repeat_at = now + 80'000'000ull;
-        }
-    }
+    bool directions_active() const;
+    void direction_step(int dir);
+    void poll_directions();
     // Confirm: next letter, saved on the last one. Back: previous letter,
     // skipped from the first one.
-    void initials_next() {
-        if (!initials) return;
-        if (initials->next()) submit_initials();
-        else beep(UiSound::Move);
-    }
-    void initials_previous() {
-        if (!initials) return;
-        if (initials->previous()) skip_initials();
-        else beep(UiSound::Back);
-    }
-    void initials_key(const SDL_KeyboardEvent& k) {
-        if (!initials_ready()) return;
-        const SDL_Keycode key = k.key;
-        const bool plain = !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI));
-        if (key >= SDLK_A && key <= SDLK_Z && plain) {
-            if (k.repeat) return;
-            initials->type(char('A' + (key - SDLK_A)));
-            beep(UiSound::Move);
-            return;
-        }
-        switch (key) {
-        case SDLK_UP: initials_step(1); return;
-        case SDLK_DOWN: initials_step(2); return;
-        case SDLK_LEFT: initials_step(3); return;
-        case SDLK_RIGHT: initials_step(4); return;
-        case SDLK_BACKSPACE: initials->erase(); beep(UiSound::Back); return;
-        case SDLK_RETURN: case SDLK_KP_ENTER: if (!k.repeat) submit_initials(); return;
-        case SDLK_ESCAPE: if (!k.repeat) skip_initials(); return;
-        default: break;
-        }
-        // The game's own keys work too, for an arcade stick wired as a keyboard.
-        if (k.repeat) return;
-        if (k.scancode == settings.keys[size_t(ae::Action::Fire)]) initials_next();
-        else if (k.scancode == settings.keys[size_t(ae::Action::Left)]) initials_step(3);
-        else if (k.scancode == settings.keys[size_t(ae::Action::Right)]) initials_step(4);
-    }
-    void initials_button(SDL_GamepadButton b) {
-        if (!initials_ready()) return;
-        switch (b) {
-        case SDL_GAMEPAD_BUTTON_DPAD_UP: case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
-        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
-            return; // poll_initials_pad(), with repeat
-        case SDL_GAMEPAD_BUTTON_START: submit_initials(); return;
-        default: break;
-        }
-        if (b == confirm_button()) { initials_next(); return; }
-        if (b == cancel_button()) { initials_previous(); return; }
-        if (b == settings.buttons[size_t(ae::Action::Fire)]) initials_next();
-    }
-    void initials_joy_button(int b) {
-        if (!initials_ready()) return;
-        if (joy_is(b, ae::JoyRole::Fire)) initials_next();
-        else if (joy_is(b, ae::JoyRole::Back)) initials_previous();
-        else if (joy_is(b, ae::JoyRole::Menu)) submit_initials();
-    }
+    void initials_next();
+    void initials_previous();
+    void initials_key(const SDL_KeyboardEvent& k);
+    void initials_button(SDL_GamepadButton b);
+    void initials_joy_button(int b);
 
     // Files hold the board state wrapped with the application's own flags
     // (rewind used), see core/state_file.h.
-    bool save_state_to(const fs::path& p) {
-        if (!game_started) return false;
-        std::error_code ec;
-        fs::create_directories(p.parent_path(), ec);
-        return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed));
-    }
+    bool save_state_to(const fs::path& p);
     // Autosave of the game in progress (kept for "Resume last game").
-    void autosave() {
-        check_nvram(); // a best score just entered
-        if (!game_in_progress()) return;
-        if (!save_state_to(autosave_path())) {
-            SDL_Log("save: cannot write %s", path_str(autosave_path()).c_str());
-            notify(T("Impossible d'enregistrer la partie à reprendre", "Cannot save the game to resume"));
-        }
-    }
+    void autosave();
     // in_play: the load is asked from the pause menu, during a game. Then a
     // game that already went back in time stays out of the best scores, even
     // if the loaded state was saved before the rewind (otherwise loading an
     // older state would wash the rewind away). Outside a game (home menu,
     // "Resume last game", command line), the loaded state brings its own flag.
-    bool load_state_from(const fs::path& p, bool in_play = false) {
-        if (!rom_loaded) return false;
-        auto file = read_file(p);
-        ae::SavedGame saved;
-        if (!file || !ae::unwrap_saved_game(*file, saved)) return false;
-        if (!board->load_state(saved.board)) return false;
-        rewind_used = saved.rewind_used || (in_play && rewind_used);
-        rules_changed = saved.rules_changed || (in_play && rules_changed);
-        motion.reset();
-        pac_motion.reset();
-        gal_motion.reset();
-        galaga_motion.reset();
-        bz_fx.reset();
-        rewind.clear();
-        audio.synth.reset();
-        last_port3 = machine.sound_port3();
-        pac_watch.reset();
-        gal_watch.reset();
-        galaga_watch.reset();
-        ast_watch.reset();
-        lander_watch.reset();
-        game_started = true;
-        if (board->high_score() < best_score()) board->set_high_score(best_score());
-        game_over.reset(*board);
-        return true;
-    }
+    bool load_state_from(const fs::path& p, bool in_play = false);
 
     // Values the side panel shows, read from the game's work RAM.
-    bool game_running() const { return game_started && board->game_running(); }
-    bool second_player_turn() const { return board->current_player() == 1; }
-    int current_score() const { return board->score(board->current_player()); }
-    int current_lives() const { return board->lives(); }
-    int player_count() const { return board->players(); }
+    bool game_running() const;
+    bool second_player_turn() const;
+    int current_score() const;
+    int current_lives() const;
+    int player_count() const;
     // A score as the game shows it: Space Invaders' four digits, or the plain number.
-    std::string score_text(int v) const {
-        char buf[16];
-        if (info().max_score <= 9999) SDL_snprintf(buf, sizeof buf, "%04d", v);
-        else SDL_snprintf(buf, sizeof buf, "%02d", v);
-        return buf;
-    }
+    std::string score_text(int v) const;
 
     // ------------------------------------------------------------ pacing
 
