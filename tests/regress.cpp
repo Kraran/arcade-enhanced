@@ -22,6 +22,7 @@
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
+#include "core/mooncrst_fx.h"
 #include "core/galaga_motion.h"
 #include "core/starfield.h"
 #include "core/pacman_motion.h"
@@ -2897,6 +2898,9 @@ void test_mooncrst_rom(const std::string& path) {
         // The application's touches: events, stereo, smooth motion.
         ae::GalaxianWatcher watch;
         ae::GalaxianMotion motion;
+        ae::MoonCrestaFx fx;
+        size_t last_bursts = 0;
+        int bursts = 0, sparked = 0, docks = 0, fx_mismatch = 0;
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, warble = 0, booms = 0, tone_wrong = 0;
         double left_shot = 0.0, right_shot = 0.0;
         for (int f = 0; f < 60 * 400 && over < 0; ++f) {
@@ -2922,6 +2926,12 @@ void test_mooncrst_rom(const std::string& path) {
                 last_lives += ev.last_life;
                 bonus += ev.extra_life;
                 motion.update(p);
+                const size_t sparks_before = fx.sparks();
+                fx.update(p);
+                sparked += fx.sparks() > sparks_before + 20; // an alien's burst (its own pixels, two sparks each)
+                bursts += fx.bursts() > last_bursts;
+                last_bursts = fx.bursts();
+                docks += int(fx.dockings());
                 if (p.game_running()) {
                     const G::SoundPlaces sp = p.sound_places();
                     const float tone = sp.voice[ae::GalaxianSound::kTone];
@@ -2936,6 +2946,14 @@ void test_mooncrst_rom(const std::string& path) {
                     p.render_rgb(px.data());
                     p.render_scaled(px2.data(), 1, G::placement_of(p.object_ram()), 0);
                     mismatch += px != px2;
+                    // Effects off: the picture unchanged.
+                    std::vector<uint32_t> big(px.size() * 16), big2;
+                    p.render_scaled(big.data(), 4, G::placement_of(p.object_ram()), 0);
+                    big2 = big;
+                    ae::MoonCrestaFx off = fx;
+                    off.explosions = off.glow = false;
+                    off.draw(p, G::placement_of(p.object_ram()), double(p.frame_count()), 4, big2);
+                    fx_mismatch += big != big2;
                 }
                 if (players == 1 && started >= 0 && (p.sound_latch() & 0x20) && p.game_running()) {
                     p.set_stereo(1.0f);
@@ -3003,6 +3021,10 @@ void test_mooncrst_rom(const std::string& path) {
         check(shots > 20, "moon cresta: the shots are seen (vibration)");
         check(deaths == 3 * players, "moon cresta: each ship blowing up is seen once");
         check(last_lives == 1, "moon cresta: only the very last ship is the last");
+        check(bursts == deaths, "moon cresta: each rocket blowing up flashes once");
+        check(sparked > 5, "moon cresta: the aliens hit burst into sparks");
+        check(docks == 0, "moon cresta: no docking seen where there is none");
+        check(fx_mismatch == 0, "moon cresta: the effects turned off leave the picture as it is");
         check(bonus == 0, "moon cresta: no bonus ship seen (none earned in this run, nor at the turns)");
         check(ship_min < 40 && ship_max > 180, "moon cresta: the rocket's place follows it from side to side");
         check(mismatch == 0, "moon cresta: render_scaled at a true frame is the board's picture");

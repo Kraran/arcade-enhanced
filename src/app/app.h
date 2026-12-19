@@ -19,6 +19,7 @@
 #include "../core/motion.h"
 #include "../core/pacman_motion.h"
 #include "../core/galaxian_motion.h"
+#include "../core/mooncrst_fx.h"
 #include "../core/galaga_motion.h"
 #include "../core/starfield.h"
 #include "../core/persistence.h"
@@ -237,6 +238,7 @@ struct App {
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
+    ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
     ae::BerzerkFx bz_fx;            // Berzerk's light effects
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
