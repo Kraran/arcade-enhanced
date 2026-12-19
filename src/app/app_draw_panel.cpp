@@ -16,8 +16,10 @@ float App::draw_info(float x, float y, float w) {
             const float cut = std::min(ui.px(th.shape.panel_corner), bh / 2);
             ui.fill({bx, by + cut, ui.px(4), bh - 2 * cut}, th.accent);
         }
-        ui.text(ae::Font::Small, bx + ui.px(16), by + ui.px(5), ui.label(label), th.muted);
-        ui.text(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), value, tint ? *tint : th.text);
+        const float inner_w = std::max(ui.px(40), bw - ui.px(32));
+        ui.text_fit(ae::Font::Small, bx + ui.px(16), by + ui.px(5), inner_w, ui.label(label), th.muted);
+        ui.text_fit(ae::Font::Score, bx + ui.px(16), by + ui.px(12) + ui.line_height(ae::Font::Small), inner_w, value,
+                    tint ? *tint : th.text);
     };
     bool running_game = game_running();
     box(x, y, second_player_turn() && running_game ? T("Score J2", "Score P2") : T("Score", "Score"),
@@ -195,7 +197,8 @@ void App::draw_controls_help(float x, float y, float w, float bottom) {
         if (y + row > bottom) break;
         float cx = x;
         for (const auto& g : glyphs) cx += ui.glyph(cx, y + row / 2, gh, g) + ui.px(6);
-        ui.text(ae::Font::Body, x + column, y + (row - ui.line_height(ae::Font::Body)) / 2, label, th.text);
+        ui.text_fit(ae::Font::Body, x + column, y + (row - ui.line_height(ae::Font::Body)) / 2,
+                    std::max(ui.px(80), w - column), label, th.text);
         y += row;
     }
 
@@ -321,15 +324,12 @@ bool App::attract_scores_turn() const {
 void App::draw_menu_page(float x, float y, float w, float bottom) {
     const ae::Theme& th = ui.th();
     MenuPage& p = current_page();
-    ui.text_shadowed(ae::Font::Heading, x, y, ui.label(p.title), th.title, th.title_shadow,
-                     ui.px(th.shape.shadow_offset * 0.5f));
+    ui.text_fit_shadowed(ae::Font::Heading, x, y, w, ui.label(p.title), th.title, th.title_shadow,
+                         ui.px(th.shape.shadow_offset * 0.5f));
     y += ui.line_height(ae::Font::Heading) + ui.px(6);
     if (p.note) {
         std::string n = p.note();
-        if (!n.empty()) {
-            ui.text(ae::Font::Small, x, y, n, th.muted);
-            y += ui.line_height(ae::Font::Small);
-        }
+        if (!n.empty()) y += ui.paragraph(ae::Font::Small, x, y, w, n, th.muted);
     }
     y += ui.px(10);
     if (p.body && (stack.back() != Page::Rom || !rom_loaded)) {
@@ -375,7 +375,7 @@ void App::draw_menu_page(float x, float y, float w, float bottom) {
         const MenuItem& it = p.items[size_t(i)];
         if (it.header) {
             const float ty = y + hh - ui.line_height(ae::Font::Small) - ui.px(4);
-            ui.text(ae::Font::Small, x + ui.px(4), ty, ui.label(it.label()), th.muted);
+            ui.text_fit(ae::Font::Small, x + ui.px(4), ty, std::max(ui.px(40), w - ui.px(8)), ui.label(it.label()), th.muted);
             ui.fill({x, y + hh - ui.px(2), w, std::max(1.0f, ui.px(1.5f))}, th.panel_border);
             y += hh + gap;
             continue;
@@ -495,9 +495,9 @@ void App::draw_panel() {
                         kHitLogo});
         y += ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(14);
         // The game played, as on the selection screen.
-        ui.text(ae::Font::Small, x, y, ui.label(std::string(info().title) + " · " + info().maker + " " +
-                                                std::to_string(info().year)),
-                ui.th().muted);
+        ui.text_fit(ae::Font::Small, x, y, w,
+                    ui.label(std::string(info().title) + " · " + info().maker + " " + std::to_string(info().year)),
+                    ui.th().muted);
         y += ui.line_height(ae::Font::Small) + ui.px(12);
         y += draw_info(x, y, w) + ui.px(26);
     }

@@ -185,16 +185,26 @@ void App::draw_selector() {
     const int n = int(games.size());
     const float hint_h = ui.px(58), bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
     const float bottom = H_ - m * 0.5f - hint_h - ui.px(20) - bh - ui.px(30);
-    const float gap = ui.px(36);
     const float avail_w = W_ - 2 * m;
-    float cw = std::min(ui.px(440), (avail_w - gap * float(n - 1)) / float(n));
-    float ch = std::min(bottom - y, cw * 1.22f);
-    cw = std::min(cw, ch / 1.2f);
-    const float total = float(n) * cw + float(n - 1) * gap;
-    float cx = (W_ - total) / 2;
-    for (int i = 0; i < n; ++i, cx += cw + gap) {
+    const int rows = n > 4 ? 2 : 1;
+    const int row0 = rows == 2 ? (n + 1) / 2 : n;
+    const float gap = ui.px(rows > 1 ? 24.0f : 36.0f);
+    const float row_gap = ui.px(22);
+    const float avail_h = std::max(ui.px(200), bottom - y);
+    float cw = std::min(ui.px(420), (avail_w - gap * float(row0 - 1)) / float(row0));
+    float ch = std::min((avail_h - row_gap * float(rows - 1)) / float(rows), cw * (rows > 1 ? 0.90f : 1.20f));
+    if (rows == 1) cw = std::min(cw, ch / 1.15f);
+    const float grid_h = float(rows) * ch + float(rows - 1) * row_gap;
+    const float y0 = y + std::max(0.0f, (avail_h - grid_h) * 0.35f);
+    for (int i = 0; i < n; ++i) {
+        const int row = (rows == 2 && i >= row0) ? 1 : 0;
+        const int col = row == 0 ? i : i - row0;
+        const int rc = row == 0 ? row0 : (n - row0);
+        const float row_total = float(rc) * cw + float(rc - 1) * gap;
+        const float cx = (W_ - row_total) / 2 + float(col) * (cw + gap);
+        const float cy = y0 + float(row) * (ch + row_gap);
         const ae::GameEntry& g = games[size_t(i)];
-        const SDL_FRect r{cx, y, cw, ch};
+        const SDL_FRect r{cx, cy, cw, ch};
         const bool focus = sel_cursor == i && !confirm, hover = hover_item == kHitCard - i;
         const bool ready = g.available() && i < int(sel_roms.size()) && !sel_roms[size_t(i)].empty();
         const float cut = ui.px(th.shape.panel_corner);
@@ -209,25 +219,33 @@ void App::draw_selector() {
         } else {
             ui.box(r, th.panel, hover ? th.hover_border : th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
         }
-        const float inset = ui.px(26);
-        const SDL_FRect em{r.x + inset, r.y + inset, r.w - 2 * inset, r.h * 0.5f};
-        ui.fill(em, ae::Color{0, 0, 0, 120});
-        draw_game_emblem(*g.info, em, focus || hover, t);
-        float ty = em.y + em.h + ui.px(18);
+        const float inset = ui.px(20);
+        const float text_w = std::max(ui.px(60), r.w - 2 * inset);
         const ae::Color tc = focus ? th.focus_text : th.title;
         const std::string title = ui.label(g.info->title);
-        const ae::Font tf = ui.measure(ae::Font::Title, title).x <= r.w - 2 * inset ? ae::Font::Title : ae::Font::Heading;
-        ui.text(tf, r.x + r.w / 2, ty, title, tc, ae::Align::Center);
-        ty += ui.line_height(tf) + ui.px(4);
-        ui.text(ae::Font::Body, r.x + r.w / 2, ty, std::string(g.info->maker) + " · " + std::to_string(g.info->year),
-                focus ? th.focus_text.alpha(0.8f) : th.muted, ae::Align::Center);
-        ty += ui.line_height(ae::Font::Body) + ui.px(10);
+        const ae::Font tf = (rows == 1 && ui.measure(ae::Font::Title, title).x <= text_w) ? ae::Font::Title
+                                                                                          : ae::Font::Heading;
+        const float title_h = ui.line_height(tf);
+        const float meta_h = ui.line_height(ae::Font::Small);
+        const float status_h = ui.line_height(ae::Font::Small);
+        const float text_block = title_h + ui.px(4) + meta_h + ui.px(6) + status_h;
+        const float em_h = std::max(ui.px(56), r.h - 2 * inset - text_block - ui.px(14));
+        const SDL_FRect em{r.x + inset, r.y + inset, text_w, em_h};
+        ui.fill(em, ae::Color{0, 0, 0, 120});
+        draw_game_emblem(*g.info, em, focus || hover, t);
+        float ty = em.y + em.h + ui.px(14);
+        ui.text_fit(tf, r.x + r.w / 2, ty, text_w, title, tc, ae::Align::Center, title_h);
+        ty += title_h + ui.px(4);
+        ui.text_fit(ae::Font::Small, r.x + r.w / 2, ty, text_w,
+                    std::string(g.info->maker) + " · " + std::to_string(g.info->year),
+                    focus ? th.focus_text.alpha(0.8f) : th.muted, ae::Align::Center, meta_h);
+        ty += meta_h + ui.px(6);
         std::string status;
         ae::Color sc = focus ? th.focus_text.alpha(0.8f) : th.muted;
         if (!g.available()) status = T("Bientôt", "Coming soon");
         else if (ready) { status = T("Prêt à jouer", "Ready to play"); sc = th.success; }
         else { status = std::string(T("ROM manquante : ", "Missing ROM: ")) + g.rom_names.front() + ".zip"; sc = th.danger; }
-        ui.text(ae::Font::Small, r.x + r.w / 2, ty, ui.label(status), sc, ae::Align::Center);
+        ui.text_fit(ae::Font::Small, r.x + r.w / 2, ty, text_w, ui.label(status), sc, ae::Align::Center, status_h);
         hits.push_back({r, kHitCard - i});
     }
 
@@ -235,7 +253,7 @@ void App::draw_selector() {
     const char* labels[3] = {T("Ouvrir une ROM", "Open a ROM"), T("Dossier roms", "roms folder"), T("Quitter", "Quit")};
     const float bw = std::min(ui.px(340), (avail_w - 2 * ui.px(20)) / 3);
     float bx = (W_ - 3 * bw - 2 * ui.px(20)) / 2;
-    const float by = y + ch + ui.px(30);
+    const float by = y0 + grid_h + ui.px(26);
     for (int k = 0; k < 3; ++k, bx += bw + ui.px(20)) {
         const SDL_FRect br{bx, by, bw, bh};
         ae::Ui::ButtonState st;
@@ -351,8 +369,8 @@ void App::draw_about() {
     const bool lit = photo_focus || photo_hover;
     std::string caption = "github.com/Kraran";
     if (th.decor.focus == ae::FocusMark::Cursor && photo_focus) caption = "> " + caption;
-    ui.text(ae::Font::Small, ph.x + ph.w / 2, ph.y + ph.h + ui.px(8), caption, lit ? th.accent : th.muted,
-            ae::Align::Center);
+    ui.text_fit(ae::Font::Small, ph.x + ph.w / 2, ph.y + ph.h + ui.px(8), ph.w - ui.px(8), caption,
+                lit ? th.accent : th.muted, ae::Align::Center);
     hits.push_back({{ph.x, ph.y, ph.w, ph.h + caption_h}, kHitAboutPhoto});
 
     // Beside it: logo, description, facts, note.
@@ -366,14 +384,15 @@ void App::draw_about() {
     label_w += ui.px(24);
     for (const Row& r : rows) {
         ui.text(ae::Font::Small, ix, iy, ui.label(r.label), th.muted);
+        const float val_w = std::max(ui.px(80), info_w - label_w);
         if (&r == &rows[3]) {
             const bool hl = hover_item == kHitAboutLink;
-            const float tw = ui.text(ae::Font::Small, ix + label_w, iy, r.value, hl ? th.title : th.accent);
+            const float tw = ui.text_fit(ae::Font::Small, ix + label_w, iy, val_w, r.value, hl ? th.title : th.accent);
             ui.fill({ix + label_w, iy + small - ui.px(3), tw, std::max(1.0f, ui.px(hl ? 2.0f : 1.0f))},
                     hl ? th.title : th.accent.alpha(0.6f));
             hits.push_back({{ix + label_w, iy, tw, small}, kHitAboutLink});
         } else {
-            ui.text(ae::Font::Small, ix + label_w, iy, r.value, th.text);
+            ui.text_fit(ae::Font::Small, ix + label_w, iy, val_w, r.value, th.text);
         }
         iy += row_h;
     }

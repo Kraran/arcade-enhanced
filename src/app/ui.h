@@ -63,6 +63,13 @@ public:
     float text(Font f, float x, float y, const std::string& s, Color c, Align a = Align::Left);
     float text_shadowed(Font f, float x, float y, const std::string& s, Color c, Color shadow, float off,
                         Align a = Align::Left);
+    // Same, shrinking the font (down to 50%) and then clipping with "..." if
+    // needed so the string never exceeds max_w. Vertically centred in ref_h
+    // (0: line_height(f)).
+    float text_fit(Font f, float x, float y, float max_w, const std::string& s, Color c, Align a = Align::Left,
+                   float ref_h = 0.0f);
+    float text_fit_shadowed(Font f, float x, float y, float max_w, const std::string& s, Color c, Color shadow,
+                            float off, Align a = Align::Left, float ref_h = 0.0f);
     SDL_FPoint measure(Font f, const std::string& s);
     float line_height(Font f);
     // Wrapped paragraph. Returns its height.
@@ -144,6 +151,8 @@ private:
     void glow_text(TTF_Text* t, float x, float y, Color c);
 
     TTF_Text* cached(Font f, const std::string& s, int wrap = 0);
+    TTF_Text* cached_scaled(Font f, int pct, const std::string& s);
+    TTF_Font* scaled_font(Font f, int pct);
     void clear_cache();
 
     SDL_Renderer* r_ = nullptr;
@@ -153,6 +162,7 @@ private:
     float scale_ = 0.0f;
     std::array<TTF_Font*, size_t(Font::Count)> fonts_{};
     std::array<TTF_Font*, 1> symbol_{}; // Rajdhani, for key caps in every theme
+    std::unordered_map<int, TTF_Font*> scaled_fonts_; // (Font << 8) | pct
     std::vector<TTF_Font*> fallbacks_;  // opened with the fonts above, closed after them
     TTF_Font* open_font(FontFile f, float px);
     void close_fonts();

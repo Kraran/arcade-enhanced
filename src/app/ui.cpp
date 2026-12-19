@@ -158,6 +158,8 @@ TTF_Font* Ui::open_font(FontFile f, float px) {
 void Ui::close_fonts() {
     for (auto*& f : fonts_) if (f) { TTF_CloseFont(f); f = nullptr; }
     for (auto*& f : symbol_) if (f) { TTF_CloseFont(f); f = nullptr; }
+    for (auto& [k, f] : scaled_fonts_) if (f) TTF_CloseFont(f);
+    scaled_fonts_.clear();
     for (TTF_Font* f : fallbacks_) TTF_CloseFont(f);
     fallbacks_.clear();
 }
@@ -227,6 +229,92 @@ void Ui::glow_text(TTF_Text* t, float x, float y, Color c) {
 float Ui::text_shadowed(Font f, float x, float y, const std::string& s, Color c, Color shadow, float off, Align a) {
     if (off > 0.0f && shadow.a > 0) text(f, x + off, y + off, s, shadow, a);
     return text(f, x, y, s, c, a);
+}
+
+TTF_Font* Ui::scaled_font(Font f, int pct) {
+    if (pct >= 100 || f == Font::Count) return f == Font::Count ? symbol_[0] : fonts_[size_t(f)];
+    const int key = (int(f) << 8) | pct;
+    auto it = scaled_fonts_.find(key);
+    if (it != scaled_fonts_.end()) return it->second;
+    const ThemeType& t = theme_->type;
+    FontFile ff = t.body_font;
+    float base = t.body_px;
+    switch (f) {
+    case Font::Title: ff = t.title_font; base = t.title_px; break;
+    case Font::Heading: ff = t.title_font; base = t.heading_px; break;
+    case Font::Body: ff = t.body_font; base = t.body_px; break;
+    case Font::Small: ff = t.body_font; base = t.small_px; break;
+    case Font::Score: ff = t.score_font; base = t.score_px; break;
+    default: break;
+    }
+    TTF_Font* font = open_font(ff, std::max(8.0f, base * scale_ * (float(pct) / 100.0f)));
+    scaled_fonts_.emplace(key, font);
+    return font;
+}
+
+TTF_Text* Ui::cached_scaled(Font f, int pct, const std::string& s) {
+    if (pct >= 100) return cached(f, s);
+    TTF_Font* font = scaled_font(f, pct);
+    if (!font || !engine_ || s.empty()) return nullptr;
+    std::string key;
+    key.reserve(s.size() + 10);
+    key += char('a' + int(f));
+    key += std::to_string(pct);
+    key += '';
+    key += s;
+    auto it = cache_.find(key);
+    if (it != cache_.end()) return it->second;
+    if (cache_.size() > 600) clear_cache();
+    TTF_Text* t = TTF_CreateText(engine_, font, s.c_str(), 0);
+    if (!t) return nullptr;
+    cache_.emplace(std::move(key), t);
+    return t;
+}
+
+float Ui::text_fit(Font f, float x, float y, float max_w, const std::string& s, Color c, Align a, float ref_h) {
+    if (s.empty()) return 0.0f;
+    if (max_w <= 0.0f) return text(f, x, y, s, c, a);
+    const SDL_FPoint full = measure(f, s);
+    if (full.x <= max_w) return text(f, x, y, s, c, a);
+    if (ref_h <= 0.0f) ref_h = line_height(f);
+    int pct = std::clamp(int(std::floor((max_w / full.x) * 98.0f / 5.0f)) * 5, 50, 95);
+    TTF_Text* t = cached_scaled(f, pct, s);
+    int w = 0, h = 0;
+    if (t) TTF_GetTextSize(t, &w, &h);
+    while (t && float(w) > max_w && pct > 50) {
+        pct -= 5;
+        t = cached_scaled(f, pct, s);
+        if (t) TTF_GetTextSize(t, &w, &h);
+    }
+    std::string clipped;
+    if (t && float(w) > max_w) {
+        // Extreme case: even at 50% it exceeds max_w, trim cleanly at UTF-8 codepoint boundaries.
+        std::string cur = s;
+        while (!cur.empty()) {
+            cur.pop_back();
+            while (!cur.empty() && (static_cast<unsigned char>(cur.back()) & 0xC0) == 0x80) cur.pop_back();
+            clipped = cur + "…";
+            t = cached_scaled(f, pct, clipped);
+            if (!t) break;
+            TTF_GetTextSize(t, &w, &h);
+            if (float(w) <= max_w) break;
+        }
+    }
+    if (!t) return 0.0f;
+    float dx = x;
+    if (a == Align::Center) dx -= float(w) / 2.0f;
+    else if (a == Align::Right) dx -= float(w);
+    const float dy = y + (ref_h - float(h)) / 2.0f;
+    glow_text(t, dx, dy, c);
+    TTF_SetTextColor(t, c.r, c.g, c.b, c.a);
+    TTF_DrawRendererText(t, std::round(dx), std::round(dy));
+    return float(w);
+}
+
+float Ui::text_fit_shadowed(Font f, float x, float y, float max_w, const std::string& s, Color c, Color shadow,
+                            float off, Align a, float ref_h) {
+    if (off > 0.0f && shadow.a > 0) text_fit(f, x + off, y + off, max_w, s, shadow, a, ref_h);
+    return text_fit(f, x, y, max_w, s, c, a, ref_h);
 }
 
 float Ui::paragraph(Font f, float x, float y, float width, const std::string& s, Color c) {
@@ -976,7 +1064,8 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
     const float border = std::max(1.0f, px(sh.border));
     const FocusMark mark = th.decor.focus;
     // Cannon: a lane on the left where the cannon sits, the box after it.
-    const float lane = mark == FocusMark::Cannon ? std::round(px(70)) : 0.0f;
+    // Scaled down on narrow grid cells so labels keep enough breathing room.
+    const float lane = mark == FocusMark::Cannon ? std::round(std::min(px(70), r.w * 0.14f)) : 0.0f;
     const SDL_FRect b{r.x + lane, r.y, r.w - lane, r.h};
     if (sh.shadow_offset > 0.0f && (s.focused || sh.idle == ButtonFill::Solid)) {
         float o = px(sh.shadow_offset);
@@ -995,14 +1084,16 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
             shape_outline(b, th.focus_border, border, skew, cut);
         if (mark == FocusMark::Cannon) {
             // The cannon, then a beam that pulses towards the box.
-            const float cell = std::max(1.0f, std::round(px(4)));
+            const float cell = std::max(1.0f, std::floor(std::min(px(4), (lane - px(10)) / 9.0f)));
             const float cy0 = r.y + r.h / 2;
             pixels(kCannon, 5, r.x, std::round(cy0 - cell * 2.5f), cell, th.accent);
-            const float bx = r.x + cell * 9 + px(4), bw = b.x - bx - px(4);
-            const float pulse = 0.55f + 0.45f * float(std::sin(t * 9.0));
-            const float bt = std::max(1.0f, px(2));
-            fill({bx, cy0 - bt * 1.5f, bw, bt * 3}, th.focus_glow.alpha(pulse));
-            fill({bx, cy0 - bt / 2, bw, bt}, th.accent);
+            const float bx = r.x + cell * 9 + px(3), bw = std::max(0.0f, b.x - bx - px(3));
+            if (bw > 1.0f) {
+                const float pulse = 0.55f + 0.45f * float(std::sin(t * 9.0));
+                const float bt = std::max(1.0f, px(2));
+                fill({bx, cy0 - bt * 1.5f, bw, bt * 3}, th.focus_glow.alpha(pulse));
+                fill({bx, cy0 - bt / 2, bw, bt}, th.accent);
+            }
         }
     } else if (sh.idle == ButtonFill::Solid) {
         shape_fill(b, th.button_top, th.button_bottom, skew, cut);
@@ -1015,9 +1106,10 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
     }
     Color tc = s.focused ? th.focus_text : th.button_text;
     if (!s.enabled) tc = th.muted.alpha(0.6f);
-    float lh = line_height(Font::Body);
-    float ty = r.y + (r.h - lh) / 2.0f + px(1);
-    float tx = b.x + sk + px(22);
+    const float pad = std::min(px(22), std::max(px(12), b.w * 0.055f));
+    const float lh = line_height(Font::Body);
+    const float ty = r.y + (r.h - lh) / 2.0f + px(1);
+    float tx = b.x + sk + pad;
     if (mark == FocusMark::Cursor) {
         const float pw = measure(Font::Body, "> ").x;
         if (s.focused) text(Font::Body, tx, ty, ">", tc);
@@ -1026,18 +1118,14 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
     const float fh = std::round(std::min(r.h * 0.46f, lh * 0.8f)), fw = std::round(fh * 1.5f);
     if (!s.flag.empty()) {
         flag({std::round(tx), std::round(r.y + (r.h - fh) / 2), fw, fh}, s.flag);
-        tx += fw + px(14);
+        tx += fw + std::min(px(14), pad * 0.7f);
     }
-    const float lw = text(Font::Body, tx, ty, label(txt), tc);
-    if (mark == FocusMark::Cursor && s.focused && std::fmod(t, 1.0) < 0.55)
-        fill({tx + lw + px(6), ty + lh * 0.16f, lh * 0.42f, lh * 0.66f}, tc);
 
-    float right = r.x + r.w - px(22) - sk * 0.5f;
+    float right = b.x + b.w - pad - sk * 0.5f;
     Color vc = s.focused ? th.focus_text : th.accent;
     if (!s.enabled) vc = th.muted.alpha(0.6f);
-    float arrow = px(9);
-    float cy = r.y + r.h / 2.0f;
-    float vw = 0.0f;
+    const float arrow = px(9);
+    const float cy = r.y + r.h / 2.0f;
     if (s.submenu) {
         // A chevron at the right end, the value before it.
         const float c = px(7), w2 = std::max(1.5f, px(2.5f));
@@ -1054,10 +1142,22 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
         circle(right - rr, cy, px(3.5f), s.focused ? th.focus_bottom : th.button_bottom);
         right -= 2 * rr + px(12);
     }
+
+    const std::string ltxt = label(txt);
+    const float cursor_w = (mark == FocusMark::Cursor && s.focused) ? (px(6) + lh * 0.42f) : 0.0f;
+    auto draw_cursor = [&](float lw) {
+        if (mark == FocusMark::Cursor && s.focused && std::fmod(t, 1.0) < 0.55)
+            fill({tx + lw + px(6), ty + lh * 0.16f, lh * 0.42f, lh * 0.66f}, tc);
+    };
+
     if (s.slider >= 0.0f) {
         // Value on the right, a bar with a knob between the label and the value.
-        text(Font::Body, right, ty, label(value), vc, Align::Right);
         const SDL_FRect tr = slider_track(r);
+        const float label_max = std::max(px(40), tr.x - tx - px(16) - cursor_w);
+        const float lw = text_fit(Font::Body, tx, ty, label_max, ltxt, tc, Align::Left, lh);
+        draw_cursor(lw);
+        const float val_max = std::max(px(30), right - (tr.x + tr.w) - px(10));
+        text_fit(Font::Body, right, ty, val_max, label(value), vc, Align::Right, lh);
         const float k = std::clamp(s.slider, 0.0f, 1.0f);
         const float bar = std::max(2.0f, px(6));
         Color empty = s.focused ? th.focus_text.alpha(0.25f) : th.field_dim;
@@ -1069,33 +1169,69 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
         circle(tr.x + tr.w * k, cy, knob, full);
         return;
     }
+
+    const float gap = px(18);
+    const float arrows_r = s.adjustable ? arrow * 2.4f : 0.0f;
+    const float arrows_l = s.adjustable ? arrow * 2.0f : 0.0f;
+    float vw = 0.0f;
     if (g.kind != Glyph::None) {
-        float gh = r.h * 0.62f;
+        const float gh = r.h * 0.62f;
         vw = glyph_width(gh, g);
-        glyph(right - vw - (s.adjustable ? arrow * 2.4f : 0.0f), cy, gh, g, !s.enabled);
+        const float label_max = std::max(px(40), right - arrows_r - vw - arrows_l - gap - tx - cursor_w);
+        const float lw = text_fit(Font::Body, tx, ty, label_max, ltxt, tc, Align::Left, lh);
+        draw_cursor(lw);
+        glyph(right - vw - arrows_r, cy, gh, g, !s.enabled);
     } else if (!value.empty()) {
-        vw = measure(Font::Body, label(value)).x;
-        text(Font::Body, right - (s.adjustable ? arrow * 2.4f : 0.0f), ty, label(value), vc, Align::Right);
+        const std::string vtxt = label(value);
+        const float vflag_w = !s.value_flag.empty() ? (fw + px(12)) : 0.0f;
+        const float avail = std::max(px(60), right - arrows_r - arrows_l - vflag_w - gap - tx - cursor_w);
+        const float lw0 = measure(Font::Body, ltxt).x;
+        const float vw0 = measure(Font::Body, vtxt).x;
+        float lmax = avail, vmax = avail;
+        if (lw0 + vw0 > avail) {
+            // Keep the shorter side untouched when possible; if both are long, split fairly.
+            const float min_side = avail * 0.35f;
+            if (vw0 <= avail - min_side) {
+                vmax = vw0;
+                lmax = avail - vmax;
+            } else if (lw0 <= avail - min_side) {
+                lmax = lw0;
+                vmax = avail - lmax;
+            } else {
+                lmax = avail * 0.54f;
+                vmax = avail - lmax;
+            }
+        }
+        const float lw = text_fit(Font::Body, tx, ty, lmax, ltxt, tc, Align::Left, lh);
+        draw_cursor(lw);
+        vw = text_fit(Font::Body, right - arrows_r, ty, vmax, vtxt, vc, Align::Right, lh);
         if (!s.value_flag.empty()) {
-            const float fx = right - (s.adjustable ? arrow * 2.4f : 0.0f) - vw - px(12) - fw;
+            const float fx = right - arrows_r - vw - px(12) - fw;
             flag({std::round(fx), std::round(r.y + (r.h - fh) / 2), fw, fh}, s.value_flag);
             vw += fw + px(12);
         }
+    } else {
+        const float label_max = std::max(px(40), right - tx - cursor_w);
+        const float lw = text_fit(Font::Body, tx, ty, label_max, ltxt, tc, Align::Left, lh);
+        draw_cursor(lw);
     }
     if (s.adjustable && s.focused && vw > 0.0f) {
-        float xr = right;
+        const float xr = right;
         triangle({xr - arrow, cy - arrow}, {xr, cy}, {xr - arrow, cy + arrow}, vc);
-        float xl = right - arrow * 2.4f - vw - arrow * 2.0f;
+        const float xl = right - arrows_r - vw - arrows_l;
         triangle({xl + arrow, cy - arrow}, {xl + arrow, cy + arrow}, {xl, cy}, vc);
     }
 }
 
 SDL_FRect Ui::slider_track(const SDL_FRect& r) {
     const float sk = theme_->shape.skew * r.h;
-    const float right = r.x + r.w - px(22) - sk * 0.5f;
+    const float lane = theme_->decor.focus == FocusMark::Cannon ? std::round(std::min(px(70), r.w * 0.14f)) : 0.0f;
+    const float bx = r.x + lane, bw = r.w - lane;
+    const float pad = std::min(px(22), std::max(px(12), bw * 0.055f));
+    const float right = bx + bw - pad - sk * 0.5f;
     const float x1 = right - measure(Font::Body, label("100 %")).x - px(26);
-    const float x0 = std::min(x1 - px(60), r.x + r.w * 0.40f);
-    return {x0, r.y, x1 - x0, r.h};
+    const float x0 = std::min(x1 - px(60), bx + bw * 0.42f);
+    return {x0, r.y, std::max(px(40), x1 - x0), r.h};
 }
 
 // ---------------------------------------------------------------- flags
