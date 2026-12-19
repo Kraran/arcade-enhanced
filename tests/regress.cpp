@@ -2818,8 +2818,10 @@ void test_galaxian_rom(const std::string& path) {
             }
         }
         char what[96];
-        std::snprintf(what, sizeof what, "%d player(s): power on tests over within 3 s", players);
-        check(booted > 0 && booted < 180, what);
+        // The Midway set (galmidw.*) runs its RAM/ROM tests (the grid) for
+        // about 3.6 s: kState reaches 1 at frame 215 on that set.
+        std::snprintf(what, sizeof what, "%d player(s): power on tests over within 6 s", players);
+        check(booted > 0 && booted < 360, what);
         check(!false_over, "no game over seen in the RAM tests");
         std::snprintf(what, sizeof what, "%d player(s): game started within 4 s of the request", players);
         check(started > 480 && started < 480 + 240, what);
