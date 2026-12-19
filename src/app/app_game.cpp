@@ -1,5 +1,7 @@
 #include "app.h"
 
+#include "../core/score_format.h"
+
 // Game: starting and resetting a board, cabinet rules, scores and NVRAM,
 // rumble and controller light, initials entry, controller directions, and
 // state save / load helpers.
@@ -362,7 +364,7 @@ std::string App::initials_note() const {
     const int rank = scoreboard.rank_for(entry.score);
     std::string s;
     if (entry.players == 2) s += entry.player == 0 ? T("Joueur 1 · ", "Player 1 · ") : T("Joueur 2 · ", "Player 2 · ");
-    s += std::to_string(entry.score) + T(" points · ", " points · ");
+    s += ae::format_score(entry.score) + T(" points · ", " points · ");
     s += ae::place_text(settings.language, rank);
     return s;
 }
@@ -591,10 +593,7 @@ int App::current_lives() const { return board->lives(); }
 int App::player_count() const { return board->players(); }
 
 std::string App::score_text(int v) const {
-    char buf[16];
-    if (info().max_score <= 9999) SDL_snprintf(buf, sizeof buf, "%04d", v);
-    else SDL_snprintf(buf, sizeof buf, "%02d", v);
-    return buf;
+    return ae::format_score(v, info().max_score <= 9999 ? 4 : 2);
 }
 
 } // namespace ae::app

@@ -8,6 +8,7 @@
 // played by a script and checked for determinism, score, credits, high score
 // restore and save state round trips.
 
+#include "../src/core/score_format.h"
 #include "core/game_text.h"
 #include "core/games.h"
 #include "core/pacman.h"
@@ -891,6 +892,22 @@ void test_languages() {
 }
 
 // The games' own texts: the tables, the matching of a row of cells.
+void test_score_format() {
+    const std::string sep = ae::kThousandsSeparator;
+    check(ae::format_score(0) == "0", "score 0");
+    check(ae::format_score(50) == "50", "score 50");
+    check(ae::format_score(999) == "999", "score 999");
+    check(ae::format_score(1000) == "1" + sep + "000", "score 1 000");
+    check(ae::format_score(12345) == "12" + sep + "345", "score 12 345");
+    check(ae::format_score(123456) == "123" + sep + "456", "score 123 456");
+    check(ae::format_score(1234567) == "1" + sep + "234" + sep + "567", "score 1 234 567");
+    check(ae::format_score(50, 4) == "0050", "score 50 on 4 digits");
+    check(ae::format_score(0, 4) == "0000", "score 0 on 4 digits");
+    check(ae::format_score(5, 2) == "05", "score 5 on 2 digits");
+    check(ae::format_score(9990, 4) == "9" + sep + "990", "score 9 990 on 4 digits");
+    check(ae::format_score(-1500) == "-1" + sep + "500", "negative score");
+}
+
 void test_game_texts() {
     std::printf("game texts\n");
     check(ae::kGameLanguageCount == ae::kLanguageCount, "game languages: the interface's list");
@@ -5013,6 +5030,7 @@ int main(int argc, char** argv) {
     test_scoreboard();
     test_rewind_synthetic();
     test_languages();
+    test_score_format();
     test_game_texts();
     test_berzerk_synthetic();
     test_berzerk_state();

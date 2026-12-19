@@ -133,7 +133,7 @@ void App::run_test_input() {
                 {"home", Page::Home}, {"options", Page::Options}, {"game", Page::Game}, {"picture", Page::Picture},
                 {"crt", Page::Crt}, {"artwork", Page::Artwork}, {"sound", Page::Sound},
                 {"controls", Page::Controls}, {"interface", Page::Interface}, {"language", Page::Language}, {"game-language", Page::GameLanguage},
-                {"advanced", Page::Advanced}};
+                {"advanced", Page::Advanced}, {"scores", Page::Scores}};
             bool found = false;
             for (const auto& [name, page] : kPages)
                 if (arg(1) == name) {
