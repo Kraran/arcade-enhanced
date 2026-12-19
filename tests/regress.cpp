@@ -4071,6 +4071,104 @@ void test_berzerk_synthetic() {
     bool quiet = true;
     for (int i = 0; i < 1000; ++i) quiet = quiet && sp.clock() == 0;
     check(quiet && !sp.busy(), "speech chip idle and silent");
+
+    // Coin banner replacement and attract-mode speech muting (synthetic ROM
+    // with the font signature and a minimal glyph set).
+    {
+        std::vector<uint8_t> simg(B::kImageSize, 0);
+        // Place the font signature at 0x0100 pointing to font_base = 0x1000.
+        const uint8_t fsig[] = {0x09, 0x29, 0x29, 0x29, 0x09, 0x01, 0x00, 0x10};
+        std::copy(std::begin(fsig), std::end(fsig), simg.begin() + 0x0100);
+        // Fill printable ASCII glyphs in 0x1000 + ch*9 with a solid 5x5 block
+        // (bit 7 clear so no descender).
+        for (int ch = 0x21; ch <= 0x7E; ++ch)
+            for (int r = 1; r <= 5; ++r) simg[size_t(0x1000 + ch * 9 + r)] = 0x3E;
+        // Minimal Z80 program: draw the two grey bars at y=184 (0x5B00) and
+        // y=205 (0x5DA0), fill colour 0x33 across the prompt band (0x8000+0x6E0..0x73F),
+        // draw a single pixel at y=190 col=0 (0x5BC0), trigger speech word 0
+        // on port 0x44, then HALT.
+        const uint8_t p2[] = {
+            0x21, 0x00, 0x5B, 0x06, 0x20, 0x36, 0xFF, 0x23, 0x10, 0xFB, // bar y=184
+            0x21, 0xA0, 0x5D, 0x06, 0x20, 0x36, 0xFF, 0x23, 0x10, 0xFB, // bar y=205
+            0x21, 0xE0, 0x86, 0x06, 0x60, 0x36, 0x33, 0x23, 0x10, 0xFB, // colour 0x33
+            0x3E, 0x80, 0x32, 0xC0, 0x5B,                               // ink at y=190 col=0
+            0x3E, 0x78, 0xD3, 0x44,                                     // speech gain max
+            0x3E, 0x00, 0xD3, 0x44,                                     // speech word 0 (attract)
+            0x76,                                                       // HALT
+        };
+        std::copy(std::begin(p2), std::end(p2), simg.begin());
+        B bz;
+        bz.load_image(simg);
+        bz.set_text_language(ae::GlFr);
+        bz.set_start_keys("Entr\xC3\xA9" "e", "2");
+        bz.run_frame();
+        std::vector<uint32_t> px(size_t(B::kScreenWidth) * B::kScreenHeight);
+        bz.render_rgb(px.data());
+        // Original pixel at (0, 190) was wiped; replacement text is centred in y=191..195.
+        int centred = 0;
+        for (int x = 32; x < 224; ++x)
+            if (px[size_t(192) * B::kScreenWidth + size_t(x)]) ++centred;
+        check(px[size_t(190) * B::kScreenWidth + 0] == 0 && centred > 40,
+              "berzerk: Insert Coin banner replaced by configured start key prompt");
+        // With hide_credit_text off, the original pixel at (0, 190) is shown.
+        bz.hide_credit_text = false;
+        bz.render_rgb(px.data());
+        check(px[size_t(190) * B::kScreenWidth + 0] != 0,
+              "berzerk: original banner kept when hide_credit_text is off");
+        // Speech word 0 in attract mode was ignored while hide_credit_text was on
+        // (port 0x44 busy bit stays idle).
+        bz.hide_credit_text = true;
+        bz.reset();
+        bz.run_frame();
+        std::vector<float> snd(2 * 800, 0.0f);
+        bz.mix_sound(snd.data(), 800, 48000);
+        float pk = 0.0f;
+        for (float v : snd) pk = std::max(pk, std::fabs(v));
+        check(pk < 1e-5f, "berzerk: attract-mode coin speech is muted");
+    }
+
+    // Lunar Lander: hide_credit_text removes attract-mode "INSERT COINS" and
+    // "N FUEL UNITS PER COIN" lines (y=576 and y=528, x in 250..500) when fuel==0.
+    {
+        using L = ae::LunarLander;
+        std::vector<uint8_t> limg(L::kImageSize, 0);
+        // 6502 program at 0x6000: STA $3000 (DVG go), then JMP $6000.
+        const uint8_t prog6502[] = {0x8D, 0x00, 0x30, 0x4C, 0x00, 0x60};
+        std::copy(std::begin(prog6502), std::end(prog6502), limg.begin() + 0x6000);
+        limg[0x7FFC] = 0x00;
+        limg[0x7FFD] = 0x60;
+        // NMI vector -> RTI at 0x6010.
+        limg[0x6010] = 0x40;
+        limg[0x7FFA] = 0x10;
+        limg[0x7FFB] = 0x60;
+        L ll;
+        ll.load_image(limg);
+        // Build a 3-line DVG list in VRAM (0x4000):
+        // 1) LABS (400, 576) + VCTR (coin prompt, should be hidden)
+        // 2) LABS (350, 528) + VCTR (fuel per coin, should be hidden)
+        // 3) LABS (100, 200) + VCTR (terrain/HUD, must stay)
+        // 4) HALT
+        uint16_t a = 0x4000;
+        auto put16 = [&](uint16_t w) {
+            ll.poke(a++, uint8_t(w & 0xFF));
+            ll.poke(a++, uint8_t(w >> 8));
+        };
+        auto put_line = [&](uint16_t x, uint16_t y) {
+            put16(uint16_t(0xA000 | (y & 0x3FF)));
+            put16(uint16_t(x & 0x3FF));
+            put16(0x5010);
+            put16(0xF010);
+        };
+        put_line(400, uint16_t(L::kInsertCoinsY));
+        put_line(350, uint16_t(L::kFuelPerCoinY));
+        put_line(100, 200);
+        put16(0xB000);
+        ll.run_frame();
+        check(ll.lines_drawn() == 1, "llander: attract coin lines hidden by hide_credit_text");
+        ll.hide_credit_text = false;
+        ll.run_frame();
+        check(ll.lines_drawn() == 3, "llander: attract coin lines kept when hide_credit_text is off");
+    }
 }
 
 // Berzerk save states: round trip, and truncated or impossible states

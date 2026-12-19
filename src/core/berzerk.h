@@ -137,6 +137,14 @@ public:
     // 120-135): the launcher inserts the coins, so hidden by default.
     bool hide_credit_text = true;
     static constexpr int kCreditTop = 212, kCreditBottom = 222;
+    // The attract mode's "Insert Coin" banner (between the two grey bars at
+    // y 184 and 205, drawn in pen 3 = colour byte 0x33): replaced with the
+    // configured start key(s) when hide_credit_text is on, and its attract
+    // speech ("Coins detected in pocket") is muted.
+    static constexpr int kPromptTopBar = 184, kPromptBottomBar = 205;
+    static constexpr int kPromptTop = 188, kPromptBottom = 202, kPromptY = 190;
+    static constexpr uint8_t kPromptColour = 0x33;
+    void set_start_keys(std::string p1, std::string p2);
 
     // Operator switches (MAME's F2 to F6 banks, active as read by the CPU).
     uint8_t dip_f2 = 0xFC; // colour test off, bonus lives at 5000 and 10000
@@ -248,6 +256,10 @@ private:
     float effect_place_ = 0.0f;  // where the effect comes from
     float effect_pan_ = 0.0f;    // where it is heard (gliding there)
     float stereo_ = 1.0f;
+
+    std::string start_prompt_text() const;
+    uint16_t font_base_ = 0;
+    std::string start_key1_ = "1", start_key2_ = "2";
 };
 
 } // namespace ae
