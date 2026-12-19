@@ -1,7 +1,6 @@
 #include "mooncrst_fx.h"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 
 namespace ae {
@@ -86,17 +85,7 @@ void MoonCrestaFx::reset() {
     player_ = -1;
 }
 
-int MoonCrestaFx::stages(const Galaxian& g) {
-    int m = 0;
-    for (int col = 20; col < 31; ++col)
-        for (int ty = 0; ty < 32; ++ty) {
-            const uint8_t v = g.peek(uint16_t(0x9000 + ty * 32 + col));
-            if (v >= 0x40 && v <= 0x43) m |= 1;
-            else if (v >= 0x44 && v <= 0x4B) m |= 2;
-            else if (v >= 0x4C && v <= 0x53) m |= 4;
-        }
-    return std::popcount(unsigned(m));
-}
+int MoonCrestaFx::stages(const Galaxian& g) { return g.rocket_stages(); }
 
 void MoonCrestaFx::update(const Galaxian& g) {
     const double f = double(g.frame_count());
@@ -203,7 +192,9 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const float x = float(double(kW - 1) - row) + 0.5f, y = float(top) + 2.0f;
             const bool missile = w == 7;
             const float r = 255.0f, gg = missile ? 240.0f : 235.0f, b = missile ? 120.0f : 255.0f;
-            splat(out, W, H, x * F, y * F, 2.6f * F, r, gg, b, 0.28f);
+            // A halo along its 4 pixels, and a wider glow (as Berzerk's and Galaga's shots).
+            for (int d = 0; d < 4; ++d) splat(out, W, H, x * F, (y - 1.5f + float(d)) * F, 2.6f * F, r, gg, b, 0.24f);
+            splat(out, W, H, x * F, y * F, 6.5f * F, r, gg, b, 0.10f);
             // Going up (its byte grows), the trail is below.
             const int dir = shot_dir_[size_t(w)];
             if (dir == 0 || std::abs(dir) > 12) continue;

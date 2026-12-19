@@ -328,4 +328,5 @@ ROWS = [
  "Стерео: выстрел и взрыв ракеты звучат с её места, пение пришельцев следует за летящими, сбитый пришелец слышен там, где взрывается. Мелодии остаются в центре. Моно: как на автомате.",
  "Stereo: raketens skott och explosion kommer från dess plats, utomjordingarnas sång följer dem som flyger, en träffad utomjording hörs där den exploderar. Melodier stannar i mitten. Mono: som automaten.",
  "Stereo: roketin atışı ve patlaması bulunduğu yerden gelir, uzaylıların ötüşü uçanları izler, vurulan uzaylı patladığı yerde duyulur. Müzikler ortada kalır. Mono: makinedeki gibi."],
+["Bruit d'amarrage", "Docking sound", "Sonido de acoplamiento", "Som de acoplagem", "Andockgeräusch", "Suono di aggancio", "Koblingslyd", "Koppelgeluid", "Koblingslyd", "Dźwięk dokowania", "Звук стыковки", "Dockningsljud", "Kenetlenme sesi"],
 ]

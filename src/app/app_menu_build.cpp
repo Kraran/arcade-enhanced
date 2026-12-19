@@ -39,6 +39,10 @@ void App::build_menus() {
         m.galaga_only = true;
         return m;
     };
+    auto mooncrst_only = [](MenuItem m) {
+        m.mooncrst_only = true;
+        return m;
+    };
     auto berzerk_only = [](MenuItem m) {
         m.berzerk_only = true;
         return m;
@@ -298,6 +302,13 @@ void App::build_menus() {
              profile_touched();
          },
          nullptr, nullptr}),
+        // Moon Cresta: a metallic clunk when a stage docks (the board has none).
+        mooncrst_only({fixed(T("Bruit d'amarrage", "Docking sound")), [this] { return on_off(settings.mc_clunk); }, nullptr,
+         [this](int) {
+             settings.mc_clunk = !settings.mc_clunk;
+             apply_settings_to_machine();
+         },
+         nullptr, nullptr}),
         // Berzerk: the speech chip as it is, or filtered to a clearer voice.
         berzerk_only({fixed(T("Voix", "Voice")),
          [this] { return std::string(settings.bz_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); },
@@ -428,7 +439,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst()) || (m.berzerk_only && !berzerk()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst());
     });
     if (!invaders()) {

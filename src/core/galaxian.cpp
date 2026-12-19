@@ -169,6 +169,8 @@ uint32_t star_colour(int c) {
 // Board volts to full scale: matches MAME's level, the loudest explosions just
 // reaching full scale; in play about as loud as Pac-Man.
 constexpr double kSoundGain = 0.8;
+// The docking clunk's level (its peak about the shot's).
+constexpr float kClunkGain = 0.32f;
 
 } // namespace
 
@@ -297,6 +299,10 @@ const std::vector<uint16_t>& Galaxian::shown_codes() const {
 
 void Galaxian::reset() {
     cpu_.reset();
+    dock_stages_ = 0;
+    dock_player_ = -1;
+    docked_at_ = -1;
+    clunk_samples_ = -1;
     ram_.fill(0);
     vram_.fill(0);
     obj_.fill(0);
@@ -499,6 +505,22 @@ void Galaxian::run_frame() {
         if ((boot_frames_ > 2 && peek(facts().boot) != 0) || boot_frames_ >= kMaxBootFrames) booted_ = true;
     }
     if (moon_cresta() && game_running()) last_up_ = current_player();
+    if (moon_cresta()) {
+        // Docking: one stage more drawn than before, the same player.
+        const int st = rocket_stages();
+        if (!game_running()) {
+            dock_stages_ = 0;
+            dock_player_ = -1;
+        } else {
+            const int up = current_player();
+            if (up == dock_player_ && dock_stages_ > 0 && st > dock_stages_) {
+                docked_at_ = int64_t(frame_count());
+                if (dock_clunk) clunk_samples_ = 0;
+            }
+            if (up != dock_player_ || st > 0) dock_stages_ = st;
+            dock_player_ = up;
+        }
+    }
     ship_x_ = ship_centre_x();
     const SoundPlaces places = sound_places();
     divers_ = places.divers;
@@ -854,11 +876,24 @@ void Galaxian::mix_sound(float* out, int frames, int rate) {
             for (int k = 0; k < GalaxianSound::kVoices; ++k) sum[k] += v[k];
         }
         if (n == 0) continue;
+        // The docking clunk (Moon Cresta), where the rocket is.
+        float clunk = 0.0f;
+        if (clunk_samples_ >= 0) {
+            const double tc = double(clunk_samples_++) / double(rate);
+            clunk = kClunkGain * clunk_sample(tc, clunk_noise_);
+            if (tc >= kClunkSeconds) clunk_samples_ = -1;
+        }
         if (mono) { // as the board
-            const float v = float((sum[0] + sum[1] + sum[2] + sum[3]) / n * kSoundGain);
+            const float v = float((sum[0] + sum[1] + sum[2] + sum[3]) / n * kSoundGain) + clunk;
             out[2 * j] += v;
             out[2 * j + 1] += v;
             continue;
+        }
+        if (clunk != 0.0f) {
+            float g[2];
+            pan_gains(pan_[GalaxianSound::kShot] * stereo_, g);
+            out[2 * j] += clunk * g[0];
+            out[2 * j + 1] += clunk * g[1];
         }
         // Each source goes to its place, with constant power; a move glides.
         float left = 0.0f, right = 0.0f;
@@ -971,6 +1006,36 @@ Galaxian::SoundPlaces Galaxian::sound_places() const {
     p.voice[GalaxianSound::kHit] = p.ship;
     p.voice[GalaxianSound::kShot] = p.ship;
     return p;
+}
+
+int Galaxian::rocket_stages() const {
+    int m = 0;
+    for (int col = 20; col < 31; ++col)
+        for (int ty = 0; ty < 32; ++ty) {
+            const uint8_t v = vram_[size_t(ty) * 32 + size_t(col)];
+            if (v >= 0x40 && v <= 0x43) m |= 1;
+            else if (v >= 0x44 && v <= 0x4B) m |= 2;
+            else if (v >= 0x4C && v <= 0x53) m |= 4;
+        }
+    return (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
+}
+
+// The docking clunk: a short click, a low thud and the ringing of a metal
+// plate (inharmonic partials, the higher ones dying first, two beating).
+float Galaxian::clunk_sample(double t, uint32_t& noise) {
+    if (t < 0.0 || t >= kClunkSeconds) return 0.0f;
+    constexpr double kTwoPi = 6.283185307179586;
+    noise = noise * 1664525u + 1013904223u;
+    const double white = double(int32_t(noise)) / 2147483648.0;
+    double v = 0.55 * white * std::exp(-t / 0.004);
+    v += 0.6 * std::sin(kTwoPi * (70.0 * t + 40.0 * 0.03 * (1.0 - std::exp(-t / 0.03)))) * std::exp(-t / 0.08);
+    static constexpr double kFreq[] = {523.0, 526.5, 1187.0, 1843.0, 2652.0, 3317.0};
+    static constexpr double kAmp[] = {0.22, 0.18, 0.26, 0.18, 0.12, 0.08};
+    static constexpr double kDecay[] = {0.30, 0.26, 0.20, 0.13, 0.09, 0.06};
+    for (size_t i = 0; i < 6; ++i) v += kAmp[i] * std::sin(kTwoPi * kFreq[i] * t) * std::exp(-t / kDecay[i]);
+    // Fade out the last 50 ms.
+    if (t > kClunkSeconds - 0.05) v *= (kClunkSeconds - t) / 0.05;
+    return float(v);
 }
 
 // Moon Cresta (verified on mouncrst): no swarm, the hum unused; the aliens
@@ -1134,6 +1199,10 @@ std::vector<uint8_t> Galaxian::save_state() const {
 bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8 + (moon_cresta() ? 1 : 0);
     if (data.size() != size) return false;
+    dock_stages_ = 0;
+    dock_player_ = -1;
+    docked_at_ = -1;
+    clunk_samples_ = -1;
     const uint8_t* p = data.data();
     auto get32 = [&]() {
         uint32_t v = 0;
