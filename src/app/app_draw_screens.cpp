@@ -232,6 +232,44 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "mouncrst") {
+        // Crescent moon, round one-eyed aliens, the three-stage rocket docking (stage 3 coming down).
+        stars(18, 0.10f, th.muted);
+        const ae::Color moon_c = ae::Color{255, 226, 120, 255}.alpha(vis);
+        ui.circle(r.x + r.w * 0.80f, r.y + u * 1.9f, u * 1.25f, moon_c);
+        ui.circle(r.x + r.w * 0.80f + u * 0.55f, r.y + u * 1.6f, u * 1.1f, ae::Color{0, 0, 0, 255}.alpha(vis));
+        // Cold Eyes: round bodies with a big eye, swaying.
+        const ae::Color eye_body = ae::Color{86, 210, 255, 255}.alpha(vis);
+        const ae::Color pupil = ae::Color{255, 70, 90, 255}.alpha(vis);
+        for (int k = 0; k < 4; ++k) {
+            const float sway = lit ? float(std::sin(t * 2.2 + k * 1.3)) * u * 0.55f : 0.0f;
+            const float ex = r.x + r.w * (0.16f + 0.18f * float(k)) + sway, ey = r.y + u * (1.5f + float(k % 2) * 1.1f);
+            ui.circle(ex, ey, u * 0.55f, eye_body);
+            ui.circle(ex, ey, u * 0.22f, ae::Color{255, 255, 255, 255}.alpha(vis));
+            ui.circle(ex, ey, u * 0.11f, pupil);
+        }
+        // The rocket: stage 1 (base, wide fins), stage 2 on it, stage 3 lowering to dock.
+        const ae::Color hull = ae::Color{236, 240, 255, 255}.alpha(vis);
+        const ae::Color fin = ae::Color{255, 96, 72, 255}.alpha(vis);
+        const ae::Color glow = ae::Color{255, 214, 64, 255}.alpha(vis);
+        const float rx = cx - r.w * 0.06f + (lit ? float(std::sin(t * 1.1)) * r.w * 0.12f : 0.0f);
+        const float base = r.y + r.h - u * 0.9f, w = u * 0.95f;
+        // Stage 1.
+        ui.fill({rx - w * 0.5f, base - u * 1.3f, w, u * 1.3f}, hull);
+        ui.triangle({rx - w * 0.5f, base - u * 0.9f}, {rx - w * 1.15f, base}, {rx - w * 0.5f, base}, fin);
+        ui.triangle({rx + w * 0.5f, base - u * 0.9f}, {rx + w * 1.15f, base}, {rx + w * 0.5f, base}, fin);
+        // Stage 2.
+        ui.fill({rx - w * 0.42f, base - u * 2.35f, w * 0.84f, u * 1.0f}, hull);
+        ui.fill({rx - w * 0.75f, base - u * 2.0f, w * 1.5f, u * 0.22f}, fin);
+        // Stage 3 coming down to dock (its gap opens and closes).
+        const float gap = lit ? (0.35f + 0.35f * float(std::sin(t * 1.6))) * u * 1.4f : u * 0.5f;
+        const float top = base - u * 2.35f - gap;
+        ui.fill({rx - w * 0.32f, top - u * 0.85f, w * 0.64f, u * 0.85f}, hull);
+        ui.triangle({rx - w * 0.32f, top - u * 0.85f}, {rx + w * 0.32f, top - u * 0.85f}, {rx, top - u * 1.55f}, fin);
+        if (lit) ui.fill({rx - w * 0.12f, top, w * 0.24f, gap * 0.6f}, glow.alpha(0.7f * vis));
+        return;
+    }
+
     if (id == "galaga") {
         // Boss Galaga casting a wide luminous tractor beam, flanked by wingmen, over a twin-style fighter.
         stars(18, 0.15f, th.muted);

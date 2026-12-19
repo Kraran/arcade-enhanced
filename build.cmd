@@ -56,7 +56,7 @@ rem --- 2. Configurer si le dossier build n'existe pas encore (ou sur demande) -
 rem ROM des tests de jeu (jamais versionnees) : invaders.zip pour Space Invaders,
 rem pacman.zip ou puckman.zip pour Pac-Man, galaxian.zip pour Galaxian,
 rem astdelux.zip pour Asteroids Deluxe, galaga.zip pour Galaga, berzerkf.zip pour Berzerk,
-rem dans build\Release\roms.
+rem mouncrst.zip (ou mooncrst.zip) pour Moon Cresta, dans build\Release\roms.
 set "AE_ROM_FILE="
 if exist "build\Release\roms\invaders.zip" set "AE_ROM_FILE=%CD%\build\Release\roms\invaders.zip"
 set "AE_PACMAN_FILE="
@@ -71,6 +71,9 @@ if exist "build\Release\roms\galaga.zip" set "AE_GALAGA_FILE=%CD%\build\Release\
 set "AE_BERZERK_FILE="
 if exist "build\Release\roms\berzerk.zip" set "AE_BERZERK_FILE=%CD%\build\Release\roms\berzerk.zip"
 if exist "build\Release\roms\berzerkf.zip" set "AE_BERZERK_FILE=%CD%\build\Release\roms\berzerkf.zip"
+set "AE_MOONCRST_FILE="
+if exist "build\Release\roms\mooncrst.zip" set "AE_MOONCRST_FILE=%CD%\build\Release\roms\mooncrst.zip"
+if exist "build\Release\roms\mouncrst.zip" set "AE_MOONCRST_FILE=%CD%\build\Release\roms\mouncrst.zip"
 set "AE_LLANDER_FILE="
 if exist "build\Release\roms\llander.zip" set "AE_LLANDER_FILE=%CD%\build\Release\roms\llander.zip"
 
@@ -101,9 +104,13 @@ if not defined AE_GALAGA_FILE goto check_berzerk
 findstr /b /r /c:"AE_GALAGA_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Galaga trouvee : reconfiguration pour ses tests.& goto configure
 :check_berzerk
-if not defined AE_BERZERK_FILE goto build
+if not defined AE_BERZERK_FILE goto check_mooncrst
 findstr /b /r /c:"AE_BERZERK_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Berzerk trouvee : reconfiguration pour ses tests.& goto configure
+:check_mooncrst
+if not defined AE_MOONCRST_FILE goto build
+findstr /b /r /c:"AE_MOONCRST_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 echo ROM Moon Cresta trouvee : reconfiguration pour ses tests.& goto configure
 goto build
 
 :configure
@@ -121,12 +128,14 @@ set "AE_GALAGA_ARG="
 if defined AE_GALAGA_FILE set AE_GALAGA_ARG="-DAE_GALAGA_ROM=%AE_GALAGA_FILE%"
 set "AE_BERZERK_ARG="
 if defined AE_BERZERK_FILE set AE_BERZERK_ARG="-DAE_BERZERK_ROM=%AE_BERZERK_FILE%"
+set "AE_MOONCRST_ARG="
+if defined AE_MOONCRST_FILE set AE_MOONCRST_ARG="-DAE_MOONCRST_ROM=%AE_MOONCRST_FILE%"
 rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
 set "AE_ARCH_ARG="
 if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
 echo.
 echo === Configuration ===
-"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG% %AE_BERZERK_ARG%
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG% %AE_BERZERK_ARG% %AE_MOONCRST_ARG%
 if errorlevel 1 goto failed
 
 rem --- 3. Compiler en Release ---

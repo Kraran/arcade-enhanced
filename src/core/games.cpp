@@ -22,6 +22,7 @@ namespace fs = std::filesystem;
 std::unique_ptr<Board> make_invaders() { return std::make_unique<Machine>(); }
 std::unique_ptr<Board> make_pacman() { return std::make_unique<PacMan>(); }
 std::unique_ptr<Board> make_galaxian() { return std::make_unique<Galaxian>(); }
+std::unique_ptr<Board> make_moon_cresta() { return std::make_unique<Galaxian>(Galaxian::Variant::MoonCresta); }
 std::unique_ptr<Board> make_astdelux() { return std::make_unique<AsteroidsDeluxe>(); }
 std::unique_ptr<Board> make_llander() { return std::make_unique<LunarLander>(); }
 std::unique_ptr<Board> make_galaga() { return std::make_unique<Galaga>(); }
@@ -39,6 +40,7 @@ const std::vector<GameEntry>& game_catalogue() {
         {&Machine::kInfo, {"invaders"}, &make_invaders},
         {&PacMan::kInfo, {"pacman", "puckman"}, &make_pacman},
         {&Galaxian::kInfo, {"galaxian", "galaxianm"}, &make_galaxian},
+        {&Galaxian::kMoonCrestaInfo, {"mouncrst", "mooncrst"}, &make_moon_cresta},
         {&Galaga::kInfo, {"galaga"}, &make_galaga},
         {&Berzerk::kInfo, {"berzerkf", "berzerk"}, &make_berzerk},
         {&AsteroidsDeluxe::kInfo, {"astdelux"}, &make_astdelux},

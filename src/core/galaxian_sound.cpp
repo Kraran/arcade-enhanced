@@ -44,7 +44,9 @@ const BandPass& band_pass() {
 } // namespace
 
 void GalaxianSound::reset() {
+    const bool moon = moon_cresta; // the board's model stays
     *this = GalaxianSound{};
+    moon_cresta = moon;
     // Power on silently: let the capacitors reach their idle levels first.
     for (int i = 0; i < kRate / 2; ++i) step();
 }
@@ -269,13 +271,27 @@ void GalaxianSound::step(float* voices) {
     // adjustment), R43 (2.2 k) behind C26 (10 nF), R91 (10 k) to ground,
     // then the coupling capacitor C46 (0.1 uF) into the amplifier.
     const double r40 = 2.2e3 * 0.6;
-    fire_hp_ += (shot - fire_hp_) * charge(par(2.2e3, 10e3) * 0.01e-6);
+    fire_hp_ += (shot - fire_hp_) * charge((moon_cresta ? 2.2e3 : par(2.2e3, 10e3)) * 0.01e-6);
     const double shot_ac = shot - fire_hp_;
-    const double r_total = 1.0 / (1.0 / 5.1e3 + 1.0 / r40 + 1.0 / 2.2e3 + 1.0 / 10e3);
-    // Each source's share of the output (the mixer and the coupling are
-    // linear: their sum is the board's output).
-    const double part[kVoices] = {pre_tone / 5.1e3 * r_total, pre_hum / 5.1e3 * r_total, hit / r40 * r_total,
-                                  shot_ac / 2.2e3 * r_total};
+    double part[kVoices];
+    if (moon_cresta) {
+        // One mixer: the tone's resistors (den without R34), the hum through
+        // 15 k at the board's level, the explosion, the shot.
+        const double hum = fs_mix_ / 15e3;
+        const double r_total = 1.0 / (den - 1.0 / 5.1e3 + 1.0 / 15e3 + 1.0 / r40 + 1.0 / 2.2e3);
+        part[kTone] = num * r_total;
+        part[kHum] = hum * r_total;
+        part[kHit] = hit / r40 * r_total;
+        part[kShot] = shot_ac / 2.2e3 * r_total;
+    } else {
+        const double r_total = 1.0 / (1.0 / 5.1e3 + 1.0 / r40 + 1.0 / 2.2e3 + 1.0 / 10e3);
+        // Each source's share of the output (the mixer and the coupling are
+        // linear: their sum is the board's output).
+        part[kTone] = pre_tone / 5.1e3 * r_total;
+        part[kHum] = pre_hum / 5.1e3 * r_total;
+        part[kHit] = hit / r40 * r_total;
+        part[kShot] = shot_ac / 2.2e3 * r_total;
+    }
     for (int k = 0; k < kVoices; ++k) {
         amp_cap_[size_t(k)] += (part[k] - amp_cap_[size_t(k)]) * charge(100e3 * 0.1e-6);
         voices[k] = float(part[k] - amp_cap_[size_t(k)]);

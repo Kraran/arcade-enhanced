@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Galaga, Berzerk, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Galaga, Berzerk, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -94,6 +94,14 @@ Pilote `src/core/galaxian.cpp` : Z80 à 3,072 MHz (le même cœur que Pac-Man), 
 **Règles de la borne** (Options > Jeu, pour Galaxian) : vies 2 ou 3, vie bonus à 7000, 10 000, 12 000 ou 20 000 (octet lu en `7000` : bits 0-1 pour la vie bonus, bit 2 pour 3 vies), gardées par jeu dans `settings.ini` (`galaxian.gal_lives`, `galaxian.gal_bonus`). Par défaut : 3 vies, vie bonus à 7000, les réglages d'usine. Comme Pac-Man, le jeu ne lit ses interrupteurs qu'au démarrage : un changement s'applique au prochain lancement du jeu, et une partie jouée avec d'autres règles n'entre pas dans le tableau des meilleurs scores. Pas de mouvements fluides ni de poses intermédiaires pour Galaxian (le profil règle le lissage des pixels et la rémanence).
 
 Avec la ROM, `cmake -DAE_GALAXIAN_ROM=<chemin de galaxian.zip>` ajoute `regress_galaxian` à ctest : démarrage, lanceur 1 et 2 joueurs sans crédit restant, 3 vaisseaux au départ, son, perte d'un vaisseau, passage au joueur 2, fin de partie, record restauré gardé et « CREDIT » masqué ; et les ajouts : tirs, vaisseaux perdus (chacun une fois) et dernier vaisseau signalés, pas de faux bonus au changement de joueur, place du vaisseau qui suit le stick, tir entendu du côté du vaisseau, image à l'échelle 1 identique à celle de la carte, glissement entre deux images. Sans ROM, `ae_regress` vérifie la carte avec un petit programme et des graphismes écrits pour l'occasion (NMI, tuiles et défilement par colonne, sprite, missile, son, sauvegardes d'état, interrupteurs) et la carte son (muette au repos, chaque son part et s'arrête avec son verrou).
+
+### Moon Cresta
+
+Même carte que Galaxian (`src/core/galaxian.cpp`, variante `MoonCresta`), avec les différences de MAME (`mooncrst_map`) : tout au-dessus de `4000` est décalé (mémoire `8000`, tuiles `9000`, sprites `9800`, entrées `A000`/`A800`/`B000`), deux fois plus de dessins (512 tuiles, 128 sprites ; les verrous `A000`-`A002` choisissent la banque des tuiles `80`-`BF` et des sprites `20`-`2F`), NMI en `B000` bit 0, pas de vies ni de vie bonus réglables (bonus 30 000 ou 50 000 en `A800` bit 6, 30 000 par défaut) et un mélangeur son différent (une seule résistance par source, `mooncrst_mixer_desc`). Les commandes du joueur 2 sont lues à part (`A800` bits 2-4, même en borne debout) : l'appli leur donne les mêmes commandes. Jeux acceptés : `mouncrst.zip` (MAME `mouncrst`, « Moune Creste », version française de Jeutel, non chiffrée : les 4 ROM de 4 Ko sont coupées en deux et les dessins ont des quarts échangés) et `mooncrst.zip` (Nichibutsu, déchiffré au chargement). Les textes restent ceux de la ROM. Image identique à celle de MAME (hors étoiles), son à la même balance que MAME (enveloppe corrélée à 0,97).
+
+**Mémoire du jeu** (vérifiée sur `mouncrst`) : crédits `8032` (BCD), partie ou démo `8034` = 1, pièce mise `8035` = 1 (0 pendant la démo), démarré `8036`, joueur en cours `8040`, deux joueurs `803F`, score du joueur en cours `8098` (BCD, poids fort d'abord ; blocs échangés à chaque tour, joueur 1 gardé en `80A0`, joueur 2 en `80BF`), vies `8097` (joueur 1 gardé en `809F`, joueur 2 en `80BE`), record `8042`. Le record est celui de l'appli, remis au démarrage. Avec la ROM, `cmake -DAE_MOONCRST_ROM=<chemin>` ajoute `regress_mooncrst` à ctest (1 et 2 joueurs, démo sans pièce, sauvegarde d'état).
+
+Pas encore d'améliorations propres à Moon Cresta (stéréo, vibrations, mouvements fluides, ciel en parallaxe) : le son est mono comme la borne.
 
 ### Galaga
 

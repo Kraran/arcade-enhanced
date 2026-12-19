@@ -13,6 +13,7 @@ struct RomLoadResult {
     bool verified = false;             // every chip matched a known SHA-1
     std::vector<uint8_t> program;      // 8 KiB image mapped at 0x0000
     std::vector<std::string> messages; // human readable report
+    std::string set;                   // load_rom_set: the id of the set loaded
 };
 
 // Accepts a .zip archive or a directory containing the four 2 KiB chips.

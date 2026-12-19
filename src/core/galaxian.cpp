@@ -41,10 +41,81 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
+// Moon Cresta. mouncrst (the French bootleg by Jeutel, "Moune Creste"): four
+// 4 KiB program chips, each two halves 8 KiB apart, and graphics chips whose
+// second 2 KiB has its 512-byte quarters in another order; they are loaded
+// as they come, then put in place (moon_cresta_layout). mooncrst
+// (Nichibutsu): eight 2 KiB chips, the program encrypted.
+const std::vector<RomSet>& moon_cresta_sets() {
+    using G = Galaxian;
+    static const std::vector<RomSet> sets = {
+        {"mouncrst",
+         {
+             {"w.7f", G::kProgram + 0x0000, 0x1000, "60fb7aa6c82741c75739adc2b9a56506f077fb8a"},
+             {"x.7h", G::kProgram + 0x1000, 0x1000, "cfdf3e46b9b970bb781c628daefbe7e2609df45d"},
+             {"y.7j", G::kProgram + 0x2000, 0x1000, "5b1a44ddee138775b6e85401e70d31ca26910379"},
+             {"z.7k", G::kProgram + 0x3000, 0x1000, "2c6e608369cf5c307e7faf2d197a80e234ad8130"},
+             {"k.1h", G::kGfx + 0x0000, 0x800, "d726ee18b79774c982f88afb2a508eb5d5783193"},
+             {"m.1h", G::kGfx + 0x0800, 0x800, "8a879dc34fdecc8a121c4a87abb981212fb05945"},
+             {"l.1k", G::kGfx + 0x1000, 0x800, "f72386a3766a7fcc7b4b8cedfa58b8d57f911f6f"},
+             {"n.1k", G::kGfx + 0x1800, 0x800, "0839a4c9b6e863d12253ae8e1732e80e08702228"},
+             {"prom.6l", G::kColours, 0x20, "140335d85c67c75b65689d4e76d29863c209cf32"},
+         }},
+        {"mooncrst",
+         {
+             {"mc1", G::kProgram + 0x0000, 0x800, "a93ee403cfd7887538ad12d33f6dd6c71bea2a32"},
+             {"mc2", G::kProgram + 0x0800, 0x800, "349c2e23a9fce73f95bb8168d369082fa129fe3d"},
+             {"mc3", G::kProgram + 0x1000, 0x800, "1b40054ebb1ace965a8522119bb23f09797bc5f6"},
+             {"mc4", G::kProgram + 0x1800, 0x800, "435f603c0c3e788a509dd144a7916a34e791ae44"},
+             {"mc5.7r", G::kProgram + 0x2000, 0x800, "3b48050411f65f9d3fb41ff22901e22d82bf1cf6"},
+             {"mc6.8d", G::kProgram + 0x2800, 0x800, "939c8c6ed1cd4660a3d99b8f17ed99cbd7e1352a"},
+             {"mc7.8e", G::kProgram + 0x3000, 0x800, "4fa084fd1ba5f78e7703e684c57af15ca7a844e4"},
+             {"mc8", G::kProgram + 0x3800, 0x800, "39219059003b949e38305553fea2d33071062c64"},
+             {"mcs_b", G::kGfx + 0x0000, 0x800, "38a6679a8b69bc1870a0e67e692131c42f9535c8"},
+             {"mcs_d", G::kGfx + 0x0800, 0x800, "b8885c555c6ad7021be55c6925a0a0872c1b6abd"},
+             {"mcs_a", G::kGfx + 0x1000, 0x800, "5bc9493afa76c55858b8c8849524cbc77dc838fc"},
+             {"mcs_c", G::kGfx + 0x1800, 0x800, "08c6599db170dd6ee364c44f70a0f5c0f881b6ef"},
+             {"mmi6331.6l", G::kColours, 0x20, "140335d85c67c75b65689d4e76d29863c209cf32"},
+         }},
+    };
+    return sets;
+}
+
+// The chips of a Moon Cresta set as loaded to the board's layout.
+void moon_cresta_layout(const std::string& set, std::vector<uint8_t>& img) {
+    using G = Galaxian;
+    if (set == "mouncrst") {
+        const std::vector<uint8_t> raw(img.begin(), img.begin() + 0x4000);
+        for (size_t chip = 0; chip < 4; ++chip)
+            for (size_t j = 0; j < 0x800; ++j) {
+                img[G::kProgram + chip * 0x800 + j] = raw[chip * 0x1000 + j];
+                img[G::kProgram + 0x2000 + chip * 0x800 + j] = raw[chip * 0x1000 + 0x800 + j];
+            }
+        static constexpr size_t kQuarter[4] = {0x000, 0x400, 0x200, 0x600};
+        for (size_t base : {size_t(0x800), size_t(0x1800)}) {
+            const std::vector<uint8_t> q(img.begin() + G::kGfx + base, img.begin() + G::kGfx + base + 0x800);
+            for (size_t k = 0; k < 4; ++k)
+                std::copy(q.begin() + k * 0x200, q.begin() + (k + 1) * 0x200, img.begin() + G::kGfx + base + kQuarter[k]);
+        }
+    } else if (set == "mooncrst") {
+        // Nichibutsu's encryption (MAME decode_mooncrst).
+        for (size_t a = 0; a < 0x4000; ++a) {
+            const uint8_t d = img[G::kProgram + a];
+            uint8_t r = d;
+            if (d & 0x02) r ^= 0x40;
+            if (d & 0x20) r ^= 0x04;
+            if (!(a & 1)) // bits 7,2,5,4,3,6,1,0
+                r = uint8_t((r & 0xBB) | (r & 0x04) << 4 | (r & 0x40) >> 4);
+            img[G::kProgram + a] = r;
+        }
+    }
+}
+
 int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
 uint8_t to_bcd(int v) { return uint8_t((v / 10 % 10) << 4 | (v % 10)); }
 
-constexpr uint32_t kStateMagic = 0x31474541; // "AEG1"
+constexpr uint32_t kStateMagic = 0x31474541;      // "AEG1"
+constexpr uint32_t kMoonStateMagic = 0x314D4541;  // "AEM1": one more byte, the graphics banks
 
 // Colour of a palette PROM byte: three resistor weighted bits for red and
 // green (1 k, 470, 220 ohms), two for blue (470, 220), scaled so that all
@@ -105,6 +176,29 @@ const GameInfo Galaxian::kInfo = {
     "galaxian", "Galaxian", "Namco", 1979, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
 };
 
+const GameInfo Galaxian::kMoonCrestaInfo = {
+    "mouncrst", "Moon Cresta", "Nichibutsu", 1980, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
+};
+
+const Galaxian::Facts Galaxian::kMoonCrestaFacts = {
+    0x8032, // credits
+    0x8034, // 1 while a game or the demo plays
+    0x8040, // player up, 0 or 1
+    0x803F, // 1: two players
+    0x8098, // the player up's score
+    0,
+    0x8042, // high score
+    0x8097, // the player up's ships, the one in play included
+    0x809F, // player 1's ships, while player 2 plays
+    0x80BE, // player 2's, while player 1 plays
+    0x80A0, // player 1's score, while player 2 plays
+    0x80BF, // player 2's, while player 1 plays
+    0x8036, // 1 once the start-up is over
+    0x8035, // 1 once a coin is in: with `state`, a game (not the demo)
+    true,
+    true,
+};
+
 uint8_t GalaxianDips::value() const {
     uint8_t v = 0;
     switch (bonus) {
@@ -117,17 +211,20 @@ uint8_t GalaxianDips::value() const {
     return v;
 }
 
-Galaxian::Galaxian()
-    : cpu_(Z80::Bus{
+Galaxian::Galaxian(Variant v)
+    : variant_(v), cpu_(Z80::Bus{
           [this](uint16_t a) { return read(a); },
           [this](uint16_t a, uint8_t v) { write(a, v); },
           [](uint16_t) { return uint8_t(0xFF); },
           [](uint16_t, uint8_t) {},
       }),
-      rom_(kImageSize, 0) {}
+      rom_(kImageSize, 0) {
+    snd_.moon_cresta = moon_cresta();
+}
 
 RomLoadResult Galaxian::load_roms(const std::string& path) {
-    RomLoadResult r = load_rom_set(path, rom_sets(), kImageSize);
+    RomLoadResult r = load_rom_set(path, moon_cresta() ? moon_cresta_sets() : rom_sets(), kImageSize);
+    if (r.ok && moon_cresta()) moon_cresta_layout(r.set, r.program);
     if (r.ok) load_image(r.program);
     return r;
 }
@@ -139,16 +236,18 @@ void Galaxian::load_image(const std::vector<uint8_t>& image) {
     // a byte a row, the leftmost pixel in bit 7. Sprites: the same data, 32
     // bytes each: the left half (rows 0-7, then 8-15 at byte 16), the right
     // half 8 bytes further.
+    const size_t plane = moon_cresta() ? 0x1000 : 0x800;
+    const int n_tiles = int(plane / 8), n_sprites = int(plane / 32);
     auto pixel = [&](size_t byte, int bit) {
-        return uint8_t((rom_[kGfx + byte] >> bit & 1) << 1 | (rom_[kGfx + 0x800 + byte] >> bit & 1));
+        return uint8_t((rom_[kGfx + byte] >> bit & 1) << 1 | (rom_[kGfx + plane + byte] >> bit & 1));
     };
-    tiles_.assign(256 * 64, 0);
-    for (int t = 0; t < 256; ++t)
+    tiles_.assign(size_t(n_tiles) * 64, 0);
+    for (int t = 0; t < n_tiles; ++t)
         for (int y = 0; y < 8; ++y)
             for (int x = 0; x < 8; ++x)
                 tiles_[size_t(t) * 64 + size_t(y) * 8 + size_t(x)] = pixel(size_t(t) * 8 + size_t(y), 7 - x);
-    sprites_.assign(64 * 256, 0);
-    for (int s = 0; s < 64; ++s)
+    sprites_.assign(size_t(n_sprites) * 256, 0);
+    for (int s = 0; s < n_sprites; ++s)
         for (int y = 0; y < 16; ++y)
             for (int x = 0; x < 16; ++x) {
                 const size_t byte = size_t(s) * 32 + size_t(y < 8 ? y : 16 + y - 8) + (x < 8 ? 0 : 8);
@@ -160,6 +259,10 @@ void Galaxian::load_image(const std::vector<uint8_t>& image) {
     // tile rows 29 to 2 its 28 visible cells left to right. Digits 0-9,
     // 0x10 blank, letters from 0x11, the tiles "PTS" A0-A2 as p t s.
     text_ = {};
+    if (moon_cresta()) { // its texts stay as they are
+        reset();
+        return;
+    }
     text_.rows = 32;
     text_.cols = 28;
     for (int urow = 0; urow < 32; ++urow)
@@ -183,6 +286,11 @@ void Galaxian::load_image(const std::vector<uint8_t>& image) {
 
 const std::vector<uint16_t>& Galaxian::shown_codes() const {
     static thread_local std::vector<uint16_t> codes, colour_of;
+    if (moon_cresta()) {
+        codes.resize(vram_.size());
+        for (size_t i = 0; i < vram_.size(); ++i) codes[i] = tile_code(vram_[i]);
+        return codes;
+    }
     translate_tiles(vram_.data(), vram_.size(), text_, galaxian_phrases(), text_language_, codes, colour_of);
     return codes;
 }
@@ -196,6 +304,8 @@ void Galaxian::reset() {
     lfo_ = 0;
     pitch_ = 0xFF;
     nmi_on_ = stars_on_ = flip_x_ = flip_y_ = false;
+    gfx_bank_.fill(0);
+    last_up_ = 0;
     booted_ = false;
     boot_frames_ = 0;
     star_origin_ = 0;
@@ -217,8 +327,28 @@ void Galaxian::reset() {
     boom_on_ = false;
 }
 
+uint16_t Galaxian::galaxian_address(uint16_t addr) const {
+    if (!moon_cresta() || addr < 0x4000) return addr;
+    return addr < 0x8000 ? 0xFFFF : uint16_t(addr - 0x4000);
+}
+
+// Moon Cresta's banks: with bank 2 set, tiles 0x80-0xBF and sprites
+// 0x20-0x2F come from the second half of the graphics, the part picked by
+// banks 0 and 1 (MAME mooncrst_extend_tile_info / _sprite_info).
+uint16_t Galaxian::tile_code(uint16_t code) const {
+    if (moon_cresta() && gfx_bank_[2] && (code & 0xC0) == 0x80)
+        return uint16_t((code & 0x3F) | gfx_bank_[0] << 6 | gfx_bank_[1] << 7 | 0x100);
+    return code;
+}
+
+int Galaxian::sprite_code(int code) const {
+    if (moon_cresta() && gfx_bank_[2] && (code & 0x30) == 0x20) return (code & 0x0F) | gfx_bank_[0] << 4 | gfx_bank_[1] << 5 | 0x40;
+    return code;
+}
+
 uint8_t Galaxian::peek(uint16_t addr) const {
     if (addr < 0x4000) return rom_[addr];
+    addr = galaxian_address(addr);
     if ((addr & 0xF800) == 0x4000) return ram_[addr & 0x3FF];
     if ((addr & 0xF800) == 0x5000) return vram_[addr & 0x3FF];
     if ((addr & 0xF800) == 0x5800) return obj_[addr & 0xFF];
@@ -226,18 +356,25 @@ uint8_t Galaxian::peek(uint16_t addr) const {
 }
 
 void Galaxian::poke(uint16_t addr, uint8_t v) {
+    if (addr < 0x4000) return;
+    addr = galaxian_address(addr);
     if ((addr & 0xF800) == 0x4000) ram_[addr & 0x3FF] = v;
     else if ((addr & 0xF800) == 0x5000) vram_[addr & 0x3FF] = v;
     else if ((addr & 0xF800) == 0x5800) obj_[addr & 0xFF] = v;
 }
 
 uint8_t Galaxian::read(uint16_t addr) {
+    if (addr < 0x4000) return rom_[addr];
+    addr = galaxian_address(addr);
     switch (addr & 0xF800) {
     case 0x6000: return in0();
     case 0x6800: return in1();
-    case 0x7000: return dips.value();
+    case 0x7000: return moon_cresta() ? 0x00 : dips.value(); // Moon Cresta: coinage, one coin one credit
     case 0x7800: return 0xFF; // watchdog, not emulated
-    default: return peek(addr);
+    case 0x4000: return ram_[addr & 0x3FF];
+    case 0x5000: return vram_[addr & 0x3FF];
+    case 0x5800: return obj_[addr & 0xFF];
+    default: return 0xFF;
     }
 }
 
@@ -246,14 +383,23 @@ void Galaxian::sound_event(int reg, uint8_t v) {
 }
 
 void Galaxian::write(uint16_t addr, uint8_t v) {
+    if (addr < 0x4000) return;
+    addr = galaxian_address(addr);
     const int bit = addr & 7;
     switch (addr & 0xF800) {
     case 0x4000:
     case 0x5000:
-    case 0x5800: poke(addr, v); return;
+    case 0x5800:
+        if ((addr & 0xF800) == 0x4000) ram_[addr & 0x3FF] = v;
+        else if ((addr & 0xF800) == 0x5000) vram_[addr & 0x3FF] = v;
+        else obj_[addr & 0xFF] = v;
+        return;
     case 0x6000:
-        // 0-1 start lamps, 2 coin lock, 3 coin counter; 4-7 swarm hum speed.
-        if (bit >= 4) {
+        // 0-1 start lamps, 2 coin lock, 3 coin counter (Moon Cresta: 0-2
+        // graphics banks, 3 coin counter); 4-7 swarm hum speed.
+        if (moon_cresta() && bit < 3) {
+            gfx_bank_[size_t(bit)] = v & 1;
+        } else if (bit >= 4) {
             const uint8_t m = uint8_t(1 << (bit - 4));
             const uint8_t n = uint8_t((v & 1) ? (lfo_ | m) : (lfo_ & ~m));
             if (n != lfo_) {
@@ -269,7 +415,7 @@ void Galaxian::write(uint16_t addr, uint8_t v) {
         }
         return;
     case 0x7000:
-        if (bit == 1) {
+        if (bit == (moon_cresta() ? 0 : 1)) {
             nmi_on_ = v & 1;
         } else if (bit == 4) {
             const bool on = v & 1;
@@ -310,6 +456,16 @@ uint8_t Galaxian::in1() const {
     uint8_t v = 0; // coinage bits 6-7 at 0: one coin, one credit
     if (inputs.start1) v |= 0x01;
     if (inputs.start2) v |= 0x02;
+    // Moon Cresta's switches: bit 6 the bonus ship at 50000 (else 30000),
+    // bit 7 English (else Japanese).
+    if (moon_cresta()) {
+        v |= uint8_t((dips.bonus == 50000 ? 0x40 : 0) | 0x80);
+        // Moon Cresta reads player 2's controls here (the cocktail ones),
+        // upright too: the shared controls go to both.
+        if (inputs.p1_left || inputs.p2_left) v |= 0x04;
+        if (inputs.p1_right || inputs.p2_right) v |= 0x08;
+        if (inputs.p1_fire || inputs.p2_fire) v |= 0x10;
+    }
     return v;
 }
 
@@ -340,8 +496,9 @@ void Galaxian::run_frame() {
     // never writes kState: the boot ends anyway kMaxBootFrames after the NMI.
     if (!booted_ && nmi_on_) {
         boot_frames_ = std::min(boot_frames_ + 1, kMaxBootFrames);
-        if ((boot_frames_ > 2 && peek(kState) != 0) || boot_frames_ >= kMaxBootFrames) booted_ = true;
+        if ((boot_frames_ > 2 && peek(facts().boot) != 0) || boot_frames_ >= kMaxBootFrames) booted_ = true;
     }
+    if (moon_cresta() && game_running()) last_up_ = current_player();
     ship_x_ = ship_centre_x();
     const SoundPlaces places = sound_places();
     divers_ = places.divers;
@@ -352,18 +509,23 @@ void Galaxian::run_frame() {
 
 // "CREDIT" and its number, at the bottom left (upright): in the last tile
 // column, rows going down to the right of the word. Letters are 0x11 for
-// 'A' onwards, 0x10 is blank and the digits are 0x00-0x09.
+// 'A' onwards, 0x10 is blank and the digits are 0x00-0x09 (Moon Cresta
+// below).
 uint32_t Galaxian::credit_rows() const {
     if (!hide_credit_text) return 0;
     static constexpr uint8_t kWord[6] = {0x13, 0x22, 0x15, 0x14, 0x19, 0x24}; // C R E D I T
+    // Moon Cresta's letters: 0x0A for 'A' onwards, 0x24 blank.
+    static constexpr uint8_t kMoonWord[6] = {0x0C, 0x1B, 0x0E, 0x0D, 0x12, 0x1D};
+    const uint8_t* word = moon_cresta() ? kMoonWord : kWord;
+    const uint8_t blank = moon_cresta() ? 0x24 : 0x10;
     for (int start = 31; start >= 5; --start) {
         bool match = true;
-        for (int k = 0; k < 6 && match; ++k) match = vram_[size_t(start - k) * 32 + 31] == kWord[k];
+        for (int k = 0; k < 6 && match; ++k) match = vram_[size_t(start - k) * 32 + 31] == word[k];
         if (!match) continue;
         uint32_t rows = 0;
         int r = start;
         for (; r > start - 6; --r) rows |= 1u << r;
-        for (int n = 0; n < 2 && r >= 0 && vram_[size_t(r) * 32 + 31] == 0x10; ++n) --r; // the spaces
+        for (int n = 0; n < 2 && r >= 0 && vram_[size_t(r) * 32 + 31] == blank; ++n) --r; // the spaces
         for (int n = 0; n < 3 && r >= 0 && vram_[size_t(r) * 32 + 31] <= 9; ++n, --r) rows |= 1u << r;
         return rows;
     }
@@ -416,7 +578,7 @@ void Galaxian::render_native(uint32_t* native) const {
     for (int i = 7; i >= 0; --i) {
         const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
         const int sy = uint8_t(240 - (s[0] - (i < 3 ? 1 : 0)));
-        const int code = s[1] & 0x3F;
+        const int code = sprite_code(s[1] & 0x3F);
         const bool fx = s[1] & 0x40, fy = s[1] & 0x80;
         const int colour = s[2] & 7;
         const int sx = s[3];
@@ -594,7 +756,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     // one line lower, the first 16 pixels of each line dropped.
     for (int i = 7; i >= 0; --i) {
         const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
-        const int code = s[1] & 0x3F;
+        const int code = sprite_code(s[1] & 0x3F);
         const bool fx = s[1] & 0x40, fy = s[1] & 0x80;
         const int colour = s[2] & 7;
         const uint8_t* px = &sprites_[size_t(code) * 256];
@@ -733,7 +895,7 @@ float Galaxian::ship_centre_x() const {
 
 Galaxian::SoundPlaces Galaxian::sound_places() const {
     SoundPlaces p;
-    if (!booted_) return p;
+    if (!booted_ || moon_cresta()) return p; // Moon Cresta: in the middle, as the board
     p.ship = stereo_position(ship_centre_x());
     // The swarm: its alien tiles (blank slots are codes 10 and 2C-2F), each
     // column scrolled. A tile row ty is drawn, upright, at x = 223 - (8 ty + 4
@@ -800,7 +962,7 @@ GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
         reloading_ = false;
         return ev;
     }
-    const uint8_t latch = g.sound_latch(), lives = g.peek(Galaxian::kLives), player = g.peek(Galaxian::kPlayerUp) & 1;
+    const uint8_t latch = g.sound_latch(), lives = g.peek(g.facts().lives), player = g.peek(g.facts().player_up) & 1;
     if (valid_ && player == player_) {
         const uint8_t rise = uint8_t(latch & ~latch_);
         if (rise & 0x20) ev.shot = true;
@@ -809,7 +971,7 @@ GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
         // too when two play (their ships are kept apart meanwhile).
         if (rise & 0x08) {
             ev.death = true;
-            const uint8_t other = g.peek(player ? Galaxian::kSavedLives1 : Galaxian::kSavedLives2);
+            const uint8_t other = g.peek(player ? g.facts().saved_lives1 : g.facts().saved_lives2);
             ev.last_life = lives == 0 && (g.players() == 1 || other == 0);
         }
         // One more: the bonus ship. A game starts from none to all at once;
@@ -831,31 +993,52 @@ GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
 }
 
 bool Galaxian::game_running() const {
-    const uint8_t s = peek(kState);
+    const Facts& k = facts();
+    const uint8_t s = peek(k.state);
+    if (moon_cresta()) return booted_ && s == 1 && peek(k.playing) == 1;
     return booted_ && (s == 3 || s == 4);
 }
-int Galaxian::credits() const { return booted_ ? std::min<int>(peek(kCredits), 99) : 0; }
-int Galaxian::players() const { return booted_ && peek(kTwoPlayers) ? 2 : 1; }
-int Galaxian::current_player() const { return peek(kPlayerUp) & 1; }
+int Galaxian::credits() const {
+    if (!booted_) return 0;
+    const uint8_t c = peek(facts().credits);
+    return moon_cresta() ? bcd(c) : std::min<int>(c, 99);
+}
+int Galaxian::players() const { return booted_ && peek(facts().two_players) ? 2 : 1; }
+int Galaxian::current_player() const { return peek(facts().player_up) & 1; }
+
+namespace {
+// Three BCD bytes at `a`: the low byte first, or the high one.
+int bcd_score(const Galaxian& g, uint16_t a, bool high_first) {
+    const int b0 = bcd(g.peek(a)), b1 = bcd(g.peek(uint16_t(a + 1))), b2 = bcd(g.peek(uint16_t(a + 2)));
+    return high_first ? b0 * 10000 + b1 * 100 + b2 : b2 * 10000 + b1 * 100 + b0;
+}
+} // namespace
 
 int Galaxian::score(int player) const {
     if (!booted_) return 0;
-    const uint16_t a = player ? kScore2 : kScore1;
-    return bcd(peek(uint16_t(a + 2))) * 10000 + bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(a));
+    const Facts& k = facts();
+    if (k.swapped_blocks) {
+        const int up = game_running() ? current_player() : last_up_;
+        if (player == up) return bcd_score(*this, k.score1, true);
+        return bcd_score(*this, player ? k.saved_score2 : k.saved_score1, true);
+    }
+    return bcd_score(*this, player ? k.score2 : k.score1, k.high_first);
 }
 
-int Galaxian::lives() const { return booted_ ? peek(kLives) : 0; }
+int Galaxian::lives() const { return booted_ ? peek(facts().lives) : 0; }
 
 int Galaxian::high_score() const {
     if (!booted_) return 0;
-    return bcd(peek(uint16_t(kHiScore + 2))) * 10000 + bcd(peek(uint16_t(kHiScore + 1))) * 100 + bcd(peek(kHiScore));
+    return bcd_score(*this, facts().hi_score, facts().high_first);
 }
 
 void Galaxian::set_high_score(int score) {
     score = std::clamp(score, 0, 999990);
-    poke(kHiScore, to_bcd(score % 100));
-    poke(uint16_t(kHiScore + 1), to_bcd(score / 100 % 100));
-    poke(uint16_t(kHiScore + 2), to_bcd(score / 10000));
+    const Facts& k = facts();
+    const uint8_t lo = to_bcd(score % 100), mid = to_bcd(score / 100 % 100), hi = to_bcd(score / 10000);
+    poke(k.hi_score, k.high_first ? hi : lo);
+    poke(uint16_t(k.hi_score + 1), mid);
+    poke(uint16_t(k.hi_score + 2), k.high_first ? lo : hi);
 }
 
 uint8_t Galaxian::sound_latch() const {
@@ -872,7 +1055,7 @@ std::vector<uint8_t> Galaxian::save_state() const {
     auto put64 = [&](uint64_t v) {
         for (int k = 0; k < 8; ++k) out.push_back(uint8_t(v >> (8 * k)));
     };
-    put32(kStateMagic);
+    put32(moon_cresta() ? kMoonStateMagic : kStateMagic);
     cpu_.save(out);
     out.insert(out.end(), ram_.begin(), ram_.end());
     out.insert(out.end(), vram_.begin(), vram_.end());
@@ -886,11 +1069,12 @@ std::vector<uint8_t> Galaxian::save_state() const {
     put32(star_origin_);
     put64(uint64_t(cycle_debt_));
     put64(frames_);
+    if (moon_cresta()) out.push_back(uint8_t(gfx_bank_[0] | gfx_bank_[1] << 1 | gfx_bank_[2] << 2));
     return out;
 }
 
 bool Galaxian::load_state(const std::vector<uint8_t>& data) {
-    const size_t size = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8;
+    const size_t size = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8 + (moon_cresta() ? 1 : 0);
     if (data.size() != size) return false;
     const uint8_t* p = data.data();
     auto get32 = [&]() {
@@ -903,7 +1087,7 @@ bool Galaxian::load_state(const std::vector<uint8_t>& data) {
         for (int k = 0; k < 8; ++k) v |= uint64_t(*p++) << (8 * k);
         return v;
     };
-    if (get32() != kStateMagic) return false;
+    if (get32() != (moon_cresta() ? kMoonStateMagic : kStateMagic)) return false;
     if (!cpu_.load(p, Z80::kStateSize)) return false;
     p += Z80::kStateSize;
     std::memcpy(ram_.data(), p, ram_.size()); p += ram_.size();
@@ -922,6 +1106,11 @@ bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     star_origin_ = get32() % kStarPeriod;
     cycle_debt_ = int64_t(get64());
     frames_ = get64();
+    if (moon_cresta()) {
+        const uint8_t b = *p++;
+        for (int k = 0; k < 3; ++k) gfx_bank_[size_t(k)] = b >> k & 1;
+        last_up_ = current_player();
+    }
     ++picture_epoch_;
     sound_writes_.clear();
     return true;

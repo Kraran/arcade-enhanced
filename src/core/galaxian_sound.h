@@ -25,6 +25,11 @@ public:
     // VOL2), kLfo the swarm hum DAC (4 bits), kPitch the tone generator.
     static constexpr int kLfo = 8, kPitch = 9;
 
+    // Moon Cresta's board mixes the same sources otherwise: the tone
+    // generator's resistors and the hum (15 k) straight into the output
+    // mixer, no load resistor there (MAME mooncrst_mixer_desc).
+    bool moon_cresta = false;
+
     void reset();
     void write(int reg, uint8_t value);
 

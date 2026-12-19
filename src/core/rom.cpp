@@ -222,6 +222,7 @@ RomLoadResult load_rom_set(const std::string& path, const std::vector<RomSet>& s
     }
     r.verified = best_known == int(set.chips.size());
     r.ok = true;
+    r.set = set.id;
     r.messages.push_back(r.verified ? std::string("ROM verified (") + set.id + ")"
                                     : std::string("ROM loaded (") + set.id + "), version not verified");
     return r;
