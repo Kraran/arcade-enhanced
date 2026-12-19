@@ -160,6 +160,36 @@ void App::upload_colour_frame() {
     const int level = settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing;
     const int sf = ae::smooth_factor(level);
     const bool gliding = pacman() && interpolating();
+    // Moon Cresta's light effects (aliens bursting, the rocket's flash and
+    // embers, docking, glowing shots) on the smooth motion's grid, with or
+    // without the motion; not in a screenshot, which shows the true frame.
+    const bool mc_shot = capture_pending || !test_shot.empty();
+    if (mooncrst() && level == 0 && (settings.invader_explosions || settings.gal_fx) && !mc_shot) {
+        const auto& gal = static_cast<const ae::Galaxian&>(*board);
+        const int kg = ae::GalaxianMotion::factor(0);
+        if (!ensure_game_texture(kg, false)) return;
+        const bool gl = interpolating();
+        const double tg = gl ? display_time() : double(board->frame_count());
+        const ae::Galaxian::Placement pl = gl ? gal_motion.placement(tg) : ae::Galaxian::placement_of(gal.object_ram());
+        if (gl) gal_motion.compose(gal, tg, 0, frame_rgb);
+        else {
+            frame_rgb.resize(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight * size_t(kg) * size_t(kg));
+            gal.render_scaled(frame_rgb.data(), kg, pl, 0);
+        }
+        mc_fx.explosions = settings.invader_explosions;
+        mc_fx.glow = settings.gal_fx;
+        mc_fx.draw(gal, pl, tg, kg, frame_rgb);
+        const size_t ng = frame_rgb.size();
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
     // Galaxian's: everything that moves, each layer smoothed on its own.
     if (gal_board() && interpolating()) {
         const bool true_shot = capture_pending || !test_shot.empty();

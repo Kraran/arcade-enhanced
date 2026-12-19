@@ -1,0 +1,69 @@
+// Light effects for Moon Cresta, drawn over the Galaxian board's picture on
+// the smooth motion's grid (GalaxianMotion, kFactor times finer): an alien
+// hit bursts into sparks of its own colours, the rocket blowing up flashes
+// and throws embers, the stages docking give a ring of light and a pulse,
+// the shots glow and leave a short trail. Everything comes from the object
+// RAM, the tiles and the picture (see Moon Cresta's facts in galaxian.cpp);
+// the game itself is untouched.
+#pragma once
+
+#include "galaxian.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class MoonCrestaFx {
+public:
+    static constexpr double kSparkFrames = 30.0;  // an alien's sparks, at most
+    static constexpr double kFlashFrames = 24.0;  // the rocket's flash
+    static constexpr double kEmberFrames = 44.0;  // its embers, at most
+    static constexpr double kDockFrames = 90.0;   // the docking ring and pulse
+
+    bool explosions = true; // aliens' sparks, the rocket's flash and embers
+    bool glow = true;       // shots, docking
+
+    void reset();
+    // After each frame of the game.
+    void update(const Galaxian& g);
+    // Adds the effects at time t (in frames, as frame_count()) to `out`, the
+    // picture k times larger, the moving things at `p` (the same placement
+    // the picture was drawn with).
+    void draw(const Galaxian& g, const Galaxian::Placement& p, double t, int k, std::vector<uint32_t>& out) const;
+
+    size_t sparks() const { return sparks_.size(); }
+    size_t bursts() const { return bursts_.size(); }
+    size_t dockings() const { return docks_.size(); }
+    // The rocket's stages docked together (1 to 3; 0: none drawn).
+    static int stages(const Galaxian& g);
+
+private:
+    struct Spark {
+        float x, y;   // start, picture pixels
+        float vx, vy; // pixels per frame at the start (slowing down)
+        uint32_t colour;
+        double born;
+        float life; // frames
+        bool ember; // the rocket's: cools from white to dark red
+    };
+    struct Burst { // the rocket's flash
+        float x, y;
+        double born;
+    };
+    struct Dock {
+        float x, y;
+        double born;
+    };
+    std::vector<Spark> sparks_;
+    std::vector<Burst> bursts_;
+    std::vector<Dock> docks_;
+    std::vector<uint32_t> prev_; // the last frame's picture (the alien before it was hit)
+    std::array<uint8_t, 0x100> obj_{}; // and its object RAM
+    std::array<int, 8> shot_dir_{};    // each shot's last step (its x byte)
+    bool valid_ = false;
+    int stages_ = 0, player_ = -1;
+};
+
+} // namespace ae
