@@ -334,7 +334,14 @@ void Galaxian::run_frame() {
     ++frames_;
     // The stars drift: the generator runs one clock short of its period each frame.
     star_origin_ = (star_origin_ + kStarPeriod - 1) % kStarPeriod;
-    if (!booted_ && nmi_on_ && ++boot_frames_ > 2) booted_ = true;
+    // The boot ends when the game leaves its start-up (kState: 0 while it
+    // initialises, 1 once the attract mode runs), not as soon as the NMI is
+    // enabled: the application then runs it unseen. A bound in case a set
+    // never writes kState: the boot ends anyway kMaxBootFrames after the NMI.
+    if (!booted_ && nmi_on_) {
+        boot_frames_ = std::min(boot_frames_ + 1, kMaxBootFrames);
+        if ((boot_frames_ > 2 && peek(kState) != 0) || boot_frames_ >= kMaxBootFrames) booted_ = true;
+    }
     ship_x_ = ship_centre_x();
     const SoundPlaces places = sound_places();
     divers_ = places.divers;

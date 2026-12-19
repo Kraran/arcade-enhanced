@@ -2686,6 +2686,24 @@ void test_galaxian_synthetic() {
     two.lives = 2;
     q.set_galaxian_dips(two);
     check(q.dips.lives == 2, "Board::set_galaxian_dips sets Galaxian's switches");
+
+    // The boot lasts until the game leaves its start-up (kState 0x4005 set),
+    // bounded if it never does.
+    G b;
+    b.load_image(img);
+    for (int f = 0; f < 10; ++f) b.run_frame();
+    check(b.booting(), "still booting while kState is 0, NMI on");
+    b.poke(0x4005, 1);
+    b.run_frame();
+    check(!b.booting(), "booted once the attract mode runs");
+    G c;
+    c.load_image(img);
+    int end = -1;
+    for (int f = 0; f < 400 && end < 0; ++f) {
+        c.run_frame();
+        if (!c.booting()) end = f;
+    }
+    check(end > 200 && end < 300, "the boot ends anyway after its bound");
 }
 
 void test_galaxian_rom(const std::string& path) {

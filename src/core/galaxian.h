@@ -205,6 +205,7 @@ private:
     int64_t cycle_debt_ = 0;
     uint64_t frames_ = 0;
     int boot_frames_ = 0;
+    static constexpr int kMaxBootFrames = 250; // fits the state's byte
     // Changes at every reset and loaded state: render_scaled's cache of the
     // stars and tiles cannot mistake a new picture for the one it drew at
     // the same frame count.
