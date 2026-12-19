@@ -428,7 +428,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !is_galaxian && !galaga()) || (m.galaga_only && !galaga() && !berzerk()) || (m.berzerk_only && !berzerk()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !is_galaxian && !galaga() && !astdelux() && !llander()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga()) || (m.galaga_only && !galaga() && !berzerk()) || (m.berzerk_only && !berzerk()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk());
     });
     if (!invaders()) {
@@ -462,7 +462,7 @@ void App::build_menus() {
                 return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                          "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
             };
-        else if (galaga())
+        else if (galaga() || mooncrst())
             g.body = [this]() -> std::string {
                 if (settings.profile == ae::ProfileOriginal)
                     return T("Original : comme sur la borne, pas de mouvements fluides, de lissage, de "
@@ -727,6 +727,13 @@ void App::build_menus() {
                                  "s'entend là où il explose. Les musiques restent au centre. Mono : comme la borne.",
                                  "Stereo: the fighter's shot and explosion come from where it is, a hit enemy is heard "
                                  "where it blows up. Tunes stay in the middle. Mono: as the cabinet."));
+        if (mooncrst())
+            return std::string(T("Stéréo : le tir et l'explosion de la fusée viennent de sa place, le chant des aliens "
+                                 "suit ceux qui volent, un alien touché s'entend là où il explose. Les musiques restent au centre. "
+                                 "Mono : comme la borne.",
+                                 "Stereo: the rocket's shot and explosion come from where it is, the aliens' warble "
+                                 "follows the ones flying, a hit alien is heard where it blows up. Tunes stay in the middle. "
+                                 "Mono: as the cabinet."));
         if (galaxian())
             return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, le bourdonnement "
                                  "de l'essaim du centre des aliens restants. Le sifflement des piqués suit les aliens qui plongent, un alien touché s'entend là où il explose, les musiques restent au centre. "
@@ -765,7 +772,7 @@ void App::build_menus() {
     // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
     // voices) and Galaxian (its four sources). A board that does not place
     // its sounds gets no such setting.
-    if (!invaders() && !pacman() && !galaxian() && !galaga() && !astdelux() && !llander() && !berzerk()) {
+    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk()) {
         s.items.erase(s.items.begin() + 2);
         s.body = nullptr;
     }

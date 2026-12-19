@@ -95,7 +95,7 @@ bool App::load_artwork(const std::string& path) {
 
 bool App::game_added() const { return artwork_screen || parallax_sky(); }
 
-bool App::parallax_sky() const { return (galaxian() || galaga()) && settings.gal_stars && game_started; }
+bool App::parallax_sky() const { return (gal_board() || galaga()) && settings.gal_stars && game_started; }
 
 bool App::artwork_active() const {
     return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;

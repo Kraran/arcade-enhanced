@@ -886,6 +886,19 @@ float Galaxian::stereo_position(float centre_x) {
 }
 
 float Galaxian::ship_centre_x() const {
+    if (moon_cresta()) {
+        // Moon Cresta's rocket is tiles too, one stage or more docked, its
+        // flame (tiles 54-5F) under the lowest stage, in two columns that
+        // scroll with it: its centre at scroll - 8 (measured on the picture).
+        // None (being docked, blowing up, between two ships): the last place.
+        for (int col = 20; col < 31; ++col)
+            for (int ty = 0; ty < 32; ++ty) {
+                const uint8_t code = vram_[size_t(ty) * 32 + size_t(col)];
+                // Scroll 0: the columns parked, the ship not placed yet.
+                if (code >= 0x54 && code <= 0x5F && obj_[size_t(col) * 2] != 0) return float(obj_[size_t(col) * 2]) - 8.0f;
+            }
+        return ship_x_;
+    }
     // Its tiles' columns scroll together; the missile waiting on the ship
     // (drawn at x = its coordinate - 16) shows its centre at 111.5 + scroll.
     // Scroll 127 parks the columns off the screen (no ship): the last place.
@@ -895,7 +908,12 @@ float Galaxian::ship_centre_x() const {
 
 Galaxian::SoundPlaces Galaxian::sound_places() const {
     SoundPlaces p;
-    if (!booted_ || moon_cresta()) return p; // Moon Cresta: in the middle, as the board
+    if (!booted_) return p;
+    if (moon_cresta()) {
+        // Its rocket's centre goes from 14 to 200 (measured).
+        p.ship = std::clamp((ship_centre_x() - 107.0f) / 93.0f, -1.0f, 1.0f);
+        return moon_cresta_places(p);
+    }
     p.ship = stereo_position(ship_centre_x());
     // The swarm: its alien tiles (blank slots are codes 10 and 2C-2F), each
     // column scrolled. A tile row ty is drawn, upright, at x = 223 - (8 ty + 4
@@ -955,6 +973,44 @@ Galaxian::SoundPlaces Galaxian::sound_places() const {
     return p;
 }
 
+// Moon Cresta (verified on mouncrst): no swarm, the hum unused; the aliens
+// are sprites 20-2F, an alien blowing up 1C-1F, the rocket arriving or
+// docking 10-17, the rocket blowing up 30-3F, 09 an empty one. The tone
+// generator warbles with the aliens' flight with VOL2 alone; with both, it
+// plays the tunes and an alien's explosion.
+Galaxian::SoundPlaces Galaxian::moon_cresta_places(SoundPlaces p) const {
+    float sum = 0.0f, boom_sum = 0.0f;
+    int booms = 0;
+    for (int i = 0; i < 8; ++i) {
+        const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
+        const int row = int(uint8_t(240 - (s[0] - (i < 3 ? 1 : 0)))) - kFirstLine;
+        if (row <= -16 || row >= kNativeHeight || s[3] < 8 || s[3] > 248) continue;
+        const float x = float(kNativeHeight - 1) - (float(row) + 7.5f);
+        const int code = s[1] & 0x3F;
+        if (code >= 0x1C && code <= 0x1F) {
+            boom_sum += x;
+            ++booms;
+        } else if (code >= 0x20 && code <= 0x2F) {
+            sum += x;
+            ++p.diving;
+        }
+    }
+    p.divers = p.diving > 0 ? stereo_position(sum / float(p.diving)) : divers_;
+    p.whistle = pitch_ != 0xFF && sound_[7] && !sound_[6];
+    if (booms > 0) {
+        p.boom = stereo_position(boom_sum / float(booms));
+        p.booming = true;
+    } else {
+        p.boom = boom_;
+        p.booming = boom_on_ && pitch_ != 0xFF && sound_[6] && sound_[7];
+    }
+    p.voice[GalaxianSound::kTone] = p.whistle ? p.divers : p.booming ? p.boom : 0.0f;
+    p.voice[GalaxianSound::kHum] = 0.0f;
+    p.voice[GalaxianSound::kHit] = p.ship;
+    p.voice[GalaxianSound::kShot] = p.ship;
+    return p;
+}
+
 GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
     GalaxianEvents ev;
     if (!g.game_running()) {
@@ -972,7 +1028,9 @@ GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
         if (rise & 0x08) {
             ev.death = true;
             const uint8_t other = g.peek(player ? g.facts().saved_lives1 : g.facts().saved_lives2);
-            ev.last_life = lives == 0 && (g.players() == 1 || other == 0);
+            // Moon Cresta counts the ship blowing up until the next one comes.
+            const int left = g.moon_cresta() ? lives - 1 : lives;
+            ev.last_life = left <= 0 && (g.players() == 1 || other == 0);
         }
         // One more: the bonus ship. A game starts from none to all at once;
         // when the player up changes, the game clears the count then, about

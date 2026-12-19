@@ -112,7 +112,7 @@ void App::rewind_frame() {
         pac_motion.reset();
         pac_motion.update(static_cast<const ae::PacMan&>(*board));
     }
-    if (galaxian()) gal_motion.reset();
+    if (gal_board()) gal_motion.reset();
     if (galaga()) galaga_motion.reset();
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
@@ -156,7 +156,7 @@ bool App::play_frame(bool shown) {
         motion.update(machine, mono.data());
     } else if (pacman()) {
         pac_motion.update(static_cast<const ae::PacMan&>(*board));
-    } else if (galaxian()) {
+    } else if (gal_board()) {
         gal_motion.update(static_cast<const ae::Galaxian&>(*board));
     } else if (galaga()) {
         galaga_motion.update(static_cast<const ae::Galaga&>(*board));
@@ -326,7 +326,7 @@ void App::on_pacman_events() {
         on_lander_events();
         return;
     }
-    if (galaxian()) {
+    if (gal_board()) {
         on_galaxian_events();
         return;
     }

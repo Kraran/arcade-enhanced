@@ -2893,7 +2893,12 @@ void test_mooncrst_rom(const std::string& path) {
         int dir = 0, max_score = 0;
         uint32_t seed = 7;
         std::vector<float> snd;
-        std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight);
+        std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight), px2(px.size());
+        // The application's touches: events, stereo, smooth motion.
+        ae::GalaxianWatcher watch;
+        ae::GalaxianMotion motion;
+        int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, warble = 0, booms = 0, tone_wrong = 0;
+        double left_shot = 0.0, right_shot = 0.0;
         for (int f = 0; f < 60 * 400 && over < 0; ++f) {
             if (booted < 0 && !p.booting()) booted = f;
             if (f == 480) l.request(players);
@@ -2910,6 +2915,41 @@ void test_mooncrst_rom(const std::string& path) {
             const int lives_before = p.lives();
             p.run_frame();
             if (started >= 0 && started + 900 == f) lives_ok = p.lives() == 3;
+            {
+                const ae::GalaxianEvents ev = watch.update(p);
+                shots += ev.shot;
+                deaths += ev.death;
+                last_lives += ev.last_life;
+                bonus += ev.extra_life;
+                motion.update(p);
+                if (p.game_running()) {
+                    const G::SoundPlaces sp = p.sound_places();
+                    const float tone = sp.voice[ae::GalaxianSound::kTone];
+                    warble += sp.whistle && sp.diving > 0;
+                    booms += sp.booming;
+                    tone_wrong += tone != (sp.whistle ? sp.divers : sp.booming ? sp.boom : 0.0f);
+                    const int x = int(p.ship_centre_x());
+                    ship_min = std::min(ship_min, x);
+                    ship_max = std::max(ship_max, x);
+                }
+                if (f % 7 == 0 && started >= 0) {
+                    p.render_rgb(px.data());
+                    p.render_scaled(px2.data(), 1, G::placement_of(p.object_ram()), 0);
+                    mismatch += px != px2;
+                }
+                if (players == 1 && started >= 0 && (p.sound_latch() & 0x20) && p.game_running()) {
+                    p.set_stereo(1.0f);
+                    snd.assign(2 * 800, 0.0f);
+                    p.mix_sound(snd.data(), 800, 48000);
+                    double l = 0, r = 0;
+                    for (size_t i = 0; i < 800; ++i) {
+                        l += double(snd[2 * i]) * snd[2 * i];
+                        r += double(snd[2 * i + 1]) * snd[2 * i + 1];
+                    }
+                    if (p.ship_centre_x() < 60) left_shot += l - r;
+                    if (p.ship_centre_x() > 160) right_shot += r - l;
+                }
+            }
             max_score = std::max({max_score, p.score(0), p.score(1)});
             if (started >= 0 && first_death < 0 && p.current_player() == 0 && p.lives() == lives_before - 1) first_death = f;
             if (started >= 0 && second_up < 0 && p.current_player() == 1) second_up = f;
@@ -2960,8 +3000,17 @@ void test_mooncrst_rom(const std::string& path) {
         if (players == 2) check(g.score(0) > 0 && g.score(1) > 0, "both scores at the game's end");
         check(p.high_score() >= std::max(p.score(0), p.score(1)) && p.high_score() > 0, "high score follows the scores");
         if (players == 2) check(p.high_score() >= 12340, "a restored high score is kept");
+        check(shots > 20, "moon cresta: the shots are seen (vibration)");
+        check(deaths == 3 * players, "moon cresta: each ship blowing up is seen once");
+        check(last_lives == 1, "moon cresta: only the very last ship is the last");
+        check(bonus == 0, "moon cresta: no bonus ship seen (none earned in this run, nor at the turns)");
+        check(ship_min < 40 && ship_max > 180, "moon cresta: the rocket's place follows it from side to side");
+        check(mismatch == 0, "moon cresta: render_scaled at a true frame is the board's picture");
+        check(warble > 100 && booms > 20 && tone_wrong == 0, "moon cresta: the tone follows the flying aliens or an explosion");
+        if (players == 1) check(left_shot > 0.0 && right_shot > 0.0, "moon cresta: the shot is heard where the rocket is");
         std::printf("  booted %d, started %d, first death %d, over %d, scores %d / %d, high %d\n", booted, started, first_death,
                     over, p.score(0), p.score(1), p.high_score());
+        std::printf("  shots %d, deaths %d, rocket %d..%d, warble %d, booms %d\n", shots, deaths, ship_min, ship_max, warble, booms);
     }
     {
         // No coin: the attract mode's demo plays (its state 1), not a game.
