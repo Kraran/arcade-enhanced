@@ -155,6 +155,16 @@ public:
     };
     SoundPlaces sound_places() const;
     SoundPlaces moon_cresta_places(SoundPlaces p) const;
+    // Moon Cresta: the rocket's stages drawn in tiles (1 to 3; 0: none).
+    int rocket_stages() const;
+    // Moon Cresta: a metallic clunk when a stage docks (the board has none;
+    // the application's setting), heard where the rocket is.
+    bool dock_clunk = true;
+    // Frames since the last docking (-1: none yet, or a state loaded).
+    int frames_since_docking() const { return docked_at_ < 0 ? -1 : int(frame_count() - uint64_t(docked_at_)); }
+    // One sample of the clunk, t seconds after the docking (0 after its end).
+    static float clunk_sample(double t, uint32_t& noise);
+    static constexpr double kClunkSeconds = 0.7;
     // Centre x of the player's ship, upright, in picture pixels.
     float ship_centre_x() const;
     // Picture x to a position (clamped): the ship's centre goes from 5 to 216.
@@ -272,6 +282,10 @@ private:
     uint8_t snd_lfo_ = 0, snd_pitch_ = 0xFF;
     double snd_step_ = 0.0; // fraction of a board sample left over
     float stereo_ = 1.0f;   // 0 mono, 1 full width
+    int dock_stages_ = 0, dock_player_ = -1; // the stages last drawn, for whom
+    int64_t docked_at_ = -1;                 // the frame of the last docking
+    int64_t clunk_samples_ = -1;             // samples of the clunk played (-1: none playing)
+    uint32_t clunk_noise_ = 1;
     float ship_x_ = 111.5f; // the ship's centre when last seen
     float divers_ = 0.0f;   // the diving aliens' position when last seen
     float boom_ = 0.0f;     // the last alien explosion's position

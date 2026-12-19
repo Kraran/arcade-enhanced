@@ -3024,6 +3024,13 @@ void test_mooncrst_rom(const std::string& path) {
         check(bursts == deaths, "moon cresta: each rocket blowing up flashes once");
         check(sparked > 5, "moon cresta: the aliens hit burst into sparks");
         check(docks == 0, "moon cresta: no docking seen where there is none");
+        check(p.frames_since_docking() < 0, "moon cresta: no docking clunk where there is no docking");
+        {
+            uint32_t noise = 1;
+            float peak = 0.0f;
+            for (int n = 0; n < 48000; ++n) peak = std::max(peak, std::fabs(G::clunk_sample(n / 48000.0, noise)));
+            check(peak > 0.3f && peak < 1.6f && G::clunk_sample(G::kClunkSeconds, noise) == 0.0f, "moon cresta: the clunk is bounded and ends");
+        }
         check(fx_mismatch == 0, "moon cresta: the effects turned off leave the picture as it is");
         check(bonus == 0, "moon cresta: no bonus ship seen (none earned in this run, nor at the turns)");
         check(ship_min < 40 && ship_max > 180, "moon cresta: the rocket's place follows it from side to side");
