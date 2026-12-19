@@ -85,6 +85,7 @@ public:
     void ring(float cx, float cy, float radius, float t, Color c);
     void triangle(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Color col);
     void polygon(const SDL_FPoint* pts, int n, Color c); // convex
+    void line(SDL_FPoint a, SDL_FPoint b, float thickness, Color c);
     void flag(const SDL_FRect& r, const std::string& language_id); // a language's flag
     // A box slanted by skew (a fraction of its height) with its corners cut
     // by cut pixels: filled with a vertical gradient, or outlined inside.

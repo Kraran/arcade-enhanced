@@ -7,169 +7,509 @@ namespace ae::app {
 
 void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, double t) {
     const ae::Theme& th = ui.th();
-    const ae::Color c = lit ? th.accent : th.accent.alpha(0.7f);
-    const ae::Color dim = th.muted.alpha(0.6f);
-    const float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const float vis = lit ? 1.0f : 0.78f;
+    const ae::Color c = th.accent.alpha(vis);
+    const ae::Color hi = th.title.alpha(vis);
+    const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
     const float u = std::min(r.w, r.h) / 10.0f;
-    if (std::string_view(g.id) == "invaders") {
-        // A formation of blocks stepping sideways, a base and a shot.
-        const float step = lit ? float(std::fmod(t * 1.5, 2.0) < 1.0 ? -0.25 : 0.25) * u : 0.0f;
-        for (int row = 0; row < 3; ++row)
-            for (int col = 0; col < 5; ++col) {
-                const float s = u * (row == 0 ? 0.55f : 0.75f);
-                const float x = cx + (float(col) - 2.0f) * u * 1.25f + step - s / 2;
-                const float y = r.y + u * (1.4f + float(row) * 1.15f);
-                ui.fill({x, y, s, s * 0.7f}, row == 0 ? c : c.alpha(0.85f));
-            }
-        ui.fill({cx - u * 0.7f, r.y + r.h - u * 1.6f, u * 1.4f, u * 0.5f}, c);
-        ui.fill({cx - u * 0.15f, r.y + r.h - u * 2.0f, u * 0.3f, u * 0.4f}, c);
-        if (lit) {
-            const float sy = r.y + r.h - u * 2.4f - float(std::fmod(t * 3.0, 1.0)) * u * 3.0f;
-            ui.fill({cx - u * 0.06f, sy, u * 0.12f, u * 0.5f}, th.title);
+    const std::string_view id(g.id);
+
+    auto stars = [&](int count, float speed, ae::Color col) {
+        const float dot = std::max(1.3f, u * 0.11f);
+        for (int k = 0; k < count; ++k) {
+            const float sx = r.x + r.w * (0.04f + 0.92f * float((k * 37 + 13) % 97) / 97.0f);
+            const float sy0 = float((k * 53 + 29) % 89) / 89.0f;
+            const float drift = (lit && speed > 0.0f) ? float(std::fmod(t * speed + k * 0.13, 1.0)) : 0.0f;
+            const float sy = r.y + r.h * (0.05f + 0.90f * std::fmod(sy0 + drift, 1.0f));
+            const float tw = (k % 3 == 0 && lit) ? (0.55f + 0.45f * float(std::sin(t * 4.0 + k))) : 0.65f;
+            ui.fill({sx, sy, dot, dot}, col.alpha(tw * vis));
         }
-        for (int k = 0; k < 3; ++k)
-            ui.fill({cx + (float(k) - 1.0f) * u * 2.6f - u * 0.6f, r.y + r.h - u * 3.0f, u * 1.2f, u * 0.6f}, dim);
-        return;
-    }
-    if (std::string_view(g.id) == "pacman") {
-        // A corner of a maze with its rows of dots and a big one.
-        const float lw = std::max(2.0f, u * 0.22f);
-        const float x0 = r.x + u * 1.0f, x1 = r.x + r.w - u * 1.0f, y0 = r.y + u * 1.0f, y1 = r.y + r.h - u * 1.0f;
-        ui.fill({x0, y0, x1 - x0, lw}, dim);
-        ui.fill({x0, y1 - lw, x1 - x0, lw}, dim);
-        ui.fill({x0, y0, lw, y1 - y0}, dim);
-        ui.fill({x1 - lw, y0, lw, y1 - y0}, dim);
-        ui.fill({cx - u * 1.6f, cy - u * 0.9f, u * 3.2f, lw}, dim);
-        ui.fill({cx - u * 1.6f, cy + u * 0.9f, u * 3.2f, lw}, dim);
-        const int eaten = lit ? int(std::fmod(t * 4.0, 8.0)) : -1;
-        for (int k = 0; k < 7; ++k) {
-            if (k <= eaten) continue;
-            const float dx = x0 + u * 1.0f + float(k) * (x1 - x0 - u * 2.0f) / 6.0f;
-            ui.circle(dx, y0 + u * 1.0f, u * 0.16f, c);
-            ui.circle(dx, y1 - u * 1.0f, u * 0.16f, c);
-        }
-        const float pulse = lit ? 0.75f + 0.25f * float(std::sin(t * 6.0)) : 0.85f;
-        ui.circle(x0 + u * 1.0f, cy, u * 0.42f * pulse, c);
-        ui.circle(x1 - u * 1.0f, cy, u * 0.42f * pulse, c);
-        return;
-    }
-    if (std::string_view(g.id) == "galaxian") {
-        // A swarm of winged arrows over a few stars, one of them peeling
-        // off in a dive, and a ship firing up from the bottom.
-        auto wing = [&](float x, float y, float s, ae::Color col) {
-            ui.triangle({x - s, y - s * 0.35f}, {x, y + s * 0.45f}, {x - s * 0.25f, y - s * 0.1f}, col);
-            ui.triangle({x + s, y - s * 0.35f}, {x, y + s * 0.45f}, {x + s * 0.25f, y - s * 0.1f}, col);
-            ui.fill({x - s * 0.12f, y - s * 0.4f, s * 0.24f, s * 0.7f}, col);
+    };
+
+    auto vec_line = [&](SDL_FPoint a, SDL_FPoint b, float w, ae::Color col) {
+        ui.line(a, b, w * 2.5f, col.alpha(lit ? 0.24f : 0.14f));
+        ui.line(a, b, w, col);
+    };
+
+    auto vec_poly = [&](const SDL_FPoint* pts, int n, float w, ae::Color col, bool closed) {
+        for (int i = 0; i + 1 < n; ++i) vec_line(pts[i], pts[i + 1], w, col);
+        if (closed && n >= 3) vec_line(pts[n - 1], pts[0], w, col);
+    };
+
+    if (id == "invaders") {
+        // Classic stylized pixel-art alien rows, notched shields, laser cannon and saucer.
+        stars(10, 0.0f, th.muted);
+        static const char* const kSquid[5] = {
+            "..XXX..",
+            ".XXXXX.",
+            "XX.X.XX",
+            "XXXXXXX",
+            ".X...X.",
         };
-        for (int k = 0; k < 9; ++k) {
-            const float sx = r.x + r.w * float((k * 37 + 11) % 97) / 97.0f;
-            const float sy = r.y + r.h * float((k * 53 + 29) % 89) / 89.0f;
-            const float drift = lit ? float(std::fmod(t * 0.08 + k * 0.11, 1.0)) * r.h : 0.0f;
-            const float y = r.y + std::fmod(sy - r.y + drift, r.h);
-            ui.fill({sx, y, std::max(1.5f, u * 0.08f), std::max(1.5f, u * 0.08f)}, dim);
-        }
-        const float sway = lit ? float(std::sin(t * 1.6)) * u * 0.4f : 0.0f;
-        const float s = u * 0.42f;
+        static const char* const kCrab[5] = {
+            ".X...X.",
+            "..XXX..",
+            "XXXXXXX",
+            "XX.X.XX",
+            "X.....X",
+        };
+        static const char* const kOcto[5] = {
+            "..XXX..",
+            "XXXXXXX",
+            "X.XXX.X",
+            "XXXXXXX",
+            "X..X..X",
+        };
+        static const char* const kSaucer[3] = {
+            "..XXXXX..",
+            "XXXXXXXXX",
+            ".X..X..X.",
+        };
+        const float cell = std::max(1.5f, std::min(r.w / 72.0f, u * 0.21f));
+        const float spx = std::min(r.w * 0.115f, cell * 10.5f);
+        const float step = lit ? (std::fmod(t * 1.6, 2.0) < 1.0 ? -cell * 1.5f : cell * 1.5f) : 0.0f;
+        const ae::Color saucer_col = ae::Color{255, 82, 92, 255}.alpha(vis);
+        const float ufo_x = lit ? (r.x + r.w * (0.14f + 0.72f * float(std::fmod(t * 0.22, 1.0)))) : (r.x + r.w * 0.76f);
+        ui.pixels(kSaucer, 3, ufo_x - cell * 4.5f, r.y + u * 0.65f, cell * 0.85f, saucer_col);
+
+        const char* const* sprites[3] = {kSquid, kCrab, kOcto};
+        const ae::Color row_cols[3] = {hi, c, c.alpha(0.85f * vis)};
         for (int row = 0; row < 3; ++row) {
-            const int count = 3 + row * 2;
-            for (int col = 0; col < count; ++col) {
-                const float x = cx + sway + (float(col) - float(count - 1) / 2.0f) * u * 1.1f;
-                const float y = r.y + u * (1.5f + float(row) * 1.05f);
-                if (row == 2 && col == count - 1 && lit) continue; // the one diving
-                wing(x, y, s, row == 0 ? c : c.alpha(0.8f));
+            const float y = r.y + u * (1.75f + float(row) * 1.45f);
+            for (int col = 0; col < 7; ++col) {
+                const float x = cx + (float(col) - 3.0f) * spx + step - cell * 3.5f;
+                ui.pixels(sprites[row], 5, x, y, cell, row_cols[row]);
             }
         }
-        if (lit) {
-            // The diver: leaves the right of the last row on a loop down.
-            const float p = float(std::fmod(t * 0.5, 1.0));
-            const float x0 = cx + sway + 2.0f * u * 1.1f, y0 = r.y + u * 3.6f;
-            const float x = x0 + float(std::sin(p * 3.1416f * 1.5f)) * u * 1.6f;
-            const float y = y0 + p * (r.h - u * 4.5f);
-            wing(x, y, s, th.title);
+        // Four notched defense shields.
+        const ae::Color bunker = ae::Color{82, 232, 130, 255}.alpha(vis * 0.88f);
+        const float by = r.y + r.h - u * 2.85f;
+        const float bw = u * 1.35f, bh = u * 0.78f;
+        for (int k = 0; k < 4; ++k) {
+            const float bx = cx + (float(k) - 1.5f) * (r.w * 0.21f) - bw * 0.5f;
+            ui.fill({bx, by, bw, bh * 0.58f}, bunker);
+            ui.fill({bx, by + bh * 0.55f, bw * 0.30f, bh * 0.45f}, bunker);
+            ui.fill({bx + bw * 0.70f, by + bh * 0.55f, bw * 0.30f, bh * 0.45f}, bunker);
         }
-        const float shipx = cx + (lit ? float(std::sin(t * 1.1)) * u * 1.5f : 0.0f);
-        const float base = r.y + r.h - u * 0.9f;
-        ui.triangle({shipx - u * 0.6f, base}, {shipx + u * 0.6f, base}, {shipx, base - u * 0.9f}, c);
-        ui.fill({shipx - u * 0.06f, base - u * 1.15f, u * 0.12f, u * 0.3f}, c);
+        // Player cannon + laser bolt + baseline.
+        const float px = cx + (lit ? float(std::sin(t * 1.4)) * r.w * 0.16f : 0.0f);
+        const float gy = r.y + r.h - u * 0.7f;
+        ui.fill({r.x + u * 0.8f, gy, r.w - u * 1.6f, std::max(1.2f, u * 0.12f)}, bunker.alpha(0.55f));
+        ui.fill({px - u * 0.85f, gy - u * 0.62f, u * 1.7f, u * 0.45f}, bunker);
+        ui.fill({px - u * 0.22f, gy - u * 1.0f, u * 0.44f, u * 0.42f}, bunker);
         if (lit) {
-            const float sy = base - u * 1.4f - float(std::fmod(t * 2.5, 1.0)) * u * 3.5f;
-            ui.fill({shipx - u * 0.05f, sy, u * 0.1f, u * 0.4f}, th.title);
+            const float sy = gy - u * 1.4f - float(std::fmod(t * 2.6, 1.0)) * (r.h * 0.56f);
+            ui.fill({px - u * 0.09f, sy, u * 0.18f, u * 0.75f}, hi);
         }
         return;
     }
-    if (std::string_view(g.id) == "galaga") {
-        // A big winged boss at the top casting a widening beam of bands
-        // down towards a fighter, two smaller wings at its sides.
-        auto boss = [&](float x, float y, float s, ae::Color col) {
-            ui.triangle({x - s * 1.3f, y - s * 0.2f}, {x - s * 0.2f, y + s * 0.5f}, {x - s * 0.3f, y - s * 0.6f}, col);
-            ui.triangle({x + s * 1.3f, y - s * 0.2f}, {x + s * 0.2f, y + s * 0.5f}, {x + s * 0.3f, y - s * 0.6f}, col);
-            ui.circle(x, y, s * 0.45f, col);
-        };
-        const float top = r.y + u * 1.6f;
-        boss(cx, top, u * 0.8f, c);
-        const float sway = lit ? float(std::sin(t * 2.0)) * u * 0.3f : 0.0f;
-        boss(cx - u * 3.0f + sway, top + u * 0.4f, u * 0.5f, c.alpha(0.75f));
-        boss(cx + u * 3.0f - sway, top + u * 0.4f, u * 0.5f, c.alpha(0.75f));
-        const float beam0 = top + u * 0.9f, beam1 = r.y + r.h - u * 2.2f;
-        const float phase = lit ? float(std::fmod(t * 1.2, 1.0)) : 0.0f;
-        for (int k = 0; k < 5; ++k) {
-            const float p = std::fmod(float(k) / 5.0f + phase, 1.0f);
-            const float y = beam0 + p * (beam1 - beam0);
-            const float w = u * (0.6f + p * 2.6f);
-            ui.fill({cx - w / 2, y, w, std::max(1.5f, u * 0.14f)}, th.title.alpha(0.35f + 0.5f * p));
+
+    if (id == "pacman") {
+        // Blue-walled arcade maze corridor, pellets, chomping yellow Pac-Man and two ghosts.
+        const ae::Color wall = ae::Color{48, 118, 255, 255}.alpha(vis * 0.92f);
+        const ae::Color dot_col = ae::Color{255, 224, 170, 255}.alpha(vis);
+        const ae::Color pac_col = ae::Color{255, 222, 42, 255}.alpha(vis);
+        const ae::Color bg_col{6, 10, 18, 255};
+        const float lw = std::max(2.0f, u * 0.24f);
+        const float x0 = r.x + r.w * 0.06f, x1 = r.x + r.w * 0.94f;
+        const float y0 = r.y + u * 0.85f, y1 = r.y + r.h - u * 0.85f;
+        // Outer maze walls with side tunnel gaps.
+        const float gap = u * 1.8f;
+        ui.fill({x0, y0, x1 - x0, lw}, wall);
+        ui.fill({x0, y1 - lw, x1 - x0, lw}, wall);
+        ui.fill({x0, y0, lw, (cy - gap * 0.5f) - y0}, wall);
+        ui.fill({x0, cy + gap * 0.5f, lw, y1 - (cy + gap * 0.5f)}, wall);
+        ui.fill({x1 - lw, y0, lw, (cy - gap * 0.5f) - y0}, wall);
+        ui.fill({x1 - lw, cy + gap * 0.5f, lw, y1 - (cy + gap * 0.5f)}, wall);
+        // Inner corridor rails framing the middle lane.
+        const float lane_h = u * 2.5f;
+        const float rx0 = x0 + r.w * 0.16f, rx1 = x1 - r.w * 0.16f;
+        const float ry_top = cy - lane_h * 0.5f, ry_bot = cy + lane_h * 0.5f;
+        ui.fill({rx0, ry_top - lw, (rx1 - rx0) * 0.36f, lw}, wall);
+        ui.fill({rx1 - (rx1 - rx0) * 0.36f, ry_top - lw, (rx1 - rx0) * 0.36f, lw}, wall);
+        ui.fill({rx0, ry_bot, (rx1 - rx0) * 0.36f, lw}, wall);
+        ui.fill({rx1 - (rx1 - rx0) * 0.36f, ry_bot, (rx1 - rx0) * 0.36f, lw}, wall);
+
+        // Top & bottom pellet rows + pulsing power pellets.
+        const float top_lane = (y0 + ry_top) * 0.5f;
+        const float bot_lane = (y1 + ry_bot) * 0.5f;
+        for (int k = 0; k < 9; ++k) {
+            const float dx = x0 + u * 1.4f + float(k) * (x1 - x0 - u * 2.8f) / 8.0f;
+            ui.circle(dx, top_lane, u * 0.18f, dot_col);
+            ui.circle(dx, bot_lane, u * 0.18f, dot_col);
         }
-        const float base = r.y + r.h - u * 0.8f;
-        ui.triangle({cx - u * 0.7f, base}, {cx + u * 0.7f, base}, {cx, base - u * 1.1f}, c);
-        ui.fill({cx - u * 0.9f, base - u * 0.35f, u * 1.8f, u * 0.2f}, c);
+        const float pulse = lit ? (0.76f + 0.24f * float(std::sin(t * 6.5))) : 0.90f;
+        ui.circle(x0 + u * 1.25f, top_lane, u * 0.46f * pulse, dot_col);
+        ui.circle(x1 - u * 1.25f, bot_lane, u * 0.46f * pulse, dot_col);
+
+        // Middle lane pellets ahead of Pac-Man.
+        const float travel = lit ? float(std::fmod(t * 0.24, 1.0)) : 0.28f;
+        const float pac_x = x0 + u * 2.0f + travel * (x1 - x0 - u * 4.4f);
+        for (int k = 0; k < 9; ++k) {
+            const float dx = x0 + u * 1.4f + float(k) * (x1 - x0 - u * 2.8f) / 8.0f;
+            if (dx > pac_x + u * 0.7f) ui.circle(dx, cy, u * 0.20f, dot_col);
+        }
+
+        // Stylized chomping Pac-Man.
+        const float pr = u * 0.95f;
+        ui.circle(pac_x, cy, pr, pac_col);
+        const float mouth = lit ? (0.18f + 0.48f * std::abs(float(std::sin(t * 9.0)))) : 0.48f;
+        ui.triangle({pac_x - pr * 0.05f, cy}, {pac_x + pr * 1.15f, cy - pr * mouth},
+                    {pac_x + pr * 1.15f, cy + pr * mouth}, bg_col);
+
+        // Two stylized ghosts (red & cyan) patrolling.
+        auto ghost = [&](float gx, float gy, ae::Color gcol) {
+            const float gr = u * 0.80f;
+            ui.circle(gx, gy - gr * 0.15f, gr, gcol);
+            ui.fill({gx - gr, gy - gr * 0.15f, gr * 2.0f, gr * 0.95f}, gcol);
+            // Wavy skirt notches.
+            for (int i = 0; i < 3; ++i) {
+                const float nx = gx - gr * 0.65f + float(i) * gr * 0.65f;
+                ui.triangle({nx - gr * 0.22f, gy + gr * 0.82f}, {nx + gr * 0.22f, gy + gr * 0.82f},
+                            {nx, gy + gr * 0.45f}, bg_col);
+            }
+            // Eyes.
+            const ae::Color white = ae::Color{255, 255, 255, 255}.alpha(vis);
+            const ae::Color pupil = ae::Color{24, 56, 180, 255}.alpha(vis);
+            ui.circle(gx - gr * 0.34f, gy - gr * 0.18f, gr * 0.26f, white);
+            ui.circle(gx + gr * 0.34f, gy - gr * 0.18f, gr * 0.26f, white);
+            ui.circle(gx - gr * 0.24f, gy - gr * 0.18f, gr * 0.12f, pupil);
+            ui.circle(gx + gr * 0.44f, gy - gr * 0.18f, gr * 0.12f, pupil);
+        };
+        const float gbob = lit ? float(std::sin(t * 5.0)) * u * 0.14f : 0.0f;
+        const float g1x = x0 + u * 2.0f + std::fmod(travel + 0.38f, 1.0f) * (x1 - x0 - u * 4.4f);
+        const float g2x = x0 + u * 2.0f + std::fmod(travel + 0.62f, 1.0f) * (x1 - x0 - u * 4.4f);
+        ghost(g1x, cy + gbob, ae::Color{255, 68, 72, 255}.alpha(vis));
+        ghost(g2x, cy - gbob, ae::Color{64, 224, 255, 255}.alpha(vis));
         return;
     }
-    if (std::string_view(g.id) == "berzerkf") {
-        // A room of the maze: walls with a gap, a stick man firing at
-        // two robots, and the bouncing smiley coming in at the door.
-        const float lw = std::max(2.0f, u * 0.22f);
-        const float x0 = r.x + u * 0.9f, x1 = r.x + r.w - u * 0.9f, y0 = r.y + u * 0.9f, y1 = r.y + r.h - u * 0.9f;
-        const float gap = u * 1.6f;
-        ui.fill({x0, y0, (x1 - x0 - gap) / 2, lw}, dim);
-        ui.fill({x0 + (x1 - x0 + gap) / 2, y0, (x1 - x0 - gap) / 2, lw}, dim);
-        ui.fill({x0, y1 - lw, x1 - x0, lw}, dim);
-        ui.fill({x0, y0, lw, (y1 - y0 - gap) / 2}, dim);
-        ui.fill({x0, y0 + (y1 - y0 + gap) / 2, lw, (y1 - y0 - gap) / 2}, dim);
-        ui.fill({x1 - lw, y0, lw, y1 - y0}, dim);
-        ui.fill({cx + u * 0.6f, y0, lw, (y1 - y0) * 0.45f}, dim);
-        auto man = [&](float x, float y, float s, ae::Color col) {
-            ui.circle(x, y - s * 1.1f, s * 0.28f, col);
-            ui.fill({x - s * 0.1f, y - s * 0.8f, s * 0.2f, s * 0.9f}, col);
-            ui.fill({x - s * 0.1f, y - s * 0.6f, s * 0.7f, s * 0.16f}, col); // the arm, firing right
-            ui.fill({x - s * 0.35f, y + s * 0.1f, s * 0.16f, s * 0.6f}, col);
-            ui.fill({x + s * 0.2f, y + s * 0.1f, s * 0.16f, s * 0.6f}, col);
+
+    if (id == "galaxian") {
+        // Wide colorful winged formation over scrolling stars, swooping diver and player starfighter.
+        stars(18, 0.12f, th.muted);
+        auto alien = [&](float x, float y, float s, ae::Color wings, ae::Color core) {
+            ui.triangle({x - s * 1.15f, y - s * 0.35f}, {x - s * 0.15f, y + s * 0.45f}, {x - s * 0.25f, y - s * 0.15f},
+                        wings);
+            ui.triangle({x + s * 1.15f, y - s * 0.35f}, {x + s * 0.15f, y + s * 0.45f}, {x + s * 0.25f, y - s * 0.15f},
+                        wings);
+            ui.fill({x - s * 0.22f, y - s * 0.45f, s * 0.44f, s * 0.85f}, core);
         };
-        auto robot = [&](float x, float y, float s, ae::Color col) {
-            ui.fill({x - s * 0.35f, y - s * 1.2f, s * 0.7f, s * 0.45f}, col);
-            ui.fill({x - s * 0.55f, y - s * 0.7f, s * 1.1f, s * 0.75f}, col);
-            ui.fill({x - s * 0.4f, y + s * 0.05f, s * 0.22f, s * 0.6f}, col);
-            ui.fill({x + s * 0.18f, y + s * 0.05f, s * 0.22f, s * 0.6f}, col);
-        };
-        const float s = u * 0.7f;
-        const float mx = x0 + u * 2.2f, my = cy + u * 0.6f;
-        man(mx, my, s, c);
-        const float bob = lit ? float(std::sin(t * 5.0)) * u * 0.08f : 0.0f;
-        robot(x1 - u * 2.0f, cy - u * 1.2f + bob, s, th.title);
-        robot(x1 - u * 3.4f, y1 - u * 1.3f - bob, s, th.title.alpha(0.8f));
+        const float sway = lit ? float(std::sin(t * 1.8)) * r.w * 0.045f : 0.0f;
+        const float s = u * 0.62f;
+        const float spx = std::min(r.w * 0.105f, u * 2.05f);
+        const ae::Color gold = ae::Color{255, 214, 64, 255}.alpha(vis);
+        const ae::Color red = ae::Color{255, 78, 92, 255}.alpha(vis);
+        const ae::Color blue = ae::Color{76, 178, 255, 255}.alpha(vis);
+        const int counts[3] = {3, 5, 7};
+        const ae::Color wcols[3] = {gold, red, blue};
+        for (int row = 0; row < 3; ++row) {
+            const int cnt = counts[row];
+            const float y = r.y + u * (1.55f + float(row) * 1.45f);
+            for (int col = 0; col < cnt; ++col) {
+                if (row == 1 && col == cnt - 1 && lit) continue; // diving right now
+                const float x = cx + sway + (float(col) - float(cnt - 1) * 0.5f) * spx;
+                alien(x, y, s, wcols[row], hi);
+            }
+        }
+        // Swooping diver along the right flank.
         if (lit) {
-            const float p = float(std::fmod(t * 1.5, 1.0));
-            const float sx = mx + s * 0.6f + p * (x1 - u * 2.6f - mx);
-            ui.fill({sx, my - s * 0.55f, u * 0.6f, std::max(1.5f, u * 0.08f)}, th.title);
+            const float p = float(std::fmod(t * 0.55, 1.0));
+            const float dx = cx + r.w * 0.24f + float(std::sin(p * 3.14159f * 1.8f)) * r.w * 0.14f;
+            const float dy = r.y + u * 2.5f + p * (r.h - u * 4.2f);
+            alien(dx, dy, s * 1.05f, red, gold);
         }
-        const float hop = lit ? std::abs(float(std::sin(t * 4.0))) * u * 0.9f : 0.0f;
-        const float ox = x0 + u * 0.6f, oy = y1 - u * 1.2f - hop;
-        ui.circle(ox, oy, u * 0.55f, c);
-        ui.circle(ox - u * 0.18f, oy - u * 0.12f, u * 0.08f, ae::Color{0, 0, 0, 255});
-        ui.circle(ox + u * 0.18f, oy - u * 0.12f, u * 0.08f, ae::Color{0, 0, 0, 255});
+        // Player starfighter + laser.
+        const float shipx = cx + (lit ? float(std::sin(t * 1.25)) * r.w * 0.18f : 0.0f);
+        const float base = r.y + r.h - u * 0.85f;
+        ui.triangle({shipx - u * 1.05f, base}, {shipx + u * 1.05f, base}, {shipx, base - u * 1.35f}, hi);
+        ui.triangle({shipx - u * 0.55f, base - u * 0.1f}, {shipx + u * 0.55f, base - u * 0.1f},
+                    {shipx, base - u * 0.85f}, red);
+        ui.fill({shipx - u * 0.10f, base - u * 1.65f, u * 0.20f, u * 0.45f}, gold);
+        if (lit) {
+            const float sy = base - u * 2.0f - float(std::fmod(t * 2.7, 1.0)) * (r.h * 0.52f);
+            ui.fill({shipx - u * 0.08f, sy, u * 0.16f, u * 0.72f}, gold);
+        }
         return;
     }
+
+    if (id == "galaga") {
+        // Boss Galaga casting a wide luminous tractor beam, flanked by wingmen, over a twin-style fighter.
+        stars(18, 0.15f, th.muted);
+        const ae::Color boss_g = ae::Color{72, 232, 146, 255}.alpha(vis);
+        const ae::Color boss_y = ae::Color{255, 214, 68, 255}.alpha(vis);
+        const ae::Color bee_r = ae::Color{255, 86, 108, 255}.alpha(vis);
+        const ae::Color beam_c = ae::Color{82, 224, 255, 255}.alpha(vis);
+
+        auto draw_boss = [&](float x, float y, float s, ae::Color wing_c, ae::Color core_c) {
+            ui.triangle({x - s * 1.55f, y - s * 0.25f}, {x - s * 0.22f, y + s * 0.58f},
+                        {x - s * 0.35f, y - s * 0.72f}, wing_c);
+            ui.triangle({x + s * 1.55f, y - s * 0.25f}, {x + s * 0.22f, y + s * 0.58f},
+                        {x + s * 0.35f, y - s * 0.72f}, wing_c);
+            ui.circle(x, y, s * 0.52f, core_c);
+            ui.circle(x, y - s * 0.08f, s * 0.24f, hi);
+        };
+        const float top = r.y + u * 1.75f;
+        const float sway = lit ? float(std::sin(t * 2.1)) * u * 0.35f : 0.0f;
+        draw_boss(cx, top, u * 1.05f, boss_g, boss_y);
+        // Four flanking escorts filling the width gracefully.
+        draw_boss(cx - r.w * 0.24f + sway, top + u * 0.55f, u * 0.62f, bee_r, boss_y);
+        draw_boss(cx + r.w * 0.24f - sway, top + u * 0.55f, u * 0.62f, bee_r, boss_y);
+        draw_boss(cx - r.w * 0.37f + sway * 0.7f, top + u * 2.25f, u * 0.50f, c, hi);
+        draw_boss(cx + r.w * 0.37f - sway * 0.7f, top + u * 2.25f, u * 0.50f, c, hi);
+
+        // Cascading tractor beam.
+        const float beam0 = top + u * 1.05f, beam1 = r.y + r.h - u * 2.35f;
+        const float phase = lit ? float(std::fmod(t * 1.35, 1.0)) : 0.0f;
+        for (int k = 0; k < 6; ++k) {
+            const float p = std::fmod(float(k) / 6.0f + phase, 1.0f);
+            const float by = beam0 + p * (beam1 - beam0);
+            const float bw = u * (0.95f + p * 3.8f);
+            const float bh = std::max(2.0f, u * 0.24f);
+            ui.fill({cx - bw * 0.5f, by, bw, bh}, beam_c.alpha((0.28f + 0.62f * p) * vis));
+        }
+
+        // Player starfighter at bottom.
+        const float fx = cx + (lit ? float(std::sin(t * 1.6)) * u * 0.65f : 0.0f);
+        const float base = r.y + r.h - u * 0.75f;
+        ui.triangle({fx - u * 1.05f, base}, {fx + u * 1.05f, base}, {fx, base - u * 1.45f}, hi);
+        ui.fill({fx - u * 1.25f, base - u * 0.45f, u * 2.5f, u * 0.24f}, hi);
+        ui.fill({fx - u * 0.32f, base - u * 0.75f, u * 0.64f, u * 0.36f}, bee_r);
+        ui.fill({fx - u * 1.18f, base - u * 0.72f, u * 0.18f, u * 0.34f}, bee_r);
+        ui.fill({fx + u * 1.00f, base - u * 0.72f, u * 0.18f, u * 0.34f}, bee_r);
+        return;
+    }
+
+    if (id == "berzerkf") {
+        // High-contrast electric maze room, humanoid firing laser at three cyclops robots + Evil Otto.
+        const ae::Color wall = ae::Color{64, 132, 255, 255}.alpha(vis * 0.92f);
+        const ae::Color hero_c = ae::Color{82, 238, 128, 255}.alpha(vis);
+        const ae::Color rob_c = ae::Color{240, 244, 255, 255}.alpha(vis);
+        const ae::Color visor_c = ae::Color{255, 64, 72, 255}.alpha(vis);
+        const ae::Color otto_c = ae::Color{255, 220, 48, 255}.alpha(vis);
+        const float lw = std::max(2.2f, u * 0.26f);
+        const float x0 = r.x + r.w * 0.06f, x1 = r.x + r.w * 0.94f;
+        const float y0 = r.y + u * 0.8f, y1 = r.y + r.h - u * 0.8f;
+        const float gap = u * 2.0f;
+        ui.fill({x0, y0, (x1 - x0 - gap) * 0.5f, lw}, wall);
+        ui.fill({x0 + (x1 - x0 + gap) * 0.5f, y0, (x1 - x0 - gap) * 0.5f, lw}, wall);
+        ui.fill({x0, y1 - lw, x1 - x0, lw}, wall);
+        ui.fill({x0, y0, lw, (y1 - y0 - gap) * 0.5f}, wall);
+        ui.fill({x0, y0 + (y1 - y0 + gap) * 0.5f, lw, (y1 - y0 - gap) * 0.5f}, wall);
+        ui.fill({x1 - lw, y0, lw, y1 - y0}, wall);
+        // Interior partition pillar.
+        ui.fill({cx + r.w * 0.05f, y0, lw, (y1 - y0) * 0.42f}, wall);
+
+        auto man = [&](float x, float y, float s) {
+            ui.circle(x, y - s * 1.15f, s * 0.34f, hero_c);
+            ui.fill({x - s * 0.14f, y - s * 0.82f, s * 0.28f, s * 0.98f}, hero_c);
+            ui.fill({x - s * 0.14f, y - s * 0.58f, s * 0.88f, s * 0.20f}, hero_c);
+            ui.fill({x - s * 0.42f, y + s * 0.14f, s * 0.20f, s * 0.72f}, hero_c);
+            ui.fill({x + s * 0.22f, y + s * 0.14f, s * 0.20f, s * 0.72f}, hero_c);
+        };
+        auto robot = [&](float x, float y, float s, ae::Color body) {
+            ui.fill({x - s * 0.44f, y - s * 1.32f, s * 0.88f, s * 0.52f}, body);
+            ui.fill({x - s * 0.28f, y - s * 1.14f, s * 0.56f, s * 0.18f}, visor_c);
+            ui.fill({x - s * 0.66f, y - s * 0.75f, s * 1.32f, s * 0.86f}, body);
+            ui.fill({x - s * 0.46f, y + s * 0.12f, s * 0.26f, s * 0.68f}, body);
+            ui.fill({x + s * 0.20f, y + s * 0.12f, s * 0.26f, s * 0.68f}, body);
+        };
+        const float s = u * 0.95f;
+        const float mx = x0 + r.w * 0.22f, my = cy + u * 0.45f;
+        man(mx, my, s);
+        const float bob = lit ? float(std::sin(t * 5.2)) * u * 0.12f : 0.0f;
+        robot(x1 - r.w * 0.14f, cy - u * 1.1f + bob, s, rob_c);
+        robot(x1 - r.w * 0.28f, y1 - u * 1.6f - bob, s, rob_c.alpha(0.88f * vis));
+        robot(cx - r.w * 0.04f, y0 + u * 2.15f + bob * 0.7f, s * 0.88f, rob_c.alpha(0.92f * vis));
+        // Laser bolt shooting across the room.
+        const float p = lit ? float(std::fmod(t * 1.7, 1.0)) : 0.35f;
+        const float sx = mx + s * 0.85f + p * (x1 - r.w * 0.22f - mx - s);
+        ui.fill({sx, my - s * 0.54f, u * 1.15f, std::max(2.0f, u * 0.16f)}, otto_c);
+        // Evil Otto bouncing in near the left doorway.
+        const float hop = lit ? std::abs(float(std::sin(t * 4.2))) * u * 1.15f : 0.0f;
+        const float ox = x0 + r.w * 0.075f, oy = y1 - u * 1.45f - hop;
+        ui.circle(ox, oy, u * 0.72f, otto_c);
+        ui.circle(ox - u * 0.24f, oy - u * 0.16f, u * 0.11f, ae::Color{0, 0, 0, 255});
+        ui.circle(ox + u * 0.24f, oy - u * 0.16f, u * 0.11f, ae::Color{0, 0, 0, 255});
+        ui.fill({ox - u * 0.30f, oy + u * 0.16f, u * 0.60f, std::max(1.5f, u * 0.12f)}, ae::Color{0, 0, 0, 255});
+        return;
+    }
+
+    if (id == "astdelux") {
+        // Glowing CRT vector scene: jagged asteroids, triangular ship with Deluxe hexagonal shield, saucer & shots.
+        stars(14, 0.0f, ae::Color{170, 225, 255, 255});
+        const ae::Color vec_c = ae::Color{150, 232, 255, 255}.alpha(vis);
+        const ae::Color ship_c = ae::Color{240, 252, 255, 255}.alpha(vis);
+        const ae::Color shield_c = ae::Color{96, 212, 255, 255}.alpha(vis);
+        const ae::Color rock_c = ae::Color{178, 228, 255, 255}.alpha(vis * 0.92f);
+        const ae::Color flame_c = ae::Color{255, 196, 86, 255}.alpha(vis);
+        const float lw = std::max(1.5f, u * 0.17f);
+
+        auto draw_rock = [&](float rx, float ry, float rad, float ang, int seed) {
+            constexpr int N = 9;
+            static const float kShape[2][N] = {
+                {1.00f, 0.76f, 1.08f, 0.84f, 0.96f, 0.68f, 1.04f, 0.80f, 0.92f},
+                {0.92f, 1.08f, 0.72f, 0.98f, 0.82f, 1.06f, 0.76f, 0.94f, 0.78f},
+            };
+            SDL_FPoint pts[N];
+            const float* sh = kShape[seed & 1];
+            for (int i = 0; i < N; ++i) {
+                const float a = ang + float(i) * (6.283185f / float(N));
+                pts[i] = {rx + std::cos(a) * rad * sh[i], ry + std::sin(a) * rad * sh[i]};
+            }
+            vec_poly(pts, N, lw, rock_c, true);
+        };
+
+        const float rot = lit ? float(t * 0.55) : 0.35f;
+        // Large asteroid left, medium bottom-right, small upper-middle.
+        draw_rock(r.x + r.w * 0.17f, cy - u * 0.35f, u * 2.35f, rot * 0.7f, 0);
+        draw_rock(r.x + r.w * 0.82f, cy + u * 1.35f, u * 1.85f, -rot * 0.9f, 1);
+        draw_rock(r.x + r.w * 0.58f, r.y + u * 1.95f, u * 1.15f, rot * 1.3f, 0);
+
+        // Vector flying saucer top-right.
+        const float ux = r.x + r.w * 0.81f + (lit ? float(std::sin(t * 1.3)) * u * 0.45f : 0.0f);
+        const float uy = r.y + u * 1.95f;
+        const float us = u * 1.35f;
+        const SDL_FPoint ufo_mid[4] = {
+            {ux - us, uy}, {ux - us * 0.52f, uy - us * 0.36f}, {ux + us * 0.52f, uy - us * 0.36f}, {ux + us, uy}};
+        const SDL_FPoint ufo_bot[4] = {
+            {ux - us, uy}, {ux - us * 0.52f, uy + us * 0.34f}, {ux + us * 0.52f, uy + us * 0.34f}, {ux + us, uy}};
+        const SDL_FPoint ufo_dome[4] = {{ux - us * 0.42f, uy - us * 0.36f},
+                                        {ux - us * 0.22f, uy - us * 0.72f},
+                                        {ux + us * 0.22f, uy - us * 0.72f},
+                                        {ux + us * 0.42f, uy - us * 0.36f}};
+        vec_poly(ufo_mid, 4, lw * 0.95f, vec_c, false);
+        vec_poly(ufo_bot, 4, lw * 0.95f, vec_c, false);
+        vec_line({ux - us, uy}, {ux + us, uy}, lw * 0.85f, vec_c);
+        vec_poly(ufo_dome, 4, lw * 0.95f, vec_c, false);
+
+        // Player vector ship near center-left, angled toward the upper-right asteroids.
+        const float sx = cx - r.w * 0.05f, sy = cy + u * 0.55f;
+        const float sa = -0.58f + (lit ? float(std::sin(t * 1.1)) * 0.14f : 0.0f);
+        const float cs = std::cos(sa), sn = std::sin(sa);
+        auto xform = [&](float lx, float ly) -> SDL_FPoint {
+            return {sx + lx * cs - ly * sn, sy + lx * sn + ly * cs};
+        };
+        const float ss = u * 1.35f;
+        const SDL_FPoint ship[4] = {
+            xform(ss * 1.15f, 0.0f), xform(-ss * 0.85f, -ss * 0.72f), xform(-ss * 0.48f, 0.0f),
+            xform(-ss * 0.85f, ss * 0.72f)};
+        vec_poly(ship, 4, lw * 1.15f, ship_c, true);
+
+        // Flickering rear thruster flame when selected.
+        if (lit && std::fmod(t * 10.0, 2.0) < 1.35) {
+            const float fl = ss * (0.75f + 0.32f * float(std::sin(t * 22.0)));
+            const SDL_FPoint flame[3] = {
+                xform(-ss * 0.62f, -ss * 0.28f), xform(-ss * 0.62f - fl, 0.0f), xform(-ss * 0.62f, ss * 0.28f)};
+            vec_poly(flame, 3, lw, flame_c, false);
+        }
+
+        // Signature Deluxe hexagonal shield around the ship.
+        const float sh_pulse = lit ? (0.55f + 0.45f * float(std::sin(t * 4.5))) : 0.42f;
+        SDL_FPoint hex[6];
+        const float hrad = ss * 1.62f;
+        for (int i = 0; i < 6; ++i) {
+            const float a = float(i) * (6.283185f / 6.0f) + (lit ? float(t * 0.35) : 0.0f);
+            hex[i] = {sx + std::cos(a) * hrad, sy + std::sin(a) * hrad};
+        }
+        vec_poly(hex, 6, lw * 0.85f, shield_c.alpha(sh_pulse * vis), true);
+
+        // Two crisp laser shots zipping ahead of the ship.
+        for (int k = 0; k < 2; ++k) {
+            const float p = lit ? float(std::fmod(t * 1.35 + k * 0.5, 1.0)) : (0.35f + k * 0.4f);
+            const SDL_FPoint shot = xform(ss * 1.45f + p * u * 3.8f, 0.0f);
+            ui.circle(shot.x, shot.y, std::max(1.8f, u * 0.19f), ship_c);
+        }
+        return;
+    }
+
+    if (id == "llander") {
+        // Glowing CRT vector lunar horizon, craggy craters, 2X landing pad and descending Lunar Module.
+        stars(16, 0.0f, ae::Color{235, 245, 255, 255});
+        const ae::Color terr_c = ae::Color{200, 232, 255, 255}.alpha(vis * 0.92f);
+        const ae::Color pad_c = ae::Color{96, 242, 168, 255}.alpha(vis);
+        const ae::Color lm_c = ae::Color{245, 250, 255, 255}.alpha(vis);
+        const ae::Color flame_c = ae::Color{255, 188, 72, 255}.alpha(vis);
+        const float lw = std::max(1.5f, u * 0.17f);
+
+        // Mountainous lunar terrain spanning the full width with a flat valley landing pad.
+        const float x0 = r.x + r.w * 0.03f, x1 = r.x + r.w * 0.97f, tw = x1 - x0;
+        const float base_y = r.y + r.h - u * 1.55f;
+        const float pad_y = base_y - u * 0.25f;
+        const SDL_FPoint terrain[13] = {
+            {x0 + tw * 0.00f, base_y - u * 2.1f},
+            {x0 + tw * 0.08f, base_y - u * 3.8f},
+            {x0 + tw * 0.16f, base_y - u * 2.6f},
+            {x0 + tw * 0.24f, base_y - u * 4.4f},
+            {x0 + tw * 0.33f, base_y - u * 1.9f},
+            {x0 + tw * 0.40f, pad_y},
+            {x0 + tw * 0.60f, pad_y},
+            {x0 + tw * 0.68f, base_y - u * 2.2f},
+            {x0 + tw * 0.76f, base_y - u * 4.1f},
+            {x0 + tw * 0.84f, base_y - u * 2.7f},
+            {x0 + tw * 0.91f, base_y - u * 3.6f},
+            {x0 + tw * 0.96f, base_y - u * 2.4f},
+            {x0 + tw * 1.00f, base_y - u * 2.8f},
+        };
+        vec_poly(terrain, 13, lw, terr_c, false);
+
+        // Highlighted flat landing pad + crisp "2X" beacon underneath.
+        const float pad_pulse = lit ? (0.72f + 0.28f * float(std::sin(t * 5.0))) : 0.88f;
+        vec_line(terrain[5], terrain[6], lw * 1.6f, pad_c.alpha(pad_pulse * vis));
+        const float pad_cx = (terrain[5].x + terrain[6].x) * 0.5f;
+        // Crisp vector "2X" beacon strictly inside the viewport under the pad.
+        const ae::Color bc = pad_c.alpha(pad_pulse * vis);
+        const float by0 = pad_y + u * 0.34f, bh = u * 0.88f, bw = u * 0.56f;
+        const float x2 = pad_cx - bw * 1.15f, xx = pad_cx + bw * 0.25f;
+        const SDL_FPoint dig2[6] = {{x2, by0},
+                                    {x2 + bw, by0},
+                                    {x2 + bw, by0 + bh * 0.5f},
+                                    {x2, by0 + bh * 0.5f},
+                                    {x2, by0 + bh},
+                                    {x2 + bw, by0 + bh}};
+        vec_poly(dig2, 6, lw * 0.85f, bc, false);
+        vec_line({xx, by0}, {xx + bw, by0 + bh}, lw * 0.85f, bc);
+        vec_line({xx + bw, by0}, {xx, by0 + bh}, lw * 0.85f, bc);
+
+        // Iconic Lunar Module (LM) descending gently toward the landing pad.
+        const float hover = lit ? float(std::sin(t * 1.8)) * u * 0.55f : 0.0f;
+        const float tilt = lit ? float(std::sin(t * 1.1)) * 0.09f : 0.0f;
+        const float lmx = pad_cx + (lit ? float(std::sin(t * 0.9)) * u * 0.45f : 0.0f);
+        const float lmy = r.y + r.h * 0.36f + hover;
+        const float cs = std::cos(tilt), sn = std::sin(tilt);
+        auto pt = [&](float lx, float ly) -> SDL_FPoint {
+            return {lmx + lx * cs - ly * sn, lmy + lx * sn + ly * cs};
+        };
+        const float s = u * 1.15f;
+        // Octagonal ascent cabin.
+        const SDL_FPoint cabin[8] = {
+            pt(-s * 0.45f, -s * 1.25f), pt(s * 0.45f, -s * 1.25f), pt(s * 0.82f, -s * 0.85f),
+            pt(s * 0.82f, -s * 0.28f),  pt(s * 0.45f, s * 0.05f),  pt(-s * 0.45f, s * 0.05f),
+            pt(-s * 0.82f, -s * 0.28f), pt(-s * 0.82f, -s * 0.85f)};
+        vec_poly(cabin, 8, lw * 1.05f, lm_c, true);
+        // Cabin window detail.
+        vec_line(pt(-s * 0.30f, -s * 0.72f), pt(s * 0.30f, -s * 0.72f), lw * 0.85f, lm_c);
+        // Descent stage base.
+        const SDL_FPoint stage[4] = {
+            pt(-s * 1.05f, s * 0.05f), pt(s * 1.05f, s * 0.05f), pt(s * 0.88f, s * 0.52f), pt(-s * 0.88f, s * 0.52f)};
+        vec_poly(stage, 4, lw * 1.05f, lm_c, true);
+        // Landing legs + footpads.
+        vec_line(pt(-s * 0.82f, s * 0.52f), pt(-s * 1.38f, s * 1.32f), lw, lm_c);
+        vec_line(pt(-s * 1.62f, s * 1.32f), pt(-s * 1.14f, s * 1.32f), lw, lm_c);
+        vec_line(pt(s * 0.82f, s * 0.52f), pt(s * 1.38f, s * 1.32f), lw, lm_c);
+        vec_line(pt(s * 1.14f, s * 1.32f), pt(s * 1.62f, s * 1.32f), lw, lm_c);
+        // Engine nozzle.
+        const SDL_FPoint nozzle[4] = {
+            pt(-s * 0.30f, s * 0.52f), pt(s * 0.30f, s * 0.52f), pt(s * 0.44f, s * 0.85f), pt(-s * 0.44f, s * 0.85f)};
+        vec_poly(nozzle, 4, lw * 0.95f, lm_c, true);
+        // Flickering thruster plume.
+        const float fl = s * (lit ? (0.85f + 0.55f * std::abs(float(std::sin(t * 16.0)))) : 0.72f);
+        const SDL_FPoint plume[3] = {pt(-s * 0.34f, s * 0.86f), pt(0.0f, s * 0.86f + fl), pt(s * 0.34f, s * 0.86f)};
+        vec_poly(plume, 3, lw * 1.05f, flame_c, false);
+        return;
+    }
+
     ui.ring(cx, cy, u * 2.5f, std::max(2.0f, u * 0.2f), c);
 }
-
 void App::draw_selector() {
     const ae::Theme& th = ui.th();
     const double t = seconds();
@@ -231,8 +571,9 @@ void App::draw_selector() {
         const float text_block = title_h + ui.px(4) + meta_h + ui.px(6) + status_h;
         const float em_h = std::max(ui.px(56), r.h - 2 * inset - text_block - ui.px(14));
         const SDL_FRect em{r.x + inset, r.y + inset, text_w, em_h};
-        ui.fill(em, ae::Color{0, 0, 0, 120});
+        ui.fill(em, focus ? ae::Color{6, 10, 18, 228} : ae::Color{6, 10, 18, 185});
         draw_game_emblem(*g.info, em, focus || hover, t);
+        ui.outline(em, focus ? th.accent.alpha(0.65f) : th.muted.alpha(0.22f), std::max(1.0f, ui.px(1.2f)));
         float ty = em.y + em.h + ui.px(14);
         ui.text_fit(tf, r.x + r.w / 2, ty, text_w, title, tc, ae::Align::Center, title_h);
         ty += title_h + ui.px(4);
