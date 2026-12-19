@@ -299,8 +299,9 @@ const std::vector<uint16_t>& Galaxian::shown_codes() const {
 
 void Galaxian::reset() {
     cpu_.reset();
-    dock_stages_ = 0;
-    dock_player_ = -1;
+    dock_flag_ = -1;
+    dock_top_.fill(-1);
+    dock_moved_ = -1;
     docked_at_ = -1;
     clunk_samples_ = -1;
     ram_.fill(0);
@@ -506,20 +507,26 @@ void Galaxian::run_frame() {
     }
     if (moon_cresta() && game_running()) last_up_ = current_player();
     if (moon_cresta()) {
-        // Docking: one stage more drawn than before, the same player.
-        const int st = rocket_stages();
-        if (!game_running()) {
-            dock_stages_ = 0;
-            dock_player_ = -1;
-        } else {
-            const int up = current_player();
-            if (up == dock_player_ && dock_stages_ > 0 && st > dock_stages_) {
-                docked_at_ = int64_t(frame_count());
-                if (dock_clunk) clunk_samples_ = 0;
-            }
-            if (up != dock_player_ || st > 0) dock_stages_ = st;
-            dock_player_ = up;
+        // Docking: the stage coming down touches the rocket. The game sets
+        // kDockFlag then and snaps the stage onto the rocket (verified on
+        // mouncrst: "BRAVO !!" the same frame; the stages turn into tiles
+        // ~300 frames later). The flag is also set when a ship is lost (no
+        // docking sprites then) and when the stage misses the rocket: it
+        // falls to the bottom beside it (not in one column) or under it, and
+        // lies there still before the flag comes.
+        for (int k = 0; k < 8; ++k) {
+            const uint8_t* o = &obj_[0x40 + k * 4];
+            const int code = o[1] & 0x3F, top = code >= 0x10 && code <= 0x17 ? o[3] : -1;
+            if (top >= 0 && dock_top_[size_t(k)] >= 0 && top != dock_top_[size_t(k)]) dock_moved_ = int64_t(frames_);
+            dock_top_[size_t(k)] = top;
         }
+        const int flag = peek(kDockFlag) != 0 ? 1 : 0;
+        if (dock_flag_ == 0 && flag == 1 && game_running() && docking_aligned() && dock_moved_ >= 0 &&
+            int64_t(frames_) - dock_moved_ <= 16) {
+            docked_at_ = int64_t(frame_count());
+            if (dock_clunk) clunk_samples_ = 0;
+        }
+        dock_flag_ = game_running() ? flag : -1;
     }
     ship_x_ = ship_centre_x();
     const SoundPlaces places = sound_places();
@@ -1008,6 +1015,21 @@ Galaxian::SoundPlaces Galaxian::sound_places() const {
     return p;
 }
 
+// Moon Cresta docking: the stage coming down and the rocket are sprites
+// 10-17 (at least two), all in one column once the stage is snapped on.
+bool Galaxian::docking_aligned() const {
+    int n = 0, lo = 256, hi = -1;
+    for (int k = 0; k < 8; ++k) {
+        const uint8_t* s = &obj_[0x40 + k * 4];
+        const int code = s[1] & 0x3F;
+        if (code < 0x10 || code > 0x17) continue;
+        ++n;
+        lo = std::min(lo, int(s[0]));
+        hi = std::max(hi, int(s[0]));
+    }
+    return n >= 2 && hi - lo <= 20;
+}
+
 int Galaxian::rocket_stages() const {
     int m = 0;
     for (int col = 20; col < 31; ++col)
@@ -1199,8 +1221,9 @@ std::vector<uint8_t> Galaxian::save_state() const {
 bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8 + (moon_cresta() ? 1 : 0);
     if (data.size() != size) return false;
-    dock_stages_ = 0;
-    dock_player_ = -1;
+    dock_flag_ = -1;
+    dock_top_.fill(-1);
+    dock_moved_ = -1;
     docked_at_ = -1;
     clunk_samples_ = -1;
     const uint8_t* p = data.data();

@@ -160,8 +160,10 @@ public:
     // Moon Cresta: a metallic clunk when a stage docks (the board has none;
     // the application's setting), heard where the rocket is.
     bool dock_clunk = true;
-    // Frames since the last docking (-1: none yet, or a state loaded).
+    // Frames since the last docking, the moment the stage coming down
+    // touches the rocket (-1: none yet, or a state loaded).
     int frames_since_docking() const { return docked_at_ < 0 ? -1 : int(frame_count() - uint64_t(docked_at_)); }
+    int64_t docked_at() const { return docked_at_; }
     // One sample of the clunk, t seconds after the docking (0 after its end).
     static float clunk_sample(double t, uint32_t& noise);
     static constexpr double kClunkSeconds = 0.7;
@@ -282,8 +284,12 @@ private:
     uint8_t snd_lfo_ = 0, snd_pitch_ = 0xFF;
     double snd_step_ = 0.0; // fraction of a board sample left over
     float stereo_ = 1.0f;   // 0 mono, 1 full width
-    int dock_stages_ = 0, dock_player_ = -1; // the stages last drawn, for whom
-    int64_t docked_at_ = -1;                 // the frame of the last docking
+    bool docking_aligned() const;
+    static constexpr uint16_t kDockFlag = 0x8004; // Moon Cresta: 1 at a collision or a docking
+    int dock_flag_ = -1;     // kDockFlag last frame (-1: not known, no docking seen on its rise)
+    std::array<int, 8> dock_top_{-1, -1, -1, -1, -1, -1, -1, -1}; // docking sprites' tops last frame (-1: none)
+    int64_t dock_moved_ = -1; // the last frame a docking sprite moved up or down
+    int64_t docked_at_ = -1;  // the frame of the last docking
     int64_t clunk_samples_ = -1;             // samples of the clunk played (-1: none playing)
     uint32_t clunk_noise_ = 1;
     float ship_x_ = 111.5f; // the ship's centre when last seen

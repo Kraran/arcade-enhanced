@@ -63,7 +63,7 @@ private:
     std::array<uint8_t, 0x100> obj_{}; // and its object RAM
     std::array<int, 8> shot_dir_{};    // each shot's last step (its x byte)
     bool valid_ = false;
-    int stages_ = 0, player_ = -1;
+    int64_t dock_seen_ = -1; // the board's last docking frame already ringed
 };
 
 } // namespace ae

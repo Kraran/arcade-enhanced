@@ -81,8 +81,7 @@ void MoonCrestaFx::reset() {
     docks_.clear();
     prev_.clear();
     valid_ = false;
-    stages_ = 0;
-    player_ = -1;
+    dock_seen_ = -1;
 }
 
 int MoonCrestaFx::stages(const Galaxian& g) { return g.rocket_stages(); }
@@ -149,27 +148,25 @@ void MoonCrestaFx::update(const Galaxian& g) {
                                    0xFFFFFFu, f, float(22.0 + (kEmberFrames - 22.0) * rnd(seed)), true});
             }
         }
-        // Docking: one stage more drawn than before, the same player.
-        const int st = stages(g);
-        const int player = g.current_player();
-        if (glow && player == player_ && stages_ > 0 && st > stages_) {
-            int c0 = 99, c1 = -1;
-            for (int col = 20; col < 31; ++col)
-                for (int ty = 0; ty < 32; ++ty) {
-                    const uint8_t v = g.peek(uint16_t(0x9000 + ty * 32 + col));
-                    if (v >= 0x40 && v <= 0x53) {
-                        c0 = std::min(c0, col);
-                        c1 = std::max(c1, col);
-                    }
-                }
-            if (c1 >= 0) docks_.push_back({g.ship_centre_x() + 0.5f, float(c0 + c1 + 1) * 4.0f, f});
+        // Docking: the moment the stage coming down touches the rocket
+        // (the board's, the clunk's): a ring where the two meet.
+        const int64_t docked = g.docked_at();
+        if (glow && docked >= 0 && docked != dock_seen_ && f - double(docked) <= 2.0) {
+            double x = 0.0, top = 1e9;
+            int n = 0;
+            for (int i = 0; i < 8; ++i) {
+                const uint8_t* s = &obj[0x40 + size_t(i) * 4];
+                const int code = s[1] & 0x3F;
+                if (code < 0x10 || code > 0x17) continue;
+                double l, t;
+                sprite_box(s[0], s[3], i, l, t);
+                x += l + 8.0;
+                top = std::min(top, t);
+                ++n;
+            }
+            if (n > 0) docks_.push_back({float(x / n), float(top + 18.0), f});
         }
-        if (player != player_) stages_ = st;
-        else if (st > 0) stages_ = st;
-        player_ = player;
-    } else if (!game) {
-        stages_ = 0;
-        player_ = -1;
+        dock_seen_ = docked;
     }
     for (size_t w = 0; w < 8; ++w)
         shot_dir_[w] = valid_ ? int(obj[0x60 + w * 4 + 3]) - int(obj_[0x60 + w * 4 + 3]) : 0;
@@ -209,7 +206,7 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const double age = t - d.born;
             if (age < 0.0 || age > kDockFrames) continue;
             const float a = float(age);
-            const float x = g.ship_centre_x() + 0.5f, y = d.y;
+            const float x = d.x, y = d.y;
             if (a < 30.0f) {
                 const float rad = 6.0f + 42.0f * smoothstep(a / 30.0f);
                 const float s = 0.9f * (1.0f - a / 30.0f);
