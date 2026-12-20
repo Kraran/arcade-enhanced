@@ -2903,7 +2903,7 @@ void test_mooncrst_rom(const std::string& path) {
         size_t last_bursts = 0;
         int bursts = 0, sparked = 0, docks = 0, fx_mismatch = 0, flame_seen = 0, flame_hidden_ok = 0, flame_drawn = 0;
         int sprite_flame_seen = 0, sprite_flame_drawn = 0;
-        size_t puffs_max = 0;
+        size_t puffs_max = 0, grinds_max = 0;
         // The aliens moving every other frame, at whole frames (60 Hz): their
         // big steps (4+ pixels) and stops, as the game and as shown.
         int raw_big = 0, glide_big = 0, raw_still = 0, glide_still = 0, glide_far = 0;
@@ -2971,6 +2971,7 @@ void test_mooncrst_rom(const std::string& path) {
                 last_bursts = fx.bursts();
                 docks += int(fx.dockings());
                 puffs_max = std::max(puffs_max, fx.puffs());
+                grinds_max = std::max(grinds_max, fx.grinds());
                 if (p.game_running()) {
                     const G::SoundPlaces sp = p.sound_places();
                     const float tone = sp.voice[ae::GalaxianSound::kTone];
@@ -3113,6 +3114,8 @@ void test_mooncrst_rom(const std::string& path) {
         // their flips) and their pictures growing as they come.
         std::printf("  aliens: %d turns, %d steps closer\n", motion.turns_seen(), motion.zooms_seen());
         check(motion.turns_seen() > 100, "moon cresta: aliens turning seen");
+        std::printf("  twin aliens parting: %d\n", fx.partings());
+        check(fx.partings() > 0 && grinds_max > 10, "moon cresta: twin aliens parting seen, sparks scraped off");
         {
             double a = 0, b = 0, sa = 0, sb = 0;
             const bool h1 = ae::GalaxianMotion::heading(0x27, 0, a, sa) && ae::GalaxianMotion::heading(0x27, 1, b, sb);
