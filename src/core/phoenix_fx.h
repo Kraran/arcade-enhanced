@@ -10,6 +10,7 @@
 #pragma once
 
 #include "phoenix.h"
+#include "phoenix_motion.h"
 
 #include <cstdint>
 #include <vector>
@@ -26,11 +27,8 @@ public:
 
     bool explosions = true; // bursts, the game's own hidden
     bool glow = true;       // halos: shots, bombs, force field
-    // Smooth motion: the game moves its birds and bombs by steps of 2 to 4
-    // pixels every 2 to 8 frames (the shot and the ship move every frame).
-    // A thing that keeps stepping at a steady pace glides from one place to
-    // the next over the time of a step, a quarter pixel at a time (it is
-    // shown at most one step behind).
+    // Smooth motion (PhoenixMotion): birds glide and beat their wings
+    // between the game's pictures, the background scrolls smoothly.
     bool motion = true;
 
     void reset();
@@ -41,10 +39,9 @@ public:
 
     size_t sparks() const { return sparks_.size(); }
     size_t blasts() const { return blasts_.size(); }
-    // Things gliding at time t, and the offset of the one under an upright
-    // pixel (game pixels; 0 if none).
-    int gliding(double t) const;
-    bool glide_offset(int x, int y, double t, float& ox, float& oy) const;
+    // Things between two pictures at time t.
+    int gliding(double t) const { return motion_.moving(t); }
+    const PhoenixMotion& smooth() const { return motion_; }
 
     // Tiles of the game's own explosions, hidden with ours: a bird's burst
     // and its sparks, and in the ship's lines while it blows up, its debris.
@@ -76,19 +73,7 @@ private:
 
     void burst(const Phoenix& p, float x, float y, int kind, double t);
 
-    // The things on screen (groups of foreground pixels), followed from
-    // frame to frame.
-    struct Track {
-        float x = 0, y = 0;  // centre of its pixels
-        int n = 0;           // its pixels
-        double step_t = -1e9; // when it last moved
-        float dx = 0, dy = 0, pdx = 0, pdy = 0; // its last two steps
-        int period = 0, prev_period = 0;        // frames between them
-    };
-    std::vector<Track> tracks_;
-    std::vector<int16_t> owner_; // for each pixel of this frame, its track (-1: none)
-    bool glides(const Track& k, double t) const;
-    void follow(const Phoenix& p, double t);
+    PhoenixMotion motion_;
 };
 
 } // namespace ae
