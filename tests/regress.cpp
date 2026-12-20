@@ -3258,6 +3258,8 @@ void test_mooncrst_rom(const std::string& path) {
         check(motion.big_turns_seen() > 0, "moon cresta: aliens' U-turns shown turning");
         check(motion.turns_seen() > 100, "moon cresta: aliens turning seen");
         std::printf("  twin aliens parting: %d\n", fx.partings());
+        std::printf("  aliens bursting with a flash: %d\n", fx.enemies_hit());
+        check(fx.enemies_hit() > 5, "moon cresta: aliens hit burst with a flash and a shock wave");
         check(fx.partings() > 0 && grinds_max > 10, "moon cresta: twin aliens parting seen, sparks scraped off");
         {
             double a = 0, b = 0, sa = 0, sb = 0;
