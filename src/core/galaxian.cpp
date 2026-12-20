@@ -835,9 +835,9 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
             const double cx = pl.sprite_cx[size_t(i)] * k, cy = pl.sprite_cy[size_t(i)] * k;
             for (int y = 0; y < fw; ++y)
                 for (int x = 0; x < fw; ++x) {
-                    const double px = x + 0.5 - ox, py = y + 0.5 - oy;
-                    const int sx = int(std::floor((c * px + sn * py) * inv + cx));
-                    const int sy = int(std::floor((-sn * px + c * py) * inv + cy));
+                    const double qx = x + 0.5 - ox, qy = y + 0.5 - oy;
+                    const int sx = int(std::floor((c * qx + sn * qy) * inv + cx));
+                    const int sy = int(std::floor((-sn * qx + c * qy) * inv + cy));
                     if (sx < 0 || sy < 0 || sx >= sk || sy >= sk) continue;
                     turned[size_t(y) * size_t(fw) + size_t(x)] = big[size_t(sy) * size_t(sk) + size_t(sx)];
                 }
