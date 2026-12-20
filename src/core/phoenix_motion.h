@@ -82,6 +82,14 @@ public:
 
     static float progress(double t, double start, double frames);
 
+    // The mothership's purple belt (a line of background tiles 60-6F
+    // between 5C and 5D): the game turns it by redrawing it 4 pixels on
+    // every 8 frames. Its screen lines (y0, 8 of them, before the scroll's
+    // glide) and columns (x0 to x1, pixels), and how far it is drawn from
+    // the game's place at time t (pixels, right); false if none.
+    bool belt(double t, int& y0, int& x0, int& x1, float& offset) const;
+    static constexpr int kBeltPeriod = 16; // its pattern: two tiles
+
 private:
     struct Thing {
         std::vector<int32_t> px;   // its pixels (y * kW + x), this frame
@@ -117,6 +125,14 @@ private:
     const Set& rel_trips(const Thing& a, const Thing& b);
 
     int scroll_ = -1, scroll_from_ = 0;
+    struct Belt {
+        int row = -1, x0 = 0, x1 = 0;     // layer tile row, pixel columns
+        std::vector<uint32_t> pixels;     // its 8 lines as last seen
+        uint64_t look = 0;                // its tiles
+        double step_t = -1e9, frames = 0;
+        int step = 0;                     // its last move (pixels, right)
+    } belt_;
+    void follow_belt(const Phoenix& p, double t);
     double scroll_t_ = -1e9, scroll_frames_ = 0, scroll_last_ = -1e9;
 
     std::vector<Thing> find(const Phoenix& p, bool ship_dying) const;

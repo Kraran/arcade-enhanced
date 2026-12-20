@@ -358,11 +358,26 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
                 else away[size_t(i)] = 1;
             }
         const int sy = int(std::lround(motion_.scroll_offset(t) * F));
+        // The mothership's belt turning: its lines drawn shifted (by a
+        // quarter pixel), its pattern wrapping round every two tiles.
+        int belt_y = -100, belt_x0 = 0, belt_x1 = 0;
+        float belt_off = 0.0f;
+        const bool belt = motion_.belt(t, belt_y, belt_x0, belt_x1, belt_off);
+        const int belt_fine = int(std::lround(belt_off * F));
         for (int y = 0; y < H; ++y) {
             const int row = std::clamp((y - sy) / kF - (y - sy < 0 ? 1 : 0), 0, kH - 1);
             const uint32_t* src = &bg[size_t(row) * kW];
             uint32_t* dst = &out[size_t(y) * size_t(W)];
             for (int x = 0; x < W; ++x) dst[x] = src[x / kF];
+            if (!belt || ((row - belt_y) & 0xFF) >= 8 || !belt_fine) continue;
+            const int X0 = belt_x0 * kF, X1 = belt_x1 * kF, period = PhoenixMotion::kBeltPeriod * kF;
+            for (int x = X0; x < X1; ++x) {
+                int from = x - belt_fine;
+                while (from < X0) from += period;
+                while (from >= X1) from -= period;
+                if (from < X0) continue;
+                dst[x] = src[from / kF];
+            }
         }
         // One picture of a thing (its pixels of that kind), turned by angle
         // about its centre (sx, sy), drawn centred on (dx, dy): each fine
