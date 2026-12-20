@@ -45,6 +45,7 @@ void App::draw_game_area() {
         draw_game_texture();
         draw_shield_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         draw_robot_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
+        draw_stage_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
         if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
         if (paused && !in_menu)
@@ -114,6 +115,7 @@ void App::draw_artwork() {
     });
     draw_shield_gauge(shown, region);
     draw_robot_counter(shown, region);
+    draw_stage_counter(shown, region);
     bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
     if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
     if (paused && !in_menu)
@@ -259,6 +261,101 @@ void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     y += label_h;
     ui.text(ae::Font::Heading, cx, y, std::to_string(counter_total * ae::BerzerkFx::kRobotPoints), bonus_c,
             ae::Align::Center);
+}
+
+void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
+    if (!mooncrst() || !settings.mc_counter) return;
+    const auto& mc = static_cast<const ae::Galaxian&>(*board);
+    const bool on = board->game_running();
+    if (on) {
+        // Between two rockets and while docking (sprites then) no tiles: the
+        // last stages seen stay.
+        const int m = mc.rocket_stage_mask();
+        if (m) {
+            stages_mask = m;
+            for (int k = 0; k < 3; ++k)
+                if (m & (1 << k)) stages_reached = std::max(stages_reached, k + 1);
+        }
+    } else {
+        stages_mask = 0;
+        stages_reached = 0;
+    }
+    stages_shown += ((on ? 1.0f : 0.0f) - stages_shown) * 0.15f;
+    if (std::fabs((on ? 1.0f : 0.0f) - stages_shown) < 0.01f) stages_shown = on ? 1.0f : 0.0f;
+    if (stages_shown <= 0.0f || stages_mask == 0) return;
+    const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
+    const float band = right - (g.x + g.w);
+    if (band < ui.px(40)) return;
+    // The stages' pictures (sprites, as when they fly in or dock): I alone,
+    // II and III each two halves, left then right.
+    struct Part {
+        int code, dx;
+    };
+    static const std::array<std::array<Part, 2>, 3> kParts = {{{{{0x10, 8}, {-1, 0}}}, {{{0x12, 0}, {0x11, 16}}}, {{{0x14, 0}, {0x13, 16}}}}};
+    static const std::array<int, 3> kColours = {3, 4, 5};
+    std::array<std::array<uint32_t, 32 * 16>, 3> pic{};
+    std::array<int, 3> y0{}, y1{};
+    for (int k = 0; k < 3; ++k) {
+        pic[size_t(k)].fill(ae::Galaxian::kClear);
+        for (const Part& part : kParts[size_t(k)]) {
+            if (part.code < 0) continue;
+            const auto sp = mc.sprite_picture(part.code, kColours[size_t(k)]);
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x)
+                    if (sp[size_t(y * 16 + x)] != ae::Galaxian::kClear) pic[size_t(k)][size_t(y * 32 + x + part.dx)] = sp[size_t(y * 16 + x)];
+        }
+        y0[size_t(k)] = 16;
+        y1[size_t(k)] = -1;
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 32; ++x)
+                if (pic[size_t(k)][size_t(y * 32 + x)] != ae::Galaxian::kClear) {
+                    y0[size_t(k)] = std::min(y0[size_t(k)], y);
+                    y1[size_t(k)] = std::max(y1[size_t(k)], y);
+                }
+        if (y1[size_t(k)] < 0) y0[size_t(k)] = y1[size_t(k)] = 0;
+    }
+    const float k = stages_shown;
+    const float cx = g.x + g.w + band / 2;
+    const float panel_w = std::min(band * 0.78f, ui.px(190));
+    const float gap = panel_w * 0.10f;
+    const float cell = std::max(1.0f, std::floor((panel_w - 2 * gap) / 32.0f));
+    const float label_h = ui.line_height(ae::Font::Small), count_h = ui.line_height(ae::Font::Heading);
+    float pics_h = 0.0f;
+    for (int s = 0; s < 3; ++s) pics_h += float(y1[size_t(s)] - y0[size_t(s)] + 1) * cell;
+    pics_h += 2.0f * gap * 0.8f;
+    const float panel_h = gap + label_h + gap * 0.8f + pics_h + gap + count_h + gap;
+    const float top = g.y + (g.h - panel_h) / 2;
+    const ae::Theme& th = ui.th();
+    // A glow around the panel for two seconds after a docking.
+    const int since = mc.frames_since_docking();
+    const float glow = since >= 0 && since < 120 ? 0.5f + 0.5f * float(std::cos(double(since) / 60.0 * 2.0 * 6.2831853)) : 0.0f;
+    ui.fill({cx - panel_w / 2, top, panel_w, panel_h}, ae::Color{0, 0, 0, uint8_t(255 * k)});
+    const ae::Color edge = since >= 0 && since < 120 ? ae::Color{150, 225, 255, 255}.alpha(k * (0.4f + 0.6f * glow))
+                                                      : ae::Color{0x20, 0x30, 0xA0, 255}.alpha(k);
+    ui.outline({cx - panel_w / 2, top, panel_w, panel_h}, edge, std::max(1.0f, ui.px(2)));
+    float y = top + gap;
+    ui.text(ae::Font::Small, cx, y, ui.label(T("Fusée", "Rocket")), th.text.alpha(k), ae::Align::Center);
+    y += label_h + gap * 0.8f;
+    // Stage I on top, II, then III: docked in colour; to come dim; lost dark.
+    int docked = 0;
+    for (int s = 0; s < 3; ++s) {
+        const bool in = stages_mask & (1 << s);
+        docked += in;
+        const bool lost = !in && s + 1 < stages_reached;
+        const float x0 = cx - 16.0f * cell;
+        for (int py = y0[size_t(s)]; py <= y1[size_t(s)]; ++py)
+            for (int px = 0; px < 32; ++px) {
+                const uint32_t v = pic[size_t(s)][size_t(py * 32 + px)];
+                if (v == ae::Galaxian::kClear) continue;
+                ae::Color c{uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v), 255};
+                if (lost) c = ae::Color{44, 44, 54, 255};
+                else if (!in) c = c.alpha(0.32f);
+                ui.fill({x0 + float(px) * cell, y + float(py - y0[size_t(s)]) * cell, cell, cell}, c.alpha(k));
+            }
+        y += float(y1[size_t(s)] - y0[size_t(s)] + 1) * cell + gap * 0.8f;
+    }
+    y += gap * 0.2f;
+    ui.text(ae::Font::Heading, cx, y, std::to_string(docked) + " / 3", ae::Color{255, 214, 72, 255}.alpha(k), ae::Align::Center);
 }
 
 float App::bezel_corner() const { return ui.px(ui.th().shape.panel_corner * 1.5f); }

@@ -772,6 +772,14 @@ struct App {
     uint32_t counter_colour = 0;
     double bonus_since = -1.0;
     void draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds);
+    // Moon Cresta: the rocket's three stages in the band at the right of
+    // the game, drawn with the game's own pictures, stacked as docked (I on
+    // II on III): in colour those docked, dim those still to come, dark those
+    // lost; a glow for a moment at a docking. Fades out between games.
+    float stages_shown = 0.0f;
+    int stages_mask = 0;      // the stages docked, last seen (the rocket's tiles)
+    int stages_reached = 0;   // the highest stage used so far in this game (bit index + 1)
+    void draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds);
 
     // Corner size of the game frame and the bezel: the theme's panel corners,
     // a bit larger to read on the big picture.

@@ -157,6 +157,11 @@ public:
     SoundPlaces moon_cresta_places(SoundPlaces p) const;
     // Moon Cresta: the rocket's stages drawn in tiles (1 to 3; 0: none).
     int rocket_stages() const;
+    // Which stages (bit 0: the first, tiles 40-43; bit 1: 44-4B; bit 2: 4C-53).
+    int rocket_stage_mask() const;
+    // A sprite's picture, upright, 16 x 16 (kClear where none), in a colour
+    // set: its pixels as the board draws it unflipped.
+    std::array<uint32_t, 256> sprite_picture(int code, int colour) const;
     // Moon Cresta: a metallic clunk when a stage docks (the board has none;
     // the application's setting), heard where the rocket is.
     bool dock_clunk = true;

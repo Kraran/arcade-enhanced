@@ -2925,7 +2925,16 @@ void test_mooncrst_rom(const std::string& path) {
             }
             const int lives_before = p.lives();
             p.run_frame();
-            if (started >= 0 && started + 900 == f) lives_ok = p.lives() == 3;
+            if (started >= 0 && started + 900 == f) {
+                lives_ok = p.lives() == 3;
+                // The stage counter: only stage I at the start, drawn from
+                // the stages' own sprite pictures.
+                check(p.rocket_stage_mask() == 1, "moon cresta: rocket starts with stage I only");
+                int lit = 0;
+                for (int c : {0x10, 0x11, 0x12, 0x13, 0x14})
+                    for (uint32_t px : p.sprite_picture(c, 3)) lit += px != G::kClear;
+                check(lit > 60, "moon cresta: stage pictures for the counter");
+            }
             {
                 const ae::GalaxianEvents ev = watch.update(p);
                 shots += ev.shot;
