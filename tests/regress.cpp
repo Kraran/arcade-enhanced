@@ -3043,7 +3043,7 @@ void test_mooncrst_rom(const std::string& path) {
         motion.turning = true;
         ae::MoonCrestaFx fx;
         size_t last_bursts = 0, chunks_max = 0;
-        int boom_frames = 0, boom_hidden = 0;
+        int boom_frames = 0, boom_hidden = 0, alien_boom_frames = 0, alien_boom_hidden = 0;
         int bursts = 0, sparked = 0, docks = 0, fx_mismatch = 0, flame_seen = 0, flame_hidden_ok = 0, flame_drawn = 0;
         int sprite_flame_seen = 0, sprite_flame_drawn = 0;
         size_t puffs_max = 0, grinds_max = 0;
@@ -3115,6 +3115,20 @@ void test_mooncrst_rom(const std::string& path) {
                         p.render_scaled(a.data(), 1, shown, 0);
                         p.render_scaled(b2.data(), 1, hidden, 0);
                         boom_hidden += a != b2;
+                    }
+                    bool alien_boom = false;
+                    for (size_t i = 0; i < 8; ++i) {
+                        const int code = obj[0x40 + i * 4 + 1] & 0x3F;
+                        alien_boom |= code >= 0x1C && code <= 0x1F && obj[0x40 + i * 4 + 3] > 16;
+                    }
+                    if (alien_boom && p.game_running() && alien_boom_frames < 60) {
+                        ++alien_boom_frames;
+                        G::Placement shown = raw, hidden = raw;
+                        hidden.hide_enemy_boom = true;
+                        std::vector<uint32_t> a(size_t(G::kScreenWidth) * G::kScreenHeight), b2(a.size());
+                        p.render_scaled(a.data(), 1, shown, 0);
+                        p.render_scaled(b2.data(), 1, hidden, 0);
+                        alien_boom_hidden += a != b2;
                     }
                     raw_last = raw;
                     glide_last = gl;
@@ -3267,6 +3281,8 @@ void test_mooncrst_rom(const std::string& path) {
         check(bursts == deaths, "moon cresta: each rocket blowing up flashes once");
         check(deaths == 0 || chunks_max >= 10, "moon cresta: the rocket blowing up throws burning pieces");
         check(boom_frames > 10 && boom_hidden >= boom_frames - 4, "moon cresta: the game's rocket explosion can be hidden");
+        std::printf("  alien explosion frames %d, hidden %d\n", alien_boom_frames, alien_boom_hidden);
+        check(alien_boom_frames > 20 && alien_boom_hidden >= alien_boom_frames * 3 / 4, "moon cresta: the game's alien explosions can be hidden");
         check(sparked > 5, "moon cresta: the aliens hit burst into sparks");
         check(docks == 0, "moon cresta: no docking seen where there is none");
         // In-between poses: the aliens' turns (7 pictures a quarter turn and
