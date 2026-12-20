@@ -42,6 +42,14 @@ public:
     // The rocket's flame as the board has it: the top of its tiles (picture
     // y) and their column (-1: no flame on the screen).
     static int flame_column(const Galaxian& g);
+    // The flames drawn as sprites (a rocket arriving, the two docking): the
+    // top of each (picture pixels), its size; with the sprites at sy, sx.
+    struct Nozzle { // a flame drawn as sprites: its top, its size
+        float x, y, scale;
+        bool descending; // the stage coming down to dock
+    };
+    std::vector<Nozzle> sprite_flames(const Galaxian& g, const std::array<double, 8>& sy, const std::array<double, 8>& sx) const;
+
     // The rocket's stages docked together (1 to 3; 0: none drawn).
     static int stages(const Galaxian& g);
 
@@ -71,6 +79,11 @@ private:
         float life;
     };
     std::vector<Puff> puffs_;
+    int desc_slot_ = -1;                       // the stage coming down to dock: its sprite (-1: none)
+    float desc_x_ = 0.0f, desc_y_ = 0.0f;      // its place last frame
+    float desc_vx_ = 0.0f;                     // its sideways speed, smoothed
+    double desc_moved_ = -1.0;                 // the frame it last moved
+    int rocket_still_ = 0;                     // frames the rocket waiting for it (sprite 12) has not moved
     float ship_last_ = -1.0f; // the flame's x last frame (-1: none)
     float ship_vx_ = 0.0f;    // its sideways speed, smoothed (pixels a frame)
     float flicker_ = 0.0f;    // the flame's length, wandering (0..1)
