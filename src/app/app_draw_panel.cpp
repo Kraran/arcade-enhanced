@@ -161,7 +161,10 @@ void App::draw_controls_help(float x, float y, float w, float bottom) {
     else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
     if (info().has_button(0)) rows.push_back({{act(ae::Action::Fire)}, T("Tirer", "Fire")});
     if (info().has_button(1)) rows.push_back({{act(ae::Action::Thrust)}, T("Poussée", "Thrust")});
-    if (info().has_button(2)) rows.push_back({{act(ae::Action::Shield)}, action_name(ae::Action::Shield)});
+    if (info().has_button(2) && !info().has_button(1))
+        rows.push_back({{act(ae::Action::Shield), act(ae::Action::Thrust)}, action_name(ae::Action::Shield)});
+    else if (info().has_button(2))
+        rows.push_back({{act(ae::Action::Shield)}, action_name(ae::Action::Shield)});
     rows.push_back({{act(ae::Action::Start1)}, action_name(ae::Action::Start1)});
     rows.push_back({{act(ae::Action::Start2)}, action_name(ae::Action::Start2)});
     // The shortcuts, RetroBat's: hotkey (Select) + a button on a gamepad.

@@ -70,6 +70,8 @@ void App::read_inputs() {
     const bool b2 = info().has_button(1), b3 = info().has_button(2);
     bool thrust = b2 && (held(ae::Action::Thrust) || (!four_way && held(ae::Action::Up)));
     bool shield = b3 && (held(ae::Action::Shield) || (!four_way && held(ae::Action::Down)));
+    // No thrust (Phoenix): its button (B on a gamepad) raises the shield too.
+    if (b3 && !b2) shield = shield || held(ae::Action::Thrust);
     if (pad && !hotkey && b2 && !four_way)
         thrust = thrust || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) < -16000;
     if (joy) {

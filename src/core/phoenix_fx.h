@@ -70,8 +70,18 @@ private:
     std::vector<uint8_t> prev_code_; // its foreground codes (0 where transparent)
     uint64_t seed_ = 0x5EEDu;
     double ship_t_ = -1e9; // when the ship blew up (the screen flash)
+    // The force field (with the light effects): the game flickers between
+    // the green shielded ship (E4-E7) and the red one, and draws its rings
+    // (E8-FF) every other 4 frames. Ours: the red ship (as last seen), in
+    // a steady bubble of energy that opens, shimmers and bursts.
+    bool shield_was_ = false;
+    double shield_t0_ = -1e9;            // when it came up
+    std::vector<uint32_t> ship_pic_;     // the ship's lines (26-29) last seen unshielded (0: nothing)
+    float shield_x_ = 0.0f;
 
     void burst(const Phoenix& p, float x, float y, int kind, double t);
+    void shield_bubble(std::vector<uint32_t>& out, double t) const;
+    static constexpr float kShieldRadius = 15.0f; // game pixels
 
     PhoenixMotion motion_;
 };
