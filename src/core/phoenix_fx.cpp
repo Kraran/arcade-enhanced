@@ -79,6 +79,10 @@ bool PhoenixFx::hidden_tile(uint8_t c, int line, bool ship_dying) {
 
 void PhoenixFx::reset() {
     motion_.reset();
+    shield_was_ = false;
+    shield_t0_ = -1e9;
+    ship_pic_.clear();
+    halves_.clear();
     sparks_.clear();
     blasts_.clear();
     prev_.clear();
@@ -109,6 +113,7 @@ void PhoenixFx::burst(const Phoenix& p, float x, float y, int kind, double t) {
                 else take = code && (Phoenix::bird_tile(code) || (code >= 0xC4 && code <= 0xC7) ||
                                      (code >= 0xD4 && code <= 0xD7));
                 if (!take) continue;
+                if (kind == 3 && ((code >= 0xC4 && code <= 0xD7) || std::abs(float(xx) - x) > 10.0f)) continue; // its body: the halves are ours (split)
                 float r, g, b;
                 rgb(c, r, g, b);
                 mr += r;
@@ -129,7 +134,7 @@ void PhoenixFx::burst(const Phoenix& p, float x, float y, int kind, double t) {
     }
     uint32_t tint = n ? pack(mr / float(n), mg / float(n), mb / float(n)) : 0xFFFFC060u;
     // Embers: small, hot, slowing down.
-    const int embers = kind == 2 ? 110 : kind == 1 ? 40 : kind == 3 ? 44 : 22;
+    const int embers = kind == 2 ? 110 : kind == 1 ? 40 : kind == 3 ? 30 : 22;
     for (int k = 0; k < embers; ++k) {
         const float a = 2.0f * kPi * rnd(seed_);
         const float sp = (kind == 2 ? 0.8f + 2.8f * rnd(seed_) : 0.5f + 2.0f * rnd(seed_)) * (kind == 3 ? 1.3f : 1.0f);
@@ -138,8 +143,67 @@ void PhoenixFx::burst(const Phoenix& p, float x, float y, int kind, double t) {
         sparks_.push_back({x, y, sp * std::cos(a), sp * std::sin(a), c, t, 14.0f + 22.0f * rnd(seed_), 0.45f,
                            kind == 2 ? 0.03f : 0.0f});
     }
-    const float scale = kind == 2 ? 2.0f : kind == 1 ? 2.0f : kind == 3 ? 1.5f : 1.0f;
+    const float scale = kind == 2 ? 2.0f : kind == 1 ? 2.0f : 1.0f;
     blasts_.push_back({x, y, t, kind, scale, tint});
+}
+
+void PhoenixFx::half_place(const Half& h, double age, float& x, float& y, float& angle) {
+    // Thrown apart (the game's 2 pixels a frame), slowing down, a little
+    // kick up then falling, each turning away from the other.
+    const float a = float(age);
+    const float s = 2.3f * a - 0.022f * a * a;
+    x = h.x0 + float(h.dir) * s;
+    y = h.y0 - 0.22f * a + 0.010f * a * a;
+    angle = float(h.dir) * 0.5f * (1.0f - std::exp(-a / 14.0f));
+}
+
+void PhoenixFx::split(const Phoenix& p, float x, float y, double t) {
+    // The halves as the game shows them now (cells C4-C7 over D4-D7 about x, y).
+    for (int side = 0; side < 2; ++side) {
+        const uint8_t lo = side == 0 ? 0xC4 : 0xC6;
+        int x0 = kW, y0 = kH, x1 = -1, y1 = -1;
+        const int xa = std::max(0, int(x) - 44), xb = std::min(kW - 1, int(x) + 44);
+        const int ya = std::max(0, int(y) - 12), yb = std::min(kH - 1, int(y) + 12);
+        auto mine = [&](uint8_t c) { return c == lo || c == lo + 1 || c == lo + 0x10 || c == lo + 0x11; };
+        for (int yy = ya; yy <= yb; ++yy)
+            for (int xx = xa; xx <= xb; ++xx) {
+                const Phoenix::FgPixel f = p.fg_pixel(xx, yy);
+                if (!f.pixel || !mine(f.code)) continue;
+                x0 = std::min(x0, xx), x1 = std::max(x1, xx), y0 = std::min(y0, yy), y1 = std::max(y1, yy);
+            }
+        if (x1 < 0) continue;
+        Half h;
+        h.dir = side == 0 ? -1 : 1;
+        h.born = t;
+        h.w = x1 - x0 + 1;
+        h.h = y1 - y0 + 1;
+        h.x0 = float(x0) + float(h.w) / 2.0f;
+        h.y0 = float(y0) + float(h.h) / 2.0f;
+        h.rgb.assign(size_t(h.w) * size_t(h.h), 0u);
+        h.edge.assign(h.rgb.size(), 0.0f);
+        h.breaks.assign(h.rgb.size(), 1e9f);
+        for (int yy = y0; yy <= y1; ++yy)
+            for (int xx = x0; xx <= x1; ++xx) {
+                const Phoenix::FgPixel f = p.fg_pixel(xx, yy);
+                if (f.pixel && mine(f.code)) h.rgb[size_t(yy - y0) * size_t(h.w) + size_t(xx - x0)] = p.fg_rgb(f);
+            }
+        // The torn edge: on each line, the pixel nearest the other half.
+        for (int iy = 0; iy < h.h; ++iy) {
+            int tear = -1;
+            for (int ix = 0; ix < h.w; ++ix)
+                if (h.rgb[size_t(iy) * size_t(h.w) + size_t(ix)]) {
+                    if (h.dir < 0) tear = ix;
+                    else if (tear < 0) tear = ix;
+                }
+            for (int ix = 0; ix < h.w; ++ix) {
+                const size_t i = size_t(iy) * size_t(h.w) + size_t(ix);
+                if (!h.rgb[i]) continue;
+                h.edge[i] = float(std::abs(ix - tear));
+                h.breaks[i] = 12.0f + 1.5f * h.edge[i] + 9.0f * rnd(seed_);
+            }
+        }
+        halves_.push_back(std::move(h));
+    }
 }
 
 void PhoenixFx::update(const Phoenix& p) {
@@ -148,6 +212,39 @@ void PhoenixFx::update(const Phoenix& p) {
         motion_.update(p, t, p.game_running() && p.page_byte(p.page(), Phoenix::kPhase) == Phoenix::kPhaseDeath);
     else
         motion_.reset();
+    // The force field: when it comes up and goes, the ship as it was before.
+    const bool shield = p.game_running() && p.shield_on();
+    if (shield && !shield_was_) shield_t0_ = t;
+    if (shield && !shield_was_) {
+        // Its centre: the ship's (it cannot move under it), as last seen.
+        int lo = kW, hi = -1;
+        for (size_t i = 0; i < ship_pic_.size(); ++i)
+            if (ship_pic_[i]) lo = std::min(lo, int(i % kW)), hi = std::max(hi, int(i % kW));
+        shield_x_ = hi >= 0 ? (float(lo + hi) + 1.0f) / 2.0f : p.ship_x();
+    }
+    if (!shield && shield_was_ && glow) {
+        // It bursts into sparks of energy.
+        for (int k = 0; k < 36; ++k) {
+            const float a = 2.0f * kPi * (float(k) + rnd(seed_)) / 36.0f, v = 0.6f + 0.9f * rnd(seed_);
+            sparks_.push_back({shield_x_ + kShieldRadius * std::cos(a), 224.0f + kShieldRadius * std::sin(a), v * std::cos(a),
+                               v * std::sin(a), rnd(seed_) < 0.5f ? 0xFF60FFD0u : 0xFF80C8FFu, t,
+                               14.0f + 10.0f * rnd(seed_), 0.3f + 0.3f * rnd(seed_), 0.0f});
+        }
+    }
+    shield_was_ = shield;
+    if (!shield) {
+        bool ship = false;
+        for (int cy = 27; cy <= 28 && !ship; ++cy)
+            for (int cx = 0; cx < 26; ++cx) ship = ship || (p.fg_tile(cx, cy) >= 0x30 && p.fg_tile(cx, cy) < 0x50);
+        if (ship) {
+            ship_pic_.assign(size_t(kW) * 32, 0u);
+            for (int y = 208; y < 240; ++y)
+                for (int x = 0; x < kW; ++x) {
+                    const Phoenix::FgPixel f = p.fg_pixel(x, y);
+                    if (f.pixel && f.code >= 0x30 && f.code < 0x50) ship_pic_[size_t(y - 208) * kW + size_t(x)] = p.fg_rgb(f);
+                }
+        }
+    }
     for (const Phoenix::Blast& b : p.blasts()) {
         if (b.kind == 1) {
             // The mothership goes up in a string of bursts around its centre.
@@ -160,9 +257,42 @@ void PhoenixFx::update(const Phoenix& p) {
             }
         } else {
             burst(p, b.x, b.y, b.kind, t);
+            if (b.kind == 3) split(p, b.x, b.y, t);
         }
         if (b.kind == 2 || b.kind == 1) ship_t_ = t;
     }
+    // The halves: their torn edges throw sparks, their pixels crumble into embers.
+    for (const Half& h : halves_) {
+        const double age = t - h.born;
+        float hx, hy, ha;
+        half_place(h, age, hx, hy, ha);
+        const float vx = float(h.dir) * (2.3f - 0.044f * float(age)), vy = -0.22f + 0.020f * float(age);
+        const float c = std::cos(ha), sn = std::sin(ha);
+        for (int iy = 0; iy < h.h; ++iy)
+            for (int ix = 0; ix < h.w; ++ix) {
+                const size_t i = size_t(iy) * size_t(h.w) + size_t(ix);
+                if (!h.rgb[i]) continue;
+                const float br = h.breaks[i];
+                const bool crumbles = br > float(age - 1.0) && br <= float(age);
+                const bool flame = age < 24.0 && h.edge[i] < 1.0f && rnd(seed_) < 0.10f;
+                if (!crumbles && !flame) continue;
+                const float px = float(ix) + 0.5f - float(h.w) / 2.0f, py = float(iy) + 0.5f - float(h.h) / 2.0f;
+                const float wx = hx + px * c - py * sn, wy = hy + px * sn + py * c;
+                const float a = 2.0f * kPi * rnd(seed_);
+                if (crumbles) {
+                    const float v = 0.2f + 0.7f * rnd(seed_);
+                    sparks_.push_back({wx, wy, vx * 0.55f + v * std::cos(a), vy * 0.55f + v * std::sin(a) - 0.2f, h.rgb[i], t,
+                                       12.0f + 16.0f * rnd(seed_), 0.35f + 0.2f * rnd(seed_), 0.018f});
+                } else {
+                    // Flames licking back from the tear.
+                    const float v = 0.3f + 0.6f * rnd(seed_);
+                    const uint32_t col = rnd(seed_) < 0.5f ? 0xFFFFD070u : 0xFFFF7020u;
+                    sparks_.push_back({wx, wy, -float(h.dir) * v + 0.25f * std::cos(a), 0.25f * std::sin(a) - 0.15f, col, t,
+                                       8.0f + 10.0f * rnd(seed_), 0.3f, 0.0f});
+                }
+            }
+    }
+    std::erase_if(halves_, [&](const Half& h) { return t - h.born > kHalfFrames + 1.0; });
     std::erase_if(sparks_, [&](const Spark& s) { return t - s.born > double(s.life) + 1.0; });
     std::erase_if(blasts_, [&](const Blast& b) {
         return t - b.born > (b.kind == 2 ? kShipFrames : kBlastFrames * double(b.scale)) + 1.0;
@@ -178,6 +308,55 @@ void PhoenixFx::update(const Phoenix& p) {
         }
 }
 
+void PhoenixFx::shield_bubble(std::vector<uint32_t>& out, double t) const {
+    // A bubble of energy around the ship: it opens in a few frames with a
+    // flash, its rim shimmers (two waves running round it) with a bright
+    // arc turning, a ripple leaves the ship every 16 frames (the game's
+    // own beat), and near the end (the game holds it 61 frames) it
+    // flickers before it bursts (sparks, in update).
+    const int W = kW * kF, H = kH * kF;
+    const float F = float(kF);
+    const float age = float(t - shield_t0_);
+    const float open = std::clamp(age / 6.0f, 0.0f, 1.0f);
+    const float ease = 1.0f - (1.0f - open) * (1.0f - open);
+    const float R = kShieldRadius * (0.35f + 0.65f * ease);
+    float strength = 1.0f;
+    if (age > 46.0f) strength = 0.55f + 0.45f * (0.5f + 0.5f * std::cos(age * 2.2f)); // about to give out
+    const float cx = shield_x_ * F, cy = 224.0f * F;
+    const float reach = (R + 6.0f) * F;
+    const int x0 = std::max(0, int(cx - reach)), x1 = std::min(W - 1, int(cx + reach));
+    const int y0 = std::max(0, int(cy - reach)), y1 = std::min(H - 1, int(cy + reach));
+    const float ripple_r = std::fmod(age, 16.0f) / 16.0f * R;
+    const float spin = age * 0.11f;
+    for (int Y = y0; Y <= y1; ++Y)
+        for (int X = x0; X <= x1; ++X) {
+            const float dx = (float(X) + 0.5f - cx) / F, dy = (float(Y) + 0.5f - cy) / F;
+            const float d = std::sqrt(dx * dx + dy * dy);
+            if (d > R + 6.0f) continue;
+            const float ang = std::atan2(dy, dx);
+            const float shimmer = 0.65f + 0.35f * std::sin(6.0f * ang + age * 0.35f) * std::sin(3.0f * ang - age * 0.21f);
+            const float rim = std::exp(-((d - R) * (d - R)) / 2.2f) * shimmer;
+            const float halo = std::exp(-((d - R) * (d - R)) / 18.0f) * 0.35f;
+            const float fill = d < R ? 0.10f * (d / R) * (d / R) : 0.0f;
+            const float arc = std::max(0.0f, std::cos(ang - spin)) ;
+            const float arc_w = std::pow(arc, 10.0f) * std::exp(-((d - R) * (d - R)) / 1.5f);
+            const float wave = d < R ? std::exp(-((d - ripple_r) * (d - ripple_r)) / 1.2f) * 0.25f * (1.0f - ripple_r / R) : 0.0f;
+            const float flash = (1.0f - open) * std::exp(-d * d / (R * R + 1.0f)) * 0.9f;
+            const float k = (rim * 0.85f + halo + fill + wave) * strength;
+            float r = 70.0f * k + 255.0f * (arc_w * 0.8f + flash);
+            float g = 255.0f * k + 255.0f * (arc_w * 0.8f + flash);
+            float b = 210.0f * k + 255.0f * (arc_w * 0.8f + flash);
+            if (r + g + b < 2.0f) continue;
+            uint32_t& q = out[size_t(Y) * size_t(W) + size_t(X)];
+            const int pr = std::min(255, int((q >> 16) & 255) + int(r));
+            const int pg = std::min(255, int((q >> 8) & 255) + int(g));
+            const int pb = std::min(255, int(q & 255) + int(b));
+            q = 0xFF000000u | uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
+        }
+    // The ship glows a little through it.
+    splat(out, cx, cy, 9.0f * F, 60.0f, 255.0f, 200.0f, 0.12f * strength);
+}
+
 void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) const {
     const int W = kW * kF, H = kH * kF;
     const float F = float(kF);
@@ -185,6 +364,7 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
     std::vector<uint8_t> code(pic.size());
     p.render_rgb(pic.data());
     const bool dying = p.game_running() && p.page_byte(p.page(), Phoenix::kPhase) == Phoenix::kPhaseDeath;
+    const bool field = glow && p.game_running() && p.shield_on() && ship_pic_.size() == size_t(kW) * 32;
     // The game's own bursts, replaced by ours (cell by cell).
     bool hide[26][32] = {};
     if (explosions)
@@ -192,14 +372,18 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             for (int cx = 0; cx < 26; ++cx) {
                 const uint8_t c = p.fg_tile(cx, cy);
                 if (!hidden_tile(c, cy, dying)) continue;
-                // A big bird's points sit between its two halves: kept.
-                bool halves = false;
-                for (int k = std::max(0, cx - 2); k <= std::min(25, cx + 2); ++k) {
-                    const uint8_t h = p.fg_tile(k, cy);
-                    halves = halves || (h >= 0xC4 && h <= 0xC7) || (h >= 0xD4 && h <= 0xD7);
-                }
-                hide[cx][cy] = !(halves && c <= 0xC3);
+                hide[cx][cy] = true;
             }
+    // A big bird's halves (C4-C7 over D4-D7): ours, where we have them.
+    if (explosions)
+        for (const Half& h : halves_) {
+            const int cy0 = std::max(0, int(h.y0) / 8 - 1), cy1 = std::min(31, int(h.y0) / 8 + 1);
+            for (int cy = cy0; cy <= cy1; ++cy)
+                for (int cx = 0; cx < 26; ++cx) {
+                    const uint8_t c = p.fg_tile(cx, cy);
+                    if ((c >= 0xC4 && c <= 0xC7) || (c >= 0xD4 && c <= 0xD7)) hide[cx][cy] = true;
+                }
+        }
     for (int y = 0; y < kH; ++y)
         for (int x = 0; x < kW; ++x) {
             const Phoenix::FgPixel f = p.fg_pixel(x, y);
@@ -211,6 +395,18 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             }
             // The ship's explosion drawn in the background (80-8F), under it.
             if (explosions && dying && y >= 192 && !code[i] && p.bg_code(x, y) >= 0x80) pic[i] = 0xFF000000u;
+            // Our force field: the game's (E4-FF) away, the ship steady.
+            if (field && y >= 208 && y < 240) {
+                if (code[i] >= 0xE4 || (code[i] >= 0x30 && code[i] < 0x50)) { // the ship does not move under it
+                    pic[i] = p.bg_rgb(x, y);
+                    code[i] = 0;
+                }
+                const uint32_t q = ship_pic_[size_t(y - 208) * kW + size_t(x)];
+                if (q && !code[i]) {
+                    pic[i] = q;
+                    code[i] = 0x30;
+                }
+            }
         }
     out.resize(size_t(W) * size_t(H));
     // A game pixel at a fine place, over what is there (opacity a).
@@ -260,11 +456,26 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
                 else away[size_t(i)] = 1;
             }
         const int sy = int(std::lround(motion_.scroll_offset(t) * F));
+        // The mothership's belt turning: its lines drawn shifted (by a
+        // quarter pixel), its pattern wrapping round every two tiles.
+        int belt_y = -100, belt_x0 = 0, belt_x1 = 0;
+        float belt_off = 0.0f;
+        const bool belt = motion_.belt(t, belt_y, belt_x0, belt_x1, belt_off);
+        const int belt_fine = int(std::lround(belt_off * F));
         for (int y = 0; y < H; ++y) {
             const int row = std::clamp((y - sy) / kF - (y - sy < 0 ? 1 : 0), 0, kH - 1);
             const uint32_t* src = &bg[size_t(row) * kW];
             uint32_t* dst = &out[size_t(y) * size_t(W)];
             for (int x = 0; x < W; ++x) dst[x] = src[x / kF];
+            if (!belt || ((row - belt_y) & 0xFF) >= 8 || !belt_fine) continue;
+            const int X0 = belt_x0 * kF, X1 = belt_x1 * kF, period = PhoenixMotion::kBeltPeriod * kF;
+            for (int x = X0; x < X1; ++x) {
+                int from = x - belt_fine;
+                while (from < X0) from += period;
+                while (from >= X1) from -= period;
+                if (from < X0) continue;
+                dst[x] = src[from / kF];
+            }
         }
         // One picture of a thing (its pixels of that kind), turned by angle
         // about its centre (sx, sy), drawn centred on (dx, dy): each fine
@@ -359,7 +570,6 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
         return n <= 12;
     };
     if (glow && p.game_running()) {
-        const float pulse = 0.75f + 0.25f * float(std::sin(t * 0.45));
         for (int y = 24; y < kH; ++y)
             for (int x = 0; x < kW; ++x) {
                 const uint8_t c = code[size_t(y) * kW + size_t(x)];
@@ -379,16 +589,9 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
                     float ox = 0.0f, oy = 0.0f; // with the bomb where it glides
                     if (motion) motion_.offset(x, y, t, ox, oy);
                     splat(out, fx + ox * F, fy + oy * F, 3.0f * F, 255.0f, 110.0f, 60.0f, 0.16f);
-                } else if (c >= 0xE8) {
-                    // The force field: its rings glow and breathe.
-                    splat(out, fx, fy, 3.2f * F, 90.0f, 210.0f, 255.0f, 0.10f * pulse);
                 }
             }
-        if (p.shield_on()) {
-            const float x = p.ship_x(), y = 224.0f;
-            splat(out, x * F, y * F, 20.0f * F, 60.0f, 160.0f, 255.0f, 0.22f * pulse);
-            ring(out, x, y, 15.0f + 1.5f * pulse, 120.0f, 220.0f, 255.0f, 0.16f * pulse);
-        }
+        if (field) shield_bubble(out, t);
     }
 
     if (!explosions) return;
@@ -447,6 +650,70 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             ring(out, b.x, b.y, (3.0f + 18.0f * std::sqrt(ru)) * s, fr, fg, fb, 0.22f * (1.0f - ru) * (1.0f - ru));
         }
     }
+    for (const Half& h : halves_) {
+        const double age = t - h.born;
+        if (age < 0.0 || age > kHalfFrames) continue;
+        const float a = float(age);
+        float hx, hy, ha;
+        half_place(h, age, hx, hy, ha);
+        const float c = std::cos(ha), sn = std::sin(ha);
+        const float reach = std::hypot(float(h.w), float(h.h)) / 2.0f + 1.0f;
+        const int X0 = std::max(0, int((hx - reach) * F)), X1 = std::min(W - 1, int((hx + reach) * F));
+        const int Y0 = std::max(0, int((hy - reach) * F)), Y1 = std::min(H - 1, int((hy + reach) * F));
+        const float burn = std::max(0.0f, 1.0f - a / 30.0f);
+        for (int Y = Y0; Y <= Y1; ++Y)
+            for (int X = X0; X <= X1; ++X) {
+                // Back to the picture: turned the other way.
+                const float vx = (float(X) + 0.5f) / F - hx, vy = (float(Y) + 0.5f) / F - hy;
+                const float px = vx * c + vy * sn + float(h.w) / 2.0f, py = -vx * sn + vy * c + float(h.h) / 2.0f;
+                const int ix = int(std::floor(px)), iy = int(std::floor(py));
+                if (ix < 0 || iy < 0 || ix >= h.w || iy >= h.h) continue;
+                const size_t i = size_t(iy) * size_t(h.w) + size_t(ix);
+                if (!h.rgb[i] || h.breaks[i] <= a) continue;
+                float r, g, b;
+                rgb(h.rgb[i], r, g, b);
+                // Glowing along the tear, flickering; red hot just before it crumbles.
+                const float flick = 0.75f + 0.25f * std::sin(a * 1.9f + float(iy) * 1.3f);
+                float heat = std::max(0.0f, 1.0f - h.edge[i] / 5.0f) * burn * flick;
+                heat = std::max(heat, std::clamp(1.0f - (h.breaks[i] - a) / 5.0f, 0.0f, 1.0f) * 0.5f);
+                r += (255.0f - r) * heat;
+                g += (std::max(g, 150.0f) - g) * heat + (255.0f - g) * heat * heat * 0.6f;
+                b += (60.0f - b) * heat * (1.0f - heat * 0.6f);
+                out[size_t(Y) * size_t(W) + size_t(X)] = pack(r, g, b);
+            }
+        // The tear's glow.
+        if (burn > 0.0f) {
+            const float ex = hx - float(h.dir) * (float(h.w) / 2.0f) * c, ey = hy - float(h.dir) * (float(h.w) / 2.0f) * sn;
+            splat(out, ex * F, ey * F, 7.0f * F, 255.0f, 140.0f, 40.0f, 0.35f * burn);
+        }
+    }
+    // The flash of energy between the halves as they tear apart.
+    for (size_t k = 0; k + 1 < halves_.size(); ++k) {
+        const Half& l = halves_[k];
+        const Half& r = halves_[k + 1];
+        if (l.dir >= 0 || r.dir <= 0 || l.born != r.born) continue;
+        const double age = t - l.born;
+        if (age < 0.0 || age > 12.0) continue;
+        const float fade = 1.0f - float(age) / 12.0f;
+        float lx, ly, la, rx, ry, ra;
+        half_place(l, age, lx, ly, la);
+        half_place(r, age, rx, ry, ra);
+        const float ax = lx + float(l.w) / 2.0f, bx = rx - float(r.w) / 2.0f;
+        const float my = (ly + ry) / 2.0f;
+        uint64_t s2 = uint64_t(l.born) * 2654435761ULL + uint64_t(age * 2.0);
+        for (int strand = 0; strand < 3; ++strand) {
+            float jy = 0.0f;
+            const int n = 14;
+            for (int q = 0; q <= n; ++q) {
+                const float u = float(q) / float(n);
+                jy += (rnd(s2) - 0.5f) * 3.0f;
+                jy *= 0.8f;
+                const float x = ax + (bx - ax) * u, y = my + jy * std::sin(kPi * u);
+                splat(out, x * F, y * F, 1.6f * F, 255.0f, 180.0f, 255.0f, 0.5f * fade);
+            }
+        }
+        splat(out, (ax + bx) / 2.0f * F, my * F, (6.0f + 0.5f * (bx - ax)) * F, 255.0f, 120.0f, 230.0f, 0.35f * fade * fade);
+    }
     for (const Spark& sp : sparks_) {
         const double age = t - sp.born;
         if (age < 0.0 || age > sp.life) continue;
@@ -468,6 +735,15 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
         const float fade = std::pow(1.0f - a / sp.life, 1.5f);
         splat(out, x * F, y * F, (sp.size + 0.9f) * F, r, g, b, 1.0f * fade);
         splat(out, x * F, y * F, (sp.size + 3.0f) * F, r, g, b, 0.10f * fade);
+    }
+    // A big bird's points stay readable over its explosion.
+    for (const Half& h : halves_) {
+        const int y0 = std::max(0, int(h.y0) - 12), y1 = std::min(kH - 1, int(h.y0) + 12);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = 0; x < kW; ++x) {
+                const size_t i = size_t(y) * kW + size_t(x);
+                if (code[i] >= 0x20 && code[i] < 0x30) block(x * kF, y * kF, pic[i], 1.0f);
+            }
     }
 }
 

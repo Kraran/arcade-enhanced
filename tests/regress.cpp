@@ -5664,7 +5664,8 @@ void test_phoenix_rom(const std::string& path) {
         ae::PhoenixFx fx;
         size_t max_sparks = 0, fx_changed = 0;
         int composed = -1, glide_frames = 0, kills = 0, kill_score = 0;
-        bool glide_ok = true;
+        bool glide_ok = true, halves_ok = true;
+        int big_kills = 0;
         bool fx_size_ok = false;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
         p.set_stereo(players == 1 ? 1.0f : 0.0f);
@@ -5699,6 +5700,11 @@ void test_phoenix_rom(const std::string& path) {
             if (players == 1) {
                 fx.update(p);
                 max_sparks = std::max(max_sparks, fx.sparks());
+                // A big bird's two halves: taken from the game's picture, ours.
+                int big = 0;
+                for (const ae::Phoenix::Blast& b : p.blasts()) big += b.kind == 3;
+                if (big) halves_ok = halves_ok && fx.halves() >= size_t(2 * big);
+                big_kills += big;
                 // Smooth motion: things glide, never further than a step behind.
                 if (fx.gliding(double(p.frame_count()) + 0.5) > 0) ++glide_frames;
                 for (int y = 24; y < P::kScreenHeight; y += 3)
@@ -5756,6 +5762,8 @@ void test_phoenix_rom(const std::string& path) {
         check(shield_frames > 30, "phoenix: the force field seen");
         if (players == 1)
             check(max_sparks > 50 && fx_size_ok && fx_changed > 5000, "phoenix: effects: bursts of sparks, the ship's explosion drawn");
+        if (players == 1 && big_kills > 0)
+            check(halves_ok, "phoenix: a big bird's two halves taken up as they part");
         if (players == 1)
             check(glide_frames > 1000 && glide_ok, "phoenix: smooth motion: birds, bombs and big birds glide between their pictures");
         if (players == 2) check(p2_lives == 3, "phoenix: player 2's ships counted (their own counter)");

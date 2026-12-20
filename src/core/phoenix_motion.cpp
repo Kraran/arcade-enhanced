@@ -29,6 +29,83 @@ void PhoenixMotion::reset() {
     scroll_ = -1;
     scroll_frames_ = 0;
     scroll_t_ = scroll_last_ = -1e9;
+    belt_ = {};
+}
+
+void PhoenixMotion::follow_belt(const Phoenix& p, double t) {
+    // Find it: in a tile row of the background, 5C, tiles 60-6F, 5D.
+    const int page = p.page();
+    int row = -1, a = 0, b = 0;
+    for (int r = 0; r < 32 && row < 0; ++r)
+        for (int cx = 0; cx < 26; ++cx) {
+            if (p.page_byte(page, 0x800 + (25 - cx) * 32 + r) != 0x5C) continue;
+            int e = cx + 1;
+            while (e < 26 && (p.page_byte(page, 0x800 + (25 - e) * 32 + r) & 0xF0) == 0x60) ++e;
+            if (e < 26 && e - cx - 1 >= 4 && p.page_byte(page, 0x800 + (25 - e) * 32 + r) == 0x5D) {
+                row = r;
+                a = cx + 1;
+                b = e;
+                break;
+            }
+        }
+    if (row < 0) {
+        belt_ = {};
+        return;
+    }
+    uint64_t look = 0;
+    for (int cx = a; cx < b; ++cx) look = look * 131 + p.page_byte(page, 0x800 + (25 - cx) * 32 + row);
+    // Its 8 lines on screen (the layer scrolls down as the register goes down).
+    const int y0 = (row * 8 - p.scroll()) & 0xFF;
+    std::vector<uint32_t> px(size_t(8) * size_t((b - a) * 8));
+    for (int l = 0; l < 8; ++l)
+        for (int x = a * 8; x < b * 8; ++x) px[size_t(l) * size_t((b - a) * 8) + size_t(x - a * 8)] = p.bg_rgb(x, (y0 + l) & 0xFF);
+    if (row != belt_.row || a * 8 != belt_.x0 || b * 8 != belt_.x1) {
+        belt_ = {};
+        belt_.row = row;
+        belt_.x0 = a * 8;
+        belt_.x1 = b * 8;
+        belt_.look = look;
+        belt_.pixels = std::move(px);
+        belt_.step_t = t;
+        return;
+    }
+    if (look == belt_.look) return;
+    // It turned: by the shift that lays the old lines best on the new ones
+    // (its pattern repeats every two tiles).
+    const int w = (b - a) * 8;
+    int best = -1, step = 0;
+    for (int sft = -6; sft <= 6; ++sft) {
+        if (!sft) continue;
+        int n = 0;
+        for (int l = 0; l < 8; ++l)
+            for (int x = 0; x < w; ++x) {
+                int from = x - sft;
+                while (from < 0) from += kBeltPeriod;
+                while (from >= w) from -= kBeltPeriod;
+                if (from < 0) continue;
+                n += belt_.pixels[size_t(l) * size_t(w) + size_t(from)] == px[size_t(l) * size_t(w) + size_t(x)];
+            }
+        if (n > best) {
+            best = n;
+            step = sft;
+        }
+    }
+    const double frames = t - belt_.step_t;
+    belt_.frames = frames >= 2.0 && frames <= 16.0 ? frames : 0.0;
+    belt_.step = step;
+    belt_.step_t = t;
+    belt_.look = look;
+    belt_.pixels = std::move(px);
+}
+
+bool PhoenixMotion::belt(double t, int& y0, int& x0, int& x1, float& offset) const {
+    if (belt_.row < 0 || belt_.frames <= 0.0 || t - belt_.step_t >= 2.0 * belt_.frames) return false;
+    y0 = (belt_.row * 8 - scroll_) & 0xFF;
+    x0 = belt_.x0;
+    x1 = belt_.x1;
+    // From where it was to where it is, half a step ahead (as the birds).
+    offset = (progress(t, belt_.step_t, belt_.frames) - 1.0f + kLead) * float(belt_.step);
+    return true;
 }
 
 float PhoenixMotion::progress(double t, double start, double frames) {
@@ -277,6 +354,7 @@ void PhoenixMotion::update(const Phoenix& p, double t, bool ship_dying) {
         scroll_ = s;
     }
 
+    follow_belt(p, t);
     std::vector<Thing> now = find(p, ship_dying);
     // Each thing to the nearest of the last frame, same layer, like size
     // (closest pairs first).
