@@ -270,6 +270,56 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "phoenix") {
+        // The great firebird flapping its wings over two small birds, the
+        // player's cannon below under its dome-shaped shield.
+        stars(18, 0.12f, th.muted);
+        const ae::Color flame = ae::Color{255, 120, 48, 255}.alpha(vis);
+        const ae::Color pink = ae::Color{255, 76, 170, 255}.alpha(vis);
+        const ae::Color gold = ae::Color{255, 214, 64, 255}.alpha(vis);
+        const ae::Color cyan = ae::Color{80, 220, 255, 255}.alpha(vis);
+        const float flap = lit ? float(std::sin(t * 3.2)) : 0.3f;
+        const float bx = cx, by = r.y + r.h * 0.36f, s = u * 1.25f;
+        // Wings: three feathers each side, their tips rising and falling.
+        for (int side = -1; side <= 1; side += 2) {
+            for (int k = 0; k < 3; ++k) {
+                const float reach = s * (2.6f - 0.55f * float(k));
+                const float tip_y = by - s * (0.35f + 0.55f * flap) + s * 0.32f * float(k);
+                const ae::Color col = k == 0 ? flame : (k == 1 ? pink : gold);
+                ui.triangle({bx + float(side) * s * 0.3f, by - s * 0.25f}, {bx + float(side) * reach, tip_y},
+                            {bx + float(side) * s * 0.3f, by + s * 0.45f}, col);
+            }
+        }
+        // Body, head and tail.
+        ui.fill({bx - s * 0.28f, by - s * 0.55f, s * 0.56f, s * 1.25f}, pink);
+        ui.circle(bx, by - s * 0.72f, s * 0.3f, gold);
+        ui.triangle({bx - s * 0.32f, by + s * 0.68f}, {bx + s * 0.32f, by + s * 0.68f}, {bx, by + s * 1.45f}, flame);
+        // Two small birds.
+        auto bird = [&](float x, float y, float w) {
+            const float f2 = lit ? float(std::sin(t * 6.0 + x)) * 0.35f : 0.0f;
+            ui.triangle({x, y}, {x - w, y - w * (0.5f + f2)}, {x - w * 0.3f, y + w * 0.25f}, gold);
+            ui.triangle({x, y}, {x + w, y - w * (0.5f + f2)}, {x + w * 0.3f, y + w * 0.25f}, gold);
+            ui.circle(x, y, w * 0.22f, pink);
+        };
+        bird(r.x + r.w * 0.16f, r.y + r.h * 0.18f, u * 0.6f);
+        bird(r.x + r.w * 0.84f, r.y + r.h * 0.22f, u * 0.6f);
+        // The cannon, under its shield now and then.
+        const float px = cx + (lit ? float(std::sin(t * 1.3)) * r.w * 0.2f : 0.0f);
+        const float base = r.y + r.h - u * 0.8f;
+        ui.fill({px - u * 0.9f, base - u * 0.45f, u * 1.8f, u * 0.45f}, hi);
+        ui.fill({px - u * 0.18f, base - u * 1.15f, u * 0.36f, u * 0.75f}, hi);
+        if (lit && std::fmod(t, 3.0) < 1.0) {
+            for (int k = 0; k < 7; ++k) {
+                const float a = 3.14159f * (0.08f + 0.84f * float(k) / 6.0f);
+                ui.circle(px + std::cos(a) * u * 1.5f, base - std::sin(a) * u * 1.5f, u * 0.16f, cyan);
+            }
+        } else if (lit) {
+            const float sy = base - u * 1.4f - float(std::fmod(t * 2.4, 1.0)) * (r.h * 0.4f);
+            ui.fill({px - u * 0.07f, sy, u * 0.14f, u * 0.55f}, cyan);
+        }
+        return;
+    }
+
     if (id == "galaga") {
         // Boss Galaga casting a wide luminous tractor beam, flanked by wingmen, over a twin-style fighter.
         stars(18, 0.15f, th.muted);

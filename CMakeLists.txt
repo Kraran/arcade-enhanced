@@ -61,6 +61,8 @@ add_library(ae_core STATIC
     src/core/s14001a.cpp
     src/core/berzerk.cpp
     src/core/berzerk_fx.cpp
+    src/core/phoenix.cpp
+    src/core/phoenix_sound.cpp
     src/core/starfield.cpp
     src/core/machine.cpp
     src/core/games.cpp
@@ -140,6 +142,10 @@ if(AE_BUILD_TOOLS)
     set(AE_MOONCRST_ROM "" CACHE FILEPATH "The user's mouncrst.zip (or mooncrst.zip), for the Moon Cresta tests (never committed)")
     if(AE_MOONCRST_ROM)
         add_test(NAME regress_mooncrst COMMAND ae_regress --mooncrst=${AE_MOONCRST_ROM})
+    endif()
+    set(AE_PHOENIX_ROM "" CACHE FILEPATH "The user's phoenix.zip, for the Phoenix tests (never committed)")
+    if(AE_PHOENIX_ROM)
+        add_test(NAME regress_phoenix COMMAND ae_regress --phoenix=${AE_PHOENIX_ROM})
     endif()
     set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
     if(AE_LLANDER_ROM)

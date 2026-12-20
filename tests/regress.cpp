@@ -17,6 +17,7 @@
 #include "core/galaxian.h"
 #include "core/galaga.h"
 #include "core/berzerk.h"
+#include "core/phoenix.h"
 #include "core/berzerk_fx.h"
 #include "core/s14001a.h"
 #include "core/mb88.h"
@@ -5539,6 +5540,193 @@ void test_galaga_rom(const std::string& path) {
     }
 }
 
+// Phoenix without the ROM: the 8085's timings and instructions, the sound
+// parts (effects, noise, melody) and the save state of the sound.
+void test_phoenix_synthetic() {
+    std::printf("phoenix (synthetic)\n");
+    {
+        std::array<uint8_t, 0x10000> mem{};
+        ae::I8080 cpu(ae::I8080::Bus{
+            [&](uint16_t a) { return mem[a]; },
+            [&](uint16_t a, uint8_t v) { mem[a] = v; },
+            [](uint8_t) { return uint8_t(0); },
+            [](uint8_t, uint8_t) {},
+        });
+        cpu.i8085 = true;
+        // MOV B,C (4), JMP (10), JNZ taken (10) / not (7), CALL (18), RET (10).
+        const uint8_t prog[] = {0x41, 0xC3, 0x05, 0x00, 0x00, 0xAF, 0xC2, 0x00, 0x10, 0x3C, 0xC2, 0x10, 0x00};
+        std::memcpy(mem.data(), prog, sizeof(prog));
+        mem[0x10] = 0xCD; mem[0x11] = 0x20; mem[0x12] = 0x00; mem[0x20] = 0xC9;
+        cpu.reset();
+        cpu.sp = 0x8000;
+        const int mov = cpu.step(), jmp = cpu.step();
+        cpu.step(); // XRA A: Z set
+        const int jnz_not = cpu.step();
+        cpu.step(); // INR A: Z clear
+        const int jnz = cpu.step();
+        const int call = cpu.step(), ret = cpu.step();
+        check(mov == 4 && jmp == 10 && jnz_not == 7 && jnz == 10 && call == 18 && ret == 10 && cpu.pc == 0x13,
+              "8085: its own cycle counts (MOV 4, JMP 10, Jcc 7/10, CALL 18, RET 10)");
+        // ANA sets AC on the 8085; DSUB; RIM / SIM.
+        cpu.a = 0x01;
+        cpu.set_hl(0x1234);
+        cpu.set_bc(0x0235);
+        mem[0x13] = 0xA7; // ANA A
+        mem[0x14] = 0x08; // DSUB
+        mem[0x15] = 0x3E; mem[0x16] = 0x0D; // MVI A,0Dh
+        mem[0x17] = 0x30; // SIM
+        mem[0x18] = 0x20; // RIM
+        cpu.step();
+        const bool ac = cpu.fac;
+        cpu.step();
+        const bool dsub = cpu.hl() == 0x0FFF && !cpu.fcy;
+        cpu.step();
+        cpu.step();
+        cpu.step();
+        check(ac && dsub && cpu.a == 0x05 && cpu.odd_ops == 0, "8085: ANA sets AC, DSUB, SIM then RIM");
+    }
+    {
+        ae::PhoenixSound s;
+        s.reset();
+        // The theme (tune 3): notes, then silence when the tune stops.
+        s.melody_write(0xC0);
+        double peak = 0.0;
+        for (int i = 0; i < ae::PhoenixSound::kMelodyRate; ++i) peak = std::max(peak, std::fabs(s.melody_step()));
+        check(peak > 0.2 && s.tune() == 3, "phoenix: the melody chip plays its theme");
+        s.melody_write(0x00);
+        double after = 0.0;
+        for (int i = 0; i < 1000; ++i) after = std::max(after, std::fabs(s.melody_step()));
+        check(after == 0.0, "phoenix: tune 0 is silence");
+        // Effect 1 with a count, effect 2 with a count: sound; count 15: none.
+        auto level = [](ae::PhoenixSound& t, uint8_t a, uint8_t b) {
+            t.reset();
+            t.effects_write(0, a);
+            t.effects_write(1, b);
+            double e = 0.0;
+            for (int i = 0; i < ae::PhoenixSound::kEffectRate / 2; ++i) {
+                const double v = t.effects_step();
+                if (i > ae::PhoenixSound::kEffectRate / 4) e += v * v;
+            }
+            return std::sqrt(e / (ae::PhoenixSound::kEffectRate / 4));
+        };
+        ae::PhoenixSound t;
+        const double quiet = level(t, 0x0F, 0x0F), e1 = level(t, 0x0F, 0x08), e2 = level(t, 0x08, 0x0F);
+        check(quiet < 1e-4 && e1 > 0.01 && e2 > 0.01, "phoenix: both effect generators sound, count 15 is silent");
+        // The noise: bit 7 high charges C25, the noise follows.
+        t.reset();
+        t.noise_write(0x80);
+        double n = 0.0;
+        for (int i = 0; i < ae::PhoenixSound::kNoiseRate / 4; ++i) n = std::max(n, t.noise_step());
+        check(n > 0.2, "phoenix: the noise generator");
+        // Save and load in the middle: the same samples after.
+        t.effects_write(1, 0x14);
+        t.melody_write(0x80);
+        for (int i = 0; i < 5000; ++i) {
+            t.effects_step();
+            t.melody_step();
+            t.noise_step();
+        }
+        std::vector<uint8_t> st;
+        t.save(st);
+        ae::PhoenixSound u;
+        const uint8_t* q = st.data();
+        const bool loaded = u.load(q, st.data() + st.size()) && q == st.data() + st.size();
+        bool same = loaded;
+        for (int i = 0; i < 5000 && same; ++i)
+            same = t.effects_step() == u.effects_step() && t.melody_step() == u.melody_step() &&
+                   t.noise_step() == u.noise_step();
+        const uint8_t* q2 = st.data();
+        check(same && !u.load(q2, st.data() + st.size() - 1), "phoenix: sound state round trip, short state refused");
+    }
+}
+
+// Phoenix with the player's ROM (phoenix.zip): one and two player games
+// through the launcher to their end, the RAM facts, the record, the hidden
+// credits, the sound and the save states.
+void test_phoenix_rom(const std::string& path) {
+    std::printf("phoenix (ROM)\n");
+    using P = ae::Phoenix;
+    check(ae::game_for_rom_name("phoenix.zip") == ae::find_game("phoenix") && ae::find_game("phoenix")->available(),
+          "phoenix.zip is Phoenix's set");
+    for (int players = 1; players <= 2; ++players) {
+        P p;
+        const ae::RomLoadResult r = p.load_roms(path);
+        check(r.ok && r.verified, "Phoenix ROM loads, every chip known");
+        if (!r.ok) return;
+        ae::Launcher l;
+        ae::GameOverWatch g;
+        g.reset(p);
+        int booted = -1, started = -1, over = -1, swaps = 0, max_score = 0, last_page = 0;
+        bool false_over = false, lives_ok = false, leftover = false;
+        double energy = 0.0;
+        uint32_t seed = 11;
+        int dir = 0;
+        std::vector<float> snd;
+        for (int f = 0; f < 60 * 600 && over < 0; ++f) {
+            if (booted < 0 && !p.booting()) booted = f;
+            if (f == 300) l.request(players);
+            if (l.drive(p, p.inputs) == ae::Launcher::Result::Started) started = f;
+            if (f % 25 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            if (started >= 0) {
+                p.inputs.p1_left = dir == 0;
+                p.inputs.p1_right = dir == 1;
+                p.inputs.p1_fire = f % 10 < 4;
+                p.inputs.p1_button3 = f % 400 == 0;
+            }
+            p.run_frame();
+            snd.assign(size_t(48000 / 60) * 2, 0.0f);
+            p.mix_sound(snd.data(), 48000 / 60, 48000);
+            for (float v : snd) energy += double(v) * v;
+            if (started >= 0 && f == started + 60) lives_ok = p.lives() == 3 && p.players() == players && p.game_running();
+            if (started >= 0 && p.game_running() && p.credits() != 0) leftover = true;
+            if (p.game_running()) {
+                max_score = std::max({max_score, p.score(0), p.score(1)});
+                swaps += p.current_player() != last_page;
+                last_page = p.current_player();
+            }
+            if (g.update(p)) {
+                if (started < 0) false_over = true;
+                else over = f;
+            }
+        }
+        check(booted >= 0 && booted < 30, "phoenix: boots in a few frames");
+        check(started > 0 && lives_ok, "phoenix: the launcher starts a game, 3 ships, players counted");
+        check(!leftover, "phoenix: no credit left over");
+        check(over > started && !false_over && max_score > 0 && max_score % 10 == 0,
+              "phoenix: the game ends, with a score");
+        check(players == 1 ? swaps == 0 : swaps >= 2, "phoenix: two players take turns (video page swaps)");
+        check(energy > 1.0, "phoenix: the game has sound");
+        if (players == 1) {
+            // The record: set, read back, and printed on the top line.
+            p.set_high_score(123450);
+            std::vector<uint32_t> a(size_t(P::kScreenWidth) * P::kScreenHeight);
+            check(p.high_score() == 123450 && p.page_byte(0, P::kHiScoreRow * 32 + 1) == P::kDigit0 + 1 &&
+                      p.page_byte(0, (P::kHiScoreRow - 5) * 32 + 1) == P::kDigit0,
+                  "phoenix: the record set, and printed");
+            // "COIN 00" hidden, shown when asked.
+            p.run_frame();
+            p.render_rgb(a.data());
+            p.hide_credit_text = false;
+            std::vector<uint32_t> b(a.size());
+            p.render_rgb(b.data());
+            check(a != b, "phoenix: the credits text hidden");
+            // Save states: the same frames after a load, a damaged state refused.
+            const std::vector<uint8_t> st = p.save_state();
+            for (int i = 0; i < 120; ++i) p.run_frame();
+            p.render_rgb(a.data());
+            check(p.load_state(st), "phoenix: state loads");
+            for (int i = 0; i < 120; ++i) p.run_frame();
+            p.render_rgb(b.data());
+            std::vector<uint8_t> bad = st;
+            bad.pop_back();
+            check(a == b && !p.load_state(bad) && !p.load_state({}), "phoenix: state round trip, damaged ones refused");
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_dips();
@@ -5574,6 +5762,7 @@ int main(int argc, char** argv) {
     test_game_texts();
     test_berzerk_synthetic();
     test_berzerk_state();
+    test_phoenix_synthetic();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
@@ -5591,6 +5780,8 @@ int main(int argc, char** argv) {
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
         test_berzerk_rom(args[1].substr(10));
+    } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
+        test_phoenix_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_mooncrst_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
