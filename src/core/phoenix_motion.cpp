@@ -114,7 +114,7 @@ std::vector<PhoenixMotion::Thing> PhoenixMotion::find(const Phoenix& p, bool shi
     return out;
 }
 
-const std::vector<PhoenixMotion::Rel>& PhoenixMotion::rel_trips(const Thing& a, const Thing& b) {
+const PhoenixMotion::Set& PhoenixMotion::rel_trips(const Thing& a, const Thing& b) {
     const int ox = b.x0 - a.x0, oy = b.y0 - a.y0;
     const uint64_t key = mix(mix(a.shape, b.shape), uint64_t((ox + 128) | (oy + 128) << 8));
     auto it = cache_.find(key);
@@ -175,14 +175,51 @@ const std::vector<PhoenixMotion::Rel>& PhoenixMotion::rel_trips(const Thing& a, 
     // The thing glides as one, the old picture to half way, the new one
     // from there.
     if (best * 2 < int(std::max(pa.size(), pb.size()))) {
-        out.clear();
+        // Is the new pose the old one turned? The angle that lays most of the
+        // old picture, turned about its centre, on the new one about its own.
+        Set set;
+        for (const P& q : pa) set.acx += float(q.x), set.acy += float(q.y);
+        for (const P& q : pb) set.bcx += float(q.x), set.bcy += float(q.y);
+        set.acx /= float(pa.size());
+        set.acy /= float(pa.size());
+        set.bcx /= float(pb.size());
+        set.bcy /= float(pb.size());
+        auto laid = [&](float angle) {
+            const float c = std::cos(angle), sn = std::sin(angle);
+            int n = 0;
+            for (const P& q : pa) {
+                const float x = float(q.x) - set.acx, y = float(q.y) - set.acy;
+                const int tx = int(std::lround(set.bcx + x * c - y * sn)), ty = int(std::lround(set.bcy + x * sn + y * c));
+                auto f = at_b.find((ty + 64) * 256 + tx + 64);
+                n += f != at_b.end() && f->second == q.rgb;
+            }
+            return n;
+        };
+        constexpr float kDeg = 3.14159265f / 180.0f;
+        const int still = laid(0.0f);
+        int turned = still;
+        float angle = 0.0f;
+        for (int d = -150; d <= 150; d += 5) {
+            if (!d) continue;
+            const int n = laid(float(d) * kDeg);
+            if (n > turned || (n == turned && std::abs(float(d) * kDeg) < std::abs(angle))) {
+                turned = n;
+                angle = float(d) * kDeg;
+            }
+        }
+        if (turned >= still + 3 && turned * 5 >= int(std::max(pa.size(), pb.size())) * 2) {
+            set.turn = angle;
+            ax = int(std::lround(set.bcx - set.acx));
+            ay = int(std::lround(set.bcy - set.acy));
+        }
+        // The thing glides as one, the old picture to half way, the new one from there.
         for (const P& q : pa)
-            out.push_back({int8_t(q.x), int8_t(q.y), int8_t(q.x + ax), int8_t(q.y + ay), q.rgb | 0xFF000000u,
-                           q.rgb | 0xFF000000u, int8_t(ax), int8_t(ay), uint8_t(kFirstHalf)});
+            set.rel.push_back({int8_t(q.x), int8_t(q.y), int8_t(q.x + ax), int8_t(q.y + ay), q.rgb | 0xFF000000u,
+                               q.rgb | 0xFF000000u, int8_t(ax), int8_t(ay), uint8_t(kFirstHalf)});
         for (const P& q : pb)
-            out.push_back({int8_t(q.x - ax), int8_t(q.y - ay), int8_t(q.x), int8_t(q.y), q.rgb | 0xFF000000u,
-                           q.rgb | 0xFF000000u, int8_t(ax), int8_t(ay), uint8_t(kSecondHalf)});
-        return cache_.emplace(key, std::move(out)).first->second;
+            set.rel.push_back({int8_t(q.x - ax), int8_t(q.y - ay), int8_t(q.x), int8_t(q.y), q.rgb | 0xFF000000u,
+                               q.rgb | 0xFF000000u, int8_t(ax), int8_t(ay), uint8_t(kSecondHalf)});
+        return cache_.emplace(key, std::move(set)).first->second;
     }
     std::vector<char> gone_used(gone.size(), 0), come_used(come.size(), 0);
     if (!gone.empty() && !come.empty() && gone.size() * come.size() <= 160 * 160) {
@@ -220,7 +257,9 @@ const std::vector<PhoenixMotion::Rel>& PhoenixMotion::rel_trips(const Thing& a, 
             out.push_back({int8_t(come[j].x - ax), int8_t(come[j].y - ay), int8_t(come[j].x), int8_t(come[j].y),
                            come[j].rgb | 0xFF000000u, come[j].rgb | 0xFF000000u, int8_t(ax), int8_t(ay),
                            uint8_t(kFadeIn)});
-    return cache_.emplace(key, std::move(out)).first->second;
+    Set set;
+    set.rel = std::move(out);
+    return cache_.emplace(key, std::move(set)).first->second;
 }
 
 void PhoenixMotion::update(const Phoenix& p, double t, bool ship_dying) {
@@ -277,6 +316,11 @@ void PhoenixMotion::update(const Phoenix& p, double t, bool ship_dying) {
             k.dx = old.dx;
             k.dy = old.dy;
             k.own.swap(old.own);
+            k.turn = old.turn;
+            k.from_cx = old.from_cx;
+            k.from_cy = old.from_cy;
+            k.to_cx = old.to_cx;
+            k.to_cy = old.to_cy;
             continue;
         }
         // A new picture: glide from the old one over the time it stayed.
@@ -286,7 +330,13 @@ void PhoenixMotion::update(const Phoenix& p, double t, bool ship_dying) {
         k.dy = k.y - old.y;
         if (frames < 2.0 || frames > kMaxFrames) continue;
         k.frames = frames;
-        const std::vector<Rel>& rel = rel_trips(old, k);
+        const Set& set = rel_trips(old, k);
+        const std::vector<Rel>& rel = set.rel;
+        k.turn = set.turn;
+        k.from_cx = float(old.x0) + set.acx;
+        k.from_cy = float(old.y0) + set.acy;
+        k.to_cx = float(old.x0) + set.bcx;
+        k.to_cy = float(old.y0) + set.bcy;
         k.own.reserve(rel.size());
         for (const Rel& r : rel)
             k.own.push_back({int16_t(old.x0 + r.fx), int16_t(old.y0 + r.fy), int16_t(old.x0 + r.tx),
@@ -304,7 +354,8 @@ std::vector<PhoenixMotion::Shown> PhoenixMotion::shown(double t) const {
         if (!showing(k, t)) continue;
         // The background's trips are in the layer: placed by its scroll.
         const float shift = k.background ? scroll_offset(t) - float(scroll_) : 0.0f;
-        v.push_back({&k.own, progress(t, k.step_t, k.frames), k.background, &k.px, shift, kLead * float(k.own.front().sx), kLead * float(k.own.front().sy)});
+        v.push_back({&k.own, progress(t, k.step_t, k.frames), k.background, &k.px, shift, kLead * float(k.own.front().sx), kLead * float(k.own.front().sy),
+                     k.turn, k.from_cx, k.from_cy, k.to_cx, k.to_cy});
     }
     return v;
 }

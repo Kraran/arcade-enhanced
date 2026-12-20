@@ -266,10 +266,60 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             uint32_t* dst = &out[size_t(y) * size_t(W)];
             for (int x = 0; x < W; ++x) dst[x] = src[x / kF];
         }
+        // One picture of a thing (its pixels of that kind), turned by angle
+        // about its centre (sx, sy), drawn centred on (dx, dy): each fine
+        // pixel takes the picture's pixel it comes from.
+        auto turned = [&](const std::vector<PhoenixMotion::Trip>& list, uint8_t kind, float sx, float sy, float angle,
+                          float dx, float dy) {
+            int x0 = 1 << 20, y0 = 1 << 20, x1 = -(1 << 20), y1 = -(1 << 20);
+            for (const PhoenixMotion::Trip& r : list) {
+                if (r.kind != kind) continue;
+                const int x = kind == PhoenixMotion::kFirstHalf ? r.fx : r.tx, y = kind == PhoenixMotion::kFirstHalf ? r.fy : r.ty;
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x);
+                y1 = std::max(y1, y);
+            }
+            if (x1 < x0) return;
+            const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+            std::vector<uint32_t> map(size_t(w) * size_t(h), 0);
+            for (const PhoenixMotion::Trip& r : list) {
+                if (r.kind != kind) continue;
+                const int x = kind == PhoenixMotion::kFirstHalf ? r.fx : r.tx, y = kind == PhoenixMotion::kFirstHalf ? r.fy : r.ty;
+                map[size_t(y - y0) * size_t(w) + size_t(x - x0)] = r.from_rgb;
+            }
+            float reach = 0.0f;
+            for (int y = y0; y <= y1 + 1; y += h)
+                for (int x = x0; x <= x1 + 1; x += w)
+                    reach = std::max(reach, std::hypot(float(x) - sx, float(y) - sy));
+            const float c = std::cos(angle), sn = std::sin(angle);
+            const int X0 = std::max(0, int(std::floor((dx - reach) * F))), X1 = std::min(W - 1, int(std::ceil((dx + reach) * F)));
+            const int Y0 = std::max(0, int(std::floor((dy - reach) * F))), Y1 = std::min(H - 1, int(std::ceil((dy + reach) * F)));
+            for (int Y = Y0; Y <= Y1; ++Y)
+                for (int X = X0; X <= X1; ++X) {
+                    // Back to the picture: turned the other way.
+                    const float vx = (float(X) + 0.5f) / F - dx - 0.5f, vy = (float(Y) + 0.5f) / F - dy - 0.5f;
+                    const float px = sx + 0.5f + vx * c + vy * sn, py = sy + 0.5f - vx * sn + vy * c;
+                    const int ix = int(std::floor(px)) - x0, iy = int(std::floor(py)) - y0;
+                    if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+                    const uint32_t q = map[size_t(iy) * size_t(w) + size_t(ix)];
+                    if (q) out[size_t(Y) * size_t(W) + size_t(X)] = q;
+                }
+        };
         auto trips = [&](bool background) {
             for (const PhoenixMotion::Shown& m : moving) {
                 if (m.background != background) continue;
                 const float u = m.u;
+                if (m.turn != 0.0f) {
+                    // A new pose: the picture turns as it glides.
+                    const bool second = u >= 0.5f;
+                    const float cx = m.from_cx + (m.to_cx - m.from_cx) * u + m.lead_x;
+                    const float cy = m.from_cy + (m.to_cy - m.from_cy) * u + m.y_shift + m.lead_y;
+                    turned(*m.trips, second ? PhoenixMotion::kSecondHalf : PhoenixMotion::kFirstHalf,
+                           second ? m.to_cx : m.from_cx, second ? m.to_cy : m.from_cy,
+                           second ? -(1.0f - u) * m.turn : u * m.turn, cx, cy);
+                    continue;
+                }
                 for (const PhoenixMotion::Trip& r : *m.trips) {
                     if (r.kind == PhoenixMotion::kMorph) {
                         // A wing's pixel on its way, slow at both ends.

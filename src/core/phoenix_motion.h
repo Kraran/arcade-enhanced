@@ -58,6 +58,12 @@ public:
         const std::vector<int32_t>* pixels; // y * kW + x
         float y_shift;                      // to add to the trips' y (the background's scroll)
         float lead_x, lead_y;               // to add to every place (see kLead)
+        // A new pose that is the old one turned (a diving bird): the old
+        // picture (kFirstHalf) turns by u * turn about its centre (from_cx,
+        // from_cy) and the new one (kSecondHalf) from -(1 - u) * turn about
+        // its own, the centre gliding from one to the other. 0: no turn.
+        float turn;
+        float from_cx, from_cy, to_cx, to_cy;
     };
     // A thing glides from where it was to where it is, half a step ahead:
     // as far behind the game as ahead of it (half a step at most) while it
@@ -89,6 +95,7 @@ private:
         double step_t = -1e9, frames = 0;
         float dx = 0, dy = 0;      // the centre's move
         std::vector<Trip> own;     // the trips, placed
+        float turn = 0, from_cx = 0, from_cy = 0, to_cx = 0, to_cy = 0;
     };
     std::vector<Thing> things_;
     static bool showing(const Thing& k, double t);
@@ -101,8 +108,13 @@ private:
         int8_t sx, sy;
         uint8_t kind;
     };
-    std::unordered_map<uint64_t, std::vector<Rel>> cache_;
-    const std::vector<Rel>& rel_trips(const Thing& a, const Thing& b);
+    struct Set {
+        std::vector<Rel> rel;
+        float turn = 0.0f;                 // radians, a new pose (see Shown::turn)
+        float acx = 0, acy = 0, bcx = 0, bcy = 0; // the two pictures' centres (from the old one's top-left)
+    };
+    std::unordered_map<uint64_t, Set> cache_;
+    const Set& rel_trips(const Thing& a, const Thing& b);
 
     int scroll_ = -1, scroll_from_ = 0;
     double scroll_t_ = -1e9, scroll_frames_ = 0, scroll_last_ = -1e9;
