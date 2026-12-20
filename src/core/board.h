@@ -61,7 +61,9 @@ struct GameInfo {
     bool one_player = false;
     // The player picks a mission with the second start button (Lunar Lander).
     bool mission_select = false;
-    bool has_button(int i) const { return i >= first_button && i < buttons; }
+    // No Thrust button among them (Phoenix: Fire and Shield).
+    bool skip_thrust = false;
+    bool has_button(int i) const { return i >= first_button && i < buttons && !(skip_thrust && i == 1); }
     bool missions_select() const { return mission_select; }
 };
 

@@ -26,6 +26,27 @@ constexpr uint8_t kCycles[256] = {
     5, 10, 10, 4,  11, 11, 7,  11, 5, 5,  10, 4,  11, 17, 7, 11,
 };
 
+// The 8085's (MAME's lut_cycles_8085): conditional jumps add 3 cycles when
+// taken, conditional calls 9, conditional returns 6.
+constexpr uint8_t kCycles8085[256] = {
+    4, 10, 7,  6,  4,  4,  7,  4,  10, 10, 7,  6,  4,  4,  7, 4,
+    7, 10, 7,  6,  4,  4,  7,  4,  10, 10, 7,  6,  4,  4,  7, 4,
+    4, 10, 16, 6,  4,  4,  7,  4,  10, 10, 16, 6,  4,  4,  7, 4,
+    4, 10, 13, 6,  10, 10, 10, 4,  10, 10, 13, 6,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    7, 7,  7,  7,  7,  7,  5,  7,  4, 4,  4,  4,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    4, 4,  4,  4,  4,  4,  7,  4,  4, 4,  4,  4,  4,  4,  7, 4,
+    6, 10, 7,  7,  9,  12, 7,  12, 6, 10, 7,  6,  9,  9,  7, 12,
+    6, 10, 7,  10, 9,  12, 7,  12, 6, 10, 7,  10, 9,  7,  7, 12,
+    6, 10, 7,  16, 9,  12, 7,  12, 6, 6,  7,  4,  9,  10, 7, 12,
+    6, 10, 7,  4,  9,  12, 7,  12, 6, 6,  7,  4,  9,  7,  7, 12,
+};
+
 bool parity(uint8_t v) {
     v ^= v >> 4;
     v ^= v >> 2;
@@ -37,8 +58,11 @@ bool parity(uint8_t v) {
 
 I8080::I8080(Bus bus) : bus_(std::move(bus)) {}
 
+int I8080::base_cycles(uint8_t op) const { return i8085 ? kCycles8085[op] : kCycles[op]; }
+
 void I8080::reset() {
     pc = 0;
+    im = 0;
     inte = false;
     halted = false;
     ei_pending_ = false;
@@ -119,7 +143,7 @@ void I8080::sub(uint8_t v, bool carry_in) {
 void I8080::ana(uint8_t v) {
     uint8_t r = a & v;
     fcy = false;
-    fac = ((a | v) & 0x08) != 0;
+    fac = i8085 || ((a | v) & 0x08) != 0;
     a = r;
     set_szp(a);
 }
@@ -197,7 +221,7 @@ bool I8080::interrupt(uint8_t opcode) {
     halted = false;
     extra_cycles_ = 0;
     execute(opcode);
-    cycles += uint64_t(kCycles[opcode] + extra_cycles_);
+    cycles += uint64_t(base_cycles(opcode) + extra_cycles_);
     return true;
 }
 
@@ -210,7 +234,7 @@ int I8080::step() {
     uint8_t opcode = next_byte();
     extra_cycles_ = 0;
     execute(opcode);
-    int used = kCycles[opcode] + extra_cycles_;
+    int used = base_cycles(opcode) + extra_cycles_;
     cycles += uint64_t(used);
     return used;
 }
@@ -232,9 +256,11 @@ void I8080::execute(uint8_t op) {
     }
 
     switch (op) {
-    // NOP and undocumented NOPs.
-    case 0x00: case 0x08: case 0x10: case 0x18:
-    case 0x20: case 0x28: case 0x30: case 0x38:
+    // NOP and undocumented NOPs (the 8085's own instructions there).
+    case 0x00:
+        break;
+    case 0x08: case 0x10: case 0x18: case 0x20: case 0x28: case 0x30: case 0x38:
+        if (i8085) execute_8085(op);
         break;
 
     // LXI rp, d16
@@ -323,12 +349,22 @@ void I8080::execute(uint8_t op) {
     case 0xC2: case 0xCA: case 0xD2: case 0xDA:
     case 0xE2: case 0xEA: case 0xF2: case 0xFA: {
         uint16_t addr = next_word();
-        if (condition((op >> 3) & 7)) pc = addr;
+        if (condition((op >> 3) & 7)) {
+            pc = addr;
+            if (i8085) extra_cycles_ = 3;
+        }
         break;
     }
 
-    // JMP (0xCB is an undocumented alias)
-    case 0xC3: case 0xCB: pc = next_word(); break;
+    // JMP (0xCB is an undocumented alias; RSTV on the 8085)
+    case 0xC3:
+        pc = next_word();
+        if (i8085) extra_cycles_ = 3; // 7 + 3 as a jump taken
+        break;
+    case 0xCB:
+        if (i8085) { ++odd_ops; break; } // RSTV, V clear: not taken
+        pc = next_word();
+        break;
 
     // Conditional calls
     case 0xC4: case 0xCC: case 0xD4: case 0xDC:
@@ -337,21 +373,36 @@ void I8080::execute(uint8_t op) {
         if (condition((op >> 3) & 7)) {
             push(pc);
             pc = addr;
-            extra_cycles_ = 6;
+            extra_cycles_ = i8085 ? 9 : 6;
         }
         break;
     }
 
-    // CALL (0xDD, 0xED, 0xFD are undocumented aliases)
-    case 0xCD: case 0xDD: case 0xED: case 0xFD: {
+    // CALL (0xDD, 0xED, 0xFD are undocumented aliases; on the 8085 JNX5,
+    // LHLX and JX5)
+    case 0xDD: case 0xED: case 0xFD:
+        if (i8085) {
+            execute_8085(op);
+            break;
+        }
+        [[fallthrough]];
+    case 0xCD: {
         uint16_t addr = next_word();
         push(pc);
         pc = addr;
+        if (i8085) extra_cycles_ = 9; // 9 + 9 as a call taken
         break;
     }
 
-    // RET (0xD9 is an undocumented alias)
-    case 0xC9: case 0xD9: pc = pop(); break;
+    // RET (0xD9 is an undocumented alias; SHLX on the 8085)
+    case 0xD9:
+        if (i8085) {
+            execute_8085(op);
+            break;
+        }
+        pc = pop();
+        break;
+    case 0xC9: pc = pop(); break;
 
     // Immediate ALU
     case 0xC6: case 0xCE: case 0xD6: case 0xDE:
@@ -377,6 +428,53 @@ void I8080::execute(uint8_t op) {
     case 0xF3: inte = false; break;                                     // DI
     case 0xFB: inte = true; ei_pending_ = true; break;                  // EI
 
+    default: break;
+    }
+}
+
+// The 8085's instructions where the 8080 has undocumented aliases (MAME's
+// i8085.cpp).
+void I8080::execute_8085(uint8_t op) {
+    switch (op) {
+    case 0x08: { // DSUB: HL -= BC
+        const int lo = int(l) - int(c);
+        const int hi = int(h) - int(b) - (lo < 0 ? 1 : 0);
+        fac = ((h ^ uint8_t(hi) ^ b) & 0x10) != 0;
+        fcy = hi < 0;
+        l = uint8_t(lo);
+        h = uint8_t(hi);
+        fs = h & 0x80;
+        fz = (h | l) == 0;
+        break;
+    }
+    case 0x10: // ARHL: HL arithmetic shift right
+        fcy = l & 1;
+        set_hl(uint16_t((hl() & 0x8000) | (hl() >> 1)));
+        break;
+    case 0x18: { // RDEL: DE rotated left through the carry
+        const bool c0 = fcy;
+        fcy = d & 0x80;
+        set_de(uint16_t(de() << 1 | (c0 ? 1 : 0)));
+        break;
+    }
+    case 0x20: a = uint8_t((im & 0xF7) | (inte ? 0x08 : 0)); break; // RIM
+    case 0x30: // SIM
+        if (a & 0x08) im = uint8_t((im & ~0x37) | (a & 0x07));
+        if (a & 0x10) im = uint8_t(im & ~0x40);
+        break;
+    case 0x28: set_de(uint16_t(hl() + next_byte())); break; // LDHI
+    case 0x38: set_de(uint16_t(sp + next_byte())); break;   // LDSI
+    case 0xD9: ww(de(), hl()); break;                       // SHLX
+    case 0xED: set_hl(rw(de())); break;                     // LHLX
+    case 0xDD: // JNX5 (K clear: taken)
+        ++odd_ops;
+        pc = next_word();
+        extra_cycles_ = 3;
+        break;
+    case 0xFD: // JX5 (K clear: not taken)
+        ++odd_ops;
+        next_word();
+        break;
     default: break;
     }
 }

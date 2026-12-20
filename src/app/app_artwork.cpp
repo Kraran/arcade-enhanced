@@ -62,6 +62,11 @@ std::string App::default_artwork_view() const {
     if (berzerk())
         for (const auto& n : names)
             if (n == "Hausjam_Artwork") return n;
+    // Phoenix: hausjam's widescreen view (16:9) rather than the cocktail
+    // table MAME lists first.
+    if (phoenix())
+        for (const auto& n : names)
+            if (n == "Hausjam_Artwork") return n;
     // Galaga: MAME's artwork has no wide view; Franck's choice is the
     // Xbox Live Arcade one (16:9), zoomed on the game.
     if (galaga())

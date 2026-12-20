@@ -230,6 +230,8 @@ void Settings::select_game(const std::string& id) {
     if (id == "galaga") artwork_zoom = 0;
     // Berzerk: the whole of hausjam's widescreen view, its art all round.
     if (id == "berzerkf") artwork_zoom = 0;
+    // Phoenix: the whole of hausjam's widescreen view as well.
+    if (id == "phoenix") artwork_zoom = 0;
     if (auto it = games.find(id); it != games.end())
         for (const auto& [k, v] : it->second) set_game_value(k, v);
     active_game = id;

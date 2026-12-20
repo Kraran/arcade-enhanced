@@ -25,7 +25,11 @@ Hildinger; the 54xx filters, after galaga_a.cpp by Derrick Renaud; the
 Aaron Giles), and the Berzerk board (src/core/berzerk.cpp, after MAME's
 berzerk.cpp by Zsolt Vasvari, Aaron Giles, R. Belmont and Jonathan
 Gevaryahu, and exidysound.cpp by Aaron Giles; src/core/s14001a.cpp, after
-s14001a.cpp by Jonathan Gevaryahu and Ed Bernard), same licence:
+s14001a.cpp by Jonathan Gevaryahu and Ed Bernard), and the Phoenix board
+(src/core/phoenix.cpp, after MAME's phoenix.cpp and phoenix_v.cpp by
+Richard Davies; src/core/phoenix_sound.cpp, after phoenix_a.cpp by
+Juergen Buchmueller and Derrick Renaud,
+and tms36xx.cpp by Juergen Buchmueller), same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,

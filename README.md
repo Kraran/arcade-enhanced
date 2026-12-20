@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -150,6 +150,12 @@ Pilote `src/core/berzerk.cpp` : Z80 à 2,5 MHz, deux interruptions par image (li
 **Changement de salle** (réglage « Changement de salle », Fluide en Enhanced, Original en Original) : en sortant, le jeu fait défiler la salle par pas de 8 points toutes les 5 images (parfois 6) : 27 pas vers le haut (sortie en bas), 26 vers le bas, 32 de côté, compte à rebours en `42F1` (une case de la pile, valable seulement pendant le défilement). La salle glisse ici à vitesse régulière (environ 1,6 point par image, au quart de point) en suivant ces pas, toute en bleu comme dans le jeu ; la salle suivante apparaît en fondu. Après une mort, la salle s'éteint en fondu au lieu de disparaître d'un coup, puis la suivante apparaît en fondu.
 
 **Compteur de robots** (réglage « Compteur de robots », à côté du jeu, dans la bande à droite qui tient en 16:9) : un robot par robot de la salle (le dessin du jeu lu dans sa ROM, de la couleur des robots du niveau), éteint quand il est détruit, et dessous le bonus de la salle (10 points par robot, gris tant qu'il en reste, doré quand le dernier tombe). Les robots sont comptés dans les fiches d'objets, seulement ceux dessinés avec une image de robot (`10D1`-`1197` sur berzerkf) et visibles : après une mort, la salle suivante peut avoir moins de robots, les fiches des autres restent telles quelles sans être dessinées.
+
+### Phoenix
+
+Pilote `src/core/phoenix.cpp`, d'après MAME (`phoenix.cpp`, `phoenix_v.cpp`) : un 8085 à 2,75 MHz (le cœur 8080 du projet avec les cycles du 8085 et ses instructions en plus), sans interruption : le programme attend le retour de trame en lisant le bit 7 des DIP (lignes 208 à 255), 61,04 images/s. Image de 256 × 208 tournée à la verticale : deux plans de tuiles 8 × 8 à 4 couleurs, le décor qui défile de côté sous le premier plan, deux pages de mémoire vidéo (une par joueur) et deux bancs de couleurs, palette des deux PROM à travers les résistances de la carte. **Son** : les deux générateurs d'effets discrets, le bruit et le MM6221AA des mélodies (« Lettre à Élise » et « Jeux interdits »), d'après `phoenix_a.cpp` et `tms36xx.cpp`, mélangés comme MAME. Image identique pixel par pixel à celle de MAME, mêmes numéros d'image ; son au même niveau (0,1 %), bandes à 0,1 dB près. Jeu accepté : `phoenix.zip` (MAME `phoenix`, Amstar).
+
+**Commandes** : gauche/droite, tir, bouclier (bas, ou le bouton Bouclier). **Mémoire du jeu** (vérifiée sur la vraie ROM, dans la page vidéo en `4380`-`43A2`) : score du joueur 1 `4381` (page 0), du joueur 2 `4385` (page 1), record `4389` (BCD sur 3 octets, poids fort d'abord), démarré `438C`, crédits `438F`, vaisseaux `4390` (avec celui en jeu), nombre de joueurs `43A2` (0 en démo). La page 0 porte aussi ce qui est commun ; le jeu passe sur la page 1 quelques images au début de la partie. Le texte « COIN » des crédits est caché (l'appli met les pièces). Habillage par défaut : la vue `Hausjam_Artwork` de l'artwork MAME, en entier. Avec la ROM, `cmake -DAE_PHOENIX_ROM=<chemin>` ajoute `regress_phoenix` à ctest.
 
 ### Asteroids Deluxe
 

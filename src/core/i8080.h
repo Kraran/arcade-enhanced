@@ -1,4 +1,5 @@
-// Intel 8080 CPU core.
+// Intel 8080 CPU core, and its successor the 8085 (set `i8085`: its own
+// timings, RIM / SIM and the undocumented instructions MAME knows).
 // Original implementation for Arcade Enhanced. No ROM data is embedded here.
 #pragma once
 
@@ -35,6 +36,13 @@ public:
     bool inte = false;
     bool halted = false;
     uint64_t cycles = 0;
+    // 8085 mode (Phoenix): cycle counts of the 8085, RIM / SIM, AC set by
+    // ANA, and its undocumented instructions (DSUB, ARHL, RDEL, LDHI, LDSI,
+    // SHLX, LHLX). Its V and K flags are not kept: RSTV, JNX5 and JX5 are
+    // counted in `odd_ops` (taken as with both flags clear).
+    bool i8085 = false;
+    uint8_t im = 0;        // 8085 interrupt masks, as RIM reads them (IE apart)
+    uint64_t odd_ops = 0;  // 8085 instructions run whose result needs V or K
 
     uint16_t bc() const { return uint16_t(b << 8 | c); }
     uint16_t de() const { return uint16_t(d << 8 | e); }
@@ -53,6 +61,7 @@ public:
 private:
     Bus bus_;
     int extra_cycles_ = 0;
+    int base_cycles(uint8_t op) const;
     bool ei_pending_ = false;
 
     uint8_t rb(uint16_t addr) { return bus_.read(addr); }
@@ -82,6 +91,7 @@ private:
     void daa();
 
     void execute(uint8_t opcode);
+    void execute_8085(uint8_t opcode);
 };
 
 } // namespace ae
