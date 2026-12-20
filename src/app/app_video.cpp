@@ -168,8 +168,10 @@ void App::upload_colour_frame() {
         const auto& gal = static_cast<const ae::Galaxian&>(*board);
         const int kg = ae::GalaxianMotion::factor(0);
         if (!ensure_game_texture(kg, false)) return;
-        const bool gl = interpolating();
-        const double tg = gl ? display_time() : double(board->frame_count());
+        // The motion also at 60 Hz (locked): the aliens moving every other
+        // frame glide half a step a frame.
+        const bool gl = interpolating() || settings.smooth_motion;
+        const double tg = interpolating() ? display_time() : double(board->frame_count());
         const ae::Galaxian::Placement pl = gl ? gal_motion.placement(tg) : ae::Galaxian::placement_of(gal.object_ram());
         if (gl) gal_motion.compose(gal, tg, 0, frame_rgb);
         else {
@@ -190,9 +192,11 @@ void App::upload_colour_frame() {
         perf.image += t_end - t_img;
         return;
     }
-    // Galaxian's: everything that moves, each layer smoothed on its own.
-    if (gal_board() && interpolating()) {
-        const bool true_shot = capture_pending || !test_shot.empty();
+    // Galaxian's: everything that moves, each layer smoothed on its own;
+    // also at 60 Hz (locked), for the sprites moving every other frame.
+    const bool gal_true_shot = capture_pending || !test_shot.empty();
+    if (gal_board() && (interpolating() || (settings.smooth_motion && !gal_true_shot))) {
+        const bool true_shot = gal_true_shot;
         const double tg = true_shot ? double(board->frame_count()) : display_time();
         const int kg = ae::GalaxianMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
