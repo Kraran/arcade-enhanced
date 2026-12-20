@@ -5704,8 +5704,8 @@ void test_phoenix_rom(const std::string& path) {
                 for (int y = 24; y < P::kScreenHeight; y += 3)
                     for (int x = 0; x < P::kScreenWidth; x += 3) {
                         float ox, oy;
-                        if (fx.glide_offset(x, y, double(p.frame_count()) + 0.5, ox, oy))
-                            glide_ok = glide_ok && std::abs(ox) <= 6.0f && std::abs(oy) <= 6.0f;
+                        if (fx.smooth().offset(x, y, double(p.frame_count()) + 0.5, ox, oy))
+                            glide_ok = glide_ok && std::abs(ox) <= 10.0f && std::abs(oy) <= 10.0f;
                     }
                 if (ev.death && composed < 0) composed = f; // the frames after it: the ship's burst drawn
                 if (composed >= 0 && f == composed + 4) {
@@ -5747,7 +5747,7 @@ void test_phoenix_rom(const std::string& path) {
         if (players == 1)
             check(max_sparks > 50 && fx_size_ok && fx_changed > 5000, "phoenix: effects: bursts of sparks, the ship's explosion drawn");
         if (players == 1)
-            check(glide_frames > 1000 && glide_ok, "phoenix: smooth motion: birds and bombs glide between their steps");
+            check(glide_frames > 1000 && glide_ok, "phoenix: smooth motion: birds, bombs and big birds glide between their pictures");
         if (players == 2) check(p2_lives == 3, "phoenix: player 2's ships counted (their own counter)");
         check(players == 1 ? side > 1.0 : side == 0.0, "phoenix: stereo places the sounds, mono leaves both sides alike");
         if (players == 1) {

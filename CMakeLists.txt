@@ -64,6 +64,7 @@ add_library(ae_core STATIC
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
     src/core/phoenix_fx.cpp
+    src/core/phoenix_motion.cpp
     src/core/starfield.cpp
     src/core/machine.cpp
     src/core/games.cpp
