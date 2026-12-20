@@ -1051,6 +1051,25 @@ bool Galaxian::docking_aligned() const {
 }
 
 int Galaxian::rocket_stages() const {
+    const int m = rocket_stage_mask();
+    return (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
+}
+
+std::array<uint32_t, 256> Galaxian::sprite_picture(int code, int colour) const {
+    std::array<uint32_t, 256> out;
+    out.fill(kClear);
+    const size_t at = size_t(sprite_code(code & 0x3F)) * 256;
+    if (at + 256 > sprites_.size()) return out;
+    // Upright (a quarter turn): column u of the picture is the sprite's line 15 - u.
+    for (int v = 0; v < 16; ++v)
+        for (int u = 0; u < 16; ++u) {
+            const int pen = sprites_[at + size_t(15 - u) * 16 + size_t(v)];
+            if (pen) out[size_t(v) * 16 + size_t(u)] = palette_[size_t((colour & 7) * 4 + pen)];
+        }
+    return out;
+}
+
+int Galaxian::rocket_stage_mask() const {
     int m = 0;
     for (int col = 20; col < 31; ++col)
         for (int ty = 0; ty < 32; ++ty) {
@@ -1059,7 +1078,7 @@ int Galaxian::rocket_stages() const {
             else if (v >= 0x44 && v <= 0x4B) m |= 2;
             else if (v >= 0x4C && v <= 0x53) m |= 4;
         }
-    return (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
+    return m;
 }
 
 // The docking clunk: a short click, a low thud and the ringing of a metal

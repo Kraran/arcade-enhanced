@@ -680,6 +680,10 @@ const Row kRows[] = {
      {"Sonido de acoplamiento", "Som de acoplagem", "Andockgeräusch", "Suono di aggancio", "Koblingslyd", "Koppelgeluid", "Koblingslyd", "Dźwięk dokowania", "Звук стыковки", "Dockningsljud", "Kenetlenme sesi"}},
     {"Flamme du réacteur", "Engine flame",
      {"Llama del motor", "Chama do motor", "Triebwerksflamme", "Fiamma del motore", "Motorflamme", "Motorvlam", "Motorflamme", "Płomień silnika", "Пламя двигателя", "Motorlåga", "Motor alevi"}},
+    {"Compteur d'étages", "Stage counter",
+     {"Contador de etapas", "Contador de estágios", "Stufenzähler", "Contatore di stadi", "Trintæller", "Trappenteller", "Trinnteller", "Licznik stopni", "Счётчик ступеней", "Stegräknare", "Kademe sayacı"}},
+    {"Fusée", "Rocket",
+     {"Cohete", "Foguete", "Rakete", "Razzo", "Raket", "Raket", "Rakett", "Rakieta", "Ракета", "Raket", "Roket"}},
 };
 
 const size_t kRowCount = sizeof kRows / sizeof kRows[0];
