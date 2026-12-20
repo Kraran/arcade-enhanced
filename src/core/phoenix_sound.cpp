@@ -424,10 +424,15 @@ double PhoenixSound::effects_step() {
     static const double kExpAmp = rc_exp(100e3 * 10e-6);
     mix_cap_[0] += (snd1_ - mix_cap_[0]) * kExpC0;
     mix_cap_[1] += (snd2_ - mix_cap_[1]) * kExpC1;
-    double v = ((snd1_ - mix_cap_[0]) / 57e3 + (snd2_ - mix_cap_[1]) / 30e3) * kRTotal;
-    mix_amp_ += (v - mix_amp_) * kExpAmp;
-    v -= mix_amp_;
-    return v * 40000.0 / 32768.0;
+    // The two effects apart (the mixer is linear: their sum is the board's
+    // output), each through its share of the amplifier's capacitor.
+    const double v1 = (snd1_ - mix_cap_[0]) / 57e3 * kRTotal, v2 = (snd2_ - mix_cap_[1]) / 30e3 * kRTotal;
+    mix_amp_[0] += (v1 - mix_amp_[0]) * kExpAmp;
+    mix_amp_[1] += (v2 - mix_amp_[1]) * kExpAmp;
+    constexpr double kGain = 40000.0 / 32768.0;
+    out1_ = (v1 - mix_amp_[0]) * kGain;
+    out2_ = (v2 - mix_amp_[1]) * kGain;
+    return out1_ + out2_;
 }
 
 // ---------------------------------------------------------------- noise
@@ -580,7 +585,8 @@ template <class S, class F> void PhoenixSound::visit(S& s, F&& f) {
     }
     f(s.n21_); f(s.n33_); f(s.n34_); f(s.n39_);
     f(s.note22_.count1); f(s.note22_.count2); f(s.note40_.count1); f(s.note40_.count2);
-    f(s.rc25_); f(s.rc37_); f(s.mix_cap_[0]); f(s.mix_cap_[1]); f(s.mix_amp_); f(s.snd1_); f(s.snd2_);
+    f(s.rc25_); f(s.rc37_); f(s.mix_cap_[0]); f(s.mix_cap_[1]); f(s.mix_amp_[0]); f(s.mix_amp_[1]);
+    f(s.out1_); f(s.out2_); f(s.snd1_); f(s.snd2_);
     f(s.latch_a_);
     f(s.c24_counter_); f(s.c24_level_); f(s.c25_counter_); f(s.c25_level_);
     f(s.noise_counter_); f(s.polyoffs_); f(s.polybit_); f(s.lowpass_counter_); f(s.lowpass_polybit_);

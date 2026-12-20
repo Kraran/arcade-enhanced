@@ -13,11 +13,23 @@
 #include "i8080.h"
 #include "phoenix_sound.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
 
 namespace ae {
+
+// What happened in the last frame, read from the picture and the work RAM.
+struct PhoenixEvents {
+    bool shot = false;       // the player's shot leaves the cannon
+    bool bird_hit = false;   // a bird (small or big) starts blowing up
+    bool death = false;      // the player's ship is hit
+    bool last_life = false;  // ... and it was the last one
+    bool extra_life = false; // a bonus ship
+    bool mothership = false; // the mothership's alien is hit: the mothership blows up
+    bool any() const { return shot || bird_hit || death || extra_life || mothership; }
+};
 
 class Phoenix : public Board {
 public:
@@ -53,6 +65,7 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
     bool game_running() const override;
     int credits() const override;
@@ -68,8 +81,13 @@ public:
     static constexpr int kScore1 = 0x381, kScore2 = 0x385, kHiScore = 0x389; // 3 bytes BCD, high first
     static constexpr int kBooted = 0x38C;  // set up by the attract mode (0 at power on)
     static constexpr int kCredits = 0x38F; // BCD, up to 9
-    static constexpr int kLives = 0x390;   // of the player up, the one in play included (0: out)
+    static constexpr int kLives = 0x390;   // player 1's ships, the one in play included (0: out); player 2's at 0x391
     static constexpr int kPlayers = 0x3A2; // 1 or 2 in a game, 0 in the attract mode
+    // The game's phase (in the page of the player up): 1 a ship comes in, 2
+    // a wave is set up, 3 play, 4 the ship blows up (96 frames), 5 game over,
+    // 6 the mothership blows up (64 frames, its points added), 7 after it.
+    static constexpr int kPhase = 0x3A4;
+    static constexpr int kPhasePlay = 3, kPhaseDeath = 4, kPhaseMothershipDown = 6;
     // Text: the top line is tile column 1 (the board's left edge), read
     // from row 25 (left) to row 0; digits are tiles 0x20-0x29.
     static constexpr int kHiScoreRow = 15; // its first digit; the next ones at rows 14-10
@@ -91,9 +109,45 @@ public:
     // 0x800-0xB3F the background's; the rest is work RAM).
     uint8_t page_byte(int page, int offset) const { return vram_[size_t(page)][size_t(offset & 0xFFF)]; }
     uint8_t scroll() const { return scroll_; }
+    uint8_t latch_a() const { return latch_a_; } // sound latch A (0x6000) as the CPU left it
+    uint8_t latch_b() const { return latch_b_; } // sound latch B (0x6800)
     int palette_bank() const { return palette_bank_; }
+    // The foreground at an upright pixel (0 <= x < 208, 0 <= y < 256): the
+    // tile's code, and its pixel (1-3, 0 = transparent: the background shows).
+    struct FgPixel {
+        uint8_t code;
+        uint8_t pixel;
+    };
+    FgPixel fg_pixel(int x, int y) const;
+    // The foreground tile under an upright pixel's cell: the tile at upright
+    // tile column cx (0-25, left to right) and line cy (0-31, top to bottom).
+    uint8_t fg_tile(int cx, int cy) const { return vram_[size_t(page_)][size_t((25 - cx) * 32 + cy)]; }
     uint64_t odd_ops() const { return cpu_.odd_ops; }
     const PhoenixSound& sound() const { return snd_; }
+
+    // Events of the last frame, and where things are (upright pixels). Not
+    // saved: after a load, one frame primes them.
+    const PhoenixEvents& events() const { return events_; }
+    bool shield_on() const { return shield_; }  // the ship is in its force field
+    float ship_x() const { return ship_x_; }    // the ship's centre (last seen)
+    // Explosions that started in the last frame: birds (kind 0), the
+    // mothership (1), the player's ship (2).
+    struct Blast {
+        float x, y;
+        int kind;
+    };
+    const std::vector<Blast>& blasts() const { return blasts_; }
+    // An upright x (0-207) to a stereo position (-1 left, 1 right).
+    static float stereo_position(float x);
+    // Where each part of the sound is heard (-1 to 1, the targets they
+    // glide to): effect 1, effect 2, the noise.
+    float sound_place(int part) const { return place_[size_t(part)]; }
+
+    // Tiles (foreground codes) of the things the events follow.
+    static bool ship_tile(uint8_t c) { return (c >= 0x30 && c < 0x50) || c >= 0xE4; }
+    static bool shot_tile(uint8_t c) { return c >= 0x50 && c < 0x60; }
+    static bool bird_tile(uint8_t c) { return c >= 0x60 && c < 0xC0; }
+    static bool blast_tile(uint8_t c) { return c == 0xC8 || c == 0xCB; } // a bird's explosion, its top left
 
     // The board's 256 colours (bank, layer, colour group, pixel), as MAME
     // computes them from the PROMs.
@@ -108,6 +162,7 @@ private:
     uint8_t in0() const;
     int vpos() const;
     void build_palette();
+    void watch();
     void render_native(uint32_t* out) const;
 
     I8080 cpu_;
@@ -132,8 +187,25 @@ private:
     uint8_t snd_a_ = 0, snd_b_ = 0;
     PhoenixSound snd_;
     double effect_step_ = 0.0, noise_step_ = 0.0, melody_step_ = 0.0;
-    double last_[3] = {0.0, 0.0, 0.0}; // each part's last output sample
-    double dc_ = 0.0; // the amplifier's coupling (a few hertz): the noise and the melody are one sided
+    double last_[4] = {0.0, 0.0, 0.0, 0.0}; // each part's last output: effect 1, effect 2, noise, melody
+    double dc_[2] = {0.0, 0.0}; // the amplifier's coupling (a few hertz), each channel: the noise and the melody are one sided
+
+    // Events and stereo (not saved).
+    PhoenixEvents events_;
+    std::vector<Blast> blasts_;
+    bool watch_valid_ = false;
+    int last_phase_ = 0, last_lives_ = 0;
+    bool shot_low_ = false;  // a shot just above the cannon in the last frame
+    int mothership_wait_ = 0; // frames left to find the mothership's explosion
+    struct Site {
+        int cx, cy, idle;
+    };
+    std::vector<Site> sites_; // explosions in progress (tile cells)
+    bool shield_ = false;
+    float ship_x_ = kScreenWidth / 2.0f;
+    float place_[3] = {0.0f, 0.0f, 0.0f};
+    float pan_[3] = {0.0f, 0.0f, 0.0f};
+    float stereo_ = 1.0f;
 };
 
 } // namespace ae

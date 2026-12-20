@@ -36,6 +36,8 @@ public:
 
     // One sample of each part, MAME's stream value.
     double effects_step();          // the two effects through the board's mixer
+    // Effect 1's and effect 2's shares of effects_step()'s last sample (their sum).
+    double effect_out(int k) const { return k == 0 ? out1_ : out2_; }
     double effect_voice(int k) const { return k == 0 ? snd1_ : snd2_; } // before the mixer (volts)
     double noise_step();
     double melody_step();
@@ -71,7 +73,8 @@ private:
     Note note22_, note40_;
     double rc25_ = 0.0;       // C5
     double rc37_ = 0.0;       // C22
-    double mix_cap_[2] = {0.0, 0.0}, mix_amp_ = 0.0;
+    double mix_cap_[2] = {0.0, 0.0}, mix_amp_[2] = {0.0, 0.0};
+    double out1_ = 0.0, out2_ = 0.0; // each effect's share of the last output
     double snd1_ = 0.0, snd2_ = 0.0;
 
     // Noise.

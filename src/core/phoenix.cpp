@@ -1,4 +1,5 @@
 #include "core/phoenix.h"
+#include "core/stereo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -148,8 +149,16 @@ void Phoenix::reset() {
     snd_a_ = snd_b_ = 0;
     snd_.reset();
     effect_step_ = noise_step_ = melody_step_ = 0.0;
-    last_[0] = last_[1] = last_[2] = 0.0;
-    dc_ = 0.0;
+    for (double& v : last_) v = 0.0;
+    dc_[0] = dc_[1] = 0.0;
+    events_ = {};
+    blasts_.clear();
+    sites_.clear();
+    watch_valid_ = false;
+    mothership_wait_ = 0;
+    shield_ = false;
+    ship_x_ = kScreenWidth / 2.0f;
+    for (int k = 0; k < 3; ++k) place_[k] = pan_[k] = 0.0f;
 }
 
 // The palette PROMs give two bits per gun (the low PROM through 270 ohms,
@@ -277,6 +286,7 @@ void Phoenix::run_frame() {
     // The boot is short: the attract mode's set up (0x38C) is done by the
     // sixth frame.
     if (!booted_ && (vram_[0][kBooted] != 0 || frames_ >= 60)) booted_ = true;
+    watch();
 }
 
 void Phoenix::render_native(uint32_t* out) const {
@@ -310,6 +320,16 @@ void Phoenix::render_native(uint32_t* out) const {
             out[size_t(y) * kNativeWidth + size_t(x)] = palette_[size_t(pen)];
         }
     }
+}
+
+Phoenix::FgPixel Phoenix::fg_pixel(int x, int y) const {
+    if (x < 0 || y < 0 || x >= kScreenWidth || y >= kScreenHeight || rom_.size() < kImageSize) return {0, 0};
+    const int ny = kNativeHeight - 1 - x, nx = y; // the board's raster
+    const uint8_t code = vram_[size_t(page_)][size_t((ny >> 3) * 32 + (nx >> 3))];
+    const uint8_t* fg_gfx = rom_.data() + kFgTiles;
+    const int line = ny & 7, bit = nx & 7;
+    const int fp = ((fg_gfx[0x800 + code * 8 + line] >> bit) & 1) << 1 | ((fg_gfx[code * 8 + line] >> bit) & 1);
+    return {code, uint8_t(fp)};
 }
 
 void Phoenix::render_rgb(uint32_t* out) const {
@@ -353,8 +373,11 @@ void Phoenix::mix_sound(float* out, int frames, int rate) {
         }
     };
     const double dc_k = 1.0 - std::exp(-2.0 * 3.14159265358979 * 5.0 / rate);
+    // Each part at the place of what makes it, gliding there (no click);
+    // the melody in the middle.
+    const bool stereo = stereo_ > 0.0f;
+    const float glide = std::min(1.0f, 1.0f / (kPanGlideSeconds * float(rate)));
     for (int j = 0; j < frames; ++j) {
-        double mix = 0.0;
         for (int k = 0; k < 3; ++k) {
             Part& p = parts[k];
             *p.step += p.rate / rate;
@@ -364,27 +387,174 @@ void Phoenix::mix_sound(float* out, int frames, int rate) {
                 // Upsampled (the melody): hold the last sample.
                 continue;
             }
-            double sum = 0.0;
+            double sum = 0.0, sum2 = 0.0;
             for (int i = 0; i < n; ++i, ++p.done) {
                 const int cyc = int(int64_t(p.done) * kCyclesPerFrame / p.total);
                 while (p.next < sound_writes_.size() && sound_writes_[p.next].cycle <= cyc) apply(k, sound_writes_[p.next++]);
-                sum += k == 0 ? snd_.effects_step() : k == 1 ? snd_.noise_step() : snd_.melody_step();
+                if (k == 0) {
+                    snd_.effects_step();
+                    sum += snd_.effect_out(0);
+                    sum2 += snd_.effect_out(1);
+                } else {
+                    sum += k == 1 ? snd_.noise_step() : snd_.melody_step();
+                }
             }
-            const double v = sum / n * (k == 0 ? PhoenixSound::kEffectMix : k == 1 ? PhoenixSound::kNoiseMix
-                                                                                  : PhoenixSound::kMelodyMix);
-            last_[k] = v;
+            if (k == 0) {
+                last_[0] = sum / n * PhoenixSound::kEffectMix;
+                last_[1] = sum2 / n * PhoenixSound::kEffectMix;
+            } else {
+                last_[k + 1] = sum / n * (k == 1 ? PhoenixSound::kNoiseMix : PhoenixSound::kMelodyMix);
+            }
         }
-        for (double v : last_) mix += v;
+        double l = last_[3], r = last_[3];
+        for (int k = 0; k < 3; ++k) {
+            float g[2] = {1.0f, 1.0f};
+            if (stereo) {
+                pan_[k] += (place_[k] - pan_[k]) * glide;
+                pan_gains(pan_[k] * stereo_, g);
+            }
+            l += last_[k] * g[0];
+            r += last_[k] * g[1];
+        }
         // The amplifier's coupling capacitor (MAME has none: the noise and
         // the melody, one sided, would else shift the speaker's centre).
-        dc_ += (mix - dc_) * dc_k;
-        const float s = float((mix - dc_) * kSoundGain);
-        out[2 * j] += s;
-        out[2 * j + 1] += s;
+        dc_[0] += (l - dc_[0]) * dc_k;
+        dc_[1] += (r - dc_[1]) * dc_k;
+        out[2 * j] += float((l - dc_[0]) * kSoundGain);
+        out[2 * j + 1] += float((r - dc_[1]) * kSoundGain);
     }
     // Keep the latches for a later call within the same frame.
     for (int k = 0; k < 3; ++k)
         while (parts[k].next < sound_writes_.size()) apply(k, sound_writes_[parts[k].next++]);
+}
+
+// ---------------------------------------------------------------- events
+
+float Phoenix::stereo_position(float x) {
+    // Things are about 16 pixels wide; they reach both edges.
+    return std::clamp((x - kScreenWidth / 2.0f) / (kScreenWidth / 2.0f - 8.0f), -1.0f, 1.0f);
+}
+
+void Phoenix::watch() {
+    events_ = {};
+    blasts_.clear();
+    if (!game_running()) {
+        watch_valid_ = false;
+        sites_.clear();
+        shield_ = false;
+        for (float& v : place_) v = 0.0f;
+        return;
+    }
+    const auto& ram = vram_[size_t(page_)];
+    const int phase = ram[kPhase];
+    const int lives = this->lives();
+    auto tile = [&](int cx, int cy) { return ram[size_t((25 - cx) * 32 + cy)]; };
+
+    // The ship: two tiles wide in lines 27-28 (its force field reaches
+    // lines 26-29); its centre from its pixels.
+    int lo = 9999, hi = -1;
+    bool shield = false;
+    for (int cy = 26; cy <= 29; ++cy)
+        for (int cx = 0; cx < 26; ++cx) {
+            const uint8_t c = tile(cx, cy);
+            if (!ship_tile(c)) continue;
+            if (c >= 0xE4) shield = true; // the shielded ship (E4-E7), the field (E8-FF)
+            if (c >= 0xE8) continue; // the field's rings
+            for (int x = cx * 8; x < cx * 8 + 8; ++x)
+                for (int y = cy * 8; y < cy * 8 + 8; ++y)
+                    if (fg_pixel(x, y).pixel) {
+                        lo = std::min(lo, x);
+                        hi = std::max(hi, x);
+                        break;
+                    }
+        }
+    if (hi >= 0) ship_x_ = (lo + hi) / 2.0f + 0.5f;
+    shield_ = shield;
+
+    // The player's shot leaves from just above the cannon (lines 24-26),
+    // one at a time.
+    bool shot_low = false;
+    for (int cy = 24; cy <= 26 && !shot_low; ++cy)
+        for (int cx = 0; cx < 26; ++cx)
+            if (shot_tile(tile(cx, cy))) {
+                shot_low = true;
+                break;
+            }
+
+    // Birds blowing up: a 3 x 2 tile burst whose top left cell is C8 or CB
+    // (they alternate), then a line of sparks (C0-C3) at the same place.
+    for (Site& st : sites_) ++st.idle;
+    float birds = 0.0f;
+    int bird_count = 0;
+    float bx = 0.0f, by = 0.0f;
+    int boom_n = 0;
+    for (int cy = 3; cy < 30; ++cy)
+        for (int cx = 0; cx < 26; ++cx) {
+            const uint8_t c = tile(cx, cy);
+            if (bird_tile(c) && cy <= 26) {
+                birds += float(cx * 8 + 4);
+                ++bird_count;
+            }
+            if (c >= 0xC0 && c <= 0xE3 && cy <= 25) {
+                // Explosions' tiles: the mothership's spreads over them.
+                bx += float(cx * 8 + 4);
+                by += float(cy * 8 + 4);
+                ++boom_n;
+            }
+            if (c < 0xC0 || c > 0xDD) continue;
+            Site* near = nullptr;
+            for (Site& st : sites_)
+                if (std::abs(st.cx - cx) <= 3 && std::abs(st.cy - cy) <= 2) near = &st;
+            if (near) {
+                near->idle = 0;
+            } else if (blast_tile(c)) {
+                sites_.push_back({cx, cy, 0});
+                if (watch_valid_) {
+                    events_.bird_hit = true;
+                    blasts_.push_back({float(cx * 8 + 12), float(cy * 8 + 8), 0});
+                }
+            }
+        }
+    std::erase_if(sites_, [](const Site& st) { return st.idle > 8; });
+
+    if (watch_valid_) {
+        events_.shot = shot_low && !shot_low_ && phase == kPhasePlay;
+        if (phase == kPhaseDeath && last_phase_ != kPhaseDeath) {
+            events_.death = true;
+            events_.last_life = lives <= 1;
+            blasts_.push_back({ship_x_, 224.0f, 2});
+        }
+        // A bonus ship (lives only drop as the next ship comes in, and rise
+        // from 0 as a game starts).
+        events_.extra_life = lives > last_lives_ && last_lives_ > 0;
+        if (phase == kPhaseMothershipDown && last_phase_ != kPhaseMothershipDown) {
+            events_.mothership = true;
+            mothership_wait_ = 6; // its tiles come a frame or two later
+        }
+        if (mothership_wait_ > 0 && (boom_n > 0 || mothership_wait_ == 1)) {
+            blasts_.push_back(boom_n > 0 ? Blast{bx / float(boom_n), by / float(boom_n), 1}
+                                         : Blast{kScreenWidth / 2.0f, 96.0f, 1});
+            mothership_wait_ = 0;
+        } else if (mothership_wait_ > 0) {
+            --mothership_wait_;
+        }
+    }
+    shot_low_ = shot_low;
+    last_phase_ = phase;
+    last_lives_ = lives;
+    watch_valid_ = true;
+
+    // Where each part is heard. Effect 2 and the noise: the shot (from the
+    // cannon), a bird blowing up, the ship's death; between them, the
+    // birds' warble, at their centre. Effect 1: the force field, else the
+    // last explosion (the bird's, the mothership's sirens).
+    const float ship = stereo_position(ship_x_);
+    if (events_.shot) place_[1] = ship;
+    for (const Blast& b : blasts_) place_[0] = place_[1] = place_[2] = stereo_position(b.x);
+    if (phase == kPhaseDeath) place_[1] = place_[2] = ship;
+    else if ((latch_a_ & 0x30) == 0 && sites_.empty() && bird_count > 0) place_[1] = stereo_position(birds / float(bird_count));
+    if (phase != kPhaseDeath && (latch_a_ & 0x30) != 0) place_[2] = place_[1];
+    if (shield_) place_[0] = ship;
 }
 
 // ------------------------------------------------------------- RAM facts
@@ -412,7 +582,7 @@ int Phoenix::score(int player) const {
     if (player == 0) return bcd3(vram_[0], kScore1);
     return players() == 2 ? bcd3(vram_[1], kScore2) : 0;
 }
-int Phoenix::lives() const { return vram_[size_t(current_player())][kLives]; }
+int Phoenix::lives() const { return vram_[0][size_t(kLives + current_player())]; }
 int Phoenix::high_score() const { return bcd3(vram_[0], kHiScore); }
 
 void Phoenix::set_high_score(int score) {

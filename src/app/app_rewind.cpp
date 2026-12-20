@@ -262,6 +262,32 @@ void App::on_berzerk_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_phoenix_events() {
+    const auto& px = static_cast<const ae::Phoenix&>(*board);
+    // The force field: a soft hum, renewed while it is up.
+    const double now = seconds();
+    if (px.shield_on() && now >= rumble_busy_until && now >= shield_rumble_next) {
+        rumble(Rumble::Shield);
+        shield_rumble_next = now + 0.1;
+    }
+    const auto& ev = px.events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("PHOENIX f=%llu shot=%d bird=%d death=%d last=%d bonus=%d mothership=%d",
+                (unsigned long long)board->frame_count(), int(ev.shot), int(ev.bird_hit), int(ev.death),
+                int(ev.last_life), int(ev.extra_life), int(ev.mothership));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.mothership) {
+        rumble(Rumble::Death);
+        flash_light(1.2);
+    } else if (ev.shot || ev.bird_hit) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -342,6 +368,10 @@ void App::on_pacman_events() {
     }
     if (berzerk()) {
         on_berzerk_events();
+        return;
+    }
+    if (phoenix()) {
+        on_phoenix_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;
