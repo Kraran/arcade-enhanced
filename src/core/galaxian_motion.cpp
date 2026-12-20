@@ -3,6 +3,7 @@
 #include "core/scale.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace ae {
@@ -24,6 +25,58 @@ int shot_row(const std::array<uint8_t, 0x100>& obj, int w) {
 
 int GalaxianMotion::factor(int level) { return level > 0 ? smooth_factor(level) : kFactor; }
 
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+// A picture of an alien coming closer (smallest last), in a set of 16.
+bool zoom_picture(int shown) {
+    const int set = shown & 0x70, n = shown & 0x0F;
+    if (set == 0x20 || set == 0x40 || set == 0x50) return n >= 8;
+    if (set == 0x60) return n >= 8;
+    if (set == 0x70) return n >= 9;
+    return false;
+}
+
+// The lit pixels' box of a picture as drawn (flips), its middle and size.
+void picture_box(const Galaxian& g, int shown, int flips, double& cx, double& cy, double& size) {
+    const uint8_t* px = g.sprite_pens(shown);
+    int x0 = 16, y0 = 16, x1 = -1, y1 = -1;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            if (px[((flips & 2) ? 15 - y : y) * 16 + ((flips & 1) ? 15 - x : x)]) {
+                x0 = std::min(x0, x);
+                x1 = std::max(x1, x);
+                y0 = std::min(y0, y);
+                y1 = std::max(y1, y);
+            }
+    if (x1 < 0) {
+        cx = cy = 8.0;
+        size = 0.0;
+        return;
+    }
+    cx = (x0 + x1 + 1) / 2.0;
+    cy = (y0 + y1 + 1) / 2.0;
+    size = std::max(x1 - x0 + 1, y1 - y0 + 1);
+}
+
+} // namespace
+
+bool GalaxianMotion::heading(int shown, int flips, double& angle, double& step) {
+    // Pictures 1-7 of the sets 20, 40 and 50: a quarter turn. The cold
+    // eyes' (20) from the x axis to the y axis by 15 degrees, both ends on
+    // the axes (7 mirrored is 7: 24 poses a turn); the others' by 90/7
+    // degrees, half a step off the axes (28 poses). A flip mirrors them.
+    const int set = shown & 0x70, n = shown & 0x0F;
+    if ((set != 0x20 && set != 0x40 && set != 0x50) || n < 1 || n > 7) return false;
+    step = set == 0x20 ? kPi / 12.0 : kPi / 14.0;
+    double a = (n - 1 + (set == 0x20 ? 0.0 : 0.5)) * step;
+    if (flips & 1) a = kPi - a;
+    if (flips & 2) a = -a;
+    angle = a;
+    return true;
+}
+
 void GalaxianMotion::update(const Galaxian& g) {
     const uint64_t f = g.frame_count();
     if (frames_ > 0 && f != frame_ + 1) frames_ = 0; // not the next frame: a state, a rewind
@@ -37,6 +90,62 @@ void GalaxianMotion::update(const Galaxian& g) {
         const size_t s = 0x40 + i * 4;
         const bool moved = frames_ >= 2 && (cur_[s] != prev_[s] || cur_[s + 3] != prev_[s + 3]);
         moved_[i] = (moved_[i] << 1 | (moved ? 1u : 0u)) & 0xFFu;
+        // A new picture: a turn, a step closer, or something else.
+        const int shown = g.moon_cresta() ? g.shown_sprite(cur_[s + 1] & 0x3F) : -1, flips = cur_[s + 1] >> 6;
+        if (frames_ < 2) {
+            shown_[i] = shown;
+            flips_[i] = flips;
+            changed_[i] = f;
+            poses_[i] = {};
+            continue;
+        }
+        if (shown == shown_[i] && flips == flips_[i]) continue;
+        Pose pose;
+        const int dy = int(int8_t(uint8_t(cur_[s] - prev_[s]))), dx = int(cur_[s + 3]) - int(prev_[s + 3]);
+        if (shown >= 0 && std::abs(dx) <= kMaxSpriteStep && std::abs(dy) <= kMaxSpriteStep) {
+            pose.frame = f;
+            pose.period = double(std::clamp<uint64_t>(f - changed_[i], 1, kMaxPoseFrames));
+            double ha, hb, sa, sb;
+            if (heading(shown_[i], flips_[i], ha, sa) && heading(shown, flips, hb, sb) && sa == sb) {
+                double d = ha - hb;
+                while (d > kPi) d -= 2 * kPi;
+                while (d < -kPi) d += 2 * kPi;
+                // Larger: not a turn (a picture reused); none: the same pose mirrored.
+                if (std::fabs(d) > 1e-6 && std::fabs(d) <= 2 * sb + 1e-6) {
+                    pose.turn = d;
+                    ++turns_seen_;
+                } else pose.frame = 0;
+            } else if (zoom_picture(shown_[i]) && zoom_picture(shown) && (shown_[i] & 0x70) == (shown & 0x70) &&
+                       flips == flips_[i] && std::abs((shown_[i] & 0x0F) - (shown & 0x0F)) <= 2) {
+                double size0, size1;
+                picture_box(g, shown_[i], flips_[i], pose.cx0, pose.cy0, size0);
+                picture_box(g, shown, flips, pose.cx1, pose.cy1, size1);
+                if (size0 > 0.0 && size1 > 0.0 && size0 != size1) {
+                    pose.scale = size0 / size1;
+                    ++zooms_seen_;
+                } else pose.frame = 0;
+            } else pose.frame = 0;
+        }
+        poses_[i] = pose;
+        shown_[i] = shown;
+        flips_[i] = flips;
+        changed_[i] = f;
+    }
+}
+
+void GalaxianMotion::apply_poses(double t, Galaxian::Placement& p) const {
+    if (!turning) return;
+    for (size_t i = 0; i < 8; ++i) {
+        const Pose& ps = poses_[i];
+        if (ps.frame == 0) continue;
+        const double q = std::clamp((t - (double(ps.frame) - 1.0)) / ps.period, 0.0, 1.0);
+        if (q >= 1.0) continue;
+        p.sprite_turn[i] = ps.turn * (1.0 - q);
+        p.sprite_scale[i] = ps.scale + (1.0 - ps.scale) * q;
+        p.sprite_cx[i] = ps.cx1;
+        p.sprite_cy[i] = ps.cy1;
+        p.sprite_ox[i] = ps.cx0 + (ps.cx1 - ps.cx0) * q;
+        p.sprite_oy[i] = ps.cy0 + (ps.cy1 - ps.cy0) * q;
     }
 }
 
@@ -53,6 +162,7 @@ bool same_sprite(const std::array<uint8_t, 0x100>& a, const std::array<uint8_t, 
 Galaxian::Placement GalaxianMotion::placement(double t) const {
     Galaxian::Placement p = Galaxian::placement_of(cur_);
     if (frames_ < 2) return p;
+    apply_poses(t, p);
     const double a = std::clamp(t - (double(frame_) - 1.0), 0.0, 1.0);
     // Sprites moving every other frame: half a step a frame, one frame late.
     std::array<bool, 8> halved{};

@@ -164,6 +164,8 @@ void App::upload_colour_frame() {
     // embers, docking, glowing shots) on the smooth motion's grid, with or
     // without the motion; not in a screenshot, which shows the true frame.
     const bool mc_shot = capture_pending || !test_shot.empty();
+    // Moon Cresta's aliens turning and coming closer smoothly.
+    gal_motion.turning = mooncrst() && settings.smooth_motion && settings.invader_poses;
     if (mooncrst() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.mc_flame) && !mc_shot) {
         const auto& gal = static_cast<const ae::Galaxian&>(*board);
         const int kg = ae::GalaxianMotion::factor(0);

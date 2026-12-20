@@ -695,7 +695,7 @@ int mod(int a, int m) {
 
 void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int level) const {
     const int NW = kNativeWidth * k, NH = kNativeHeight * k, L = 256 * k;
-    static thread_local std::vector<uint32_t> native, layer, big;
+    static thread_local std::vector<uint32_t> native, layer, big, turned;
     native.assign(size_t(NW) * size_t(NH), 0u);
 
 
@@ -816,18 +816,42 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
                 if (pen) layer[size_t(y) * 16 + size_t(x)] = palette_[size_t(colour * 4 + pen)];
             }
         enlarge(layer, 16, 16, k, level, big);
-        const int top = mod(int(std::lround((240.0 - pl.sprite_y[size_t(i)] + (i < 3 ? 1 : 0)) * k)), L) - kFirstLine * k;
-        const int left = int(std::lround(pl.sprite_x[size_t(i)] * k));
+        const int top0 = mod(int(std::lround((240.0 - pl.sprite_y[size_t(i)] + (i < 3 ? 1 : 0)) * k)), L) - kFirstLine * k;
+        const int left0 = int(std::lround(pl.sprite_x[size_t(i)] * k));
         const int sk = 16 * k;
+        // An in-between pose: the picture turned and scaled, in a frame
+        // 4 pixels wider each side (the turned corners).
+        const double turn = pl.sprite_turn[size_t(i)], scale = pl.sprite_scale[size_t(i)];
+        int fw = sk, top = top0, left = left0;
+        const std::vector<uint32_t>* pic = &big;
+        if (turn != 0.0 || scale != 1.0) {
+            const int m = 4 * k;
+            fw = sk + 2 * m;
+            top = top0 - m;
+            left = left0 - m;
+            turned.assign(size_t(fw) * size_t(fw), kClear);
+            const double c = std::cos(turn), sn = std::sin(turn), inv = 1.0 / std::max(scale, 0.05);
+            const double ox = pl.sprite_ox[size_t(i)] * k + m, oy = pl.sprite_oy[size_t(i)] * k + m;
+            const double cx = pl.sprite_cx[size_t(i)] * k, cy = pl.sprite_cy[size_t(i)] * k;
+            for (int y = 0; y < fw; ++y)
+                for (int x = 0; x < fw; ++x) {
+                    const double px = x + 0.5 - ox, py = y + 0.5 - oy;
+                    const int sx = int(std::floor((c * px + sn * py) * inv + cx));
+                    const int sy = int(std::floor((-sn * px + c * py) * inv + cy));
+                    if (sx < 0 || sy < 0 || sx >= sk || sy >= sk) continue;
+                    turned[size_t(y) * size_t(fw) + size_t(x)] = big[size_t(sy) * size_t(sk) + size_t(sx)];
+                }
+            pic = &turned;
+        }
         for (int pass = 0; pass < 2; ++pass) { // a sprite can wrap past line 255
             const int r0 = top - (pass ? L : 0);
-            for (int y = 0; y < sk; ++y) {
+            for (int y = 0; y < fw; ++y) {
                 const int r = r0 + y;
                 if (r < 0 || r >= NH) continue;
-                for (int x = 0; x < sk; ++x) {
+                for (int x = 0; x < fw; ++x) {
                     const int nx = left + x;
                     if (nx < 16 * k || nx >= NW) continue;
-                    const uint32_t v = big[size_t(y) * size_t(sk) + size_t(x)];
+                    const uint32_t v = (*pic)[size_t(y) * size_t(fw) + size_t(x)];
                     if (v != kClear) native[size_t(r) * size_t(NW) + size_t(nx)] = v;
                 }
             }

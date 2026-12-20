@@ -8,6 +8,14 @@
 // A sprite that moves every other frame (Moon Cresta's aliens) glides over
 // both frames, half its step each, also on a 60 Hz display: shown up to one
 // frame late, never beyond where the game has it.
+//
+// In-between poses (Moon Cresta, `turning`): an alien turns by steps of 15
+// degrees (the cold eyes, 7 pictures for a quarter turn and their flips) or
+// 90/7 degrees (the next aliens, 7 pictures half a step off the axes), a
+// new picture every 2 to 13 frames; and comes closer by growing pictures.
+// The new picture is drawn turned back toward the old one (or at the old
+// one's size), then brought to its own over the time the last step took:
+// both ends are the game's own pictures.
 #pragma once
 
 #include "galaxian.h"
@@ -25,7 +33,12 @@ public:
     static constexpr int kMaxSpriteStep = 8;
     static constexpr int kMaxShotStep = 8;
 
-    void reset() { frames_ = 0; }
+    static constexpr int kMaxPoseFrames = 8; // a slower step is shown over this many frames
+
+    void reset() {
+        frames_ = 0;
+        poses_ = {};
+    }
     // After every emulated frame.
     void update(const Galaxian& g);
 
@@ -41,11 +54,35 @@ public:
     // Factor of the picture compose() makes.
     static int factor(int level);
 
+    // Moon Cresta's aliens turning and coming closer smoothly (setting
+    // "in-between poses", with the smooth motion).
+    bool turning = false;
+    // Pose changes seen as turns and as zooms (for tests).
+    int turns_seen() const { return turns_seen_; }
+    int zooms_seen() const { return zooms_seen_; }
+
+    // The heading of a turning alien's picture (shown code, flips: bit 0
+    // x, bit 1 y), radians in the native picture, and its step; false for
+    // other pictures.
+    static bool heading(int shown, int flips, double& angle, double& step);
+
 private:
     // A sprite moving every other frame (Moon Cresta's aliens, 3-5 pixels
     // at a time): bit 0 this frame, bit 1 the last one... (1: it moved).
     static bool alternating_now(unsigned h) { return (h & 0xF) == 0x5; }  // moved now, not before, moved, not
     static bool alternating_last(unsigned h) { return (h & 0xF) == 0xA; } // still now, moved before, still, moved
+    struct Pose {
+        uint64_t frame = 0;   // the frame the new picture came (0: none)
+        double period = 1.0;  // frames the step is shown over
+        double turn = 0.0;    // the new picture turned by this looks like the old one
+        double scale = 1.0;   // the old picture's size for the new one's
+        double cx0 = 8, cy0 = 8, cx1 = 8, cy1 = 8; // middles of the old and new pictures
+    };
+    std::array<Pose, 8> poses_{};
+    std::array<int, 8> shown_{}, flips_{};
+    std::array<uint64_t, 8> changed_{}; // the frame each sprite's picture last changed
+    int turns_seen_ = 0, zooms_seen_ = 0;
+    void apply_poses(double t, Galaxian::Placement& p) const;
     std::array<uint8_t, 0x100> prev2_{}, prev_{}, cur_{};
     std::array<unsigned, 8> moved_{}; // each sprite's last moves
     uint64_t frame_ = 0; // frame_count() of cur_

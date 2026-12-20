@@ -2898,6 +2898,7 @@ void test_mooncrst_rom(const std::string& path) {
         // The application's touches: events, stereo, smooth motion.
         ae::GalaxianWatcher watch;
         ae::GalaxianMotion motion;
+        motion.turning = true;
         ae::MoonCrestaFx fx;
         size_t last_bursts = 0;
         int bursts = 0, sparked = 0, docks = 0, fx_mismatch = 0, flame_seen = 0, flame_hidden_ok = 0, flame_drawn = 0;
@@ -3108,6 +3109,19 @@ void test_mooncrst_rom(const std::string& path) {
         check(bursts == deaths, "moon cresta: each rocket blowing up flashes once");
         check(sparked > 5, "moon cresta: the aliens hit burst into sparks");
         check(docks == 0, "moon cresta: no docking seen where there is none");
+        // In-between poses: the aliens' turns (7 pictures a quarter turn and
+        // their flips) and their pictures growing as they come.
+        std::printf("  aliens: %d turns, %d steps closer\n", motion.turns_seen(), motion.zooms_seen());
+        check(motion.turns_seen() > 100, "moon cresta: aliens turning seen");
+        {
+            double a = 0, b = 0, sa = 0, sb = 0;
+            const bool h1 = ae::GalaxianMotion::heading(0x27, 0, a, sa) && ae::GalaxianMotion::heading(0x27, 1, b, sb);
+            check(h1 && std::fabs(a - b) < 1e-9, "moon cresta: cold eye's last pose mirrored is itself");
+            const bool h2 = ae::GalaxianMotion::heading(0x47, 0, a, sa) && ae::GalaxianMotion::heading(0x47, 1, b, sb);
+            check(h2 && std::fabs(std::fabs(a - b) - sa) < 1e-9, "moon cresta: next aliens' poses half a step off the axes");
+            check(!ae::GalaxianMotion::heading(0x28, 0, a, sa), "moon cresta: a picture coming closer is not a pose");
+        }
+        check(motion.zooms_seen() > 20, "moon cresta: aliens coming closer seen");
         check(p.frames_since_docking() < 0, "moon cresta: no docking clunk where there is no docking");
         {
             uint32_t noise = 1;
