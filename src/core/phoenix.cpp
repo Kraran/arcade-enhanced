@@ -520,20 +520,38 @@ void Phoenix::watch() {
                 ++boom_n;
             }
             if (c < 0xC0 || c > 0xDD) continue;
+            // The explosion it belongs to: a big bird's halves drift apart (3
+            // cells); a small bird's burst stays put, and the next bird of
+            // the formation is 2 cells away (its own burst).
             Site* near = nullptr;
-            for (Site& st : sites_)
-                if (std::abs(st.cx - cx) <= 3 && std::abs(st.cy - cy) <= 2) near = &st;
+            int near_d = 1 << 20;
+            const int reach = c >= 0xC4 && c <= 0xC7 ? 3 : 1;
+            for (Site& st : sites_) {
+                if (std::abs(st.cx - cx) > reach || std::abs(st.cy - cy) > 1) continue;
+                // A burst after the sparks (C0-C3, its end) is another bird's,
+                // and a big bird's halves are not a small bird's burst.
+                if (blast_tile(c) && (!st.burst || st.sparks)) continue;
+                if (c == 0xC4 && st.burst) continue;
+                // The nearest (a small bird's sparks lie under and right of its burst's top left).
+                const int d = std::abs(st.cx + 1 - cx) + std::abs(st.cy - cy) * 2 + (st.cy > cy ? 4 : 0);
+                if (d < near_d) {
+                    near_d = d;
+                    near = &st;
+                }
+            }
             if (near) {
                 near->idle = 0;
+                if (near->burst && c >= 0xC0 && c <= 0xC3) near->sparks = true;
                 if (c == 0xC4 || blast_tile(c)) { // follow it (a big bird's halves drift apart)
                     near->cx = cx;
                     near->cy = cy;
                 }
-            } else if ((blast_tile(c) || c == 0xC4) && phase != kPhaseDeath && last_phase_ != kPhaseDeath) {
-                // (the ship's own explosion uses the same tiles)
+            } else if ((blast_tile(c) || c == 0xC4) && phase != kPhaseDeath && last_phase_ != kPhaseDeath &&
+                       phase != kPhaseMothershipDown && last_phase_ != kPhaseMothershipDown) {
+                // (the ship's and the mothership's own explosions use the same tiles)
                 // A small bird's burst, or a big bird's two halves (C4-C5 and
                 // C6-C7 over D4-D7, the points between them) parting.
-                sites_.push_back({cx, cy, 0});
+                sites_.push_back({cx, cy, 0, blast_tile(c), false});
                 if (watch_valid_) {
                     events_.bird_hit = true;
                     if (c == 0xC4) blasts_.push_back({float(cx * 8 + 28), float(cy * 8 + 8), 3});

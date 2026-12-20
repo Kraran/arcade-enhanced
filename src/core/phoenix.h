@@ -207,6 +207,8 @@ private:
     int mothership_wait_ = 0; // frames left to find the mothership's explosion
     struct Site {
         int cx, cy, idle;
+        bool burst;  // a small bird's (C8/CB block), not a big bird's halves
+        bool sparks; // its sparks (C0-C3) seen: its burst is over
     };
     std::vector<Site> sites_; // explosions in progress (tile cells)
     bool shield_ = false;
