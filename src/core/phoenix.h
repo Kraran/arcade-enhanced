@@ -119,6 +119,14 @@ public:
         uint8_t pixel;
     };
     FgPixel fg_pixel(int x, int y) const;
+    // The background's colour at an upright pixel (what shows where the
+    // foreground is transparent).
+    uint32_t bg_rgb(int x, int y) const;
+    // The background tile under an upright pixel (scrolled). The stars are
+    // 00-3F; the mothership, and the ship's explosion, 80 and over.
+    uint8_t bg_code(int x, int y) const;
+    // The colour of a foreground pixel (code, pixel 1-3) in the current bank.
+    uint32_t fg_rgb(FgPixel f) const { return palette_[size_t((palette_bank_ << 6) | 0x20 | (f.code >> 5) << 2 | f.pixel)]; }
     // The foreground tile under an upright pixel's cell: the tile at upright
     // tile column cx (0-25, left to right) and line cy (0-31, top to bottom).
     uint8_t fg_tile(int cx, int cy) const { return vram_[size_t(page_)][size_t((25 - cx) * 32 + cy)]; }
@@ -130,8 +138,8 @@ public:
     const PhoenixEvents& events() const { return events_; }
     bool shield_on() const { return shield_; }  // the ship is in its force field
     float ship_x() const { return ship_x_; }    // the ship's centre (last seen)
-    // Explosions that started in the last frame: birds (kind 0), the
-    // mothership (1), the player's ship (2).
+    // Explosions that started in the last frame: small birds (kind 0), the
+    // mothership (1), the player's ship (2), big birds (3).
     struct Blast {
         float x, y;
         int kind;

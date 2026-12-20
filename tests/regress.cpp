@@ -18,6 +18,7 @@
 #include "core/galaga.h"
 #include "core/berzerk.h"
 #include "core/phoenix.h"
+#include "core/phoenix_fx.h"
 #include "core/berzerk_fx.h"
 #include "core/s14001a.h"
 #include "core/mb88.h"
@@ -5660,6 +5661,10 @@ void test_phoenix_rom(const std::string& path) {
         bool false_over = false, lives_ok = false, leftover = false;
         double energy = 0.0, side = 0.0;
         int shots = 0, hits = 0, deaths = 0, lasts = 0, shield_frames = 0, p2_lives = -1;
+        ae::PhoenixFx fx;
+        size_t max_sparks = 0, fx_changed = 0;
+        int composed = -1;
+        bool fx_size_ok = false;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
         p.set_stereo(players == 1 ? 1.0f : 0.0f);
         uint32_t seed = 11;
@@ -5690,6 +5695,23 @@ void test_phoenix_rom(const std::string& path) {
             deaths += ev.death;
             lasts += ev.last_life;
             shield_frames += p.shield_on();
+            if (players == 1) {
+                fx.update(p);
+                max_sparks = std::max(max_sparks, fx.sparks());
+                if (ev.death && composed < 0) composed = f; // the frames after it: the ship's burst drawn
+                if (composed >= 0 && f == composed + 4) {
+                    std::vector<uint32_t> big;
+                    fx.compose(p, double(p.frame_count()), big);
+                    std::vector<uint32_t> pic(size_t(P::kScreenWidth) * P::kScreenHeight);
+                    p.render_rgb(pic.data());
+                    for (size_t i = 0; i < big.size(); ++i) {
+                        const int x = int(i % size_t(P::kScreenWidth * ae::PhoenixFx::kFactor)) / ae::PhoenixFx::kFactor;
+                        const int y = int(i / size_t(P::kScreenWidth * ae::PhoenixFx::kFactor)) / ae::PhoenixFx::kFactor;
+                        fx_changed += big[i] != pic[size_t(y) * P::kScreenWidth + size_t(x)];
+                    }
+                    fx_size_ok = big.size() == pic.size() * ae::PhoenixFx::kFactor * ae::PhoenixFx::kFactor;
+                }
+            }
             if (p2_lives < 0 && p.current_player() == 1 && p.page_byte(1, P::kPhase) == P::kPhasePlay) p2_lives = p.lives();
             if (started >= 0 && f == started + 60) lives_ok = p.lives() == 3 && p.players() == players && p.game_running();
             if (started >= 0 && p.game_running() && p.credits() != 0) leftover = true;
@@ -5713,6 +5735,8 @@ void test_phoenix_rom(const std::string& path) {
         check(shots > 20 && hits > 0, "phoenix: shots and birds hit seen");
         check(deaths >= 3 * players && lasts == players, "phoenix: each ship's loss seen, the last one of each player");
         check(shield_frames > 30, "phoenix: the force field seen");
+        if (players == 1)
+            check(max_sparks > 50 && fx_size_ok && fx_changed > 5000, "phoenix: effects: bursts of sparks, the ship's explosion drawn");
         if (players == 2) check(p2_lives == 3, "phoenix: player 2's ships counted (their own counter)");
         check(players == 1 ? side > 1.0 : side == 0.0, "phoenix: stereo places the sounds, mono leaves both sides alike");
         if (players == 1) {
