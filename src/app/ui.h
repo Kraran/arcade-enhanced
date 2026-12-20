@@ -70,6 +70,12 @@ public:
                    float ref_h = 0.0f);
     float text_fit_shadowed(Font f, float x, float y, float max_w, const std::string& s, Color c, Color shadow,
                             float off, Align a = Align::Left, float ref_h = 0.0f);
+    // Numbers in a table: every digit takes the width of the widest one, so
+    // columns of figures line up whatever the font. Shrinks like text_fit when
+    // max_w is given (> 0). Returns the drawn width.
+    float text_tabular(Font f, float x, float y, const std::string& s, Color c, Align a = Align::Left,
+                       float max_w = 0.0f);
+    float tabular_width(Font f, const std::string& s);
     SDL_FPoint measure(Font f, const std::string& s);
     float line_height(Font f);
     // Wrapped paragraph. Returns its height.

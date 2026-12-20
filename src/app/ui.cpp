@@ -197,6 +197,54 @@ SDL_FPoint Ui::measure(Font f, const std::string& s) {
     return {float(w), float(h)};
 }
 
+namespace {
+// The string cut into its UTF-8 characters.
+std::vector<std::string> utf8_chars(const std::string& s) {
+    std::vector<std::string> out;
+    for (size_t i = 0; i < s.size();) {
+        size_t n = 1;
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b >= 0xF0) n = 4;
+        else if (b >= 0xE0) n = 3;
+        else if (b >= 0xC0) n = 2;
+        n = std::min(n, s.size() - i);
+        out.push_back(s.substr(i, n));
+        i += n;
+    }
+    return out;
+}
+bool is_digit(const std::string& ch) { return ch.size() == 1 && ch[0] >= '0' && ch[0] <= '9'; }
+} // namespace
+
+float Ui::tabular_width(Font f, const std::string& s) {
+    float digit = 0.0f;
+    for (char d = '0'; d <= '9'; ++d) digit = std::max(digit, measure(f, std::string(1, d)).x);
+    float w = 0.0f;
+    for (const std::string& ch : utf8_chars(s)) w += is_digit(ch) ? digit : measure(f, ch).x;
+    return w;
+}
+
+float Ui::text_tabular(Font f, float x, float y, const std::string& s, Color c, Align a, float max_w) {
+    if (s.empty()) return 0.0f;
+    const float w = tabular_width(f, s);
+    // Too wide for its column: the plain shrinking text is better than overflowing.
+    if (max_w > 0.0f && w > max_w) return text_fit(f, x, y, max_w, s, c, a);
+    if (a == Align::Center) x -= w / 2.0f;
+    else if (a == Align::Right) x -= w;
+    float digit = 0.0f;
+    for (char d = '0'; d <= '9'; ++d) digit = std::max(digit, measure(f, std::string(1, d)).x);
+    for (const std::string& ch : utf8_chars(s)) {
+        if (is_digit(ch)) {
+            text(f, x + digit / 2.0f, y, ch, c, Align::Center);
+            x += digit;
+        } else {
+            text(f, x, y, ch, c);
+            x += measure(f, ch).x;
+        }
+    }
+    return w;
+}
+
 float Ui::line_height(Font f) {
     TTF_Font* font = f == Font::Count ? symbol_[0] : fonts_[size_t(f)];
     return font ? float(TTF_GetFontHeight(font)) : 16.0f;
