@@ -246,11 +246,12 @@ void App::upload_colour_frame() {
         perf.image += t_end - t_img;
         return;
     }
-    // Phoenix's light effects: bursts, halos (not in a screenshot).
-    if (phoenix() && level == 0 && (settings.invader_explosions || settings.gal_fx) && !bz_shot) {
+    // Phoenix's light effects: bursts, halos, gliding birds (not in a screenshot).
+    if (phoenix() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.smooth_motion) && !bz_shot) {
         if (!ensure_game_texture(ae::PhoenixFx::kFactor, false)) return;
         ph_fx.explosions = settings.invader_explosions;
         ph_fx.glow = settings.gal_fx;
+        ph_fx.motion = settings.smooth_motion;
         ph_fx.compose(static_cast<const ae::Phoenix&>(*board), display_time(), frame_rgb);
         const size_t nb = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);

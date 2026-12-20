@@ -172,6 +172,7 @@ bool App::play_frame(bool shown) {
     } else if (phoenix()) {
         ph_fx.explosions = settings.invader_explosions;
         ph_fx.glow = settings.gal_fx;
+        ph_fx.motion = settings.smooth_motion;
         ph_fx.update(static_cast<const ae::Phoenix&>(*board));
     }
     if (game_running() && !launcher.busy()) rewind.push(board->save_state());

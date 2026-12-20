@@ -5663,7 +5663,8 @@ void test_phoenix_rom(const std::string& path) {
         int shots = 0, hits = 0, deaths = 0, lasts = 0, shield_frames = 0, p2_lives = -1;
         ae::PhoenixFx fx;
         size_t max_sparks = 0, fx_changed = 0;
-        int composed = -1;
+        int composed = -1, glide_frames = 0;
+        bool glide_ok = true;
         bool fx_size_ok = false;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
         p.set_stereo(players == 1 ? 1.0f : 0.0f);
@@ -5698,6 +5699,14 @@ void test_phoenix_rom(const std::string& path) {
             if (players == 1) {
                 fx.update(p);
                 max_sparks = std::max(max_sparks, fx.sparks());
+                // Smooth motion: things glide, never further than a step behind.
+                if (fx.gliding(double(p.frame_count()) + 0.5) > 0) ++glide_frames;
+                for (int y = 24; y < P::kScreenHeight; y += 3)
+                    for (int x = 0; x < P::kScreenWidth; x += 3) {
+                        float ox, oy;
+                        if (fx.glide_offset(x, y, double(p.frame_count()) + 0.5, ox, oy))
+                            glide_ok = glide_ok && std::abs(ox) <= 6.0f && std::abs(oy) <= 6.0f;
+                    }
                 if (ev.death && composed < 0) composed = f; // the frames after it: the ship's burst drawn
                 if (composed >= 0 && f == composed + 4) {
                     std::vector<uint32_t> big;
@@ -5737,6 +5746,8 @@ void test_phoenix_rom(const std::string& path) {
         check(shield_frames > 30, "phoenix: the force field seen");
         if (players == 1)
             check(max_sparks > 50 && fx_size_ok && fx_changed > 5000, "phoenix: effects: bursts of sparks, the ship's explosion drawn");
+        if (players == 1)
+            check(glide_frames > 1000 && glide_ok, "phoenix: smooth motion: birds and bombs glide between their steps");
         if (players == 2) check(p2_lives == 3, "phoenix: player 2's ships counted (their own counter)");
         check(players == 1 ? side > 1.0 : side == 0.0, "phoenix: stereo places the sounds, mono leaves both sides alike");
         if (players == 1) {
