@@ -73,11 +73,15 @@ bool alien(int code) { return code >= 0x20 && code <= 0x2F; }
 bool alien_boom(int code) { return code >= 0x1C && code <= 0x1F; }
 bool rocket_boom(int code) { return code >= 0x30 && code <= 0x3F; }
 
+// A rocket blast's flash lasts (the main one, scale 1, the longest).
+double burst_life(float scale) { return MoonCrestaFx::kFlashFrames * (0.45 + 0.55 * double(scale)); }
+
 } // namespace
 
 void MoonCrestaFx::reset() {
     sparks_.clear();
     bursts_.clear();
+    chunks_.clear();
     docks_.clear();
     puffs_.clear();
     grinds_.clear();
@@ -154,8 +158,11 @@ void MoonCrestaFx::update(const Galaxian& g) {
     g.render_rgb(cur.data());
     sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [&](const Spark& s) { return f - s.born > s.life + 1.0; }),
                   sparks_.end());
-    bursts_.erase(std::remove_if(bursts_.begin(), bursts_.end(), [&](const Burst& b) { return f - b.born > kFlashFrames + 1.0; }),
+    bursts_.erase(std::remove_if(bursts_.begin(), bursts_.end(),
+                                 [&](const Burst& b) { return f - b.born > burst_life(b.scale) + 1.0; }),
                   bursts_.end());
+    chunks_.erase(std::remove_if(chunks_.begin(), chunks_.end(), [&](const Chunk& q) { return f - q.born > q.life + 1.0; }),
+                  chunks_.end());
     docks_.erase(std::remove_if(docks_.begin(), docks_.end(), [&](const Dock& d) { return f - d.born > kDockFrames + 1.0; }),
                  docks_.end());
     puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [&](const Puff& q) { return f - q.born > q.life + 1.0; }),
@@ -396,16 +403,49 @@ void MoonCrestaFx::update(const Galaxian& g) {
                 }
             }
         }
-        // The rocket blowing up: its four explosion sprites appear.
+        // The rocket blowing up: its four explosion sprites appear. A white
+        // flash over the whole screen, a fireball, two shock waves, smaller
+        // blasts going off around it, the rocket's own pixels flying apart,
+        // burning pieces falling with a trail of fire and a shower of embers.
         if (explosions && booms > 0 && booms_before == 0) {
             const float cx = float(bx / booms), cy = float(by / booms);
-            bursts_.push_back({cx, cy, f});
-            for (int n = 0; n < 130; ++n) {
+            ++rocket_booms_;
+            bursts_.push_back({cx, cy, f, 1.0f});
+            for (int n = 0; n < 5; ++n) {
+                const float a = rnd(seed) * 6.2831853f, r0 = 6.0f + 12.0f * rnd(seed);
+                bursts_.push_back({cx + std::cos(a) * r0, cy + std::sin(a) * r0 * 0.8f,
+                                   f + 3.0 + 3.0 * double(n) + 2.0 * double(rnd(seed)), 0.35f + 0.3f * rnd(seed)});
+            }
+            // Its pixels (the rocket as it was the frame before).
+            for (int yy = int(cy) - 20; yy < int(cy) + 20; ++yy)
+                for (int xx = int(cx) - 14; xx < int(cx) + 14; ++xx) {
+                    if (xx < 0 || yy < 16 || xx >= kW || yy >= kH) continue;
+                    const uint32_t c = prev_[size_t(yy) * kW + size_t(xx)];
+                    if (!c || c == 0xFFFFFFu || c == 0xFFFF00u) continue;
+                    if (rnd(seed) < 0.5f) continue;
+                    const float dx = float(xx) + 0.5f - cx + (rnd(seed) - 0.5f) * 2.0f;
+                    const float dy = float(yy) + 0.5f - cy + (rnd(seed) - 0.5f) * 2.0f;
+                    const float len = std::max(0.5f, std::sqrt(dx * dx + dy * dy));
+                    const float speed = 1.2f + 3.2f * rnd(seed);
+                    Spark s{float(xx) + 0.5f, float(yy) + 0.5f, dx / len * speed, dy / len * speed, c, f,
+                            float(24.0 + 24.0 * rnd(seed)), false};
+                    s.fall = 0.02f;
+                    sparks_.push_back(s);
+                }
+            for (int n = 0; n < 14; ++n) {
                 const float a = rnd(seed) * 6.2831853f;
-                const float speed = 0.8f + 3.6f * rnd(seed) * rnd(seed) + 0.6f * rnd(seed);
-                const float r0 = 3.0f * rnd(seed);
-                sparks_.push_back({cx + std::cos(a) * r0, cy + std::sin(a) * r0, std::cos(a) * speed, std::sin(a) * speed,
-                                   0xFFFFFFu, f, float(22.0 + (kEmberFrames - 22.0) * rnd(seed)), true});
+                const float speed = 1.4f + 2.6f * rnd(seed);
+                chunks_.push_back({cx, cy, std::cos(a) * speed, std::sin(a) * speed - 0.8f, f,
+                                   float(40.0 + (kChunkFrames - 40.0) * rnd(seed))});
+            }
+            for (int n = 0; n < 220; ++n) {
+                const float a = rnd(seed) * 6.2831853f;
+                const float speed = 0.8f + 4.6f * rnd(seed) * rnd(seed) + 0.8f * rnd(seed);
+                const float r0 = 4.0f * rnd(seed);
+                Spark s{cx + std::cos(a) * r0, cy + std::sin(a) * r0, std::cos(a) * speed, std::sin(a) * speed, 0xFFFFFFu,
+                        f, float(26.0 + (kEmberFrames - 26.0) * rnd(seed)), true};
+                s.fall = 0.012f * rnd(seed);
+                sparks_.push_back(s);
             }
         }
         // Docking: the moment the stage coming down touches the rocket
@@ -580,11 +620,63 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
         }
     }
     for (const Burst& b : bursts_) {
-        const double age = t - b.born;
-        if (age < 0.0 || age > kFlashFrames) continue;
-        const float u = float(age / kFlashFrames);
-        splat(out, W, H, b.x * F, b.y * F, (14.0f + 30.0f * u) * F, 255.0f, 215.0f, 150.0f, 1.1f * (1.0f - u) * (1.0f - u));
-        splat(out, W, H, b.x * F, b.y * F, (5.0f + 6.0f * u) * F, 255.0f, 255.0f, 255.0f, 1.4f * (1.0f - u));
+        const double age = t - b.born, life = burst_life(b.scale);
+        if (age < 0.0 || age > life) continue;
+        const float u = float(age / life), v = 1.0f - u, sc = b.scale;
+        if (sc >= 1.0f) {
+            // The whole screen lights up for a moment.
+            const float s = 0.20f * std::max(0.0f, 1.0f - float(age) / 6.0f);
+            if (s > 0.0f) {
+                const int ar = int(255.0f * s), ag = int(220.0f * s), ab = int(170.0f * s);
+                for (uint32_t& q : out) {
+                    const int pr = std::min(255, int((q >> 16) & 255) + ar);
+                    const int pg = std::min(255, int((q >> 8) & 255) + ag);
+                    const int pb = std::min(255, int(q & 255) + ab);
+                    q = uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
+                }
+            }
+            // Two shock waves: a fast white-blue one and a slower orange one.
+            for (int w = 0; w < 2; ++w) {
+                const float span = w == 0 ? 0.55f : 1.0f;
+                const float uu = float(age) / (float(life) * span);
+                if (uu > 1.0f) continue;
+                const float ease = 1.0f - (1.0f - uu) * (1.0f - uu);
+                const float rad = w == 0 ? 6.0f + 64.0f * ease : 4.0f + 42.0f * ease;
+                const float ring = (w == 0 ? 0.7f : 0.45f) * (1.0f - uu) * (1.0f - uu);
+                const int n = int(rad * 2.4f) + 10;
+                for (int k2 = 0; k2 < n; ++k2) {
+                    const float a = 6.2831853f * float(k2) / float(n);
+                    if (w == 0)
+                        splat(out, W, H, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad) * F, (1.6f + 1.6f * uu) * F,
+                              190.0f, 220.0f, 255.0f, ring);
+                    else
+                        splat(out, W, H, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad * 0.85f) * F,
+                              (2.4f + 2.6f * uu) * F, 255.0f, 140.0f, 50.0f, ring);
+                }
+            }
+            // The fireball's dull red glow, cooling slowly.
+            splat(out, W, H, b.x * F, b.y * F, (18.0f + 14.0f * u) * F, 255.0f, 70.0f, 20.0f, 0.35f * v);
+        }
+        // A fireball: white core, yellow-orange body growing.
+        splat(out, W, H, b.x * F, b.y * F, (16.0f + 30.0f * u) * sc * F, 255.0f, 200.0f, 110.0f, 1.2f * v * v);
+        splat(out, W, H, b.x * F, b.y * F, (6.0f + 8.0f * u) * sc * F, 255.0f, 255.0f, 255.0f, 1.5f * v * v);
+    }
+    // The rocket's burning pieces: a hot head and a trail of fire behind.
+    for (const Chunk& q : chunks_) {
+        const double age = t - q.born;
+        if (age < 0.0 || age > q.life) continue;
+        const float u = float(age / q.life), fade = std::pow(1.0f - u, 1.2f);
+        constexpr float drag = 0.04f, fall = 0.03f;
+        for (int d = 0; d < 7; ++d) {
+            const float a = std::max(0.0f, float(age) - float(d) * 1.6f);
+            const float m = (1.0f - std::exp(-drag * a)) / drag;
+            const float x = q.x + q.vx * m, y = q.y + q.vy * m + 0.5f * fall * a * a;
+            const float tail = 1.0f - float(d) / 7.0f;
+            const float hot = std::max(0.0f, 1.0f - u * 2.0f) * tail;
+            splat(out, W, H, x * F, y * F, (1.0f + 1.4f * tail) * F, 255.0f, 120.0f + 135.0f * hot, 30.0f + 200.0f * hot * hot,
+                  0.8f * fade * tail);
+            if (d == 0) splat(out, W, H, x * F, y * F, 4.5f * F, 255.0f, 130.0f, 40.0f, 0.16f * fade);
+        }
     }
     for (const Spark& s : sparks_) {
         const double age = t - s.born;
@@ -592,7 +684,7 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
         const float a = float(age);
         constexpr float drag = 0.08f;
         const float d = (1.0f - std::exp(-drag * a)) / drag;
-        const float x = s.x + s.vx * d, y = s.y + s.vy * d;
+        const float x = s.x + s.vx * d, y = s.y + s.vy * d + 0.5f * s.fall * a * a;
         const float u = a / s.life;
         float r, gg, bl;
         if (s.ember) {
