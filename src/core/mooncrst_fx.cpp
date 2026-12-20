@@ -82,6 +82,7 @@ void MoonCrestaFx::reset() {
     puffs_.clear();
     grinds_.clear();
     seams_.clear();
+    comets_.clear();
     joined_ = {};
     parting_ = {};
     ship_last_ = -1.0f;
@@ -159,6 +160,8 @@ void MoonCrestaFx::update(const Galaxian& g) {
                  docks_.end());
     puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [&](const Puff& q) { return f - q.born > q.life + 1.0; }),
                  puffs_.end());
+    comets_.erase(std::remove_if(comets_.begin(), comets_.end(), [&](const Burst& b) { return f - b.born > kCometFrames + 1.0; }),
+                  comets_.end());
     seams_.erase(std::remove_if(seams_.begin(), seams_.end(), [&](const Seam& q) { return f - q.born > 6.0; }), seams_.end());
     grinds_.erase(std::remove_if(grinds_.begin(), grinds_.end(), [&](const Grind& q) { return f - q.born > q.life + 1.0; }),
                   grinds_.end());
@@ -311,6 +314,53 @@ void MoonCrestaFx::update(const Galaxian& g) {
                                            float(16.0 + (kSparkFrames - 16.0) * rnd(seed)), false});
                     }
                 }
+        }
+        // A comet hit (the pictures 68-6F): the game turns it into four
+        // quarters of a ring of dots (60-67, mirrored, 2 frames each) that
+        // spread apart. A flash, a shock wave, its own pixels bursting and
+        // hot embers.
+        if (explosions) {
+            int quarters = 0, comet = -1;
+            double qx = 0.0, qy = 0.0;
+            for (int i = 0; i < 8; ++i) {
+                const uint8_t* s = &obj[0x40 + size_t(i) * 4];
+                const uint8_t* was = &obj_[0x40 + size_t(i) * 4];
+                if (g.shown_sprite(s[1] & 0x3F) != 0x60) continue;
+                double l, t;
+                sprite_box(s[0], s[3], i, l, t);
+                qx += l + 8.0;
+                qy += t + 8.0;
+                ++quarters;
+                const int before = g.shown_sprite(was[1] & 0x3F);
+                if (before >= 0x68 && before <= 0x6F) comet = i;
+            }
+            if (comet >= 0 && quarters >= 2) {
+                const float cx = float(qx / quarters), cy = float(qy / quarters);
+                comets_.push_back({cx, cy, f});
+                ++comets_hit_;
+                const uint8_t* was = &obj_[0x40 + size_t(comet) * 4];
+                double l, t;
+                sprite_box(was[0], was[3], comet, l, t);
+                for (int yy = int(t); yy < int(t) + 16; ++yy)
+                    for (int xx = int(l); xx < int(l) + 16; ++xx) {
+                        if (xx < 0 || yy < 16 || xx >= kW || yy >= kH) continue;
+                        const uint32_t c = prev_[size_t(yy) * kW + size_t(xx)];
+                        if (!c || c == 0xFFFFFFu || c == 0xFFFF00u) continue;
+                        const float dx = float(xx) + 0.5f - cx + (rnd(seed) - 0.5f) * 2.0f;
+                        const float dy = float(yy) + 0.5f - cy + (rnd(seed) - 0.5f) * 2.0f;
+                        const float len = std::max(0.5f, std::sqrt(dx * dx + dy * dy));
+                        const float speed = 1.0f + 2.6f * rnd(seed);
+                        sparks_.push_back({float(xx) + 0.5f, float(yy) + 0.5f, dx / len * speed, dy / len * speed, c, f,
+                                           float(18.0 + (kSparkFrames - 18.0) * rnd(seed)), false});
+                    }
+                for (int n = 0; n < 70; ++n) {
+                    const float a = rnd(seed) * 6.2831853f;
+                    const float speed = 0.7f + 3.0f * rnd(seed) * rnd(seed) + 0.5f * rnd(seed);
+                    const float r0 = 2.0f * rnd(seed);
+                    sparks_.push_back({cx + std::cos(a) * r0, cy + std::sin(a) * r0, std::cos(a) * speed, std::sin(a) * speed,
+                                       0xFFFFFFu, f, float(18.0 + 20.0 * rnd(seed)), true});
+                }
+            }
         }
         // The rocket blowing up: its four explosion sprites appear.
         if (explosions && booms > 0 && booms_before == 0) {
@@ -477,6 +527,23 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             splat(out, W, H, x1 * F, y1 * F, 2.6f * F, 255.0f, gg * 0.8f, bl * 0.4f, 0.10f * fade);
         }
     if (!explosions) return;
+    // A comet's flash (violet-white) and shock wave (a ring growing and fading).
+    for (const Burst& b : comets_) {
+        const double age = t - b.born;
+        if (age < 0.0 || age > kCometFrames) continue;
+        const float u = float(age / kCometFrames);
+        const float fl = std::max(0.0f, 1.0f - u * 2.2f);
+        splat(out, W, H, b.x * F, b.y * F, (10.0f + 16.0f * u) * F, 230.0f, 170.0f, 255.0f, 0.9f * fl * fl);
+        splat(out, W, H, b.x * F, b.y * F, (3.5f + 4.0f * u) * F, 255.0f, 255.0f, 255.0f, 0.9f * fl);
+        const float rad = 4.0f + 30.0f * (1.0f - (1.0f - u) * (1.0f - u));
+        const float ring = 0.55f * (1.0f - u) * (1.0f - u);
+        const int n = int(rad * 2.2f) + 8;
+        for (int k2 = 0; k2 < n; ++k2) {
+            const float a = 6.2831853f * float(k2) / float(n);
+            splat(out, W, H, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad) * F, (1.4f + 1.4f * u) * F, 170.0f, 200.0f,
+                  255.0f, ring);
+        }
+    }
     for (const Burst& b : bursts_) {
         const double age = t - b.born;
         if (age < 0.0 || age > kFlashFrames) continue;
