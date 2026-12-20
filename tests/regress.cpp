@@ -5658,7 +5658,10 @@ void test_phoenix_rom(const std::string& path) {
         g.reset(p);
         int booted = -1, started = -1, over = -1, swaps = 0, max_score = 0, last_page = 0;
         bool false_over = false, lives_ok = false, leftover = false;
-        double energy = 0.0;
+        double energy = 0.0, side = 0.0;
+        int shots = 0, hits = 0, deaths = 0, lasts = 0, shield_frames = 0, p2_lives = -1;
+        // One player: stereo; two: mono (the board's own sound, both sides alike).
+        p.set_stereo(players == 1 ? 1.0f : 0.0f);
         uint32_t seed = 11;
         int dir = 0;
         std::vector<float> snd;
@@ -5680,6 +5683,14 @@ void test_phoenix_rom(const std::string& path) {
             snd.assign(size_t(48000 / 60) * 2, 0.0f);
             p.mix_sound(snd.data(), 48000 / 60, 48000);
             for (float v : snd) energy += double(v) * v;
+            for (size_t i = 0; i + 1 < snd.size(); i += 2) side += std::abs(double(snd[i]) - snd[i + 1]);
+            const ae::PhoenixEvents& ev = p.events();
+            shots += ev.shot;
+            hits += ev.bird_hit;
+            deaths += ev.death;
+            lasts += ev.last_life;
+            shield_frames += p.shield_on();
+            if (p2_lives < 0 && p.current_player() == 1 && p.page_byte(1, P::kPhase) == P::kPhasePlay) p2_lives = p.lives();
             if (started >= 0 && f == started + 60) lives_ok = p.lives() == 3 && p.players() == players && p.game_running();
             if (started >= 0 && p.game_running() && p.credits() != 0) leftover = true;
             if (p.game_running()) {
@@ -5699,6 +5710,11 @@ void test_phoenix_rom(const std::string& path) {
               "phoenix: the game ends, with a score");
         check(players == 1 ? swaps == 0 : swaps >= 2, "phoenix: two players take turns (video page swaps)");
         check(energy > 1.0, "phoenix: the game has sound");
+        check(shots > 20 && hits > 0, "phoenix: shots and birds hit seen");
+        check(deaths >= 3 * players && lasts == players, "phoenix: each ship's loss seen, the last one of each player");
+        check(shield_frames > 30, "phoenix: the force field seen");
+        if (players == 2) check(p2_lives == 3, "phoenix: player 2's ships counted (their own counter)");
+        check(players == 1 ? side > 1.0 : side == 0.0, "phoenix: stereo places the sounds, mono leaves both sides alike");
         if (players == 1) {
             // The record: set, read back, and printed on the top line.
             p.set_high_score(123450);

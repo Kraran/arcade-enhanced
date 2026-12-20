@@ -764,6 +764,13 @@ void App::build_menus() {
                                  "Stereo: the shot and the ship's explosion come from where it is, the swarm's hum "
                                  "from the middle of the aliens left. The dive whistle follows the diving aliens, a hit alien is heard where it blows up, tunes stay in the middle. "
                                  "Mono: as the cabinet."));
+        if (phoenix())
+            return std::string(T("Stéréo : le tir, le bouclier et l'explosion du vaisseau viennent de sa place, un oiseau "
+                                 "touché s'entend là où il explose, le chant des oiseaux vient du centre de ceux qui restent. "
+                                 "Les musiques restent au centre. Mono : comme la borne.",
+                                 "Stereo: the ship's shot, shield and explosion come from where it is, a hit bird is heard "
+                                 "where it blows up, the birds' warble comes from the middle of those left. "
+                                 "Tunes stay in the middle. Mono: as the cabinet."));
         if (!invaders())
             return std::string(T("Stéréo : les bruits de Pac-Man (pastilles, fruit, fantôme mangé, mort) viennent "
                                  "de sa place, la sirène du centre des fantômes. Les musiques restent au centre. "
@@ -795,7 +802,7 @@ void App::build_menus() {
     // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
     // voices) and Galaxian (its four sources). A board that does not place
     // its sounds gets no such setting.
-    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk()) {
+    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk() && !phoenix()) {
         s.items.erase(s.items.begin() + 2);
         s.body = nullptr;
     }

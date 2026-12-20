@@ -13,6 +13,7 @@
 #include "../core/galaga.h"
 #include "../core/berzerk.h"
 #include "../core/berzerk_fx.h"
+#include "../core/phoenix.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -558,6 +559,9 @@ struct App {
 
     // Berzerk: the shot, a robot blowing up, the player hit, the bonus life.
     void on_berzerk_events();
+    // Phoenix: the shot, a bird or the mothership blowing up, the ship hit,
+    // the force field (a hum while it is up), the bonus ship.
+    void on_phoenix_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();
