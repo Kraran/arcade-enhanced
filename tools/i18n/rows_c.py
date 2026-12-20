@@ -329,4 +329,5 @@ ROWS = [
  "Stereo: raketens skott och explosion kommer från dess plats, utomjordingarnas sång följer dem som flyger, en träffad utomjording hörs där den exploderar. Melodier stannar i mitten. Mono: som automaten.",
  "Stereo: roketin atışı ve patlaması bulunduğu yerden gelir, uzaylıların ötüşü uçanları izler, vurulan uzaylı patladığı yerde duyulur. Müzikler ortada kalır. Mono: makinedeki gibi."],
 ["Bruit d'amarrage", "Docking sound", "Sonido de acoplamiento", "Som de acoplagem", "Andockgeräusch", "Suono di aggancio", "Koblingslyd", "Koppelgeluid", "Koblingslyd", "Dźwięk dokowania", "Звук стыковки", "Dockningsljud", "Kenetlenme sesi"],
+["Flamme du réacteur", "Engine flame", "Llama del motor", "Chama do motor", "Triebwerksflamme", "Fiamma del motore", "Motorflamme", "Motorvlam", "Motorflamme", "Płomień silnika", "Пламя двигателя", "Motorlåga", "Motor alevi"],
 ]

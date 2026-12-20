@@ -164,7 +164,7 @@ void App::upload_colour_frame() {
     // embers, docking, glowing shots) on the smooth motion's grid, with or
     // without the motion; not in a screenshot, which shows the true frame.
     const bool mc_shot = capture_pending || !test_shot.empty();
-    if (mooncrst() && level == 0 && (settings.invader_explosions || settings.gal_fx) && !mc_shot) {
+    if (mooncrst() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.mc_flame) && !mc_shot) {
         const auto& gal = static_cast<const ae::Galaxian&>(*board);
         const int kg = ae::GalaxianMotion::factor(0);
         if (!ensure_game_texture(kg, false)) return;
@@ -172,14 +172,16 @@ void App::upload_colour_frame() {
         // frame glide half a step a frame.
         const bool gl = interpolating() || settings.smooth_motion;
         const double tg = interpolating() ? display_time() : double(board->frame_count());
-        const ae::Galaxian::Placement pl = gl ? gal_motion.placement(tg) : ae::Galaxian::placement_of(gal.object_ram());
-        if (gl) gal_motion.compose(gal, tg, 0, frame_rgb);
+        ae::Galaxian::Placement pl = gl ? gal_motion.placement(tg) : ae::Galaxian::placement_of(gal.object_ram());
+        pl.hide_flame = settings.mc_flame; // drawn by the effects
+        if (gl) gal_motion.compose(gal, tg, 0, frame_rgb, settings.mc_flame);
         else {
             frame_rgb.resize(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight * size_t(kg) * size_t(kg));
             gal.render_scaled(frame_rgb.data(), kg, pl, 0);
         }
         mc_fx.explosions = settings.invader_explosions;
         mc_fx.glow = settings.gal_fx;
+        mc_fx.flame = settings.mc_flame;
         mc_fx.draw(gal, pl, tg, kg, frame_rgb);
         const size_t ng = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);

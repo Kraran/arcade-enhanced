@@ -206,6 +206,7 @@ public:
         std::array<double, 32> scroll{};          // each tile column
         std::array<double, 8> sprite_y{}, sprite_x{}; // sprite bytes 0 and 3
         std::array<double, 8> shot_y{}, shot_x{};     // shot bytes 1 and 3
+        bool hide_flame = false; // Moon Cresta: the rocket's flame tiles (54-5F) not drawn (an effect draws its own)
     };
     static Placement placement_of(const std::array<uint8_t, 0x100>& obj);
     const std::array<uint8_t, 0x100>& object_ram() const { return obj_; }

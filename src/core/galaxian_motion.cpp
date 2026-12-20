@@ -101,11 +101,12 @@ Galaxian::Placement GalaxianMotion::placement(double t) const {
     return p;
 }
 
-void GalaxianMotion::compose(const Galaxian& g, double t, int level, std::vector<uint32_t>& out) {
+void GalaxianMotion::compose(const Galaxian& g, double t, int level, std::vector<uint32_t>& out, bool hide_flame) {
     const int k = factor(level);
     out.resize(size_t(Galaxian::kScreenWidth) * Galaxian::kScreenHeight * size_t(k) * size_t(k));
     const bool current = frames_ > 0 && frame_ == g.frame_count();
-    const Galaxian::Placement p = current ? placement(t) : Galaxian::placement_of(g.object_ram());
+    Galaxian::Placement p = current ? placement(t) : Galaxian::placement_of(g.object_ram());
+    p.hide_flame = hide_flame;
     g.render_scaled(out.data(), k, p, level);
 }
 

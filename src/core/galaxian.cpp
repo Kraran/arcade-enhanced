@@ -697,7 +697,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         uint64_t frame = ~uint64_t(0);
         uint64_t epoch = 0;
         int k = 0, level = -1, lang = 0;
-        bool stars_drawn = false, credits_hidden = true;
+        bool stars_drawn = false, credits_hidden = true, flame_hidden = false;
         std::vector<uint32_t> stars; // native k-times, kClear where none
         std::vector<Strip> strips;
     } cache;
@@ -706,7 +706,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
     bool same = cache.board == this && cache.frame == frames_ && cache.epoch == picture_epoch_ && cache.k == k &&
                 cache.level == level && cache.lang == text_language_ && cache.credits_hidden == hide_credit_text &&
-                cache.stars_drawn == (stars_on_ && draw_stars) &&
+                cache.stars_drawn == (stars_on_ && draw_stars) && cache.flame_hidden == pl.hide_flame &&
                 cache.strips.size() == bounds.size();
     for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
     if (!same) {
@@ -718,6 +718,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         cache.lang = text_language_;
         cache.stars_drawn = stars_on_ && draw_stars;
         cache.credits_hidden = hide_credit_text;
+        cache.flame_hidden = pl.hide_flame;
         cache.stars.clear();
         if (stars_on_ && draw_stars) {
             layer.assign(size_t(kNativeWidth) * kNativeHeight, kClear);
@@ -752,6 +753,10 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
                 const int colour = obj_[size_t(col) * 2 + 1] & 7;
                 for (int ty = 0; ty < 256; ++ty) {
                     if (col == 31 && (hidden >> (ty >> 3) & 1)) continue;
+                    if (pl.hide_flame && moon_cresta() && col >= 20) {
+                        const uint8_t v = vram_[size_t(ty >> 3) * 32 + size_t(col)];
+                        if (v >= 0x54 && v <= 0x5F) continue;
+                    }
                     const uint16_t code = codes[size_t(ty >> 3) * 32 + size_t(col)];
                     const uint8_t* px = &tiles_[size_t(code) * 64 + size_t(ty & 7) * 8];
                     for (int x = 0; x < 8; ++x)
