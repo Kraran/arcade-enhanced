@@ -1282,19 +1282,42 @@ std::vector<uint8_t> Galaxian::save_state() const {
     put32(star_origin_);
     put64(uint64_t(cycle_debt_));
     put64(frames_);
-    if (moon_cresta()) out.push_back(uint8_t(gfx_bank_[0] | gfx_bank_[1] << 1 | gfx_bank_[2] << 2));
+    if (moon_cresta()) {
+        auto put16 = [&](uint16_t v) {
+            out.push_back(uint8_t(v & 0xFF));
+            out.push_back(uint8_t(v >> 8 & 0xFF));
+        };
+        out.push_back(uint8_t(gfx_bank_[0] | gfx_bank_[1] << 1 | gfx_bank_[2] << 2));
+        out.push_back(uint8_t(last_up_ & 1));
+        out.push_back(uint8_t(int8_t(dock_flag_)));
+        for (int top : dock_top_) put16(uint16_t(int16_t(top)));
+        put64(uint64_t(dock_moved_));
+        put64(uint64_t(docked_at_));
+        put32(uint32_t(int32_t(clunk_samples_)));
+    }
     return out;
 }
 
 bool Galaxian::load_state(const std::vector<uint8_t>& data) {
-    const size_t size = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8 + (moon_cresta() ? 1 : 0);
-    if (data.size() != size) return false;
+    constexpr size_t kMoonExtra = 1 + 1 + 8 * 2 + 8 + 8 + 4;
+    const size_t base = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8;
+    const bool has_moon_extra = moon_cresta() && data.size() == base + 1 + kMoonExtra;
+    if (moon_cresta()) {
+        if (data.size() != base + 1 && !has_moon_extra) return false;
+    } else if (data.size() != base) {
+        return false;
+    }
     dock_flag_ = -1;
     dock_top_.fill(-1);
     dock_moved_ = -1;
     docked_at_ = -1;
     clunk_samples_ = -1;
     const uint8_t* p = data.data();
+    auto get16 = [&]() {
+        uint16_t v = uint16_t(p[0]) | uint16_t(p[1]) << 8;
+        p += 2;
+        return v;
+    };
     auto get32 = [&]() {
         uint32_t v = 0;
         for (int k = 0; k < 4; ++k) v |= uint32_t(*p++) << (8 * k);
@@ -1327,7 +1350,16 @@ bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     if (moon_cresta()) {
         const uint8_t b = *p++;
         for (int k = 0; k < 3; ++k) gfx_bank_[size_t(k)] = b >> k & 1;
-        last_up_ = current_player();
+        if (has_moon_extra) {
+            last_up_ = *p++ & 1;
+            dock_flag_ = int(int8_t(*p++));
+            for (int& top : dock_top_) top = int(int16_t(get16()));
+            dock_moved_ = int64_t(get64());
+            docked_at_ = int64_t(get64());
+            clunk_samples_ = int(int32_t(get32()));
+        } else {
+            last_up_ = current_player();
+        }
     }
     ++picture_epoch_;
     sound_writes_.clear();

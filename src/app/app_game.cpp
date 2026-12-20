@@ -86,7 +86,7 @@ std::string App::rules_key() const {
            std::to_string(settings.pac_lives) + "/" + std::to_string(settings.pac_bonus) + "/" +
            std::to_string(int(settings.pac_hard)) + "/" + std::to_string(int(settings.pac_alt_names)) + "/" +
            std::to_string(settings.gal_lives) + "/" + std::to_string(settings.gal_bonus) + "/" +
-           std::to_string(settings.ll_fuel_bonus);
+           std::to_string(settings.ll_fuel_bonus) + "/" + std::to_string(settings.mc_bonus);
 }
 
 void App::apply_text_language() {
@@ -107,7 +107,7 @@ void App::apply_cabinet_rules() {
     board->set_pacman_dips(d);
     ae::GalaxianDips gd;
     gd.lives = settings.gal_lives;
-    gd.bonus = settings.gal_bonus;
+    gd.bonus = mooncrst() ? settings.mc_bonus : settings.gal_bonus;
     board->set_galaxian_dips(gd);
     if (llander()) static_cast<ae::LunarLander&>(*board).fuel_bonus = settings.ll_fuel_bonus;
     applied_rules = rules_key();
@@ -119,6 +119,7 @@ bool App::rules_differ_from_factory() const {
     if (std::string_view(info().id) == "pacman")
         return settings.pac_lives != 3 || settings.pac_bonus != 10000 || settings.pac_hard || settings.pac_alt_names;
     if (std::string_view(info().id) == "galaxian") return settings.gal_lives != 3 || settings.gal_bonus != 7000;
+    if (mooncrst()) return settings.mc_bonus != 30000;
     // Lunar Lander: the cabinet adds fuel only for coins. The bonus of 2
     // per point is this application's rule, the records' reference;
     // less is harder, 3 makes the records too easy.

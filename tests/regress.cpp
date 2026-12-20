@@ -2724,6 +2724,148 @@ void test_galaxian_synthetic() {
     check(end > 200 && end < 300, "the boot ends anyway after its bound");
 }
 
+void test_mooncrst_synthetic() {
+    std::printf("moon cresta (synthetic)\n");
+    using G = ae::Galaxian;
+
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    const uint8_t prog[] = {
+        0x31, 0x00, 0x84,       // LD SP,8400h
+        0x3E, 0x01,             // LD A,1
+        0x32, 0x00, 0xB0,       // LD (B000h),A  NMI on
+        0x76,                   // HALT
+        0x18, 0xFD,             // JR -3
+    };
+    std::copy(std::begin(prog), std::end(prog), img.begin());
+    const uint8_t nmi[] = {
+        0x21, 0x00, 0x80,       // LD HL,8000h
+        0x34,                   // INC (HL)
+        0x3A, 0x00, 0xA8,       // LD A,(A800h)  IN1 / bonus DIP
+        0x32, 0x01, 0x80,       // LD (8001h),A
+        0x3A, 0x02, 0x80,       // LD A,(8002h)  requested bank flag
+        0x32, 0x00, 0xA0,       // LD (A000h),A  gfx_bank_[0]
+        0x32, 0x02, 0xA0,       // LD (A002h),A  gfx_bank_[2]
+        0x3E, 0x80,             // LD A,80h
+        0x32, 0x00, 0xB8,       // LD (B800h),A  pitch
+        0x3E, 0x01,             // LD A,1
+        0x32, 0x07, 0xA8,       // LD (A807h),A  VOL2
+        0xED, 0x45,             // RETN
+    };
+    std::copy(std::begin(nmi), std::end(nmi), img.begin() + 0x66);
+    // Moon Cresta: 512 tiles (4 KiB per bitplane at kGfx and kGfx + 0x1000).
+    // High bitplane at kGfx (pen 2 = green), low bitplane at kGfx + 0x1000 (pen 1 = red).
+    for (int i = 0; i < 8; ++i) {
+        img[G::kGfx + 0x1000 + size_t(0x80 * 8 + i)] = 0xFF;      // tile 0x80 (unbanked): pen 1 (red)
+        img[G::kGfx + size_t(0x140 * 8 + i)] = 0xFF;              // tile 0x140 (banked): pen 2 (green)
+    }
+    for (int i = 0; i < 32; ++i) {
+        img[G::kGfx + 0x1000 + size_t(0x20 * 32 + i)] = 0xFF;     // sprite 0x20 (unbanked): pen 1 (red)
+        img[G::kGfx + size_t(0x50 * 32 + i)] = 0xFF;              // sprite 0x50 (banked): pen 2 (green)
+    }
+    img[G::kColours + 1] = 0x07; // colour 0, pen 1: full red
+    img[G::kColours + 2] = 0x38; // colour 0, pen 2: full green
+
+    G g(G::Variant::MoonCresta);
+    g.load_image(img);
+    check(g.booting(), "moon cresta: booting while 8036h is 0");
+    for (int f = 0; f < 10; ++f) g.run_frame();
+    check(g.peek(0x8000) == 9 || g.peek(0x8000) == 10, "moon cresta: NMI fires at shifted map (B000h / 8000h)");
+    check(g.booting(), "moon cresta: still booting until 8036h is set");
+    check(g.pitch() == 0x80 && (g.sound_latch() & 0x80), "moon cresta: sound writes reach shifted latches");
+    std::vector<float> snd(2 * 800, 0.0f);
+    g.mix_sound(snd.data(), 800, 48000);
+    float peak = 0.0f;
+    for (float v : snd) peak = std::max(peak, std::fabs(v));
+    check(peak > 0.01f && peak < 1.0f, "moon cresta: tone generator sounds");
+
+    // Boot ends once facts().boot (0x8036) is set.
+    g.poke(0x8036, 1);
+    g.run_frame();
+    check(!g.booting(), "moon cresta: boot ends once 8036h is set");
+
+    // Bonus ship DIP switch at 0xA800 bit 6: 0 for 30000 (factory), 1 for 50000.
+    ae::GalaxianDips d30;
+    d30.bonus = 30000;
+    g.set_galaxian_dips(d30);
+    g.run_frame();
+    check((g.peek(0x8001) & 0x40) == 0, "moon cresta: bonus 30000 leaves A800h bit 6 clear");
+    ae::GalaxianDips d50;
+    d50.bonus = 50000;
+    g.set_galaxian_dips(d50);
+    g.run_frame();
+    check((g.peek(0x8001) & 0x40) == 0x40, "moon cresta: bonus 50000 sets A800h bit 6");
+
+    // Graphics banking (0xA000-0xA002) for tiles 0x80-0xBF and sprites 0x20-0x2F.
+    g.poke(0x9000 + 10 * 32 + 5, 0x80); // tile 0x80 at row 10, col 5 (x 40-47, y 80-87)
+    g.poke(0x9840, 101);                // sprite 0 at x 100, y 140-155, code 0x20, colour 0
+    g.poke(0x9841, 0x20);
+    g.poke(0x9842, 0);
+    g.poke(0x9843, 100);
+    std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight);
+    auto at = [&](int x, int y) { return px[size_t(x) * G::kScreenWidth + size_t(223 - (y - 16))]; };
+    g.render_rgb(px.data());
+    check(at(40, 80) == 0xFF0000u && at(100, 140) == 0xFF0000u, "moon cresta: unbanked tile & sprite render red");
+    g.poke(0x8002, 1); // NMI writes gfx_bank_[0]=1, gfx_bank_[2]=1
+    g.run_frame();
+    g.render_rgb(px.data());
+    check(at(40, 80) == 0x00FF00u && at(100, 140) == 0x00FF00u, "moon cresta: gfx_bank switches tiles 80-BF and sprites 20-2F");
+
+    // Docking clunk & state serialization + last_up_ preservation across save/load.
+    g.dock_clunk = true;
+    g.poke(0x8034, 1); // state: playing/demo
+    g.poke(0x8035, 1); // coin in -> game_running()
+    g.poke(0x803F, 1); // two players
+    g.poke(0x8040, 1); // player 2 up
+    // BCD high-byte first: player 2 active score = 12340 at 8098h, player 1 saved = 05670 at 80A0h.
+    g.poke(0x8098, 0x01); g.poke(0x8099, 0x23); g.poke(0x809A, 0x40);
+    g.poke(0x80A0, 0x00); g.poke(0x80A1, 0x56); g.poke(0x80A2, 0x70);
+    // Two aligned docking sprites (codes 0x10 and 0x11) moving vertically, then kDockFlag 0 -> 1.
+    g.poke(0x8004, 0);
+    g.poke(0x9844, 120); g.poke(0x9845, 0x10); g.poke(0x9846, 0); g.poke(0x9847, 80);
+    g.poke(0x9848, 124); g.poke(0x9849, 0x11); g.poke(0x984A, 0); g.poke(0x984B, 140);
+    g.run_frame();
+    g.poke(0x9847, 84); // stage moved vertically
+    g.run_frame();
+    g.poke(0x8004, 1); // docking snap!
+    g.run_frame();
+    check(g.frames_since_docking() == 0 && g.docked_at() >= 0, "moon cresta: docking snap detected");
+
+    // End game with player 1 pointer restored without swapping blocks: last_up_ must stay 1.
+    g.poke(0x8034, 0);
+    g.poke(0x8040, 0);
+    check(g.score(0) == 5670 && g.score(1) == 12340, "moon cresta: last_up_ keeps player 2 score after game end");
+
+    const std::vector<uint8_t> st = g.save_state();
+    G h(G::Variant::MoonCresta);
+    h.load_image(img);
+    check(h.load_state(st), "moon cresta: state loads");
+    h.render_rgb(px.data());
+    check(at(40, 80) == 0x00FF00u, "moon cresta: gfx_bank restored from state");
+    check(h.docked_at() == g.docked_at() && h.frames_since_docking() == g.frames_since_docking(),
+          "moon cresta: docking frame restored from state");
+    check(h.score(0) == 5670 && h.score(1) == 12340, "moon cresta: last_up_ restored from state");
+    std::vector<float> clunk_a(2 * 400, 0.0f), clunk_b(2 * 400, 0.0f);
+    g.mix_sound(clunk_a.data(), 400, 48000);
+    h.mix_sound(clunk_b.data(), 400, 48000);
+    float clunk_peak = 0.0f;
+    for (float v : clunk_b) clunk_peak = std::max(clunk_peak, std::fabs(v));
+    check(clunk_peak > 0.05f, "moon cresta: docking clunk continues after load_state");
+
+    // Backwards compatibility: legacy Moon Cresta state without the 38-byte extra tail still loads.
+    std::vector<uint8_t> legacy(st.begin(), st.end() - 38);
+    G leg(G::Variant::MoonCresta);
+    leg.load_image(img);
+    check(leg.load_state(legacy), "moon cresta: legacy state (without docking tail) still loads");
+    check(leg.docked_at() == -1, "moon cresta: legacy state resets docking fields safely");
+    check(!leg.load_state(std::vector<uint8_t>(10, 0)), "moon cresta: short state refused");
+
+    // Bounded boot if 8036h is never written.
+    G ub(G::Variant::MoonCresta);
+    ub.load_image(img);
+    for (int f = 0; f < 300 && ub.booting(); ++f) ub.run_frame();
+    check(!ub.booting(), "moon cresta: boot is bounded even if 8036h stays 0");
+}
+
 void test_galaxian_rom(const std::string& path) {
     std::printf("galaxian (ROM)\n");
     for (int players = 1; players <= 2; ++players) {
@@ -5349,6 +5491,7 @@ int main(int argc, char** argv) {
     test_pacman_dips();
     test_pacman_synthetic();
     test_galaxian_synthetic();
+    test_mooncrst_synthetic();
     test_galaxian_sound();
     test_mb88_synthetic();
     test_vector_synthetic();

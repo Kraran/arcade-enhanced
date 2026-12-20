@@ -73,6 +73,7 @@ struct Settings {
     bool mc_clunk = true;    // Moon Cresta: a metallic clunk when a stage docks (not on the board)
     bool mc_counter = true;  // Moon Cresta: the rocket's stages (docked, to come, lost) shown beside the game
     bool mc_flame = true;    // Moon Cresta: a livelier flame for the rocket's engine (in place of the game's)
+    int mc_bonus = 30000;    // Moon Cresta: extra life at 30000 or 50000
     bool bz_voice = false;   // Berzerk: a clearer voice (filtered), off = the chip as the cabinet plays it
     bool bz_rooms = true;    // Berzerk: smooth room changes (glide, fades); set by the profile
     bool bz_counter = true;  // Berzerk: the robots left and the room's bonus shown beside the game
@@ -129,7 +130,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 37> kGameKeys;
+    static const std::array<const char*, 38> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

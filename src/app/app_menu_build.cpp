@@ -417,6 +417,11 @@ void App::build_menus() {
              settings.gal_bonus = steps[(i + (dir < 0 ? 3 : 1)) % 4];
          },
          nullptr, nullptr}),
+        mooncrst_only(group_header(T("Règles de la borne", "Cabinet rules"))),
+        mooncrst_only({fixed(T("Vie bonus à", "Extra life at")), [this] { return std::to_string(settings.mc_bonus); },
+         nullptr,
+         [this](int) { settings.mc_bonus = settings.mc_bonus == 30000 ? 50000 : 30000; },
+         nullptr, nullptr}),
         back_item(),
     };
     g.body = [this]() -> std::string {
@@ -515,7 +520,7 @@ void App::build_menus() {
             };
         else
             g.body = nullptr;
-        if (!is_pacman && !is_galaxian) g.note = nullptr; // no cabinet rules
+        if (!is_pacman && !is_galaxian && !mooncrst()) g.note = nullptr; // no cabinet rules
     }
 
     auto& d = pages[size_t(Page::Picture)];
