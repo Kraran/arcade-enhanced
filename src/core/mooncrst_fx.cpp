@@ -469,8 +469,8 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             at(std::max(0.0f, a - 1.2f), x0, y0);
             const float fade = (1.0f - u) * (1.0f - u);
             const float gg = 255.0f * (1.0f - 0.55f * u), bl = 220.0f * std::max(0.0f, 1.0f - u * 2.5f);
-            for (int k = 0; k <= 4; ++k) {
-                const float w = float(k) / 4.0f;
+            for (int step = 0; step <= 4; ++step) {
+                const float w = float(step) / 4.0f;
                 const float x = x0 + (x1 - x0) * w, y = y0 + (y1 - y0) * w;
                 splat(out, W, H, x * F, y * F, 0.8f * F, 255.0f, gg, bl, (0.4f + 0.6f * w) * 1.2f * fade);
             }
