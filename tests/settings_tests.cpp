@@ -403,6 +403,23 @@ void test_galaxian_rules() {
     ae::Settings bad = load_text("galaxian.gal_lives=5\ngalaxian.gal_bonus=15000\n");
     bad.select_game("galaxian");
     check(bad.gal_lives == 3 && bad.gal_bonus == 7000, "unknown lives or bonus: the default");
+    // Moon Cresta: extra life at 30000 (factory) or 50000.
+    check(d.mc_bonus == 30000, "Moon Cresta default: extra life at 30000");
+    ae::Settings ms;
+    ms.select_game("mouncrst");
+    ms.mc_bonus = 50000;
+    const auto mp = dir() / "mc_rules.ini";
+    check(ms.save(mp), "Moon Cresta rules saved");
+    const std::string mtext = read(mp);
+    check(mtext.find("mouncrst.mc_bonus=50000") != std::string::npos, "Moon Cresta bonus saved under its game");
+    ae::Settings mb;
+    check(mb.load(mp), "Moon Cresta rules loaded");
+    check(mb.mc_bonus == 30000, "Space Invaders is current: Moon Cresta's bonus is not its own");
+    mb.select_game("mouncrst");
+    check(mb.mc_bonus == 50000, "Moon Cresta gets its bonus back");
+    ae::Settings mbad = load_text("mouncrst.mc_bonus=40000\n");
+    mbad.select_game("mouncrst");
+    check(mbad.mc_bonus == 30000, "unknown Moon Cresta bonus: the default");
 }
 
 void test_galaxian_stars() {

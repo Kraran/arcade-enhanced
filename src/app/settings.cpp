@@ -108,11 +108,11 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 37> Settings::kGameKeys = {
+const std::array<const char*, 38> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
-    "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert", "bz_voice", "bz_counter", "mc_clunk", "mc_flame", "mc_counter",
+    "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert", "bz_voice", "bz_counter", "mc_clunk", "mc_flame", "mc_counter", "mc_bonus",
     "ll_fuel_bonus",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
@@ -155,6 +155,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"mc_clunk", mc_clunk ? "1" : "0"},
         {"mc_flame", mc_flame ? "1" : "0"},
         {"mc_counter", mc_counter ? "1" : "0"},
+        {"mc_bonus", std::to_string(mc_bonus)},
         {"bz_counter", bz_counter ? "1" : "0"},
         {"bz_rooms", bz_rooms ? "1" : "0"},
         {"ll_fuel_bonus", std::to_string(ll_fuel_bonus)},
@@ -197,6 +198,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "mc_clunk") mc_clunk = to_bool(v);
     else if (k == "mc_flame") mc_flame = to_bool(v);
     else if (k == "mc_counter") mc_counter = to_bool(v);
+    else if (k == "mc_bonus") mc_bonus = n == 30000 || n == 50000 ? n : 30000;
     else if (k == "bz_counter") bz_counter = to_bool(v);
     else if (k == "bz_rooms") bz_rooms = to_bool(v);
     else if (k == "ll_fuel_bonus") ll_fuel_bonus = n >= 0 && n <= 3 ? n : 2;
