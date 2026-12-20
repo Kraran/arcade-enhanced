@@ -3254,7 +3254,8 @@ void test_mooncrst_rom(const std::string& path) {
         check(docks == 0, "moon cresta: no docking seen where there is none");
         // In-between poses: the aliens' turns (7 pictures a quarter turn and
         // their flips) and their pictures growing as they come.
-        std::printf("  aliens: %d turns, %d steps closer\n", motion.turns_seen(), motion.zooms_seen());
+        std::printf("  aliens: %d turns (%d U-turns), %d steps closer\n", motion.turns_seen(), motion.big_turns_seen(), motion.zooms_seen());
+        check(motion.big_turns_seen() > 0, "moon cresta: aliens' U-turns shown turning");
         check(motion.turns_seen() > 100, "moon cresta: aliens turning seen");
         std::printf("  twin aliens parting: %d\n", fx.partings());
         check(fx.partings() > 0 && grinds_max > 10, "moon cresta: twin aliens parting seen, sparks scraped off");
@@ -3262,8 +3263,8 @@ void test_mooncrst_rom(const std::string& path) {
             double a = 0, b = 0, sa = 0, sb = 0;
             const bool h1 = ae::GalaxianMotion::heading(0x27, 0, a, sa) && ae::GalaxianMotion::heading(0x27, 1, b, sb);
             check(h1 && std::fabs(a - b) < 1e-9, "moon cresta: cold eye's last pose mirrored is itself");
-            const bool h2 = ae::GalaxianMotion::heading(0x47, 0, a, sa) && ae::GalaxianMotion::heading(0x47, 1, b, sb);
-            check(h2 && std::fabs(std::fabs(a - b) - sa) < 1e-9, "moon cresta: next aliens' poses half a step off the axes");
+            const bool h2 = ae::GalaxianMotion::heading(0x41, 1, a, sa) && ae::GalaxianMotion::heading(0x42, 0, b, sb);
+            check(h2 && std::fabs(std::fabs(a - b) - 11.0 * sa) < 1e-9, "moon cresta: a super fly's jump of 11 steps (a U-turn)");
             check(!ae::GalaxianMotion::heading(0x28, 0, a, sa), "moon cresta: a picture coming closer is not a pose");
         }
         check(motion.zooms_seen() > 20, "moon cresta: aliens coming closer seen");

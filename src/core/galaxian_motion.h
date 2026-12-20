@@ -10,12 +10,13 @@
 // frame late, never beyond where the game has it.
 //
 // In-between poses (Moon Cresta, `turning`): an alien turns by steps of 15
-// degrees (the cold eyes, 7 pictures for a quarter turn and their flips) or
-// 90/7 degrees (the next aliens, 7 pictures half a step off the axes), a
-// new picture every 2 to 13 frames; and comes closer by growing pictures.
+// degrees (7 pictures for a quarter turn and their flips), a new picture
+// every 2 to 13 frames; and comes closer by growing pictures.
 // The new picture is drawn turned back toward the old one (or at the old
 // one's size), then brought to its own over the time the last step took:
-// both ends are the game's own pictures.
+// both ends are the game's own pictures. The game sometimes jumps up to half
+// a turn in one picture (a U-turn): shown turning at kTurnRate at most, and
+// a step coming while the last is still shown carries on from where it is.
 #pragma once
 
 #include "galaxian.h"
@@ -34,6 +35,7 @@ public:
     static constexpr int kMaxShotStep = 8;
 
     static constexpr int kMaxPoseFrames = 8; // a slower step is shown over this many frames
+    static constexpr double kTurnRate = 3.14159265358979323846 / 9.0; // radians a frame, at most: half a turn in 9 frames
 
     void reset() {
         frames_ = 0;
@@ -60,6 +62,7 @@ public:
     // Pose changes seen as turns and as zooms (for tests).
     int turns_seen() const { return turns_seen_; }
     int zooms_seen() const { return zooms_seen_; }
+    int big_turns_seen() const { return big_turns_seen_; } // more than two steps at once (U-turns)
 
     // The heading of a turning alien's picture (shown code, flips: bit 0
     // x, bit 1 y), radians in the native picture, and its step; false for
@@ -81,7 +84,7 @@ private:
     std::array<Pose, 8> poses_{};
     std::array<int, 8> shown_{}, flips_{};
     std::array<uint64_t, 8> changed_{}; // the frame each sprite's picture last changed
-    int turns_seen_ = 0, zooms_seen_ = 0;
+    int turns_seen_ = 0, zooms_seen_ = 0, big_turns_seen_ = 0;
     void apply_poses(double t, Galaxian::Placement& p) const;
     std::array<uint8_t, 0x100> prev2_{}, prev_{}, cur_{};
     std::array<unsigned, 8> moved_{}; // each sprite's last moves
