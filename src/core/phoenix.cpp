@@ -332,6 +332,24 @@ Phoenix::FgPixel Phoenix::fg_pixel(int x, int y) const {
     return {code, uint8_t(fp)};
 }
 
+uint32_t Phoenix::bg_rgb(int x, int y) const {
+    if (x < 0 || y < 0 || x >= kScreenWidth || y >= kScreenHeight || rom_.size() < kImageSize) return 0xFF000000u;
+    const int ny = kNativeHeight - 1 - x, nx = y;
+    const int line = ny & 7;
+    const int bx = (nx + scroll_) & 0xFF;
+    const uint8_t code = vram_[size_t(page_)][size_t(0x800 + (ny >> 3) * 32 + (bx >> 3))];
+    const uint8_t* bg_gfx = rom_.data() + kBgTiles;
+    const int bit = bx & 7;
+    const int bp = ((bg_gfx[0x800 + code * 8 + line] >> bit) & 1) << 1 | ((bg_gfx[code * 8 + line] >> bit) & 1);
+    return palette_[size_t((palette_bank_ << 6) | (code >> 5) << 2 | bp)];
+}
+
+uint8_t Phoenix::bg_code(int x, int y) const {
+    if (x < 0 || y < 0 || x >= kScreenWidth || y >= kScreenHeight) return 0;
+    const int ny = kNativeHeight - 1 - x, bx = (y + scroll_) & 0xFF;
+    return vram_[size_t(page_)][size_t(0x800 + (ny >> 3) * 32 + (bx >> 3))];
+}
+
 void Phoenix::render_rgb(uint32_t* out) const {
     // The video RAM as the frame ended (the CPU has not run since).
     render_native(picture_.data());
@@ -507,11 +525,19 @@ void Phoenix::watch() {
                 if (std::abs(st.cx - cx) <= 3 && std::abs(st.cy - cy) <= 2) near = &st;
             if (near) {
                 near->idle = 0;
-            } else if (blast_tile(c)) {
+                if (c == 0xC4 || blast_tile(c)) { // follow it (a big bird's halves drift apart)
+                    near->cx = cx;
+                    near->cy = cy;
+                }
+            } else if ((blast_tile(c) || c == 0xC4) && phase != kPhaseDeath && last_phase_ != kPhaseDeath) {
+                // (the ship's own explosion uses the same tiles)
+                // A small bird's burst, or a big bird's two halves (C4-C5 and
+                // C6-C7 over D4-D7, the points between them) parting.
                 sites_.push_back({cx, cy, 0});
                 if (watch_valid_) {
                     events_.bird_hit = true;
-                    blasts_.push_back({float(cx * 8 + 12), float(cy * 8 + 8), 0});
+                    if (c == 0xC4) blasts_.push_back({float(cx * 8 + 28), float(cy * 8 + 8), 3});
+                    else blasts_.push_back({float(cx * 8 + 12), float(cy * 8 + 8), 0});
                 }
             }
         }

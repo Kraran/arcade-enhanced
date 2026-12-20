@@ -85,6 +85,7 @@ void App::update_time_mode() {
         gal_motion.reset();
         galaga_motion.reset();
     bz_fx.reset();
+    ph_fx.reset();
     }
     if (!test_lines.empty())
         SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -118,6 +119,7 @@ void App::rewind_frame() {
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) bz_fx.reset();
+    if (phoenix()) ph_fx.reset();
     if (invaders()) {
         take_mono();
         // Going backwards, the gliding has no sense: every frame is shown as it was.
@@ -167,6 +169,11 @@ bool App::play_frame(bool shown) {
         bz_fx.glow = settings.gal_fx;
         bz_fx.rooms = settings.bz_rooms;
         bz_fx.update(static_cast<const ae::Berzerk&>(*board));
+    } else if (phoenix()) {
+        ph_fx.explosions = settings.invader_explosions;
+        ph_fx.glow = settings.gal_fx;
+        ph_fx.motion = settings.smooth_motion;
+        ph_fx.update(static_cast<const ae::Phoenix&>(*board));
     }
     if (game_running() && !launcher.busy()) rewind.push(board->save_state());
     if (shown) audio.push(*board, inv, pacer.emu_rate);

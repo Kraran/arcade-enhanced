@@ -14,6 +14,7 @@
 #include "../core/berzerk.h"
 #include "../core/berzerk_fx.h"
 #include "../core/phoenix.h"
+#include "../core/phoenix_fx.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -243,6 +244,7 @@ struct App {
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
     ae::BerzerkFx bz_fx;            // Berzerk's light effects
+    ae::PhoenixFx ph_fx;            // Phoenix's light effects
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
