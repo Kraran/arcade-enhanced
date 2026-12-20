@@ -218,6 +218,7 @@ public:
         std::array<double, 8> shot_y{}, shot_x{};     // shot bytes 1 and 3
         bool hide_flame = false; // Moon Cresta: the rocket's flame tiles (54-5F) not drawn (an effect draws its own)
         bool hide_rocket_boom = false; // Moon Cresta: the rocket's explosion sprites (30-3F) not drawn (an effect draws its own)
+        bool hide_enemy_boom = false;  // Moon Cresta: the aliens' explosion sprites (1C-1F, comets' 60-67) not drawn (same)
         // In-between poses (Moon Cresta's aliens turning or coming closer):
         // the sprite's picture turned about its centre by this (radians, in
         // the native picture), and scaled by `sprite_scale` about

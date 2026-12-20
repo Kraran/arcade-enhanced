@@ -331,9 +331,9 @@ void MoonCrestaFx::update(const Galaxian& g) {
                     tg = 255.0f * (0.45f + 0.55f * tg / m);
                     tb = 255.0f * (0.45f + 0.55f * tb / m);
                 } else tr = tg = tb = 255.0f;
-                comets_.push_back({cx, cy, f, 0.6f, tr, tg, tb});
+                comets_.push_back({cx, cy, f, 0.7f, tr, tg, tb});
                 ++enemies_hit_;
-                for (int n = 0; n < 28; ++n) {
+                for (int n = 0; n < 40; ++n) {
                     const float a = rnd(seed) * 6.2831853f;
                     const float speed = 0.6f + 2.4f * rnd(seed) * rnd(seed) + 0.4f * rnd(seed);
                     sparks_.push_back({cx, cy, std::cos(a) * speed, std::sin(a) * speed, 0xFFFFFFu, f,

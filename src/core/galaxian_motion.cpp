@@ -225,13 +225,14 @@ Galaxian::Placement GalaxianMotion::placement(double t) const {
 }
 
 void GalaxianMotion::compose(const Galaxian& g, double t, int level, std::vector<uint32_t>& out, bool hide_flame,
-                            bool hide_rocket_boom) {
+                            bool hide_rocket_boom, bool hide_enemy_boom) {
     const int k = factor(level);
     out.resize(size_t(Galaxian::kScreenWidth) * Galaxian::kScreenHeight * size_t(k) * size_t(k));
     const bool current = frames_ > 0 && frame_ == g.frame_count();
     Galaxian::Placement p = current ? placement(t) : Galaxian::placement_of(g.object_ram());
     p.hide_flame = hide_flame;
     p.hide_rocket_boom = hide_rocket_boom;
+    p.hide_enemy_boom = hide_enemy_boom;
     g.render_scaled(out.data(), k, p, level);
 }
 
