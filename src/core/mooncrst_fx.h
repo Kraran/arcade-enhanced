@@ -22,6 +22,7 @@ public:
     static constexpr double kFlashFrames = 24.0;  // the rocket's flash
     static constexpr double kEmberFrames = 44.0;  // its embers, at most
     static constexpr double kDockFrames = 90.0;   // the docking ring and pulse
+    static constexpr double kCometFrames = 22.0;  // a comet's flash and shock wave
 
     bool explosions = true; // aliens' sparks, the rocket's flash and embers
     bool glow = true;       // shots, docking
@@ -40,6 +41,8 @@ public:
     size_t dockings() const { return docks_.size(); }
     size_t puffs() const { return puffs_.size(); }
     size_t grinds() const { return grinds_.size(); }
+    int comets_hit() const { return comets_hit_; } // comets seen bursting (for tests)
+    int enemies_hit() const { return enemies_hit_; } // other aliens seen bursting with a flash (for tests)
     // Twin aliens parting (two sprites at one place, mirrored, moving apart)
     // seen (for tests).
     int partings() const { return partings_; }
@@ -76,6 +79,13 @@ private:
     };
     std::vector<Spark> sparks_;
     std::vector<Burst> bursts_;
+    struct Blast { // an enemy hit: a flash and a shock wave of its colour
+        float x, y;
+        double born;
+        float scale;       // 1 a comet, smaller for the other aliens
+        float r, g, b;     // the flash's tint
+    };
+    std::vector<Blast> comets_; // enemies hit: flash and shock wave
     std::vector<Dock> docks_;
     struct Puff { // the flame's exhaust: a hot speck blown down and away
         float x, y, vx, vy;
@@ -103,6 +113,7 @@ private:
     std::array<std::array<int, 8>, 8> joined_{};   // frames each pair of sprites has been at one place
     std::array<std::array<int, 8>, 8> parting_{};  // frames since each twin pair began to part (0: not parting)
     int partings_ = 0;
+    int comets_hit_ = 0, enemies_hit_ = 0;
     int desc_slot_ = -1;                       // the stage coming down to dock: its sprite (-1: none)
     float desc_x_ = 0.0f, desc_y_ = 0.0f;      // its place last frame
     float desc_vx_ = 0.0f;                     // its sideways speed, smoothed
