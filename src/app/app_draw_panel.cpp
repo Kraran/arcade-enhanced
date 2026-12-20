@@ -248,12 +248,12 @@ float App::draw_score_table(float x, float y, float w, float avail) {
         const ae::Color c = !has ? th.muted : (fresh || i == 0) ? th.accent : th.text;
         char rank[8];
         SDL_snprintf(rank, sizeof rank, "%02d", i + 1);
-        ui.text(f, c_rank, ty, rank, c);
+        ui.text_tabular(f, c_rank, ty, rank, c);
         ui.text(f, c_name, ty, has ? e[size_t(i)].initials : "- - -", c);
         // The score keeps clear of the initials, whatever its length.
         const float score_w = c_score - (c_name + ui.measure(f, "WWW").x + ui.px(14));
-        ui.text_fit(f, c_score, ty, std::max(ui.px(40), score_w),
-                    has ? score_text(e[size_t(i)].score) : std::string("----"), c, ae::Align::Right, lh);
+        ui.text_tabular(f, c_score, ty, has ? score_text(e[size_t(i)].score) : std::string("----"), c,
+                        ae::Align::Right, std::max(ui.px(40), score_w));
     }
     return head + row * float(ae::Scoreboard::kSize);
 }
