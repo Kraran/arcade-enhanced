@@ -803,6 +803,8 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     // one line lower, the first 16 pixels of each line dropped.
     for (int i = 7; i >= 0; --i) {
         const uint8_t* s = &obj_[0x40 + size_t(i) * 4];
+        // Moon Cresta: the rockets' flames as sprites (arriving, docking).
+        if (pl.hide_flame && moon_cresta() && game_running() && (s[1] & 0x3F) >= 0x15 && (s[1] & 0x3F) <= 0x17) continue;
         const int code = sprite_code(s[1] & 0x3F);
         const bool fx = s[1] & 0x40, fy = s[1] & 0x80;
         const int colour = s[2] & 7;

@@ -83,12 +83,53 @@ void MoonCrestaFx::reset() {
     ship_last_ = -1.0f;
     ship_vx_ = 0.0f;
     flicker_ = 0.0f;
+    desc_slot_ = -1;
+    desc_vx_ = 0.0f;
+    desc_moved_ = -1.0;
+    rocket_still_ = 0;
     prev_.clear();
     valid_ = false;
     dock_seen_ = -1;
 }
 
 int MoonCrestaFx::stages(const Galaxian& g) { return g.rocket_stages(); }
+
+std::vector<MoonCrestaFx::Nozzle> MoonCrestaFx::sprite_flames(const Galaxian& g, const std::array<double, 8>& sy,
+                                                               const std::array<double, 8>& sx) const {
+    std::vector<Nozzle> v;
+    if (!g.game_running()) return v;
+    const auto& obj = g.object_ram();
+    // The flame sprites (15-17): the flame at their top.
+    for (int i = 0; i < 8; ++i) {
+        const int code = obj[0x41 + size_t(i) * 4] & 0x3F;
+        if (code < 0x15 || code > 0x17) continue;
+        double l, t;
+        sprite_box(sy[size_t(i)], sx[size_t(i)], i, l, t);
+        if (t < 16.0 || t > 236.0) continue; // off the screen, or wrapped round to its top
+        v.push_back({float(l) + 8.0f, float(t) + 0.5f, 1.0f, false});
+    }
+    // The stage coming down to dock (10) onto the rocket waiting at the
+    // bottom (its sprite 12 still for 30 frames or more; not the stages
+    // flying in at a wave's start): the game shows its flame (16 under it) only now and then; ours
+    // burns while it moves.
+    const bool waiting = rocket_still_ >= 30;
+    const double f = double(g.frame_count());
+    for (int i = 0; waiting && i < 8; ++i) {
+        if ((obj[0x41 + size_t(i) * 4] & 0x3F) != 0x10 || desc_moved_ < 0.0 || f - desc_moved_ > 16.0) continue;
+        double l, t;
+        sprite_box(sy[size_t(i)], sx[size_t(i)], i, l, t);
+        if (t < 16.0 || t > 220.0) continue;
+        const float x = float(l) + 8.0f, y = float(t) + 16.5f;
+        bool shown = false;
+        for (Nozzle& n : v)
+            if (std::fabs(n.x - x) < 4.0f && std::fabs(n.y - y) < 4.0f) {
+                n.scale = 0.75f; // the game's flame sprite there: ours, the stage's size
+                n.descending = shown = true;
+            }
+        if (!shown) v.push_back({x, y, 0.75f, true});
+    }
+    return v;
+}
 
 int MoonCrestaFx::flame_column(const Galaxian& g) {
     const auto& obj = g.object_ram();
@@ -133,6 +174,42 @@ void MoonCrestaFx::update(const Galaxian& g) {
                                       -ship_vx_ * 0.45f + (rnd(seed) - 0.5f) * 0.9f, 0.9f + 1.1f * rnd(seed), f,
                                       5.0f + 7.0f * rnd(seed)});
         }
+        // The stage coming down to dock (sprite 10): when it last moved, its
+        // sideways speed.
+        const auto& o = g.object_ram();
+        int slot = -1;
+        for (int i = 0; i < 8 && slot < 0; ++i)
+            if ((o[0x41 + size_t(i) * 4] & 0x3F) == 0x10 && g.game_running()) slot = i;
+        if (slot < 0) {
+            desc_slot_ = -1;
+            desc_vx_ = 0.0f;
+        } else {
+            const uint8_t* q = &o[0x40 + size_t(slot) * 4];
+            double l, t;
+            sprite_box(q[0], q[3], slot, l, t);
+            if (slot == desc_slot_ && (float(l) != desc_x_ || float(t) != desc_y_)) {
+                const float vx = std::fabs(float(l) - desc_x_) > 8.0f ? 0.0f : float(l) - desc_x_;
+                desc_vx_ += (vx - desc_vx_) * 0.25f;
+                desc_moved_ = f;
+            }
+            desc_slot_ = slot;
+            desc_x_ = float(l);
+            desc_y_ = float(t);
+        }
+        // The rocket waiting for it (sprite 12): still for how long.
+        bool still = false;
+        for (int i = 0; i < 8; ++i) {
+            const size_t k = 0x40 + size_t(i) * 4;
+            if ((o[k + 1] & 0x3F) == 0x12 && valid_ && (obj_[k + 1] & 0x3F) == 0x12 && o[k] == obj_[k] && o[k + 3] == obj_[k + 3] &&
+                o[k + 3] >= 200 && o[k + 3] <= 222)
+                still = true; // at the bottom, on the screen
+        }
+        rocket_still_ = still && g.game_running() ? rocket_still_ + 1 : 0;
+        if (flame)
+            for (const Nozzle& n : sprite_flames(g, Galaxian::placement_of(o).sprite_y, Galaxian::placement_of(o).sprite_x))
+                for (int k = 0; k < 2; ++k)
+                    puffs_.push_back({n.x + (rnd(seed) - 0.5f) * 4.0f * n.scale, n.y + 4.0f * n.scale + 3.0f * rnd(seed),
+                                      (rnd(seed) - 0.5f) * 0.8f, 0.9f + 1.0f * rnd(seed), f, 4.0f + 6.0f * rnd(seed)});
     }
     const auto& obj = g.object_ram();
     const bool game = g.game_running();
@@ -258,23 +335,22 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             splat(out, W, H, x * F, y * F, 20.0f * F, 120.0f, 200.0f, 255.0f, 0.32f * pulse);
         }
     }
-    // The rocket's flame, under its lowest stage, in place of the game's.
+    // The rockets' flames, in place of the game's: under the lowest stage
+    // (tiles), and as sprites (a rocket arriving, the two docking).
     if (flame) {
-        const int col = flame_column(g);
-        if (col >= 0) {
-            const float x0 = float(p.scroll[size_t(col)]) - 8.0f + 0.5f, y0 = float(col * 8) + 0.5f;
-            const float len = 10.0f + 6.0f * flicker_ + 1.2f * std::sin(float(t) * 1.9f);
-            const float bend = std::clamp(-ship_vx_ * 2.2f, -5.0f, 5.0f);
-            const float wob = 0.35f * std::sin(float(t) * 2.7f);
+        auto burn = [&](float x0, float y0, float scale, float bend, float phase) {
+            const float tt = float(t) + phase;
+            const float len = scale * (10.0f + 6.0f * flicker_ + 1.2f * std::sin(tt * 1.9f));
+            const float wob = 0.35f * scale * std::sin(tt * 2.7f);
             // A warm light on the rocket's tail.
-            splat(out, W, H, x0 * F, (y0 + 2.0f) * F, 9.0f * F, 255.0f, 120.0f, 40.0f, 0.16f);
+            splat(out, W, H, x0 * F, (y0 + 2.0f) * F, 9.0f * scale * F, 255.0f, 120.0f, 40.0f, 0.16f);
             // Two side tongues, shorter, flickering on their own.
             for (int side = -1; side <= 1; side += 2) {
-                const float tl = len * (0.45f + 0.2f * std::sin(float(t) * (2.3f + 0.6f * float(side)) + float(side)));
+                const float tl = len * (0.45f + 0.2f * std::sin(tt * (2.3f + 0.6f * float(side)) + float(side)));
                 for (float d = 0.0f; d <= tl; d += 0.5f) {
                     const float u = d / tl, fade = 1.0f - u;
-                    const float x = x0 + float(side) * (2.2f + 1.6f * u) + bend * u * u * 0.6f, y = y0 + d * 0.9f;
-                    splat(out, W, H, x * F, y * F, (0.6f + 1.6f * fade) * F, 255.0f, 70.0f + 90.0f * fade, 30.0f, 0.16f * fade);
+                    const float x = x0 + float(side) * scale * (2.2f + 1.6f * u) + bend * u * u * 0.6f, y = y0 + d * 0.9f;
+                    splat(out, W, H, x * F, y * F, scale * (0.6f + 1.6f * fade) * F, 255.0f, 70.0f + 90.0f * fade, 30.0f, 0.16f * fade);
                 }
             }
             for (float d = 0.0f; d <= len; d += 0.5f) {
@@ -282,15 +358,21 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
                 const float x = x0 + bend * u * u + wob * u, y = y0 + d;
                 const float fade = 1.0f - u;
                 // Outer plume (red to orange), body (orange to yellow), white core.
-                splat(out, W, H, x * F, y * F, (1.4f + 3.6f * fade) * F, 255.0f, 55.0f + 60.0f * fade, 25.0f, 0.10f * fade);
-                splat(out, W, H, x * F, y * F, (0.8f + 2.4f * fade) * F, 255.0f, 120.0f + 110.0f * fade, 40.0f + 40.0f * fade,
+                splat(out, W, H, x * F, y * F, scale * (1.4f + 3.6f * fade) * F, 255.0f, 55.0f + 60.0f * fade, 25.0f, 0.10f * fade);
+                splat(out, W, H, x * F, y * F, scale * (0.8f + 2.4f * fade) * F, 255.0f, 120.0f + 110.0f * fade, 40.0f + 40.0f * fade,
                       0.22f * std::pow(fade, 0.7f));
                 if (u < 0.55f) {
                     const float c = 1.0f - u / 0.55f;
-                    splat(out, W, H, x * F, y * F, (0.5f + 1.5f * c) * F, 255.0f, 250.0f, 215.0f, 0.40f * c);
+                    splat(out, W, H, x * F, y * F, scale * (0.5f + 1.5f * c) * F, 255.0f, 250.0f, 215.0f, 0.40f * c);
                 }
             }
-        }
+        };
+        const int col = flame_column(g);
+        if (col >= 0)
+            burn(float(p.scroll[size_t(col)]) - 8.0f + 0.5f, float(col * 8) + 0.5f, 1.0f, std::clamp(-ship_vx_ * 2.2f, -5.0f, 5.0f),
+                 0.0f);
+        for (const Nozzle& n : sprite_flames(g, p.sprite_y, p.sprite_x))
+            burn(n.x, n.y, n.scale, std::clamp(-desc_vx_ * 2.2f * float(n.descending), -5.0f, 5.0f), n.descending ? 3.1f : 1.7f);
         for (const Puff& q : puffs_) {
             const double age = t - q.born;
             if (age < 0.0 || age > q.life) continue;

@@ -2901,6 +2901,7 @@ void test_mooncrst_rom(const std::string& path) {
         ae::MoonCrestaFx fx;
         size_t last_bursts = 0;
         int bursts = 0, sparked = 0, docks = 0, fx_mismatch = 0, flame_seen = 0, flame_hidden_ok = 0, flame_drawn = 0;
+        int sprite_flame_seen = 0, sprite_flame_drawn = 0;
         size_t puffs_max = 0;
         // The aliens moving every other frame, at whole frames (60 Hz): their
         // big steps (4+ pixels) and stops, as the game and as shown.
@@ -3008,6 +3009,26 @@ void test_mooncrst_rom(const std::string& path) {
                         const int at = (fcol * 8 + 4) * 4 * G::kScreenWidth * 4 + int(cx * 4.0f);
                         flame_drawn += at >= 0 && size_t(at) < lit.size() && lit[size_t(at)] != nf[size_t(at)];
                     }
+                    // A rocket arriving (after one lost): its flame is sprites
+                    // 15-17, hidden and drawn as ours too.
+                    const G::Placement here = G::placement_of(p.object_ram());
+                    const auto nozzles = fx.sprite_flames(p, here.sprite_y, here.sprite_x);
+                    if (!nozzles.empty()) {
+                        ++sprite_flame_seen;
+                        G::Placement hidden = here;
+                        hidden.hide_flame = true;
+                        std::vector<uint32_t> nf(big.size()), lit;
+                        p.render_scaled(nf.data(), 4, hidden, 0);
+                        lit = nf;
+                        ae::MoonCrestaFx on = fx;
+                        on.explosions = on.glow = false;
+                        on.flame = true;
+                        on.draw(p, hidden, double(p.frame_count()), 4, lit);
+                        const ae::MoonCrestaFx::Nozzle& n0 = nozzles[0];
+                        const int at = (int(n0.y + 3.0f) * 4) * G::kScreenWidth * 4 + int(n0.x * 4.0f);
+                        const bool in = at >= 0 && size_t(at) < lit.size();
+                        sprite_flame_drawn += nf != big && in && lit[size_t(at)] != nf[size_t(at)];
+                    }
                 }
                 if (players == 1 && started >= 0 && (p.sound_latch() & 0x20) && p.game_running()) {
                     p.set_stereo(1.0f);
@@ -3089,6 +3110,7 @@ void test_mooncrst_rom(const std::string& path) {
         check(flame_seen > 100 && flame_hidden_ok == flame_seen, "moon cresta: hiding the flame takes only the flame's tiles away");
         std::printf("  flame seen %d drawn %d hidden ok %d, puffs max %zu\n", flame_seen, flame_drawn, flame_hidden_ok, puffs_max);
         check(flame_drawn == flame_seen, "moon cresta: the livelier flame burns under the rocket");
+        check(sprite_flame_seen > 5 && sprite_flame_drawn == sprite_flame_seen, "moon cresta: an arriving rocket's flame (sprites) hidden and drawn anew");
         check(puffs_max > 10 && puffs_max < 200, "moon cresta: the flame's exhaust, bounded");
         check(bonus == 0, "moon cresta: no bonus ship seen (none earned in this run, nor at the turns)");
         check(ship_min < 40 && ship_max > 180, "moon cresta: the rocket's place follows it from side to side");
