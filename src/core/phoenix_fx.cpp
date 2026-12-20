@@ -82,6 +82,7 @@ void PhoenixFx::reset() {
     shield_was_ = false;
     shield_t0_ = -1e9;
     ship_pic_.clear();
+    halves_.clear();
     sparks_.clear();
     blasts_.clear();
     prev_.clear();
@@ -112,6 +113,7 @@ void PhoenixFx::burst(const Phoenix& p, float x, float y, int kind, double t) {
                 else take = code && (Phoenix::bird_tile(code) || (code >= 0xC4 && code <= 0xC7) ||
                                      (code >= 0xD4 && code <= 0xD7));
                 if (!take) continue;
+                if (kind == 3 && ((code >= 0xC4 && code <= 0xD7) || std::abs(float(xx) - x) > 10.0f)) continue; // its body: the halves are ours (split)
                 float r, g, b;
                 rgb(c, r, g, b);
                 mr += r;
@@ -132,7 +134,7 @@ void PhoenixFx::burst(const Phoenix& p, float x, float y, int kind, double t) {
     }
     uint32_t tint = n ? pack(mr / float(n), mg / float(n), mb / float(n)) : 0xFFFFC060u;
     // Embers: small, hot, slowing down.
-    const int embers = kind == 2 ? 110 : kind == 1 ? 40 : kind == 3 ? 44 : 22;
+    const int embers = kind == 2 ? 110 : kind == 1 ? 40 : kind == 3 ? 30 : 22;
     for (int k = 0; k < embers; ++k) {
         const float a = 2.0f * kPi * rnd(seed_);
         const float sp = (kind == 2 ? 0.8f + 2.8f * rnd(seed_) : 0.5f + 2.0f * rnd(seed_)) * (kind == 3 ? 1.3f : 1.0f);
@@ -141,8 +143,67 @@ void PhoenixFx::burst(const Phoenix& p, float x, float y, int kind, double t) {
         sparks_.push_back({x, y, sp * std::cos(a), sp * std::sin(a), c, t, 14.0f + 22.0f * rnd(seed_), 0.45f,
                            kind == 2 ? 0.03f : 0.0f});
     }
-    const float scale = kind == 2 ? 2.0f : kind == 1 ? 2.0f : kind == 3 ? 1.5f : 1.0f;
+    const float scale = kind == 2 ? 2.0f : kind == 1 ? 2.0f : 1.0f;
     blasts_.push_back({x, y, t, kind, scale, tint});
+}
+
+void PhoenixFx::half_place(const Half& h, double age, float& x, float& y, float& angle) {
+    // Thrown apart (the game's 2 pixels a frame), slowing down, a little
+    // kick up then falling, each turning away from the other.
+    const float a = float(age);
+    const float s = 2.3f * a - 0.022f * a * a;
+    x = h.x0 + float(h.dir) * s;
+    y = h.y0 - 0.22f * a + 0.010f * a * a;
+    angle = float(h.dir) * 0.5f * (1.0f - std::exp(-a / 14.0f));
+}
+
+void PhoenixFx::split(const Phoenix& p, float x, float y, double t) {
+    // The halves as the game shows them now (cells C4-C7 over D4-D7 about x, y).
+    for (int side = 0; side < 2; ++side) {
+        const uint8_t lo = side == 0 ? 0xC4 : 0xC6;
+        int x0 = kW, y0 = kH, x1 = -1, y1 = -1;
+        const int xa = std::max(0, int(x) - 44), xb = std::min(kW - 1, int(x) + 44);
+        const int ya = std::max(0, int(y) - 12), yb = std::min(kH - 1, int(y) + 12);
+        auto mine = [&](uint8_t c) { return c == lo || c == lo + 1 || c == lo + 0x10 || c == lo + 0x11; };
+        for (int yy = ya; yy <= yb; ++yy)
+            for (int xx = xa; xx <= xb; ++xx) {
+                const Phoenix::FgPixel f = p.fg_pixel(xx, yy);
+                if (!f.pixel || !mine(f.code)) continue;
+                x0 = std::min(x0, xx), x1 = std::max(x1, xx), y0 = std::min(y0, yy), y1 = std::max(y1, yy);
+            }
+        if (x1 < 0) continue;
+        Half h;
+        h.dir = side == 0 ? -1 : 1;
+        h.born = t;
+        h.w = x1 - x0 + 1;
+        h.h = y1 - y0 + 1;
+        h.x0 = float(x0) + float(h.w) / 2.0f;
+        h.y0 = float(y0) + float(h.h) / 2.0f;
+        h.rgb.assign(size_t(h.w) * size_t(h.h), 0u);
+        h.edge.assign(h.rgb.size(), 0.0f);
+        h.breaks.assign(h.rgb.size(), 1e9f);
+        for (int yy = y0; yy <= y1; ++yy)
+            for (int xx = x0; xx <= x1; ++xx) {
+                const Phoenix::FgPixel f = p.fg_pixel(xx, yy);
+                if (f.pixel && mine(f.code)) h.rgb[size_t(yy - y0) * size_t(h.w) + size_t(xx - x0)] = p.fg_rgb(f);
+            }
+        // The torn edge: on each line, the pixel nearest the other half.
+        for (int iy = 0; iy < h.h; ++iy) {
+            int tear = -1;
+            for (int ix = 0; ix < h.w; ++ix)
+                if (h.rgb[size_t(iy) * size_t(h.w) + size_t(ix)]) {
+                    if (h.dir < 0) tear = ix;
+                    else if (tear < 0) tear = ix;
+                }
+            for (int ix = 0; ix < h.w; ++ix) {
+                const size_t i = size_t(iy) * size_t(h.w) + size_t(ix);
+                if (!h.rgb[i]) continue;
+                h.edge[i] = float(std::abs(ix - tear));
+                h.breaks[i] = 12.0f + 1.5f * h.edge[i] + 9.0f * rnd(seed_);
+            }
+        }
+        halves_.push_back(std::move(h));
+    }
 }
 
 void PhoenixFx::update(const Phoenix& p) {
@@ -196,9 +257,42 @@ void PhoenixFx::update(const Phoenix& p) {
             }
         } else {
             burst(p, b.x, b.y, b.kind, t);
+            if (b.kind == 3) split(p, b.x, b.y, t);
         }
         if (b.kind == 2 || b.kind == 1) ship_t_ = t;
     }
+    // The halves: their torn edges throw sparks, their pixels crumble into embers.
+    for (const Half& h : halves_) {
+        const double age = t - h.born;
+        float hx, hy, ha;
+        half_place(h, age, hx, hy, ha);
+        const float vx = float(h.dir) * (2.3f - 0.044f * float(age)), vy = -0.22f + 0.020f * float(age);
+        const float c = std::cos(ha), sn = std::sin(ha);
+        for (int iy = 0; iy < h.h; ++iy)
+            for (int ix = 0; ix < h.w; ++ix) {
+                const size_t i = size_t(iy) * size_t(h.w) + size_t(ix);
+                if (!h.rgb[i]) continue;
+                const float br = h.breaks[i];
+                const bool crumbles = br > float(age - 1.0) && br <= float(age);
+                const bool flame = age < 24.0 && h.edge[i] < 1.0f && rnd(seed_) < 0.10f;
+                if (!crumbles && !flame) continue;
+                const float px = float(ix) + 0.5f - float(h.w) / 2.0f, py = float(iy) + 0.5f - float(h.h) / 2.0f;
+                const float wx = hx + px * c - py * sn, wy = hy + px * sn + py * c;
+                const float a = 2.0f * kPi * rnd(seed_);
+                if (crumbles) {
+                    const float v = 0.2f + 0.7f * rnd(seed_);
+                    sparks_.push_back({wx, wy, vx * 0.55f + v * std::cos(a), vy * 0.55f + v * std::sin(a) - 0.2f, h.rgb[i], t,
+                                       12.0f + 16.0f * rnd(seed_), 0.35f + 0.2f * rnd(seed_), 0.018f});
+                } else {
+                    // Flames licking back from the tear.
+                    const float v = 0.3f + 0.6f * rnd(seed_);
+                    const uint32_t col = rnd(seed_) < 0.5f ? 0xFFFFD070u : 0xFFFF7020u;
+                    sparks_.push_back({wx, wy, -float(h.dir) * v + 0.25f * std::cos(a), 0.25f * std::sin(a) - 0.15f, col, t,
+                                       8.0f + 10.0f * rnd(seed_), 0.3f, 0.0f});
+                }
+            }
+    }
+    std::erase_if(halves_, [&](const Half& h) { return t - h.born > kHalfFrames + 1.0; });
     std::erase_if(sparks_, [&](const Spark& s) { return t - s.born > double(s.life) + 1.0; });
     std::erase_if(blasts_, [&](const Blast& b) {
         return t - b.born > (b.kind == 2 ? kShipFrames : kBlastFrames * double(b.scale)) + 1.0;
@@ -278,14 +372,18 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             for (int cx = 0; cx < 26; ++cx) {
                 const uint8_t c = p.fg_tile(cx, cy);
                 if (!hidden_tile(c, cy, dying)) continue;
-                // A big bird's points sit between its two halves: kept.
-                bool halves = false;
-                for (int k = std::max(0, cx - 2); k <= std::min(25, cx + 2); ++k) {
-                    const uint8_t h = p.fg_tile(k, cy);
-                    halves = halves || (h >= 0xC4 && h <= 0xC7) || (h >= 0xD4 && h <= 0xD7);
-                }
-                hide[cx][cy] = !(halves && c <= 0xC3);
+                hide[cx][cy] = true;
             }
+    // A big bird's halves (C4-C7 over D4-D7): ours, where we have them.
+    if (explosions)
+        for (const Half& h : halves_) {
+            const int cy0 = std::max(0, int(h.y0) / 8 - 1), cy1 = std::min(31, int(h.y0) / 8 + 1);
+            for (int cy = cy0; cy <= cy1; ++cy)
+                for (int cx = 0; cx < 26; ++cx) {
+                    const uint8_t c = p.fg_tile(cx, cy);
+                    if ((c >= 0xC4 && c <= 0xC7) || (c >= 0xD4 && c <= 0xD7)) hide[cx][cy] = true;
+                }
+        }
     for (int y = 0; y < kH; ++y)
         for (int x = 0; x < kW; ++x) {
             const Phoenix::FgPixel f = p.fg_pixel(x, y);
@@ -552,6 +650,70 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             ring(out, b.x, b.y, (3.0f + 18.0f * std::sqrt(ru)) * s, fr, fg, fb, 0.22f * (1.0f - ru) * (1.0f - ru));
         }
     }
+    for (const Half& h : halves_) {
+        const double age = t - h.born;
+        if (age < 0.0 || age > kHalfFrames) continue;
+        const float a = float(age);
+        float hx, hy, ha;
+        half_place(h, age, hx, hy, ha);
+        const float c = std::cos(ha), sn = std::sin(ha);
+        const float reach = std::hypot(float(h.w), float(h.h)) / 2.0f + 1.0f;
+        const int X0 = std::max(0, int((hx - reach) * F)), X1 = std::min(W - 1, int((hx + reach) * F));
+        const int Y0 = std::max(0, int((hy - reach) * F)), Y1 = std::min(H - 1, int((hy + reach) * F));
+        const float burn = std::max(0.0f, 1.0f - a / 30.0f);
+        for (int Y = Y0; Y <= Y1; ++Y)
+            for (int X = X0; X <= X1; ++X) {
+                // Back to the picture: turned the other way.
+                const float vx = (float(X) + 0.5f) / F - hx, vy = (float(Y) + 0.5f) / F - hy;
+                const float px = vx * c + vy * sn + float(h.w) / 2.0f, py = -vx * sn + vy * c + float(h.h) / 2.0f;
+                const int ix = int(std::floor(px)), iy = int(std::floor(py));
+                if (ix < 0 || iy < 0 || ix >= h.w || iy >= h.h) continue;
+                const size_t i = size_t(iy) * size_t(h.w) + size_t(ix);
+                if (!h.rgb[i] || h.breaks[i] <= a) continue;
+                float r, g, b;
+                rgb(h.rgb[i], r, g, b);
+                // Glowing along the tear, flickering; red hot just before it crumbles.
+                const float flick = 0.75f + 0.25f * std::sin(a * 1.9f + float(iy) * 1.3f);
+                float heat = std::max(0.0f, 1.0f - h.edge[i] / 5.0f) * burn * flick;
+                heat = std::max(heat, std::clamp(1.0f - (h.breaks[i] - a) / 5.0f, 0.0f, 1.0f) * 0.5f);
+                r += (255.0f - r) * heat;
+                g += (std::max(g, 150.0f) - g) * heat + (255.0f - g) * heat * heat * 0.6f;
+                b += (60.0f - b) * heat * (1.0f - heat * 0.6f);
+                out[size_t(Y) * size_t(W) + size_t(X)] = pack(r, g, b);
+            }
+        // The tear's glow.
+        if (burn > 0.0f) {
+            const float ex = hx - float(h.dir) * (float(h.w) / 2.0f) * c, ey = hy - float(h.dir) * (float(h.w) / 2.0f) * sn;
+            splat(out, ex * F, ey * F, 7.0f * F, 255.0f, 140.0f, 40.0f, 0.35f * burn);
+        }
+    }
+    // The flash of energy between the halves as they tear apart.
+    for (size_t k = 0; k + 1 < halves_.size(); ++k) {
+        const Half& l = halves_[k];
+        const Half& r = halves_[k + 1];
+        if (l.dir >= 0 || r.dir <= 0 || l.born != r.born) continue;
+        const double age = t - l.born;
+        if (age < 0.0 || age > 12.0) continue;
+        const float fade = 1.0f - float(age) / 12.0f;
+        float lx, ly, la, rx, ry, ra;
+        half_place(l, age, lx, ly, la);
+        half_place(r, age, rx, ry, ra);
+        const float ax = lx + float(l.w) / 2.0f, bx = rx - float(r.w) / 2.0f;
+        const float my = (ly + ry) / 2.0f;
+        uint64_t s2 = uint64_t(l.born) * 2654435761ULL + uint64_t(age * 2.0);
+        for (int strand = 0; strand < 3; ++strand) {
+            float jy = 0.0f;
+            const int n = 14;
+            for (int q = 0; q <= n; ++q) {
+                const float u = float(q) / float(n);
+                jy += (rnd(s2) - 0.5f) * 3.0f;
+                jy *= 0.8f;
+                const float x = ax + (bx - ax) * u, y = my + jy * std::sin(kPi * u);
+                splat(out, x * F, y * F, 1.6f * F, 255.0f, 180.0f, 255.0f, 0.5f * fade);
+            }
+        }
+        splat(out, (ax + bx) / 2.0f * F, my * F, (6.0f + 0.5f * (bx - ax)) * F, 255.0f, 120.0f, 230.0f, 0.35f * fade * fade);
+    }
     for (const Spark& sp : sparks_) {
         const double age = t - sp.born;
         if (age < 0.0 || age > sp.life) continue;
@@ -573,6 +735,15 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
         const float fade = std::pow(1.0f - a / sp.life, 1.5f);
         splat(out, x * F, y * F, (sp.size + 0.9f) * F, r, g, b, 1.0f * fade);
         splat(out, x * F, y * F, (sp.size + 3.0f) * F, r, g, b, 0.10f * fade);
+    }
+    // A big bird's points stay readable over its explosion.
+    for (const Half& h : halves_) {
+        const int y0 = std::max(0, int(h.y0) - 12), y1 = std::min(kH - 1, int(h.y0) + 12);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = 0; x < kW; ++x) {
+                const size_t i = size_t(y) * kW + size_t(x);
+                if (code[i] >= 0x20 && code[i] < 0x30) block(x * kF, y * kF, pic[i], 1.0f);
+            }
     }
 }
 

@@ -39,6 +39,7 @@ public:
 
     size_t sparks() const { return sparks_.size(); }
     size_t blasts() const { return blasts_.size(); }
+    size_t halves() const { return halves_.size(); } // big birds' halves parting
     // Things between two pictures at time t.
     int gliding(double t) const { return motion_.moving(t); }
     const PhoenixMotion& smooth() const { return motion_; }
@@ -64,6 +65,23 @@ private:
         float scale;
         uint32_t colour; // the flash's tint (the bird's colours)
     };
+    // A big bird's two halves (the game's tiles C4-C5/D4-D5 and C6-C7/D6-D7,
+    // jumping 8 pixels apart every 4 frames): ours, taken from the game's
+    // picture as they appear, glide apart, tilt, burn along the tear and
+    // crumble into embers, the torn edge first.
+    struct Half {
+        float x0, y0;   // centre at the start, game pixels
+        int dir;        // -1 left, +1 right
+        double born;
+        int w, h;
+        std::vector<uint32_t> rgb;  // 0 where empty
+        std::vector<float> edge;    // pixels from the torn edge
+        std::vector<float> breaks;  // age (frames) the pixel crumbles at
+    };
+    static constexpr double kHalfFrames = 46.0;
+    static void half_place(const Half& h, double age, float& x, float& y, float& angle);
+    void split(const Phoenix& p, float x, float y, double t);
+    std::vector<Half> halves_;
     std::vector<Spark> sparks_;
     std::vector<Blast> blasts_;
     std::vector<uint32_t> prev_;     // the last frame's picture
