@@ -309,6 +309,10 @@ void App::build_menus() {
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
+        // Moon Cresta: a livelier flame for the rocket's engine (drawn with the effects).
+        mooncrst_only({fixed(T("Flamme du réacteur", "Engine flame")),
+         [this] { return std::string(settings.mc_flame ? T("Vivante", "Lively") : T("Originale", "Original")); }, nullptr,
+         [this](int) { settings.mc_flame = !settings.mc_flame; }, nullptr, nullptr}),
         // Berzerk: the speech chip as it is, or filtered to a clearer voice.
         berzerk_only({fixed(T("Voix", "Voice")),
          [this] { return std::string(settings.bz_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); },

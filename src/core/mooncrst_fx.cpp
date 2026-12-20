@@ -79,12 +79,28 @@ void MoonCrestaFx::reset() {
     sparks_.clear();
     bursts_.clear();
     docks_.clear();
+    puffs_.clear();
+    ship_last_ = -1.0f;
+    ship_vx_ = 0.0f;
+    flicker_ = 0.0f;
     prev_.clear();
     valid_ = false;
     dock_seen_ = -1;
 }
 
 int MoonCrestaFx::stages(const Galaxian& g) { return g.rocket_stages(); }
+
+int MoonCrestaFx::flame_column(const Galaxian& g) {
+    const auto& obj = g.object_ram();
+    for (int col = 20; col < 31; ++col) {
+        if (obj[size_t(col) * 2] == 0) continue; // parked: the ship not placed
+        for (int ty = 0; ty < 32; ++ty) {
+            const uint8_t v = g.peek(uint16_t(0x9000 + ty * 32 + col));
+            if (v >= 0x54 && v <= 0x5F) return col;
+        }
+    }
+    return -1;
+}
 
 void MoonCrestaFx::update(const Galaxian& g) {
     const double f = double(g.frame_count());
@@ -96,6 +112,28 @@ void MoonCrestaFx::update(const Galaxian& g) {
                   bursts_.end());
     docks_.erase(std::remove_if(docks_.begin(), docks_.end(), [&](const Dock& d) { return f - d.born > kDockFrames + 1.0; }),
                  docks_.end());
+    puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [&](const Puff& q) { return f - q.born > q.life + 1.0; }),
+                 puffs_.end());
+    // The flame: its sideways speed, its length wandering, its exhaust.
+    {
+        uint64_t seed = uint64_t(g.frame_count()) * 2654435761ULL + 12345ULL;
+        const int col = flame_column(g);
+        if (col < 0) {
+            ship_last_ = -1.0f;
+            ship_vx_ = 0.0f;
+        } else {
+            const float x = float(g.object_ram()[size_t(col) * 2]) - 8.0f + 0.5f, y = float(col * 8);
+            const float vx = ship_last_ < 0.0f || std::fabs(x - ship_last_) > 8.0f ? 0.0f : x - ship_last_;
+            ship_vx_ += (vx - ship_vx_) * 0.25f;
+            ship_last_ = x;
+            flicker_ += (rnd(seed) - flicker_) * 0.55f;
+            if (flame)
+                for (int n = 0; n < 3; ++n)
+                    puffs_.push_back({x + (rnd(seed) - 0.5f) * 5.0f, y + 5.0f + 4.0f * rnd(seed),
+                                      -ship_vx_ * 0.45f + (rnd(seed) - 0.5f) * 0.9f, 0.9f + 1.1f * rnd(seed), f,
+                                      5.0f + 7.0f * rnd(seed)});
+        }
+    }
     const auto& obj = g.object_ram();
     const bool game = g.game_running();
     if (game && valid_ && prev_.size() == cur.size()) {
@@ -218,6 +256,48 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             }
             const float pulse = (0.5f + 0.5f * std::cos(a * 0.33f)) * (1.0f - a / float(kDockFrames));
             splat(out, W, H, x * F, y * F, 20.0f * F, 120.0f, 200.0f, 255.0f, 0.32f * pulse);
+        }
+    }
+    // The rocket's flame, under its lowest stage, in place of the game's.
+    if (flame) {
+        const int col = flame_column(g);
+        if (col >= 0) {
+            const float x0 = float(p.scroll[size_t(col)]) - 8.0f + 0.5f, y0 = float(col * 8) + 0.5f;
+            const float len = 10.0f + 6.0f * flicker_ + 1.2f * std::sin(float(t) * 1.9f);
+            const float bend = std::clamp(-ship_vx_ * 2.2f, -5.0f, 5.0f);
+            const float wob = 0.35f * std::sin(float(t) * 2.7f);
+            // A warm light on the rocket's tail.
+            splat(out, W, H, x0 * F, (y0 + 2.0f) * F, 9.0f * F, 255.0f, 120.0f, 40.0f, 0.16f);
+            // Two side tongues, shorter, flickering on their own.
+            for (int side = -1; side <= 1; side += 2) {
+                const float tl = len * (0.45f + 0.2f * std::sin(float(t) * (2.3f + 0.6f * float(side)) + float(side)));
+                for (float d = 0.0f; d <= tl; d += 0.5f) {
+                    const float u = d / tl, fade = 1.0f - u;
+                    const float x = x0 + float(side) * (2.2f + 1.6f * u) + bend * u * u * 0.6f, y = y0 + d * 0.9f;
+                    splat(out, W, H, x * F, y * F, (0.6f + 1.6f * fade) * F, 255.0f, 70.0f + 90.0f * fade, 30.0f, 0.16f * fade);
+                }
+            }
+            for (float d = 0.0f; d <= len; d += 0.5f) {
+                const float u = d / len;
+                const float x = x0 + bend * u * u + wob * u, y = y0 + d;
+                const float fade = 1.0f - u;
+                // Outer plume (red to orange), body (orange to yellow), white core.
+                splat(out, W, H, x * F, y * F, (1.4f + 3.6f * fade) * F, 255.0f, 55.0f + 60.0f * fade, 25.0f, 0.10f * fade);
+                splat(out, W, H, x * F, y * F, (0.8f + 2.4f * fade) * F, 255.0f, 120.0f + 110.0f * fade, 40.0f + 40.0f * fade,
+                      0.22f * std::pow(fade, 0.7f));
+                if (u < 0.55f) {
+                    const float c = 1.0f - u / 0.55f;
+                    splat(out, W, H, x * F, y * F, (0.5f + 1.5f * c) * F, 255.0f, 250.0f, 215.0f, 0.40f * c);
+                }
+            }
+        }
+        for (const Puff& q : puffs_) {
+            const double age = t - q.born;
+            if (age < 0.0 || age > q.life) continue;
+            const float a = float(age), u = a / q.life;
+            const float x = q.x + q.vx * a, y = q.y + q.vy * a;
+            const float fade = (1.0f - u) * (1.0f - u);
+            splat(out, W, H, x * F, y * F, (0.7f + 0.9f * u) * F, 255.0f, 200.0f * (1.0f - u) + 50.0f, 60.0f * (1.0f - u), 0.7f * fade);
         }
     }
     if (!explosions) return;

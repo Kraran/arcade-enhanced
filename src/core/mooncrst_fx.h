@@ -2,7 +2,8 @@
 // the smooth motion's grid (GalaxianMotion, kFactor times finer): an alien
 // hit bursts into sparks of its own colours, the rocket blowing up flashes
 // and throws embers, the stages docking give a ring of light and a pulse,
-// the shots glow and leave a short trail. Everything comes from the object
+// the shots glow and leave a short trail, the rocket's flame burns (a hot
+// core, a flickering plume bent by the rocket's sideways motion, exhaust). Everything comes from the object
 // RAM, the tiles and the picture (see Moon Cresta's facts in galaxian.cpp);
 // the game itself is untouched.
 #pragma once
@@ -24,6 +25,7 @@ public:
 
     bool explosions = true; // aliens' sparks, the rocket's flash and embers
     bool glow = true;       // shots, docking
+    bool flame = true;      // the rocket's flame: drawn here in place of the game's (Placement::hide_flame)
 
     void reset();
     // After each frame of the game.
@@ -36,6 +38,10 @@ public:
     size_t sparks() const { return sparks_.size(); }
     size_t bursts() const { return bursts_.size(); }
     size_t dockings() const { return docks_.size(); }
+    size_t puffs() const { return puffs_.size(); }
+    // The rocket's flame as the board has it: the top of its tiles (picture
+    // y) and their column (-1: no flame on the screen).
+    static int flame_column(const Galaxian& g);
     // The rocket's stages docked together (1 to 3; 0: none drawn).
     static int stages(const Galaxian& g);
 
@@ -59,6 +65,15 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Burst> bursts_;
     std::vector<Dock> docks_;
+    struct Puff { // the flame's exhaust: a hot speck blown down and away
+        float x, y, vx, vy;
+        double born;
+        float life;
+    };
+    std::vector<Puff> puffs_;
+    float ship_last_ = -1.0f; // the flame's x last frame (-1: none)
+    float ship_vx_ = 0.0f;    // its sideways speed, smoothed (pixels a frame)
+    float flicker_ = 0.0f;    // the flame's length, wandering (0..1)
     std::vector<uint32_t> prev_; // the last frame's picture (the alien before it was hit)
     std::array<uint8_t, 0x100> obj_{}; // and its object RAM
     std::array<int, 8> shot_dir_{};    // each shot's last step (its x byte)
