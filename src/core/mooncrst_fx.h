@@ -1,7 +1,7 @@
 // Light effects for Moon Cresta, drawn over the Galaxian board's picture on
 // the smooth motion's grid (GalaxianMotion, kFactor times finer): an alien
-// hit bursts into sparks of its own colours, the rocket blowing up flashes
-// and throws embers, the stages docking give a ring of light and a pulse,
+// hit bursts into sparks of its own colours, the rocket blowing up lights the
+// screen, shock waves, burning pieces and embers fly, the stages docking give a ring of light and a pulse,
 // the shots glow and leave a short trail, the rocket's flame burns (a hot
 // core, a flickering plume bent by the rocket's sideways motion, exhaust). Everything comes from the object
 // RAM, the tiles and the picture (see Moon Cresta's facts in galaxian.cpp);
@@ -19,8 +19,9 @@ namespace ae {
 class MoonCrestaFx {
 public:
     static constexpr double kSparkFrames = 30.0;  // an alien's sparks, at most
-    static constexpr double kFlashFrames = 24.0;  // the rocket's flash
-    static constexpr double kEmberFrames = 44.0;  // its embers, at most
+    static constexpr double kFlashFrames = 30.0;  // the rocket's flash
+    static constexpr double kChunkFrames = 70.0;  // its burning pieces, at most
+    static constexpr double kEmberFrames = 60.0;  // its embers, at most
     static constexpr double kDockFrames = 90.0;   // the docking ring and pulse
     static constexpr double kCometFrames = 22.0;  // a comet's flash and shock wave
 
@@ -37,7 +38,8 @@ public:
     void draw(const Galaxian& g, const Galaxian::Placement& p, double t, int k, std::vector<uint32_t>& out) const;
 
     size_t sparks() const { return sparks_.size(); }
-    size_t bursts() const { return bursts_.size(); }
+    size_t bursts() const { return rocket_booms_; } // the rocket seen blowing up (for tests)
+    size_t chunks() const { return chunks_.size(); }
     size_t dockings() const { return docks_.size(); }
     size_t puffs() const { return puffs_.size(); }
     size_t grinds() const { return grinds_.size(); }
@@ -68,11 +70,19 @@ private:
         double born;
         float life; // frames
         bool ember; // the rocket's: cools from white to dark red
+        float fall = 0.0f; // pixels a frame², downward
     };
-    struct Burst { // the rocket's flash
+    struct Burst { // the rocket's flash: the main one (scale 1), then smaller blasts going off around it
         float x, y;
         double born;
+        float scale = 1.0f;
     };
+    struct Chunk { // a hot piece of the rocket: thrown out, falling, trailing fire
+        float x, y, vx, vy;
+        double born;
+        float life;
+    };
+    std::vector<Chunk> chunks_;
     struct Dock {
         float x, y;
         double born;
@@ -114,6 +124,7 @@ private:
     std::array<std::array<int, 8>, 8> parting_{};  // frames since each twin pair began to part (0: not parting)
     int partings_ = 0;
     int comets_hit_ = 0, enemies_hit_ = 0;
+    size_t rocket_booms_ = 0;
     int desc_slot_ = -1;                       // the stage coming down to dock: its sprite (-1: none)
     float desc_x_ = 0.0f, desc_y_ = 0.0f;      // its place last frame
     float desc_vx_ = 0.0f;                     // its sideways speed, smoothed

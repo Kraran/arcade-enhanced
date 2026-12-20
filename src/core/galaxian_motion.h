@@ -51,7 +51,8 @@ public:
 
     // The picture at time t, upright, k times larger: k = kFactor, or with
     // the pixel smoothing (`level` 1-3) its factor, each layer smoothed.
-    void compose(const Galaxian& g, double t, int level, std::vector<uint32_t>& out, bool hide_flame = false);
+    void compose(const Galaxian& g, double t, int level, std::vector<uint32_t>& out, bool hide_flame = false,
+                 bool hide_rocket_boom = false);
 
     // Factor of the picture compose() makes.
     static int factor(int level);
