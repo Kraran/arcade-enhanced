@@ -63,14 +63,14 @@ void picture_box(const Galaxian& g, int shown, int flips, double& cx, double& cy
 } // namespace
 
 bool GalaxianMotion::heading(int shown, int flips, double& angle, double& step) {
-    // Pictures 1-7 of the sets 20, 40 and 50: a quarter turn. The cold
-    // eyes' (20) from the x axis to the y axis by 15 degrees, both ends on
-    // the axes (7 mirrored is 7: 24 poses a turn); the others' by 90/7
-    // degrees, half a step off the axes (28 poses). A flip mirrors them.
+    // Pictures 1-7 of the sets 20, 40 and 50: a quarter turn by 15
+    // degrees, from one axis (1) to the other (7), both ends on the axes (7
+    // mirrored is 7: 24 poses a turn). A flip mirrors them. (Measured on
+    // the aliens' flight: each pose's heading against the way it flies.)
     const int set = shown & 0x70, n = shown & 0x0F;
     if ((set != 0x20 && set != 0x40 && set != 0x50) || n < 1 || n > 7) return false;
-    step = set == 0x20 ? kPi / 12.0 : kPi / 14.0;
-    double a = (n - 1 + (set == 0x20 ? 0.0 : 0.5)) * step;
+    step = kPi / 12.0;
+    double a = (n - 1) * step;
     if (flips & 1) a = kPi - a;
     if (flips & 2) a = -a;
     angle = a;
@@ -110,11 +110,24 @@ void GalaxianMotion::update(const Galaxian& g) {
                 double d = ha - hb;
                 while (d > kPi) d -= 2 * kPi;
                 while (d < -kPi) d += 2 * kPi;
-                // Larger: not a turn (a picture reused); none: the same pose mirrored.
-                if (std::fabs(d) > 1e-6 && std::fabs(d) <= 2 * sb + 1e-6) {
+                // Still turning from the last steps: the new picture starts
+                // where the shown one is (a U-turn the game makes in one
+                // picture, or steps faster than they are shown, carry on).
+                const Pose& last = poses_[i];
+                if (last.frame != 0 && last.turn != 0.0) {
+                    const double q = std::clamp(double(f - last.frame) / last.period, 0.0, 1.0);
+                    d += last.turn * (1.0 - q);
+                }
+                while (d > kPi) d -= 2 * kPi;
+                while (d < -kPi) d += 2 * kPi;
+                if (std::fabs(d) > 1e-6) {
                     pose.turn = d;
+                    // A big turn (the game jumps up to half a turn at once)
+                    // at no more than kTurnRate a frame.
+                    pose.period = std::max(pose.period, std::fabs(d) / kTurnRate);
                     ++turns_seen_;
-                } else pose.frame = 0;
+                    if (std::fabs(d) > 2 * sb + 1e-6) ++big_turns_seen_;
+                } else pose.frame = 0; // the same pose mirrored
             } else if (zoom_picture(shown_[i]) && zoom_picture(shown) && (shown_[i] & 0x70) == (shown & 0x70) &&
                        flips == flips_[i] && std::abs((shown_[i] & 0x0F) - (shown & 0x0F)) <= 2) {
                 double size0, size1;
