@@ -175,8 +175,9 @@ void App::upload_colour_frame() {
         const bool gl = interpolating() || settings.smooth_motion;
         const double tg = interpolating() ? display_time() : double(board->frame_count());
         ae::Galaxian::Placement pl = gl ? gal_motion.placement(tg) : ae::Galaxian::placement_of(gal.object_ram());
-        pl.hide_flame = settings.mc_flame; // drawn by the effects
-        if (gl) gal_motion.compose(gal, tg, 0, frame_rgb, settings.mc_flame);
+        pl.hide_flame = settings.mc_flame;                    // drawn by the effects
+        pl.hide_rocket_boom = settings.invader_explosions;    // the effects' whole explosion only
+        if (gl) gal_motion.compose(gal, tg, 0, frame_rgb, settings.mc_flame, settings.invader_explosions);
         else {
             frame_rgb.resize(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight * size_t(kg) * size_t(kg));
             gal.render_scaled(frame_rgb.data(), kg, pl, 0);
