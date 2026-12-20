@@ -5663,7 +5663,7 @@ void test_phoenix_rom(const std::string& path) {
         int shots = 0, hits = 0, deaths = 0, lasts = 0, shield_frames = 0, p2_lives = -1;
         ae::PhoenixFx fx;
         size_t max_sparks = 0, fx_changed = 0;
-        int composed = -1, glide_frames = 0;
+        int composed = -1, glide_frames = 0, kills = 0, kill_score = 0;
         bool glide_ok = true;
         bool fx_size_ok = false;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
@@ -5724,6 +5724,12 @@ void test_phoenix_rom(const std::string& path) {
             if (p2_lives < 0 && p.current_player() == 1 && p.page_byte(1, P::kPhase) == P::kPhasePlay) p2_lives = p.lives();
             if (started >= 0 && f == started + 60) lives_ok = p.lives() == 3 && p.players() == players && p.game_running();
             if (started >= 0 && p.game_running() && p.credits() != 0) leftover = true;
+            if (players == 1 && p.game_running()) {
+                // Each bird shot adds its points as its burst ends (not the mothership: phase 6).
+                if (p.score(0) > kill_score && kill_score > 0 && p.page_byte(0, P::kPhase) != P::kPhaseMothershipDown)
+                    ++kills;
+                kill_score = p.score(0);
+            }
             if (p.game_running()) {
                 max_score = std::max({max_score, p.score(0), p.score(1)});
                 swaps += p.current_player() != last_page;
@@ -5742,6 +5748,10 @@ void test_phoenix_rom(const std::string& path) {
         check(players == 1 ? swaps == 0 : swaps >= 2, "phoenix: two players take turns (video page swaps)");
         check(energy > 1.0, "phoenix: the game has sound");
         check(shots > 20 && hits > 0, "phoenix: shots and birds hit seen");
+        if (players == 1) {
+            if (std::abs(hits - kills) > 1) std::printf("  phoenix: %d birds hit seen, %d kills scored\n", hits, kills);
+            check(kills > 5 && std::abs(hits - kills) <= 1, "phoenix: every bird shot blows up (one burst per kill, none twice)");
+        }
         check(deaths >= 3 * players && lasts == players, "phoenix: each ship's loss seen, the last one of each player");
         check(shield_frames > 30, "phoenix: the force field seen");
         if (players == 1)
