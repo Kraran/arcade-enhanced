@@ -228,7 +228,20 @@ RomLoadResult Galaxian::load_roms(const std::string& path) {
     RomLoadResult r = load_rom_set(path, moon_cresta() ? moon_cresta_sets() : rom_sets(), kImageSize);
     if (r.ok && moon_cresta()) moon_cresta_layout(r.set, r.program);
     if (r.ok) load_image(r.program);
+    if (r.ok && moon_cresta()) skip_name_entry();
     return r;
+}
+
+// Moon Cresta (mouncrst, Jeutel): at a player's game end (CALL 2A00 at 0BEC)
+// the game compares the score (8098) with its table's five (8042, 3 bytes
+// each, best first) and, for a place, asks for a name (10 letters, a 60 s
+// timer) at 2A40. The application keeps the table and asks for the initials
+// itself: the check returns at once (RET at 2A01), only where the set has
+// that code (verified on mouncrst).
+void Galaxian::skip_name_entry() {
+    static constexpr uint8_t kCheck[] = {0xDD, 0x21, 0x98, 0x80, 0xFD, 0x21, 0x42, 0x80};
+    if (rom_.size() < 0x2A01 + sizeof kCheck || !std::equal(std::begin(kCheck), std::end(kCheck), rom_.begin() + 0x2A01)) return;
+    rom_[0x2A01] = 0xC9;
 }
 
 void Galaxian::load_image(const std::vector<uint8_t>& image) {
@@ -1189,6 +1202,35 @@ void Galaxian::set_high_score(int score) {
     poke(k.hi_score, k.high_first ? hi : lo);
     poke(uint16_t(k.hi_score + 1), mid);
     poke(uint16_t(k.hi_score + 2), k.high_first ? lo : hi);
+}
+
+// Moon Cresta's table (8042: five scores, 3 BCD bytes each, best first;
+// 8054: their names, 10 letters each, 14 bytes apart) shows the
+// application's records, with the game's own 5000s (no name) after them.
+void Galaxian::set_score_list(const std::vector<ScoreEntry>& list) {
+    if (!moon_cresta() || !booted_ || list.empty()) return;
+    static constexpr uint8_t kNoName[10] = {0x3E, 0x3C, 0x3A, 0x38, 0x36, 0x34, 0x32, 0x30, 0x24, 0x24};
+    std::vector<ScoreEntry> rows;
+    for (const ScoreEntry& e : list)
+        if (e.score > 0) rows.push_back(e);
+    std::stable_sort(rows.begin(), rows.end(), [](const ScoreEntry& a, const ScoreEntry& b) { return a.score > b.score; });
+    for (int i = 0; i < 5; ++i) {
+        const bool mine = size_t(i) < rows.size() && rows[size_t(i)].score >= 5000;
+        const int v = mine ? std::clamp(rows[size_t(i)].score, 0, 999990) : 5000;
+        const uint16_t at = uint16_t(0x8042 + i * 3), name = uint16_t(0x8054 + i * 14);
+        poke(at, to_bcd(v / 10000));
+        poke(uint16_t(at + 1), to_bcd(v / 100 % 100));
+        poke(uint16_t(at + 2), to_bcd(v % 100));
+        for (int k = 0; k < 10; ++k) {
+            uint8_t c = kNoName[k];
+            if (mine) {
+                const std::string& n = rows[size_t(i)].initials;
+                const char ch = size_t(k) < n.size() ? n[size_t(k)] : ' ';
+                c = ch >= 'A' && ch <= 'Z' ? uint8_t(0x0A + (ch - 'A')) : ch >= '0' && ch <= '9' ? uint8_t(ch - '0') : 0x24;
+            }
+            poke(uint16_t(name + k), c);
+        }
+    }
 }
 
 uint8_t Galaxian::sound_latch() const {
