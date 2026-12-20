@@ -162,6 +162,10 @@ public:
     // A sprite's picture, upright, 16 x 16 (kClear where none), in a colour
     // set: its pixels as the board draws it unflipped.
     std::array<uint32_t, 256> sprite_picture(int code, int colour) const;
+    // A sprite code (object RAM bits 0-5) as the picture drawn (Moon
+    // Cresta's banks), and that picture's pens (16 x 16, native).
+    int shown_sprite(int code) const { return sprite_code(code); }
+    const uint8_t* sprite_pens(int shown) const { return &sprites_[size_t(shown) * 256]; }
     // Moon Cresta: a metallic clunk when a stage docks (the board has none;
     // the application's setting), heard where the rocket is.
     bool dock_clunk = true;
@@ -213,6 +217,15 @@ public:
         std::array<double, 8> sprite_y{}, sprite_x{}; // sprite bytes 0 and 3
         std::array<double, 8> shot_y{}, shot_x{};     // shot bytes 1 and 3
         bool hide_flame = false; // Moon Cresta: the rocket's flame tiles (54-5F) not drawn (an effect draws its own)
+        // In-between poses (Moon Cresta's aliens turning or coming closer):
+        // the sprite's picture turned about its centre by this (radians, in
+        // the native picture), and scaled by `sprite_scale` about
+        // `sprite_cx/cy` (native picture pixels, 8 = the middle), drawn
+        // with that point at `sprite_ox/oy` in the sprite's 16 x 16 frame.
+        std::array<double, 8> sprite_turn{};
+        std::array<double, 8> sprite_scale{1, 1, 1, 1, 1, 1, 1, 1};
+        std::array<double, 8> sprite_cx{8, 8, 8, 8, 8, 8, 8, 8}, sprite_cy{8, 8, 8, 8, 8, 8, 8, 8};
+        std::array<double, 8> sprite_ox{8, 8, 8, 8, 8, 8, 8, 8}, sprite_oy{8, 8, 8, 8, 8, 8, 8, 8};
     };
     static Placement placement_of(const std::array<uint8_t, 0x100>& obj);
     const std::array<uint8_t, 0x100>& object_ram() const { return obj_; }

@@ -39,6 +39,10 @@ public:
     size_t bursts() const { return bursts_.size(); }
     size_t dockings() const { return docks_.size(); }
     size_t puffs() const { return puffs_.size(); }
+    size_t grinds() const { return grinds_.size(); }
+    // Twin aliens parting (two sprites at one place, mirrored, moving apart)
+    // seen (for tests).
+    int partings() const { return partings_; }
     // The rocket's flame as the board has it: the top of its tiles (picture
     // y) and their column (-1: no flame on the screen).
     static int flame_column(const Galaxian& g);
@@ -79,6 +83,26 @@ private:
         float life;
     };
     std::vector<Puff> puffs_;
+    // Twin aliens: two alien sprites drawn at the very same place (a picture
+    // and its mirror, one alien twice as big) for a while, then moving
+    // apart: sparks fly from the seam, as metal scraping on metal.
+    static constexpr int kJoinedFrames = 20; // together this long: twins
+    static constexpr float kPartDistance = 14.0f; // apart this far: the scraping stops
+    struct Grind { // a spark scraped off: a short streak, falling
+        float x, y, vx, vy;
+        double born;
+        float life;
+    };
+    std::vector<Grind> grinds_;
+    struct Seam { // where twins still touch: hot for a moment
+        float x, y;
+        double born;
+        float heat; // 1 just parted, 0 apart
+    };
+    std::vector<Seam> seams_;
+    std::array<std::array<int, 8>, 8> joined_{};   // frames each pair of sprites has been at one place
+    std::array<std::array<int, 8>, 8> parting_{};  // frames since each twin pair began to part (0: not parting)
+    int partings_ = 0;
     int desc_slot_ = -1;                       // the stage coming down to dock: its sprite (-1: none)
     float desc_x_ = 0.0f, desc_y_ = 0.0f;      // its place last frame
     float desc_vx_ = 0.0f;                     // its sideways speed, smoothed

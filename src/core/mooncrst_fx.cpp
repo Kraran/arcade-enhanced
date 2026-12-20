@@ -80,6 +80,10 @@ void MoonCrestaFx::reset() {
     bursts_.clear();
     docks_.clear();
     puffs_.clear();
+    grinds_.clear();
+    seams_.clear();
+    joined_ = {};
+    parting_ = {};
     ship_last_ = -1.0f;
     ship_vx_ = 0.0f;
     flicker_ = 0.0f;
@@ -155,6 +159,63 @@ void MoonCrestaFx::update(const Galaxian& g) {
                  docks_.end());
     puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [&](const Puff& q) { return f - q.born > q.life + 1.0; }),
                  puffs_.end());
+    seams_.erase(std::remove_if(seams_.begin(), seams_.end(), [&](const Seam& q) { return f - q.born > 6.0; }), seams_.end());
+    grinds_.erase(std::remove_if(grinds_.begin(), grinds_.end(), [&](const Grind& q) { return f - q.born > q.life + 1.0; }),
+                  grinds_.end());
+    // Twin aliens parting: sparks from the seam while they scrape apart.
+    {
+        uint64_t seed = uint64_t(g.frame_count()) * 2246822519ULL + 99ULL;
+        const auto& o = g.object_ram();
+        const bool game = g.game_running();
+        for (int a = 0; a < 8; ++a)
+            for (int b = a + 1; b < 8; ++b) {
+                const uint8_t* p = &o[0x40 + size_t(a) * 4];
+                const uint8_t* q = &o[0x40 + size_t(b) * 4];
+                const bool both = game && alien(p[1] & 0x3F) && alien(q[1] & 0x3F);
+                if (!both) {
+                    joined_[size_t(a)][size_t(b)] = parting_[size_t(a)][size_t(b)] = 0;
+                    continue;
+                }
+                double la, ta, lb, tb;
+                sprite_box(p[0], p[3], a, la, ta);
+                sprite_box(q[0], q[3], b, lb, tb);
+                if (p[0] == q[0] && p[3] == q[3]) {
+                    ++joined_[size_t(a)][size_t(b)];
+                    parting_[size_t(a)][size_t(b)] = 0;
+                    continue;
+                }
+                int& part = parting_[size_t(a)][size_t(b)];
+                const float dx = float(lb - la), dy = float(tb - ta), d = std::sqrt(dx * dx + dy * dy);
+                if (part == 0 && joined_[size_t(a)][size_t(b)] >= kJoinedFrames && d < kPartDistance) {
+                    part = 1;
+                    ++partings_;
+                } else if (part > 0)
+                    ++part;
+                joined_[size_t(a)][size_t(b)] = 0;
+                if (part == 0) continue;
+                if (d >= kPartDistance || part > 24) {
+                    part = 0;
+                    continue;
+                }
+                if (!glow) continue;
+                seams_.push_back({float(la + lb) / 2.0f + 8.0f, float(ta + tb) / 2.0f + 8.0f, f, 1.0f - d / kPartDistance});
+                // The seam: half way between them, across the way they part.
+                const float cx = float(la + lb) / 2.0f + 8.0f, cy = float(ta + tb) / 2.0f + 8.0f;
+                const float ux = d > 0.0f ? dx / d : 1.0f, uy = d > 0.0f ? dy / d : 0.0f;
+                const float seam = 6.0f * (1.0f - d / kPartDistance) + 1.5f; // the touching edge, shrinking
+                const int n = 5 + int(4.0f * (1.0f - d / kPartDistance));
+                for (int k = 0; k < n; ++k) {
+                    const float along = (rnd(seed) - 0.5f) * 2.0f * seam;
+                    const float x = cx - uy * along, y = cy + ux * along;
+                    // Thrown off along the seam, a little sideways, fast.
+                    const float dir = rnd(seed) < 0.5f ? -1.0f : 1.0f;
+                    const float speed = 1.6f + 3.2f * rnd(seed);
+                    const float side = (rnd(seed) - 0.5f) * 1.4f;
+                    grinds_.push_back({x, y, (-uy * dir + ux * side) * speed, (ux * dir + uy * side) * speed, f,
+                                       6.0f + 10.0f * rnd(seed)});
+                }
+            }
+    }
     // The flame: its sideways speed, its length wandering, its exhaust.
     {
         uint64_t seed = uint64_t(g.frame_count()) * 2654435761ULL + 12345ULL;
@@ -382,6 +443,39 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             splat(out, W, H, x * F, y * F, (0.7f + 0.9f * u) * F, 255.0f, 200.0f * (1.0f - u) + 50.0f, 60.0f * (1.0f - u), 0.7f * fade);
         }
     }
+    // Sparks scraped off twin aliens parting: short white-hot streaks that
+    // cool to orange, slowed and pulled down a little.
+    if (glow)
+        for (const Seam& q : seams_) { // the hot spot where they still touch
+            const double age = t - q.born;
+            if (age < 0.0 || age > 6.0) continue;
+            const float fade = float(1.0 - age / 6.0) * q.heat;
+            splat(out, W, H, q.x * F, q.y * F, 4.5f * F, 255.0f, 200.0f, 120.0f, 0.22f * fade);
+            splat(out, W, H, q.x * F, q.y * F, 1.6f * F, 255.0f, 255.0f, 230.0f, 0.45f * fade);
+        }
+    if (glow)
+        for (const Grind& q : grinds_) {
+            const double age = t - q.born;
+            if (age < 0.0 || age > q.life) continue;
+            const float a = float(age), u = a / q.life;
+            constexpr float drag = 0.12f, fall = 0.09f;
+            auto at = [&](float tt, float& x, float& y) {
+                const float d = (1.0f - std::exp(-drag * tt)) / drag;
+                x = q.x + q.vx * d;
+                y = q.y + q.vy * d + fall * tt * tt * 0.5f;
+            };
+            float x1, y1, x0, y0;
+            at(a, x1, y1);
+            at(std::max(0.0f, a - 1.2f), x0, y0);
+            const float fade = (1.0f - u) * (1.0f - u);
+            const float gg = 255.0f * (1.0f - 0.55f * u), bl = 220.0f * std::max(0.0f, 1.0f - u * 2.5f);
+            for (int k = 0; k <= 4; ++k) {
+                const float w = float(k) / 4.0f;
+                const float x = x0 + (x1 - x0) * w, y = y0 + (y1 - y0) * w;
+                splat(out, W, H, x * F, y * F, 0.8f * F, 255.0f, gg, bl, (0.4f + 0.6f * w) * 1.2f * fade);
+            }
+            splat(out, W, H, x1 * F, y1 * F, 2.6f * F, 255.0f, gg * 0.8f, bl * 0.4f, 0.10f * fade);
+        }
     if (!explosions) return;
     for (const Burst& b : bursts_) {
         const double age = t - b.born;
