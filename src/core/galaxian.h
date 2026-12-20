@@ -180,6 +180,7 @@ public:
     int lives() const override;
     int high_score() const override;
     void set_high_score(int score) override;
+    void set_score_list(const std::vector<ScoreEntry>& list) override;
     bool booting() const override { return !booted_; }
 
     GalaxianDips dips;
@@ -286,6 +287,7 @@ private:
     double snd_step_ = 0.0; // fraction of a board sample left over
     float stereo_ = 1.0f;   // 0 mono, 1 full width
     bool docking_aligned() const;
+    void skip_name_entry();
     static constexpr uint16_t kDockFlag = 0x8004; // Moon Cresta: 1 at a collision or a docking
     int dock_flag_ = -1;     // kDockFlag last frame (-1: not known, no docking seen on its rise)
     std::array<int, 8> dock_top_{-1, -1, -1, -1, -1, -1, -1, -1}; // docking sprites' tops last frame (-1: none)

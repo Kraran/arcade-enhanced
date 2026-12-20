@@ -3104,6 +3104,47 @@ void test_mooncrst_rom(const std::string& path) {
         std::printf("  aliens at 60 Hz: big steps %d -> %d, stops %d -> %d\n", raw_big, glide_big, raw_still, glide_still);
     }
     {
+        // The game's own name entry never comes: its table emptied (every
+        // score a place), a game played to its end; the application's
+        // records shown in the game's table instead.
+        G d(G::Variant::MoonCresta);
+        d.load_roms(path);
+        uint32_t seed = 11;
+        int dir = 0, ended = -1, last_life = -1;
+        bool entry = false, ran = false;
+        for (int f = 0; f < 60 * 400 && ended < 0; ++f) {
+            d.inputs = {};
+            d.inputs.coin = f >= 600 && f < 604;
+            d.inputs.start1 = f >= 700 && f < 704;
+            if (f % 30 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            if (f > 720) {
+                d.inputs.p1_left = dir == 0;
+                d.inputs.p1_right = dir == 1;
+                d.inputs.p1_fire = f % 12 < 3;
+            }
+            if (f == 800)
+                for (uint16_t a = 0x8042; a < 0x8051; ++a) d.poke(a, 0);
+            d.run_frame();
+            ran = ran || d.game_running();
+            if (d.game_running() && d.lives() <= 1) last_life = last_life < 0 ? f : last_life;
+            // The entry blanks its 10 letters at 80E0 (0 in a game before).
+            entry = entry || (f > 800 && d.peek(0x80E9) == 0x24);
+            if (ran && !d.game_running()) ended = f;
+        }
+        check(ran && ended > 0 && !entry, "moon cresta: the game never asks for a name (the application does)");
+        std::vector<ae::ScoreEntry> list = {{"ABC", 12340}, {"Z9", 7000}, {"LOW", 3000}};
+        d.set_score_list(list);
+        const bool first = d.peek(0x8042) == 0x01 && d.peek(0x8043) == 0x23 && d.peek(0x8044) == 0x40 && d.peek(0x8054) == 0x0A &&
+                           d.peek(0x8055) == 0x0B && d.peek(0x8056) == 0x0C && d.peek(0x8057) == 0x24;
+        const bool second = d.peek(0x8045) == 0x00 && d.peek(0x8046) == 0x70 && d.peek(0x8062) == 0x23 && d.peek(0x8063) == 0x09;
+        const bool rest = d.peek(0x8048) == 0x00 && d.peek(0x8049) == 0x50 && d.peek(0x8070) == 0x3E && d.high_score() == 12340;
+        check(first && second && rest, "moon cresta: the game's table shows the application's records, then its own 5000s");
+        std::printf("  name entry: last ship at %d, game over at %d\n", last_life, ended);
+    }
+    {
         // No coin: the attract mode's demo plays (its state 1), not a game.
         G d(G::Variant::MoonCresta);
         d.load_roms(path);
