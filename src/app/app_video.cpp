@@ -247,19 +247,21 @@ void App::upload_colour_frame() {
         return;
     }
     // Phoenix's light effects: bursts, halos, gliding birds, and the
-    // painted sky under the picture (not in a screenshot).
+    // painted sky in place of its space (not in a screenshot).
     if (phoenix()) phoenix_sky_poll();
-    ph_sky_drawn = false;
     if (phoenix() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.smooth_motion || phoenix_sky()) &&
         !bz_shot) {
         if (!ensure_game_texture(ae::PhoenixFx::kFactor, false)) return;
-        ph_sky_drawn = ph_fx.sky = phoenix_sky();
+        ph_fx.sky = phoenix_sky();
+        ph_fx.sky_picture = ph_fx.sky ? ph_sky.get() : nullptr;
         ph_fx.explosions = settings.invader_explosions;
         ph_fx.glow = settings.gal_fx;
         ph_fx.motion = settings.smooth_motion;
-        ph_fx.compose(static_cast<const ae::Phoenix&>(*board), display_time(), frame_rgb);
+        const double when = display_time();
+        ph_fx.compose(static_cast<const ae::Phoenix&>(*board), when, frame_rgb, ph_fx.sky ? &ph_sky_mask : nullptr);
         const size_t nb = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
+        if (ph_fx.sky) ph_fx.paint_sky(frame_rgb, ph_sky_mask, when);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::PhoenixFx::kFactor * int(sizeof(uint32_t)));

@@ -5676,6 +5676,21 @@ void test_phoenix_synthetic() {
                    std::abs(past[1].src) < 1e-9 && std::abs(past[0].lines - 10.0) < 1e-9;
         const uint32_t seam_top = sky.pixels()[0], before_loop = pic[size_t(1 + (len - S::kLoopFrom) * sc) * size_t(w)];
         check(spans_ok && seam_top == before_loop, "phoenix sky: the screen's lines in pieces of the picture, looping past its end");
+        // Its place: all of the background in waves 1-2, later only the stars.
+        check(ae::Phoenix::sky_tile(0x90, 0) && ae::Phoenix::sky_tile(0x05, 2) && !ae::Phoenix::sky_tile(0x90, 2) &&
+                  !ae::Phoenix::sky_tile(0x50, 4) && ae::Phoenix::sky_tile(0x1F, 4),
+              "phoenix sky: in place of the space, the big birds and the mothership kept");
+        // Brought to 4 pixels per game pixel: a 6x picture's averages.
+        {
+            const int w6 = S::kWidth * 6, l6 = 700 * 6;
+            std::vector<uint32_t> six(size_t(w6) * size_t(l6));
+            for (int r = 0; r < l6; ++r)
+                for (int x = 0; x < w6; ++x) six[size_t(r) * size_t(w6) + size_t(x)] = 0xFF000000u | uint32_t((x / 6) % 2 ? 200 : 100);
+            S four;
+            const bool ok4 = four.build(six.data(), w6, l6, 4) && four.scale() == 4 && four.width() == S::kWidth * 4 &&
+                             (four.pixels()[0] & 255) == 100 && (four.pixels()[4] & 255) == 200 && four.pixels()[0] >> 24 == 255;
+            check(ok4, "phoenix sky: a larger picture brought to 4 pixels per game pixel");
+        }
     }
 }
 
@@ -5705,6 +5720,17 @@ void test_phoenix_rom(const std::string& path) {
         bool glide_ok = true, halves_ok = true;
         int big_kills = 0, sky_rows_max = 0, sky_frames = 0;
         bool fx_size_ok = false;
+        // A painted sky (one grey): the space in it, the things kept (in
+        // waves 3-5 also the big birds and the mothership, background tiles).
+        ae::PhoenixSky grey;
+        {
+            const int gw = ae::PhoenixSky::kWidth * ae::PhoenixFx::kFactor, gl = 700 * ae::PhoenixFx::kFactor;
+            std::vector<uint32_t> g(size_t(gw) * size_t(gl), 0xFF404040u);
+            grey.build(g.data(), gw, gl);
+        }
+        int later_sky = -1;
+        double later_sky_part = 0.0;
+        size_t later_kept = 0;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
         p.set_stereo(players == 1 ? 1.0f : 0.0f);
         uint32_t seed = 11;
@@ -5755,6 +5781,23 @@ void test_phoenix_rom(const std::string& path) {
                         if (fx.smooth().offset(x, y, double(p.frame_count()) + 0.5, ox, oy))
                             glide_ok = glide_ok && std::abs(ox) <= 10.0f && std::abs(oy) <= 10.0f;
                     }
+                if (later_sky < 0 && started >= 0 && f > started + 600 && p.game_running() && p.page_byte(0, P::kPhase) == P::kPhasePlay) {
+                    later_sky = p.wave();
+                    fx.sky = true;
+                    fx.sky_picture = &grey;
+                    std::vector<uint32_t> big;
+                    std::vector<uint8_t> mask;
+                    fx.compose(p, double(p.frame_count()), big, &mask);
+                    fx.paint_sky(big, mask, double(p.frame_count()));
+                    size_t in_sky = 0;
+                    for (size_t i = 0; i < big.size(); ++i) {
+                        in_sky += big[i] == 0xFF404040u;
+                        later_kept += big[i] != 0xFF404040u && (big[i] & 0xFFFFFFu) != 0;
+                    }
+                    later_sky_part = double(in_sky) / double(std::max<size_t>(1, big.size()));
+                    fx.sky = false;
+                    fx.sky_picture = nullptr;
+                }
                 if (ev.death && composed < 0) composed = f; // the frames after it: the ship's burst drawn
                 if (composed >= 0 && f == composed + 4) {
                     std::vector<uint32_t> big;
@@ -5804,6 +5847,10 @@ void test_phoenix_rom(const std::string& path) {
         check(shield_frames > 30, "phoenix: the force field seen");
         // Waves 1-2: the background scrolls a line every 1 or 2 frames.
         check(sky_frames > 600 && sky_rows_max > 200, "phoenix: the starry sky's place followed (lines scrolled)");
+        if (players == 1 && later_sky >= 0) {
+            std::printf("  phoenix: wave %d, %.0f %% painted sky, %zu pixels of things\n", later_sky + 1, later_sky_part * 100.0, later_kept);
+            check(later_sky_part > 0.5 && later_kept > 300, "phoenix: the painted sky where the space was, the things kept");
+        }
         if (players == 1)
             check(max_sparks > 50 && fx_size_ok && fx_changed > 5000, "phoenix: effects: bursts of sparks, the ship's explosion drawn");
         if (players == 1 && big_kills > 0)

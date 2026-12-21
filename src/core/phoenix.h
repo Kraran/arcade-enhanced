@@ -144,8 +144,12 @@ public:
     // The wave (0-4: 1-2 small birds, 3-4 big birds, 5 the mothership), of
     // the player in play; -1 before the game set it.
     int wave() const;
-    // The starry sky of waves 1-2 (or the attract mode's) is on the screen.
-    bool sky_wave() const { return booted_ && wave() >= 0 && wave() <= 1; }
+    // The game's space is on the screen (a wave, or the attract mode's).
+    bool sky_wave() const { return booted_ && wave() >= 0; }
+    // A background tile that is space (stars, planets, nebulae), not a thing:
+    // all of the background in waves 1-2; later its stars (codes 01-3F),
+    // the big birds (80 and up) and the mothership (40-8F) being things.
+    static bool sky_tile(uint8_t code, int wave) { return wave <= 1 || code < 0x40; }
     float ship_x() const { return ship_x_; }    // the ship's centre (last seen)
     // Explosions that started in the last frame: small birds (kind 0), the
     // mothership (1), the player's ship (2), big birds (3).

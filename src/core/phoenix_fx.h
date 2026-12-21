@@ -11,6 +11,7 @@
 
 #include "phoenix.h"
 #include "phoenix_motion.h"
+#include "phoenix_sky.h"
 
 #include <cstdint>
 #include <vector>
@@ -30,15 +31,21 @@ public:
     // Smooth motion (PhoenixMotion): birds glide and beat their wings
     // between the game's pictures, the background scrolls smoothly.
     bool motion = true;
-    // The game's background left out (black): a painted sky goes under
-    // the picture (PhoenixSky, added to it).
+    // The game's space (its background, or in waves 3-5 its stars) left
+    // out for a painted sky (built kFactor pixels per game pixel), put
+    // where the picture is black (paint_sky).
     bool sky = false;
+    const PhoenixSky* sky_picture = nullptr;
 
     void reset();
     // After each frame of the game.
     void update(const Phoenix& p);
-    // The picture at time t (in frames, as frame_count()), kFactor times larger.
-    void compose(const Phoenix& p, double t, std::vector<uint32_t>& out) const;
+    // The picture at time t (in frames, as frame_count()), kFactor times
+    // larger; with sky, where the painted sky goes (1) in sky_mask.
+    void compose(const Phoenix& p, double t, std::vector<uint32_t>& out, std::vector<uint8_t>* sky_mask = nullptr) const;
+    // The painted sky (sky_picture) put in there, at time t (after any
+    // persistence: the trails over it let it through).
+    void paint_sky(std::vector<uint32_t>& out, const std::vector<uint8_t>& mask, double t) const;
 
     size_t sparks() const { return sparks_.size(); }
     size_t blasts() const { return blasts_.size(); }

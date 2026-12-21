@@ -30,9 +30,10 @@ public:
     static constexpr int kLoopFrom = 256, kSeam = 128;
 
     // From a picture kWidth * s pixels wide (s whole, 1 or more), 4 bytes a
-    // pixel in any order of channels, its first line at the top. False if
-    // the size does not fit (or the strip is too short to loop).
-    bool build(const uint32_t* pixels, int w, int h);
+    // pixel in any order of channels, its first line at the top; brought
+    // to `scale` pixels per game pixel (0: kept) by averaging. False if the
+    // size does not fit (or the strip is too short to loop).
+    bool build(const uint32_t* pixels, int w, int h, int scale = 0);
     void release() { pixels_.clear(); pixels_.shrink_to_fit(); }
     bool ready() const { return length_ > 0; }
 
