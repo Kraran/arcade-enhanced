@@ -71,11 +71,11 @@ void PhoenixMotion::follow_belt(const Phoenix& p, double t) {
     }
     if (look == belt_.look) return;
     // It turned: by the shift that lays the old lines best on the new ones
-    // (its pattern repeats every two tiles).
+    // (its pattern repeats every two tiles); or not (0: it was hit).
     const int w = (b - a) * 8;
     int best = -1, step = 0;
-    for (int sft = -6; sft <= 6; ++sft) {
-        if (!sft) continue;
+    for (int k = 0; k <= 12; ++k) {
+        const int sft = k == 0 ? 0 : (k <= 6 ? -k : k - 6); // 0 first: kept on a tie
         int n = 0;
         for (int l = 0; l < 8; ++l)
             for (int x = 0; x < w; ++x) {
@@ -89,6 +89,13 @@ void PhoenixMotion::follow_belt(const Phoenix& p, double t) {
             best = n;
             step = sft;
         }
+    }
+    if (step == 0) {
+        // Not turned, only hit (a hole shot in it, turning with it from now
+        // on): the same turn goes on.
+        belt_.look = look;
+        belt_.pixels = std::move(px);
+        return;
     }
     const double frames = t - belt_.step_t;
     belt_.frames = frames >= 2.0 && frames <= 16.0 ? frames : 0.0;
