@@ -5728,7 +5728,8 @@ void test_phoenix_rom(const std::string& path) {
             std::vector<uint32_t> g(size_t(gw) * size_t(gl), 0xFF404040u);
             grey.build(g.data(), gw, gl);
         }
-        int later_sky = -1;
+        int later_sky = -1, sky_back = 0, sky_wave_was = -9, sky_rows_was = 0;
+        double sky_drawn = -1.0;
         double later_sky_part = 0.0;
         size_t later_kept = 0;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
@@ -5767,6 +5768,18 @@ void test_phoenix_rom(const std::string& path) {
             }
             if (players == 1) {
                 fx.update(p);
+                // The sky drawn never goes back (but when a new round sets it up again).
+                for (double dt : {0.0, 0.5}) {
+                    const double now = fx.sky_rows(double(p.frame_count()) + dt);
+                    if (sky_drawn >= 0.0 && now < sky_drawn - 1e-6 && p.wave() == sky_wave_was && p.sky_wave() &&
+                        p.sky_rows() >= sky_rows_was) {
+                        if (sky_back < 5) std::printf("  sky back f%d %.2f -> %.2f wave %d rows %d\n", f, sky_drawn, now, p.wave(), p.sky_rows());
+                        ++sky_back;
+                    }
+                    sky_drawn = now;
+                    sky_wave_was = p.wave();
+                }
+                sky_rows_was = p.sky_rows();
                 max_sparks = std::max(max_sparks, fx.sparks());
                 // A big bird's two halves: taken from the game's picture, ours.
                 int big = 0;
@@ -5847,6 +5860,7 @@ void test_phoenix_rom(const std::string& path) {
         check(shield_frames > 30, "phoenix: the force field seen");
         // Waves 1-2: the background scrolls a line every 1 or 2 frames.
         check(sky_frames > 600 && sky_rows_max > 200, "phoenix: the starry sky's place followed (lines scrolled)");
+        if (players == 1) check(sky_back == 0, "phoenix: the painted sky never goes back");
         if (players == 1 && later_sky >= 0) {
             std::printf("  phoenix: wave %d, %.0f %% painted sky, %zu pixels of things\n", later_sky + 1, later_sky_part * 100.0, later_kept);
             check(later_sky_part > 0.5 && later_kept > 300, "phoenix: the painted sky where the space was, the things kept");
