@@ -312,10 +312,7 @@ void Phoenix::render_native(uint32_t* out) const {
     const uint8_t* bg_gfx = rom_.data() + kBgTiles;
     const uint8_t* fg_gfx = rom_.data() + kFgTiles;
     const int bank = palette_bank_ << 6;
-    // "COIN 00" (second line, centre): the launcher inserts the coins.
-    const bool hide_coins = hide_credit_text && ram[size_t(kCoinRow * 32 + 2)] == 0x03 &&
-                            ram[size_t((kCoinRow - 1) * 32 + 2)] == 0x0F && ram[size_t((kCoinRow - 2) * 32 + 2)] == 0x09 &&
-                            ram[size_t((kCoinRow - 3) * 32 + 2)] == 0x0E;
+    const bool hide_coins = coins_hidden();
     for (int y = 0; y < kNativeHeight; ++y) {
         const int row = y >> 3, line = y & 7;
         for (int x = 0; x < kNativeWidth; ++x) {
@@ -340,9 +337,18 @@ void Phoenix::render_native(uint32_t* out) const {
     }
 }
 
+bool Phoenix::coins_hidden() const {
+    // "COIN 00" (second line, centre): the launcher inserts the coins.
+    const auto& ram = vram_[size_t(page_)];
+    return hide_credit_text && ram[size_t(kCoinRow * 32 + 2)] == 0x03 && ram[size_t((kCoinRow - 1) * 32 + 2)] == 0x0F &&
+           ram[size_t((kCoinRow - 2) * 32 + 2)] == 0x09 && ram[size_t((kCoinRow - 3) * 32 + 2)] == 0x0E;
+}
+
 Phoenix::FgPixel Phoenix::fg_pixel(int x, int y) const {
     if (x < 0 || y < 0 || x >= kScreenWidth || y >= kScreenHeight || rom_.size() < kImageSize) return {0, 0};
     const int ny = kNativeHeight - 1 - x, nx = y; // the board's raster
+    // The hidden "COIN 00": not there (the background shows).
+    if ((nx >> 3) == 2 && (ny >> 3) <= kCoinRow && (ny >> 3) > kCoinRow - 6 && coins_hidden()) return {0, 0};
     const uint8_t code = vram_[size_t(page_)][size_t((ny >> 3) * 32 + (nx >> 3))];
     const uint8_t* fg_gfx = rom_.data() + kFgTiles;
     const int line = ny & 7, bit = nx & 7;
