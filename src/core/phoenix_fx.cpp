@@ -514,13 +514,17 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
             }
         }
     };
-    // The painted sky: in its place, the game's space (all of it in waves
-    // 1-2; later, its stars, the big birds and the mothership kept).
-    const int wave = p.wave();
-    const bool sky_all = sky && wave <= 1;
+    // The painted sky: in its place, the game's space (its stars, planets,
+    // nebulae); the things it draws in its background kept (the big birds,
+    // the mothership, the attract mode's birds and title bird).
+    bool things = false;
+    if (sky)
+        for (int y = 0; y < kH && !things; y += 2)
+            for (int x = 0; x < kW && !things; x += 2) things = !Phoenix::sky_tile(p.bg_code(x, y));
+    const bool sky_all = sky && !things;
     if (sky && !motion)
         for (size_t i = 0; i < pic.size(); ++i)
-            if (!code[i] && Phoenix::sky_tile(p.bg_code(int(i % kW), int(i / kW)), wave)) pic[i] = 0xFF000000u;
+            if (!code[i] && Phoenix::sky_tile(p.bg_code(int(i % kW), int(i / kW)))) pic[i] = 0xFF000000u;
     if (!motion) {
         for (int y = 0; y < H; ++y) {
             const uint32_t* src = &pic[size_t(y / kF) * kW];
@@ -536,7 +540,7 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         for (int y = 0; !sky_all && y < kH; ++y)
             for (int x = 0; x < kW; ++x) {
                 const size_t i = size_t(y) * kW + size_t(x);
-                bg[i] = (sky && Phoenix::sky_tile(p.bg_code(x, y), wave)) || (explosions && dying && y >= 192 && p.bg_code(x, y) >= 0x80)
+                bg[i] = (sky && Phoenix::sky_tile(p.bg_code(x, y))) || (explosions && dying && y >= 192 && p.bg_code(x, y) >= 0x80)
                             ? 0xFF000000u
                             : p.bg_rgb(x, y);
             }
