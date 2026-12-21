@@ -14,6 +14,11 @@ out/
 captures/
 
 # Never commit MAME artwork (scans of the original cabinet)
-/artwork/
+/artwork/*
+!/artwork/phoenix_sky/
+/artwork/phoenix_sky/*
+!/artwork/phoenix_sky/01-fond.png
+!/artwork/phoenix_sky/02-etoiles.png
+!/artwork/phoenix_sky/03-planetes-cometes.png
 *.lay
 __pycache__/
