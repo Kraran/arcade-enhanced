@@ -576,6 +576,8 @@ const Row kRows[] = {
      {"Fondo estrellado", "Fundo estrelado", "Sternenhimmel", "Sfondo stellato", "Stjernebaggrund", "Sterrenhemel", "Stjernebakgrunn", "Tło gwiezdne", "Звёздный фон", "Stjärnhimmel", "Yıldızlı arka plan"}},
     {"Parallaxe", "Parallax",
      {"Paralaje", "Paralaxe", "Parallaxe", "Parallasse", "Parallakse", "Parallax", "Parallakse", "Paralaksa", "Параллакс", "Parallax", "Paralaks"}},
+    {"Peint (HD)", "Painted (HD)",
+     {"Pintado (HD)", "Pintado (HD)", "Gemalt (HD)", "Dipinto (HD)", "Malet (HD)", "Geschilderd (HD)", "Malt (HD)", "Malowane (HD)", "Рисованный (HD)", "Målad (HD)", "Boyalı (HD)"}},
     {"Poussée", "Thrust",
      {"Empuje", "Propulsão", "Schub", "Spinta", "Fremdrift", "Stuwkracht", "Fremdrift", "Ciąg", "Тяга", "Dragkraft", "İtki"}},
     {"Bouclier", "Shield",

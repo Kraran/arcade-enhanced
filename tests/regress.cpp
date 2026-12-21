@@ -19,6 +19,7 @@
 #include "core/berzerk.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
+#include "core/phoenix_sky.h"
 #include "core/berzerk_fx.h"
 #include "core/s14001a.h"
 #include "core/mb88.h"
@@ -5639,6 +5640,43 @@ void test_phoenix_synthetic() {
         const uint8_t* q2 = st.data();
         check(same && !u.load(q2, st.data() + st.size() - 1), "phoenix: sound state round trip, short state refused");
     }
+    {
+        // The painted sky: a strip of 700 lines (x2), each line its own grey.
+        using S = ae::PhoenixSky;
+        const int len = 700, sc = 2, w = S::kWidth * sc;
+        std::vector<uint32_t> pic(size_t(w) * size_t(len * sc + 1)); // one line too many: dropped at the top
+        for (int r = 0; r < len * sc + 1; ++r)
+            for (int x = 0; x < w; ++x) pic[size_t(r) * size_t(w) + size_t(x)] = uint32_t((len * sc - r) & 255);
+        S sky;
+        const bool built = sky.build(pic.data(), w, len * sc + 1) && sky.scale() == sc && sky.length() == len &&
+                           sky.rows() == (len + S::kPreroll) * sc;
+        // The first line (its bottom) kept, the lines under it mirrored.
+        const uint32_t bottom = sky.pixels()[size_t(len * sc - 1) * size_t(w)];
+        const uint32_t under = sky.pixels()[size_t(len * sc) * size_t(w)];
+        check(built && bottom == uint32_t(0) && bottom == under,
+              "phoenix sky: built from the picture (whole lines, mirrored under its first)");
+        // Spans: 256 screen lines without gap, within the picture, the strip
+        // line under the screen's line y moving down one line per row scrolled.
+        bool spans_ok = true;
+        for (double rows : {0.0, 0.5, 10.25, 300.0, 471.75, 472.0, 600.0, 1000.3, 5000.0}) {
+            const std::vector<S::Span> v = S::spans(rows, len);
+            double y = 0.0;
+            for (const S::Span& sp : v) {
+                spans_ok = spans_ok && std::abs(sp.dst - y) < 1e-9 && sp.lines > 0.0 && sp.src >= -1e-9 &&
+                           sp.src + sp.lines <= double(len + S::kPreroll) + 1e-9;
+                y += sp.lines;
+            }
+            spans_ok = spans_ok && std::abs(y - S::kLines) < 1e-9;
+            // Before the loop: the screen's top shows strip line kMiddle + rows.
+            if (rows + S::kMiddle <= len && !v.empty()) spans_ok = spans_ok && std::abs(v[0].src - (len - S::kMiddle - rows)) < 1e-9;
+        }
+        // Past the end: back to kLoopFrom, the last lines and the first ones after the loop alike (the seam).
+        const std::vector<S::Span> past = S::spans(len - S::kMiddle + 10.0, len);
+        spans_ok = spans_ok && past.size() == 2 && std::abs(past[0].src - (len - S::kLoopFrom - 10.0)) < 1e-9 &&
+                   std::abs(past[1].src) < 1e-9 && std::abs(past[0].lines - 10.0) < 1e-9;
+        const uint32_t seam_top = sky.pixels()[0], before_loop = pic[size_t(1 + (len - S::kLoopFrom) * sc) * size_t(w)];
+        check(spans_ok && seam_top == before_loop, "phoenix sky: the screen's lines in pieces of the picture, looping past its end");
+    }
 }
 
 // Phoenix with the player's ROM (phoenix.zip): one and two player games
@@ -5665,7 +5703,7 @@ void test_phoenix_rom(const std::string& path) {
         size_t max_sparks = 0, fx_changed = 0;
         int composed = -1, glide_frames = 0, kills = 0, kill_score = 0;
         bool glide_ok = true, halves_ok = true;
-        int big_kills = 0;
+        int big_kills = 0, sky_rows_max = 0, sky_frames = 0;
         bool fx_size_ok = false;
         // One player: stereo; two: mono (the board's own sound, both sides alike).
         p.set_stereo(players == 1 ? 1.0f : 0.0f);
@@ -5697,6 +5735,10 @@ void test_phoenix_rom(const std::string& path) {
             deaths += ev.death;
             lasts += ev.last_life;
             shield_frames += p.shield_on();
+            if (p.game_running() && p.sky_wave()) {
+                ++sky_frames;
+                sky_rows_max = std::max(sky_rows_max, p.sky_rows());
+            }
             if (players == 1) {
                 fx.update(p);
                 max_sparks = std::max(max_sparks, fx.sparks());
@@ -5760,6 +5802,8 @@ void test_phoenix_rom(const std::string& path) {
         }
         check(deaths >= 3 * players && lasts == players, "phoenix: each ship's loss seen, the last one of each player");
         check(shield_frames > 30, "phoenix: the force field seen");
+        // Waves 1-2: the background scrolls a line every 1 or 2 frames.
+        check(sky_frames > 600 && sky_rows_max > 200, "phoenix: the starry sky's place followed (lines scrolled)");
         if (players == 1)
             check(max_sparks > 50 && fx_size_ok && fx_changed > 5000, "phoenix: effects: bursts of sparks, the ship's explosion drawn");
         if (players == 1 && big_kills > 0)

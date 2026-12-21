@@ -287,7 +287,10 @@ void App::build_menus() {
          nullptr, nullptr},
         // Galaxian, Galaga: the board's stars, or a parallax sky in the style of Swarm Attack.
         sky_only({fixed(T("Fond étoilé", "Star field")),
-         [this] { return std::string(settings.gal_stars ? T("Parallaxe", "Parallax") : T("Original", "Original")); },
+         [this] {
+             if (phoenix()) return std::string(settings.gal_stars ? T("Peint (HD)", "Painted (HD)") : T("Original", "Original"));
+             return std::string(settings.gal_stars ? T("Parallaxe", "Parallax") : T("Original", "Original"));
+         },
          nullptr,
          [this](int) {
              settings.gal_stars = !settings.gal_stars;
@@ -451,7 +454,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix());
     });
     if (!invaders()) {

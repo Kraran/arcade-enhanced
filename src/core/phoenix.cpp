@@ -34,7 +34,7 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
-constexpr uint32_t kStateMagic = 0x31584850; // "PHX1"
+constexpr uint32_t kStateMagic = 0x32584850; // "PHX2"
 
 class Writer {
 public:
@@ -144,6 +144,8 @@ void Phoenix::reset() {
     t_ = int64_t(kLines - kVisibleLines) * kCyclesPerLine;
     frames_ = 0;
     booted_ = false;
+    sky_rows_ = 0;
+    sky_scroll_ = 0;
     std::fill(picture_.begin(), picture_.end(), 0xFF000000u);
     sound_writes_.clear();
     snd_a_ = snd_b_ = 0;
@@ -286,7 +288,23 @@ void Phoenix::run_frame() {
     // The boot is short: the attract mode's set up (0x38C) is done by the
     // sixth frame.
     if (!booted_ && (vram_[0][kBooted] != 0 || frames_ >= 60)) booted_ = true;
+    // The sky's place: one line further at each step of the scroll down
+    // (the register going down), back to 0 when the background is set up
+    // again (the scroll jumps).
+    const int step = int(int8_t(uint8_t(sky_scroll_ - scroll_)));
+    if (std::abs(step) > 4) {
+        sky_rows_ = 0;
+    } else {
+        sky_rows_ = std::max(0, sky_rows_ + step);
+    }
+    sky_scroll_ = scroll_;
     watch();
+}
+
+int Phoenix::wave() const {
+    const uint8_t v = vram_[size_t(page_)][0x3B8]; // the wave's step: even setting up, odd playing; high nibble the round
+    if (v == 0xFF) return -1;
+    return (v & 0x0F) >> 1;
 }
 
 void Phoenix::render_native(uint32_t* out) const {
@@ -662,6 +680,8 @@ std::vector<uint8_t> Phoenix::save_state() const {
     w.u32(uint32_t(int32_t(t_)));
     w.u64(frames_);
     w.u8(booted_ ? 1 : 0);
+    w.u32(uint32_t(sky_rows_));
+    w.u8(sky_scroll_);
     snd_.save(out);
     return out;
 }
@@ -679,8 +699,10 @@ bool Phoenix::load_state(const std::vector<uint8_t>& data) {
     uint8_t page = 0, bank = 0, scroll = 0, la = 0, lb = 0, booted = 0;
     uint32_t t = 0;
     uint64_t frames = 0;
+    uint32_t sky_rows = 0;
+    uint8_t sky_scroll = 0;
     ok = ok && r.u8(page) && r.u8(bank) && r.u8(scroll) && r.u8(la) && r.u8(lb) && r.u32(t) && r.u64(frames) &&
-         r.u8(booted);
+         r.u8(booted) && r.u32(sky_rows) && r.u8(sky_scroll);
     if (!ok || page > 1 || bank > 1 || int32_t(t) < 0 || int32_t(t) > kCyclesPerFrame) return false;
     PhoenixSound snd = snd_;
     if (!snd.load(r.pos(), r.end()) || !r.at_end()) return false;
@@ -698,6 +720,8 @@ bool Phoenix::load_state(const std::vector<uint8_t>& data) {
     t_ = int32_t(t);
     frames_ = frames;
     booted_ = booted != 0;
+    sky_rows_ = std::max(0, int32_t(sky_rows));
+    sky_scroll_ = sky_scroll;
     snd_ = snd;
     sound_writes_.clear();
     snd_a_ = latch_a_;

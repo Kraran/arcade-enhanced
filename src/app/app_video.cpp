@@ -246,9 +246,14 @@ void App::upload_colour_frame() {
         perf.image += t_end - t_img;
         return;
     }
-    // Phoenix's light effects: bursts, halos, gliding birds (not in a screenshot).
-    if (phoenix() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.smooth_motion) && !bz_shot) {
+    // Phoenix's light effects: bursts, halos, gliding birds, and the
+    // painted sky under the picture (not in a screenshot).
+    if (phoenix()) phoenix_sky_poll();
+    ph_sky_drawn = false;
+    if (phoenix() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.smooth_motion || phoenix_sky()) &&
+        !bz_shot) {
         if (!ensure_game_texture(ae::PhoenixFx::kFactor, false)) return;
+        ph_sky_drawn = ph_fx.sky = phoenix_sky();
         ph_fx.explosions = settings.invader_explosions;
         ph_fx.glow = settings.gal_fx;
         ph_fx.motion = settings.smooth_motion;
