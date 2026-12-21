@@ -857,6 +857,8 @@ void App::draw_about() {
 }
 
 void App::draw() {
+    const uint64_t draw_begin = cmd.perf_log ? SDL_GetTicksNS() : 0;
+    const auto compose_before = perf.img_compose, colour_before = perf.img_colour, upload_before = perf.img_upload;
     if (rom_loaded && game_started && interpolating() && !selecting) upload_frame();
     const uint64_t t_render = SDL_GetTicksNS();
     if (capture_pending) osd_until = 0; // no old message in the capture
@@ -901,7 +903,15 @@ void App::draw() {
     if (perf.last_present) {
         const uint64_t gap = now - perf.last_present;
         perf.worst = std::max(perf.worst, gap);
-        if (vsync && pacer.refresh > 0.0f && double(gap) > 1.5e9 / double(pacer.refresh)) ++perf.missed;
+        if (vsync && pacer.refresh > 0.0f && double(gap) > 1.5e9 / double(pacer.refresh)) {
+            ++perf.missed;
+            if (cmd.perf_log && phoenix() && interpolating()) {
+                SDL_Log("Phoenix late: gap %.2f ms, pre-draw %.2f, compose %.2f, effects %.2f, upload %.2f, render %.2f, present %.2f",
+                        double(gap) / 1e6, double(draw_begin - perf.last_present) / 1e6,
+                        double(perf.img_compose - compose_before) / 1e6, double(perf.img_colour - colour_before) / 1e6,
+                        double(perf.img_upload - upload_before) / 1e6, double(t_present - t_render) / 1e6, double(now - t_present) / 1e6);
+            }
+        }
     }
     perf.last_present = now;
     ++perf.draws;

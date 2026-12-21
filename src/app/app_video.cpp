@@ -1,4 +1,5 @@
 #include "app.h"
+#include "../core/parallel.h"
 
 // Video: motion interpolation timing, palettes, and uploading the game
 // frame (vector, colour or monochrome) to its SDL texture.
@@ -6,11 +7,17 @@
 namespace ae::app {
 
 bool App::interpolating() const {
+    // Phoenix can advance twice on a 60 Hz refresh (its board runs at
+    // 61.04 Hz). Compose only once, after all due emulation steps.
+    if (phoenix() && settings.smoothing == 0 && vsync)
+        return !pacer.locked || (pacer.refreshes_per_frame > 1 && settings.smooth_motion);
     return (invaders() || pacman() || gal_board() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
 }
 
 double App::display_time() const {
     const double f = double(board->frame_count());
+    // Phoenix glides forward from the latest step, not the previous one.
+    if (phoenix()) return interpolating() && settings.smooth_motion ? f + frame_alpha : f;
     return interpolating() ? f - 1.0 + frame_alpha : f;
 }
 
@@ -150,6 +157,44 @@ void App::upload_colour_frame() {
         return;
     }
     const uint64_t t_img = SDL_GetTicksNS();
+    if (phoenix()) {
+        auto& p = static_cast<ae::Phoenix&>(*board);
+        if (p.start_prompt()) {
+            const bool fr = p.text_language() == ae::GlFr;
+            auto label = [&](ae::Action action, ae::JoyRole role) -> std::string {
+                const int joy_button = settings.joy_buttons[size_t(role)];
+                if (show_joy() && joy_button >= 0)
+                    return (fr ? "BOUTON" : "BUTTON") + std::to_string(joy_button + 1);
+                if (!show_pad()) {
+                    const auto key = settings.keys[size_t(action)];
+                    if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) return fr ? "ENTREE" : "ENTER";
+                    if (key == SDL_SCANCODE_SPACE) return fr ? "ESPACE" : "SPACE";
+                    std::string name = SDL_GetScancodeName(key);
+                    if (name.size() == 1 && name[0] >= '0' && name[0] <= '9')
+                        return (fr ? "TOUCHE " : "KEY ") + name;
+                    return name;
+                }
+                const auto button = settings.buttons[size_t(action)];
+                switch (SDL_GetGamepadButtonLabelForType(ui.pad_type, button)) {
+                case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+                case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+                case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+                case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+                case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return fr ? "CROIX" : "CROSS";
+                case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return fr ? "ROND" : "CIRCLE";
+                case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return fr ? "CARRE" : "SQUARE";
+                case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "TRIANGLE";
+                default: break;
+                }
+                auto name = ui.button_name(button);
+                if (name == "+") return "PLUS";
+                if (name == "−") return fr ? "MOINS" : "MINUS";
+                return name;
+            };
+            p.set_start_keys(label(ae::Action::Start1, ae::JoyRole::Start1),
+                             label(ae::Action::Start2, ae::JoyRole::Start2));
+        }
+    }
     if (gal_board()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();
     if (galaga()) static_cast<ae::Galaga&>(*board).draw_stars = !parallax_sky();
     // Pac-Man's smooth motion: a finer picture, the sprites between their
@@ -259,11 +304,42 @@ void App::upload_colour_frame() {
         ph_fx.motion = settings.smooth_motion;
         const double when = display_time();
         ph_fx.compose(static_cast<const ae::Phoenix&>(*board), when, frame_rgb, ph_fx.sky ? &ph_sky_mask : nullptr);
+        const uint64_t composed = SDL_GetTicksNS();
+        perf.img_compose += composed - t_img;
         const size_t nb = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
-        if (ph_fx.sky) ph_fx.paint_sky(frame_rgb, ph_sky_mask, when);
+        // Each worker finishes a band while its trails are still in cache.
+        // Only the presentation thread touches SDL and resizes buffers.
+        static ae::ParallelFor workers(std::clamp(int(std::thread::hardware_concurrency()) - 1, 0, 3));
+        constexpr int width = ae::PhoenixSky::kWidth * ae::PhoenixFx::kFactor;
+        constexpr int height = ae::PhoenixSky::kLines * ae::PhoenixFx::kFactor;
+        constexpr int band = 32;
+        const bool fade = settings.persistence > 0;
+        uint32_t factor = 0;
+        if (fade) {
+            factor = ae::persistence_factor(settings.persistence, afterglow_dt(nb));
+            if (trail.size() != nb) trail.assign(nb, 0);
+            if (trail_rest.size() != nb) trail_rest.assign(nb, 0);
+        }
+        const double rows = ph_fx.sky_rows(when);
+        static_assert(height % band == 0);
+#ifdef _WIN32
+        const auto caller = std::this_thread::get_id();
+#endif
+        if (fade || ph_fx.sky) workers.run(height / band, [&](int index) {
+#ifdef _WIN32
+            // Only the dedicated Phoenix workers. The caller follows the
+            // active game and must return to normal priority in menus.
+            if (std::this_thread::get_id() != caller) {
+                [[maybe_unused]] static thread_local const bool raised = SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+            }
+#endif
+            const int y = index * band, offset = y * width;
+            if (fade) ae::apply_persistence_range(frame_rgb.data() + offset, band * width,
+                                                  trail.data() + offset, trail_rest.data() + offset, factor);
+            if (ph_fx.sky) ph_fx.sky_picture->paint_rows(frame_rgb.data(), ph_sky_mask.data(), rows, when, y, y + band);
+        });
         const uint64_t t_up = SDL_GetTicksNS();
-        perf.img_colour += t_up - t_img;
+        perf.img_colour += t_up - composed;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::PhoenixFx::kFactor * int(sizeof(uint32_t)));
         upload_all = false;
         const uint64_t t_end = SDL_GetTicksNS();

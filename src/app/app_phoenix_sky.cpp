@@ -1,27 +1,44 @@
 #include "app.h"
 
-// Phoenix's painted sky: a tall picture of the space waves 1-2 scroll
-// through (PhoenixSky), put by the player in the artwork folder as
-// phoenix_sky.png. PhoenixFx draws it where the game's space was (in every
-// wave), at the game's place in the strip.
+// Phoenix: prepare the complete sky off the presentation thread.
 
 namespace ae::app {
 
 namespace {
 
 // The picture's file, in the folders the artwork is looked for in.
-std::string find_sky(const fs::path& artwork_dir, fs::path dir) {
+fs::path find_sky(const fs::path& artwork_dir, fs::path dir, bool layers) {
     std::error_code ec;
     if (!dir.has_filename()) dir = dir.parent_path();
     for (int up = 0; up < 4 && !dir.empty(); ++up) {
         const fs::path a = up == 0 ? artwork_dir : dir / "artwork";
         const fs::path c = a / "phoenix_sky.png";
-        if (fs::exists(c, ec)) return path_str(c);
+        if (layers) {
+            const auto group = a / "phoenix_sky";
+            if (fs::exists(group / "01-fond.png", ec) && fs::exists(group / "02-etoiles.png", ec) &&
+                fs::exists(group / "03-planetes-cometes.png", ec)) return group;
+        } else if (fs::exists(c, ec)) return c;
         const fs::path parent = dir.parent_path();
         if (parent == dir) break;
         dir = parent;
     }
     return {};
+}
+
+bool load_plane(const fs::path& file, ae::PhoenixSky& plane, bool alpha) {
+    SDL_Surface* raw = SDL_LoadPNG(path_str(file).c_str());
+    if (!raw) return false;
+    SDL_Surface* s = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_ARGB8888);
+    SDL_DestroySurface(raw);
+    if (!s) return false;
+    // Filter premultiplied colours so transparent edges don't acquire black fringes.
+    bool ok = s->pitch == s->w * 4;
+    if (ok && alpha)
+        ok = SDL_PremultiplyAlpha(s->w, s->h, s->format, s->pixels, s->pitch,
+                                  s->format, s->pixels, s->pitch, false);
+    if (ok) ok = plane.build(static_cast<const uint32_t*>(s->pixels), s->w, s->h, ae::PhoenixFx::kFactor);
+    SDL_DestroySurface(s);
+    return ok;
 }
 
 } // namespace
@@ -34,31 +51,23 @@ bool App::phoenix_sky() const {
 void App::phoenix_sky_poll() {
     const int state = ph_sky_state.load();
     if (state == 0 && phoenix() && settings.gal_stars) {
-        const std::string path = find_sky(artwork_dir, base_dir);
-        if (path.empty()) {
-            ph_sky_state = 4;
-            return;
-        }
         ph_sky_state = 1;
-        // A large picture (some 20000 lines): read away from the frames.
-        ph_sky_thread = std::thread([this, path] {
+        ph_sky_thread = std::thread([this, art = artwork_dir, base = base_dir] {
             auto built = std::make_unique<ae::PhoenixSky>();
+            const auto dir = find_sky(art, base, true);
             bool ok = false;
-            if (SDL_Surface* s = SDL_LoadPNG(path.c_str())) {
-                if (SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_XRGB8888)) {
-                    SDL_DestroySurface(s);
-                    s = nullptr;
-                    // Opaque, as the game's picture (0xFFRRGGBB).
-                    std::vector<uint32_t> px(size_t(c->w) * size_t(c->h));
-                    for (int y = 0; y < c->h; ++y) {
-                        const uint32_t* row = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(c->pixels) + size_t(y) * size_t(c->pitch));
-                        for (int x = 0; x < c->w; ++x) px[size_t(y) * size_t(c->w) + size_t(x)] = row[x] | 0xFF000000u;
-                    }
-                    const uint32_t* src = px.data();
-                    ok = built->build(src, c->w, c->h, ae::PhoenixFx::kFactor);
-                    SDL_DestroySurface(c);
-                }
-                if (s) SDL_DestroySurface(s);
+            if (!dir.empty()) {
+                ae::PhoenixSky overlay;
+                ok = load_plane(dir / "01-fond.png", *built, false) &&
+                     load_plane(dir / "02-etoiles.png", overlay, true) &&
+                     built->install(ae::PhoenixSky::Layer::Stars, overlay) &&
+                     load_plane(dir / "03-planetes-cometes.png", overlay, true) &&
+                     built->install(ae::PhoenixSky::Layer::Foreground, overlay, uint32_t(SDL_GetPerformanceCounter()));
+                if (!ok) SDL_Log("Phoenix: invalid parallax artwork, trying single sky");
+            }
+            if (!ok) {
+                const auto file = find_sky(art, base, false);
+                ok = !file.empty() && load_plane(file, *built, false);
             }
             if (ok) ph_sky = std::move(built);
             ph_sky_state = ok ? 2 : 4;
@@ -68,7 +77,7 @@ void App::phoenix_sky_poll() {
     if (state == 2) {
         if (ph_sky_thread.joinable()) ph_sky_thread.join();
         ph_sky_state = 3;
-        SDL_Log("phoenix sky: ready, %d lines x%d", ph_sky->length(), ph_sky->scale());
+        SDL_Log("phoenix sky: ready, %s, %d lines x%d", ph_sky->parallax() ? "parallax" : "single", ph_sky->length(), ph_sky->scale());
     }
 }
 

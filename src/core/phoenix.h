@@ -96,6 +96,10 @@ public:
 
     // The credits ("COIN 00") hidden: the launcher inserts the coins.
     bool hide_credit_text = true;
+    // The title's price table is replaced by the current input bindings.
+    bool start_prompt() const;
+    void set_text_language(int lang) override;
+    void set_start_keys(std::string p1, std::string p2);
 
     // Operator switches (MAME's DSW0, bits 0-6): 3 ships, bonus at 3000 and
     // 30000, one coin one credit.
@@ -185,7 +189,14 @@ private:
     void build_palette();
     void watch();
     void render_native(uint32_t* out) const;
+    // A display-only copy of the visible foreground. The CPU and sprite
+    // tracking still read the unmodified tile numbers from video RAM.
+    std::array<uint8_t, kVisibleLines / 8 * 32> french_fg_{};
+    void translate_foreground();
+    const uint8_t* display_foreground() const;
     bool coins_hidden() const;
+    uint8_t prompt_tile(int col, int line) const;
+    std::array<std::string, 2> start_keys_{"1", "2"};
 
     I8080 cpu_;
     std::vector<uint8_t> rom_;

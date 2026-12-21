@@ -130,24 +130,27 @@ std::vector<PhoenixMotion::Thing> PhoenixMotion::find(const Phoenix& p, bool shi
     std::vector<uint8_t> mark(N);
     std::vector<int32_t> stack;
     for (int layer = 0; layer < 2; ++layer) {
-        for (int y = 0; y < kH; ++y)
-            for (int x = 0; x < kW; ++x) {
-                const size_t i = size_t(y) * kW + size_t(x);
-                mark[i] = 0;
-                if (layer == 0) {
-                    const Phoenix::FgPixel f = p.fg_pixel(x, y);
-                    if (f.pixel && bird_tile(f.code)) {
-                        mark[i] = 1;
+        // A tile row has one code for eight adjacent pixels. Reject
+        // non-moving tiles before decoding pens or looking up colours.
+        std::fill(mark.begin(), mark.end(), uint8_t(0));
+        for (int y = 0; y < kH; ++y) {
+            if (layer && ship_dying && y >= 192) continue;
+            for (int start = 0; start < kW; start += 8) {
+                if (layer ? p.bg_code(start, y) < 0x80 : !bird_tile(p.fg_tile(start / 8, y / 8))) continue;
+                for (int x = start; x < start + 8; ++x) {
+                    const size_t i = size_t(y) * kW + size_t(x);
+                    if (layer == 0) {
+                        const auto f = p.fg_pixel(x, y);
+                        if (!f.pixel) continue;
                         colour[i] = p.fg_rgb(f);
+                    } else {
+                        colour[i] = p.bg_rgb(x, y);
+                        if (!(colour[i] & 0xffffff)) continue;
                     }
-                } else if (p.bg_code(x, y) >= 0x80 && !(ship_dying && y >= 192)) {
-                    const uint32_t c = p.bg_rgb(x, y);
-                    if (c & 0xFFFFFF) {
-                        mark[i] = 1;
-                        colour[i] = c;
-                    }
+                    mark[i] = 1;
                 }
             }
+        }
         for (size_t i0 = 0; i0 < N; ++i0) {
             if (mark[i0] != 1) continue;
             Thing g;

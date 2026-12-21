@@ -1,5 +1,6 @@
 #include "core/phoenix.h"
 #include "core/stereo.h"
+#include "core/game_text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -137,6 +138,7 @@ void Phoenix::reset() {
     cpu_.reset();
     for (auto& p : vram_) p.fill(0);
     page_ = palette_bank_ = 0;
+    french_fg_.fill(0);
     scroll_ = 0;
     latch_a_ = latch_b_ = 0;
     // Power on: the beam at the top of the picture, 48 lines after the
@@ -229,7 +231,10 @@ uint8_t Phoenix::peek(uint16_t addr) const {
 }
 
 void Phoenix::poke(uint16_t addr, uint8_t v) {
-    if (addr >= 0x4000 && addr < 0x5000) vram_[size_t(page_)][addr & 0xFFF] = v;
+    if (addr >= 0x4000 && addr < 0x5000) {
+        vram_[size_t(page_)][addr & 0xFFF] = v;
+        translate_foreground();
+    }
 }
 
 int Phoenix::vpos() const {
@@ -298,6 +303,7 @@ void Phoenix::run_frame() {
         sky_rows_ = std::max(0, sky_rows_ + step);
     }
     sky_scroll_ = scroll_;
+    translate_foreground();
     watch();
 }
 
@@ -307,18 +313,70 @@ int Phoenix::wave() const {
     return (v & 0x0F) >> 1;
 }
 
+namespace {
+constexpr uint8_t letter_tile(char c) {
+    if (c >= '0' && c <= '9') return uint8_t(Phoenix::kDigit0 + c - '0');
+    if (c >= 'A' && c <= 'Z') return uint8_t(1 + c - 'A');
+    if (c >= 'a' && c <= 'z') return uint8_t(1 + c - 'a');
+    return c == '-' ? 0x2b : 0;
+}
+} // namespace
+
+void Phoenix::set_text_language(int lang) {
+    Board::set_text_language(lang);
+    translate_foreground();
+}
+
+const uint8_t* Phoenix::display_foreground() const {
+    return text_language_ == GlFr ? french_fg_.data() : vram_[size_t(page_)].data();
+}
+
+void Phoenix::translate_foreground() {
+    if (text_language_ != GlFr) return;
+    std::copy_n(vram_[size_t(page_)].data(), french_fg_.size(), french_fg_.data());
+    // Match the ROM's actual cells, including the space needed by longer
+    // messages. Never erase a sprite just because it crosses a text row.
+    auto replace = [&](int row, int x, std::string_view source, std::string_view target, bool typed = false) {
+        int visible = int(source.size());
+        if (typed) {
+            while (visible && !fg_tile(x + visible - 1, row)) --visible;
+        }
+        for (int i = 0; i < visible; ++i) {
+            const uint8_t code = fg_tile(x + i, row);
+            if (code != letter_tile(source[i])) return;
+        }
+        if (!visible) return;
+        const int offset = (int(source.size()) - int(target.size())) / 2;
+        for (int i = 0; i < int(source.size()); ++i) {
+            const int j = i - offset;
+            french_fg_[size_t((25 - x - i) * 32 + row)] =
+                j >= 0 && j < int(target.size()) && (!typed || j < visible) ? letter_tile(target[size_t(j)]) : 0;
+        }
+    };
+    replace(0, 9, "HI-SCORE", "RECORD");
+    replace(8, 7, "    PUSH     ", "APPUYEZ SUR");
+    replace(8, 6, "  GAME  OVER  ", "FIN DE PARTIE");
+    replace(12, 4, "ONLY 1PLAYER BUTTON", "LE BOUTON 1 JOUEUR");
+    replace(12, 1, "  1 OR 2PLAYERS BUTTON  ", "LE BOUTON 1 OU 2 JOUEURS");
+    replace(14, 3, "SCORE AVERAGE TABLE", "BAREME DES POINTS", true);
+}
+
 void Phoenix::render_native(uint32_t* out) const {
+    const auto* fg = display_foreground();
     const auto& ram = vram_[size_t(page_)];
     const uint8_t* bg_gfx = rom_.data() + kBgTiles;
     const uint8_t* fg_gfx = rom_.data() + kFgTiles;
     const int bank = palette_bank_ << 6;
     const bool hide_coins = coins_hidden();
+    const bool prompt = start_prompt();
     for (int y = 0; y < kNativeHeight; ++y) {
         const int row = y >> 3, line = y & 7;
         for (int x = 0; x < kNativeWidth; ++x) {
             // Foreground first: pen 0 lets the background through.
-            uint8_t fcode = ram[size_t(row * 32 + (x >> 3))];
+            uint8_t fcode = fg[size_t(row * 32 + (x >> 3))];
             if (hide_coins && (x >> 3) == 2 && row <= kCoinRow && row > kCoinRow - 6) fcode = 0;
+            if (prompt && ((x >> 3) == 5 || (x >> 3) == 7 || (x >> 3) == 9))
+                fcode = prompt_tile(25 - row, x >> 3);
             const int fbit = x & 7;
             const int fp = ((fg_gfx[0x800 + fcode * 8 + line] >> fbit) & 1) << 1 | ((fg_gfx[fcode * 8 + line] >> fbit) & 1);
             int pen;
@@ -337,6 +395,51 @@ void Phoenix::render_native(uint32_t* out) const {
     }
 }
 
+bool Phoenix::start_prompt() const {
+    // Letters are printed one at a time. Recognise the initial I before
+    // the rest of INSERT, and the price rows if the heading is cleared.
+    if (!hide_credit_text || game_running()) return false;
+    return (fg_tile(7, 5) == 9 && (fg_tile(8, 5) == 0 || fg_tile(8, 5) == 14)) ||
+           (fg_tile(3, 7) == 0x1f && fg_tile(5, 7) == 0x21 && fg_tile(6, 7) == 0x10) ||
+           (fg_tile(3, 9) == 0x1f && fg_tile(5, 9) == 0x22 && fg_tile(6, 9) == 0x10);
+}
+
+void Phoenix::set_start_keys(std::string p1, std::string p2) {
+    start_keys_ = {std::move(p1), std::move(p2)};
+}
+
+// Replace only the displayed tile codes. Follow the ROM's typewriter cursor
+// and retain its brackets, character graphics, palette and transparent pens.
+uint8_t Phoenix::prompt_tile(int col, int line) const {
+    const bool fr = text_language_ == GlFr;
+    std::string_view text;
+    int left;
+    if (line == 5) {
+        text = fr ? "APPUYEZ SUR" : "PRESS TO PLAY";
+        left = (26 - int(text.size())) / 2;
+    } else {
+        if (col <= 3 || col >= 22) return fg_tile(col, line);
+        if (col < 14) {
+            left = 5;
+            text = line == 7 ? (fr ? "1JOUEUR" : "1PLAYER") : (fr ? "2JOUEURS" : "2PLAYERS");
+        } else {
+            text = start_keys_[line == 7 ? 0 : 1];
+            left = text.size() > 7 ? 14 : 15;
+        }
+    }
+    const int i = col - left;
+    if (i < 0 || i >= int(text.size())) return 0;
+    // The original heading runs from column 7 through 18. Spaces in
+    // INSERT  COIN and the price rows have no tile of their own.
+    const int cursor = line == 5 ? 7 + i * 11 / (int(text.size()) - 1) : col;
+    if (!fg_tile(cursor, line)) {
+        int next = cursor + 1;
+        while (next <= 22 && !fg_tile(next, line)) ++next;
+        if (next > 22) return 0;
+    }
+    return letter_tile(text[size_t(i)]);
+}
+
 bool Phoenix::coins_hidden() const {
     // "COIN 00" (second line, centre): the launcher inserts the coins.
     const auto& ram = vram_[size_t(page_)];
@@ -347,9 +450,12 @@ bool Phoenix::coins_hidden() const {
 Phoenix::FgPixel Phoenix::fg_pixel(int x, int y) const {
     if (x < 0 || y < 0 || x >= kScreenWidth || y >= kScreenHeight || rom_.size() < kImageSize) return {0, 0};
     const int ny = kNativeHeight - 1 - x, nx = y; // the board's raster
+    const int line_tile = nx >> 3;
     // The hidden "COIN 00": not there (the background shows).
     if ((nx >> 3) == 2 && (ny >> 3) <= kCoinRow && (ny >> 3) > kCoinRow - 6 && coins_hidden()) return {0, 0};
-    const uint8_t code = vram_[size_t(page_)][size_t((ny >> 3) * 32 + (nx >> 3))];
+    const uint8_t code = (line_tile == 5 || line_tile == 7 || line_tile == 9) && start_prompt()
+                             ? prompt_tile(x >> 3, line_tile)
+                             : display_foreground()[size_t((ny >> 3) * 32 + line_tile)];
     const uint8_t* fg_gfx = rom_.data() + kFgTiles;
     const int line = ny & 7, bit = nx & 7;
     const int fp = ((fg_gfx[0x800 + code * 8 + line] >> bit) & 1) << 1 | ((fg_gfx[code * 8 + line] >> bit) & 1);
@@ -668,6 +774,7 @@ void Phoenix::set_high_score(int score) {
             if (tile >= kDigit0 && tile <= kDigit0 + 9) tile = uint8_t(kDigit0 + digit);
         }
     }
+    translate_foreground();
 }
 
 // ------------------------------------------------------------------ state
@@ -719,6 +826,7 @@ bool Phoenix::load_state(const std::vector<uint8_t>& data) {
     cpu_ = cpu;
     vram_ = vram;
     page_ = page;
+    translate_foreground();
     palette_bank_ = bank;
     scroll_ = scroll;
     latch_a_ = la;

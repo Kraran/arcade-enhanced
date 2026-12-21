@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace ae {
 
@@ -27,7 +30,28 @@ void splat(std::vector<uint32_t>& out, float cx, float cy, float r, float red, f
     const float inv = 1.0f / (r * r);
     for (int y = y0; y <= y1; ++y) {
         const float dy = float(y) + 0.5f - cy;
-        for (int x = x0; x <= x1; ++x) {
+        int x = x0;
+#if defined(_M_X64) || defined(__SSE2__)
+        // Bursts draw hundreds of overlapping spots. Saturating byte
+        // addition lets four pixels share the radial falloff calculation.
+        const auto ddy = _mm_set1_ps(dy * dy);
+        const auto zero = _mm_setzero_si128();
+        auto dx4 = _mm_sub_ps(_mm_setr_ps(0.5f, 1.5f, 2.5f, 3.5f), _mm_set1_ps(cx - float(x0)));
+        for (; x + 3 <= x1; x += 4, dx4 = _mm_add_ps(dx4, _mm_set1_ps(4))) {
+            const auto d2 = _mm_add_ps(_mm_mul_ps(dx4, dx4), ddy);
+            const auto q = _mm_max_ps(_mm_setzero_ps(), _mm_sub_ps(_mm_set1_ps(1), _mm_mul_ps(d2, _mm_set1_ps(inv))));
+            const auto weight = _mm_mul_ps(_mm_mul_ps(q, q), _mm_set1_ps(strength));
+            auto channel = [&](float colour) {
+                const auto v = _mm_cvttps_epi32(_mm_mul_ps(weight, _mm_set1_ps(colour)));
+                return _mm_packus_epi16(_mm_packs_epi32(v, zero), zero);
+            };
+            const auto bg = _mm_unpacklo_epi8(channel(blue), channel(green));
+            const auto ra = _mm_unpacklo_epi8(channel(red), zero);
+            auto* dst = reinterpret_cast<__m128i*>(out.data() + size_t(y) * W + x);
+            _mm_storeu_si128(dst, _mm_adds_epu8(_mm_loadu_si128(dst), _mm_unpacklo_epi16(bg, ra)));
+        }
+#endif
+        for (; x <= x1; ++x) {
             const float dx = float(x) + 0.5f - cx;
             const float q = 1.0f - (dx * dx + dy * dy) * inv;
             if (q <= 0.0f) continue;
@@ -410,7 +434,15 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
     const float F = float(kF);
     std::vector<uint32_t> pic(size_t(kW) * kH);
     std::vector<uint8_t> code(pic.size());
-    p.render_rgb(pic.data());
+    // update() already decoded the board for explosion tracking. Use the
+    // same raster on every refresh of this step, including fractional ones.
+    const bool cached = prev_.size() == pic.size() && sky_t_ == double(p.frame_count());
+    if (cached) {
+        pic = prev_;
+        code = prev_code_;
+    } else {
+        p.render_rgb(pic.data());
+    }
     const bool dying = p.game_running() && p.page_byte(p.page(), Phoenix::kPhase) == Phoenix::kPhaseDeath;
     const bool field = glow && p.game_running() && p.shield_on() && ship_pic_.size() == size_t(kW) * 32;
     // The game's own bursts, replaced by ours (cell by cell).
@@ -434,10 +466,12 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         }
     for (int y = 0; y < kH; ++y)
         for (int x = 0; x < kW; ++x) {
-            const Phoenix::FgPixel f = p.fg_pixel(x, y);
             const size_t i = size_t(y) * kW + size_t(x);
-            code[i] = f.pixel ? f.code : 0;
-            if (f.pixel && hide[x >> 3][y >> 3]) {
+            if (!cached) {
+                const auto f = p.fg_pixel(x, y);
+                code[i] = f.pixel ? f.code : 0;
+            }
+            if (code[i] && hide[x >> 3][y >> 3]) {
                 pic[i] = p.bg_rgb(x, y);
                 code[i] = 0;
             }
@@ -484,7 +518,7 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
     // 1-2; later, its stars, the big birds and the mothership kept).
     const int wave = p.wave();
     const bool sky_all = sky && wave <= 1;
-    if (sky)
+    if (sky && !motion)
         for (size_t i = 0; i < pic.size(); ++i)
             if (!code[i] && Phoenix::sky_tile(p.bg_code(int(i % kW), int(i / kW)), wave)) pic[i] = 0xFF000000u;
     if (!motion) {
@@ -497,8 +531,9 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         // Smooth motion: the background (its things in between taken away)
         // at its glide between scroll positions, the things in between
         // along their trips, then the foreground the same way.
-        std::vector<uint32_t> bg(pic.size());
-        for (int y = 0; y < kH; ++y)
+        std::vector<uint32_t> bg;
+        if (!sky_all) bg.resize(pic.size());
+        for (int y = 0; !sky_all && y < kH; ++y)
             for (int x = 0; x < kW; ++x) {
                 const size_t i = size_t(y) * kW + size_t(x);
                 bg[i] = (sky && Phoenix::sky_tile(p.bg_code(x, y), wave)) || (explosions && dying && y >= 192 && p.bg_code(x, y) >= 0x80)
@@ -509,8 +544,8 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         std::vector<uint8_t> away(pic.size(), 0);
         for (const PhoenixMotion::Shown& m : moving)
             for (int32_t i : *m.pixels) {
-                if (m.background) bg[size_t(i)] = 0xFF000000u;
-                else away[size_t(i)] = 1;
+                if (!m.background) away[size_t(i)] = 1;
+                else if (!sky_all) bg[size_t(i)] = 0xFF000000u;
             }
         const int sy = int(std::lround(motion_.scroll_offset(t) * F));
         // The mothership's belt turning: its lines drawn shifted (by a
@@ -519,7 +554,8 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         float belt_off = 0.0f;
         const bool belt = motion_.belt(t, belt_y, belt_x0, belt_x1, belt_off);
         const int belt_fine = int(std::lround(belt_off * F));
-        for (int y = 0; y < H; ++y) {
+        if (sky_all) std::fill(out.begin(), out.end(), 0xFF000000u);
+        for (int y = 0; !sky_all && y < H; ++y) {
             const int row = std::clamp((y - sy) / kF - (y - sy < 0 ? 1 : 0), 0, kH - 1);
             const uint32_t* src = &bg[size_t(row) * kW];
             uint32_t* dst = &out[size_t(y) * size_t(W)];
@@ -621,9 +657,24 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
     // Where the painted sky goes: what is still black (the light effects
     // over it are let through).
     if (sky_mask) {
-        sky_mask->assign(out.size(), 0);
-        if (sky)
+        sky_mask->resize(out.size());
+        if (!sky) std::fill(sky_mask->begin(), sky_mask->end(), uint8_t(0));
+        else {
+#if defined(_M_X64) || defined(__SSE2__)
+            const auto black = _mm_set1_epi32(int(0xff000000u));
+            for (size_t i = 0; i < out.size(); i += 16) {
+                auto match = [&](size_t offset) {
+                    return _mm_cmpeq_epi32(black, _mm_loadu_si128(reinterpret_cast<const __m128i*>(out.data() + i + offset)));
+                };
+                const auto lo = _mm_packs_epi32(match(0), match(4));
+                const auto hi = _mm_packs_epi32(match(8), match(12));
+                const auto bits = _mm_and_si128(_mm_packs_epi16(lo, hi), _mm_set1_epi8(1));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(sky_mask->data() + i), bits);
+            }
+#else
             for (size_t i = 0; i < out.size(); ++i) (*sky_mask)[i] = out[i] == 0xFF000000u;
+#endif
+        }
     }
 
     // A bomb is a few pixels on their own (its tiles also hold pieces of
@@ -664,12 +715,20 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
     const double sa = t - ship_t_;
     if (sa >= 0.0 && sa < 7.0) {
         const int add = int(46.0 * (1.0 - sa / 7.0));
+#if defined(_M_X64) || defined(__SSE2__)
+        const auto flash = _mm_set1_epi32((add << 16) | ((add * 7 / 8) << 8) | (add * 5 / 8));
+        for (size_t i = 0; i < out.size(); i += 4) {
+            auto* dst = reinterpret_cast<__m128i*>(out.data() + i);
+            _mm_storeu_si128(dst, _mm_adds_epu8(_mm_loadu_si128(dst), flash));
+        }
+#else
         for (uint32_t& q : out) {
             const int pr = std::min(255, int((q >> 16) & 255) + add);
             const int pg = std::min(255, int((q >> 8) & 255) + add * 7 / 8);
             const int pb = std::min(255, int(q & 255) + add * 5 / 8);
             q = 0xFF000000u | uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
         }
+#endif
     }
     for (const Blast& b : blasts_) {
         const double age = t - b.born;
@@ -815,40 +874,8 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
 void PhoenixFx::paint_sky(std::vector<uint32_t>& out, const std::vector<uint8_t>& mask, double t) const {
     const PhoenixSky* painted = sky_picture;
     const int W = kW * kF, H = kH * kF;
-    const double F = kF;
     if (!sky || !painted || !painted->ready() || painted->scale() != kF || out.size() != size_t(W) * H || mask.size() != out.size()) return;
-    const uint32_t* base = painted->pixels().data();
-    const int rows = painted->rows();
-    for (const PhoenixSky::Span& sp : PhoenixSky::spans(sky_rows(t), painted->length())) {
-        const int Y0 = std::max(0, int(std::ceil(sp.dst * F - 0.5))), Y1 = std::min(H, int(std::ceil((sp.dst + sp.lines) * F - 0.5)));
-        for (int Y = Y0; Y < Y1; ++Y) {
-            // Two of the sky's lines, and how much of the second (0-256).
-            const double r = (sp.src + (double(Y) + 0.5) / F - sp.dst) * F - 0.5;
-            const int r0 = std::clamp(int(std::floor(r)), 0, rows - 2);
-            const uint32_t f = uint32_t(std::clamp(int((r - r0) * 256.0), 0, 256));
-            const uint32_t* a = base + size_t(r0) * size_t(W);
-            const uint32_t* b = a + W;
-            uint32_t* dst = &out[size_t(Y) * size_t(W)];
-            const uint8_t* m = &mask[size_t(Y) * size_t(W)];
-            for (int x = 0; x < W; ++x) {
-                if (!m[x]) continue;
-                const uint32_t p0 = a[x], p1 = b[x];
-                const uint32_t rb = (((p0 & 0xFF00FFu) * (256 - f) + (p1 & 0xFF00FFu) * f) >> 8) & 0xFF00FFu;
-                const uint32_t g = (((p0 & 0xFF00u) * (256 - f) + (p1 & 0xFF00u) * f) >> 8) & 0xFF00u;
-                const uint32_t q = rb | g, o = dst[x];
-                if ((o & 0xFFFFFFu) == 0) {
-                    dst[x] = 0xFF000000u | q;
-                    continue;
-                }
-                // A light over it (a halo, a trail): both, as light adds up.
-                auto ch = [&](int sh) {
-                    const uint32_t u = (o >> sh) & 255, v = (q >> sh) & 255;
-                    return (u + v - u * v / 255) << sh;
-                };
-                dst[x] = 0xFF000000u | ch(16) | ch(8) | ch(0);
-            }
-        }
-    }
+    painted->paint(out.data(), mask.data(), sky_rows(t), t);
 }
 
 } // namespace ae

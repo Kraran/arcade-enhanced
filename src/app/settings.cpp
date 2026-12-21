@@ -395,7 +395,17 @@ bool Settings::save(const std::filesystem::path& path) const {
         f << "pad." << kActionKey[i] << "=" << pad_button_string(buttons[size_t(i)]) << "\n";
     }
     for (int i = 0; i < kJoyRoleCount; ++i) f << "joy." << kJoyRoleKey[i] << "=" << joy_buttons[size_t(i)] << "\n";
-    return write_file_atomic(path, out.str());
+    const std::string bytes = out.str();
+    // Closing a menu also calls save when nothing changed. Avoid forcing
+    // a synchronous disk flush on the first frame of a game in that case.
+    std::ifstream existing(path, std::ios::binary | std::ios::ate);
+    if (existing && existing.tellg() == std::streamoff(bytes.size())) {
+        std::string previous(bytes.size(), '\0');
+        existing.seekg(0);
+        if (existing.read(previous.data(), std::streamsize(previous.size())) && previous == bytes) return true;
+    }
+    existing.close();
+    return write_file_atomic(path, bytes);
 }
 
 } // namespace ae

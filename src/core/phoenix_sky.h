@@ -34,7 +34,7 @@ public:
     // to `scale` pixels per game pixel (0: kept) by averaging. False if the
     // size does not fit (or the strip is too short to loop).
     bool build(const uint32_t* pixels, int w, int h, int scale = 0);
-    void release() { pixels_.clear(); pixels_.shrink_to_fit(); }
+    void release() { *this = PhoenixSky{}; }
     bool ready() const { return length_ > 0; }
 
     int scale() const { return scale_; }
@@ -52,7 +52,38 @@ public:
     };
     static std::vector<Span> spans(double rows, int length);
 
+    // Overlays are premultiplied ARGB before area filtering. Both must
+    // be installed before switching away from single-picture scrolling.
+    enum class Layer { Stars, Foreground };
+    bool install(Layer layer, const PhoenixSky& source, uint32_t seed = 0);
+    bool parallax() const { return !stars_.offsets.empty() && !front_.offsets.empty(); }
+    void paint(uint32_t* dst, const uint8_t* mask, double position, double frame = 0) const {
+        paint_rows(dst, mask, position, frame, 0, kLines * scale_);
+    }
+    // Full-frame buffers; only [first,last) is touched.
+    void paint_rows(uint32_t* dst, const uint8_t* mask, double position, double frame, int first, int last) const;
+
 private:
+    struct Overlay {
+        struct Sample { int x; uint32_t a, b; uint8_t pulse = 0; };
+        std::vector<std::size_t> offsets;
+        std::vector<Sample> samples;
+        void blend(uint32_t* line, int row, uint32_t fraction, const uint32_t* pulses = nullptr) const;
+    };
+    Overlay stars_, front_;
+    struct Comet {
+        static constexpr int side = 84;
+        std::vector<uint32_t> sprite;
+        uint32_t seed = 0;
+        struct Flight {
+            double x = 0, y = 0, cosine = 0, sine = 0;
+            int direction = 0;
+        };
+        struct Centre { int x, y; };
+        static constexpr Centre centres[] = {{688, 132}, {288, 6788}, {224, 10372}};
+        Flight flight(double position, int length) const;
+        void blend(uint32_t* line, int y, const Flight& flight) const;
+    } comet_;
     int scale_ = 0, length_ = 0;
     std::vector<uint32_t> pixels_;
 };

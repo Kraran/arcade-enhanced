@@ -192,8 +192,13 @@ int main(int argc, char** argv) {
 
     uint64_t next_deadline = SDL_GetTicksNS();
     uint64_t refresh_index = 0, emulated = 0, last_draw = 0;
+    double phoenix_tick = 0.0;
+#ifdef _WIN32
+    bool phoenix_priority = false;
+#endif
 
     while (app.running) {
+        const bool was_selecting = app.selecting;
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) app.handle_event(ev);
         app.after_events();
@@ -203,7 +208,22 @@ int main(int argc, char** argv) {
         app.run_test_input();
         app.update_time_mode();
 
+        // Time spent selecting and preloading a ROM is not emulation debt.
+        if (was_selecting && !app.selecting && app.phoenix()) {
+            next_deadline = SDL_GetTicksNS();
+            refresh_index = emulated = last_draw = 0;
+            phoenix_tick = 0;
+        }
         const bool active = app.game_started && !app.paused && !app.in_menu && !app.selecting;
+#ifdef _WIN32
+        // Keep the presentation thread ahead of background work only while
+        // Phoenix is running. Never request real-time scheduling.
+        const bool priority = active && app.phoenix() && app.vsync && app.settings.smooth_motion;
+        if (priority != phoenix_priority) {
+            SDL_SetCurrentThreadPriority(priority ? SDL_THREAD_PRIORITY_HIGH : SDL_THREAD_PRIORITY_NORMAL);
+            phoenix_priority = priority;
+        }
+#endif
         if (app.pacer.locked) {
             // One game frame per refresh (or per 2 / 4). When the driver
             // skips a refresh, the frames it would have shown are emulated
@@ -218,6 +238,7 @@ int main(int argc, char** argv) {
                 for (int n = 0; emulated < due && n < 4; ++n, ++emulated) app.emulate_frame();
                 emulated = due;
             }
+            if (active && app.phoenix()) app.frame_alpha = double(refresh_index % rpf) / double(rpf);
             app.draw();
             const uint64_t now = SDL_GetTicksNS();
             uint64_t refreshes = 1;
@@ -232,17 +253,30 @@ int main(int argc, char** argv) {
             // timer and every refresh is drawn, the picture placed between the
             // last two frames. The display's vsync paces the loop.
             const uint64_t frame_ns = app.pacer.frame_ns();
-            uint64_t now = SDL_GetTicksNS();
+            const uint64_t draw_start = SDL_GetTicksNS();
+            uint64_t now = draw_start;
+            // Filter sub-refresh scheduling jitter, but keep the original
+            // board clock and resynchronise immediately after a missed tick.
+            if (active && app.phoenix() && app.settings.smooth_motion && app.pacer.refresh > 0) {
+                const double period = 1e9 / app.pacer.refresh;
+                const double predicted = phoenix_tick + period;
+                const double error = double(now) - predicted;
+                phoenix_tick = std::abs(error) < 0.45 * period ? predicted + 0.08 * error : double(now);
+                now = uint64_t(phoenix_tick);
+            } else {
+                phoenix_tick = 0;
+            }
             // A slow refresh is caught up, up to 8 frames; beyond, time is dropped.
             if (now > next_deadline + 8 * frame_ns) next_deadline = now - 7 * frame_ns;
             while (now >= next_deadline) {
                 if (active) app.emulate_frame();
                 next_deadline += frame_ns;
             }
-            app.frame_alpha = active ? std::clamp(1.0 - double(next_deadline - now) / double(frame_ns), 0.0, 1.0) : 1.0;
+            if (active || !app.phoenix())
+                app.frame_alpha = active ? std::clamp(1.0 - double(next_deadline - now) / double(frame_ns), 0.0, 1.0) : 1.0;
             app.draw();
             // A driver that ignores vsync would spin: leave the CPU some rest.
-            if (SDL_GetTicksNS() - now < 1'000'000ull) SDL_DelayPrecise(1'000'000ull);
+            if (SDL_GetTicksNS() - draw_start < 1'000'000ull) SDL_DelayPrecise(1'000'000ull);
         } else {
             uint64_t now = SDL_GetTicksNS();
             if (now >= next_deadline) {
@@ -256,6 +290,9 @@ int main(int argc, char** argv) {
         }
     }
 
+#ifdef _WIN32
+    if (phoenix_priority) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
+#endif
     app.finish_captures();
     app.shutdown();
     app.ui.shutdown();

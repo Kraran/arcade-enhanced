@@ -37,6 +37,7 @@ void App::select_board(const ae::GameEntry& g) {
     launcher.cancel();
     settings.select_game(g.info->id);
     settings.apply_profile(); // the profile of this game
+    if (phoenix() && renderer) phoenix_sky_poll(); // overlap decoding with artwork and ROM setup
     board->set_text_language(settings.game_language);
     settings.last_game = g.info->id;
     scoreboard.set_max_score(g.info->max_score);
@@ -84,6 +85,32 @@ bool App::load_rom(const std::string& path, bool start) {
     rom_verified = r.verified;
     rom_source = path;
     copy_into_roms(path);
+    if (start && phoenix() && settings.gal_stars) {
+        // Never start the board clock while the three large PNGs are being
+        // decoded. Keep the window responsive without dispatching a second
+        // ROM launch recursively. Input remains queued for the normal loop.
+        phoenix_sky_poll();
+        const auto begin = SDL_GetTicksNS();
+        while (ph_sky_state.load() == 1) {
+            SDL_PumpEvents();
+            if (SDL_HasEvent(SDL_EVENT_QUIT)) return false;
+            if (SDL_GetTicksNS() - begin > 100'000'000ull) {
+                compute_layout();
+                ui.language = settings.language;
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                SDL_RenderClear(renderer);
+                ui.backdrop(layout.w, layout.h, seconds(), 0.0f);
+                const float cx = float(layout.w) * 0.5f, cy = float(layout.h) * 0.5f;
+                ui.text(ae::Font::Heading, cx, cy - ui.px(42), "PHOENIX", ui.th().title, ae::Align::Center);
+                ui.text(ae::Font::Small, cx, cy + ui.px(14), T("Chargement du ciel…", "Loading sky…"),
+                        ui.th().accent, ae::Align::Center);
+                SDL_RenderPresent(renderer);
+            }
+            SDL_Delay(8);
+        }
+        phoenix_sky_poll();
+        if (cmd.perf_log) SDL_Log("Phoenix preload: %.1f ms waiting before boot", double(SDL_GetTicksNS() - begin) / 1e6);
+    }
     if (start) start_game();
     if (!r.verified) notify(T("ROM chargée, version non vérifiée", "ROM loaded, unknown version"));
     return true;

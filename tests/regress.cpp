@@ -636,6 +636,26 @@ void test_persistence() {
 // refresh rate, and keeps the look of the old per-frame decay at 60 Hz.
 void test_persistence_time() {
     std::printf("persistence over time\n");
+    // Compare the vectorised path and its tail with one-pixel scalar calls.
+    {
+        std::vector<uint32_t> frame(259), trail(259), rest(259);
+        uint32_t seed = 41;
+        auto next = [&]() { return seed = seed * 1664525u + 1013904223u; };
+        bool same = true;
+        for (uint32_t factor : {0u, 1u, 32768u, 65535u, 65536u}) {
+            for (size_t i = 0; i < frame.size(); ++i) {
+                frame[i] = i % 7 ? next() : 0xffffffu;
+                trail[i] = i % 5 ? next() : 0xff000000u;
+                rest[i] = next() & 0xffffffu;
+            }
+            auto f = frame, t = trail, r = rest;
+            ae::apply_persistence_range(frame.data(), frame.size(), trail.data(), rest.data(), factor);
+            for (size_t i = 0; i < f.size(); ++i)
+                ae::apply_persistence_range(&f[i], 1, &t[i], &r[i], factor);
+            same = same && frame == f && trail == t && rest == r;
+        }
+        check(same, "timed persistence: bulk and scalar pixels agree including fractional trails");
+    }
     // A pixel lit white, then dark: its brightness after `seconds`.
     auto fade = [](int level, double hz, double seconds, bool timed) {
         std::vector<uint32_t> trail, rest;
@@ -5650,6 +5670,42 @@ void test_phoenix_synthetic() {
         S sky;
         const bool built = sky.build(pic.data(), w, len * sc + 1) && sky.scale() == sc && sky.length() == len &&
                            sky.rows() == (len + S::kPreroll) * sc;
+        // Independent phases, premultiplied edge interpolation and game occlusion.
+        {
+            S base, layer;
+            std::vector<uint32_t> strip(S::kWidth * len, 0xff000000u);
+            const int start = (len - S::kMiddle) * S::kWidth;
+            strip[start] = 0xff0000ffu;
+            base.build(strip.data(), S::kWidth, len);
+            std::fill(strip.begin(), strip.end(), 0u);
+            strip[start + 1] = 0xff00ff00u;
+            layer.build(strip.data(), S::kWidth, len);
+            bool ok = base.install(S::Layer::Stars, layer) && !base.parallax();
+            strip[start + 1] = 0;
+            strip[start + 2] = 0xffff0000u;
+            // The loop entry is duplicated at row zero by the seam fade.
+            strip[(len - S::kLoopFrom) * S::kWidth + 4] = 0xffff0000u;
+            layer.build(strip.data(), S::kWidth, len);
+            ok = ok && base.install(S::Layer::Foreground, layer) && base.parallax();
+            std::vector<uint32_t> screen(S::kWidth * S::kLines, 0xff000000u);
+            std::vector<uint8_t> mask(screen.size(), 1);
+            mask[3] = 0;
+            screen[3] = 0xffabcdefu;
+            base.paint(screen.data(), mask.data(), 20.5);
+            check(ok && screen[5*S::kWidth] == 0xff0000dfu &&
+                  screen[11*S::kWidth+1] == 0xff00b900u &&
+                  screen[20*S::kWidth+2] == 0xff800000u &&
+                  screen[21*S::kWidth+2] == 0xff800000u && screen[3] == 0xffabcdefu,
+                  "phoenix sky: three fractional speeds and game mask");
+            std::fill(screen.begin(), screen.end(), 0xff000000u);
+            base.paint(screen.data(), mask.data(), len - S::kMiddle + 0.5);
+            check(screen[4] == 0xff800000u && screen[S::kWidth+4] == 0xff800000u,
+                  "phoenix sky: foreground wraps independently at a fractional row");
+            std::vector<uint32_t> bands(screen.size(), 0xff000000u);
+            for (int y = S::kLines; y > 0; y -= 32)
+                base.paint_rows(bands.data(), mask.data(), len - S::kMiddle + 0.5, 0, y - 32, y);
+            check(screen == bands, "phoenix sky: independent row bands match full frame at loop");
+        }
         // The first line (its bottom) kept, the lines under it mirrored.
         const uint32_t bottom = sky.pixels()[size_t(len * sc - 1) * size_t(w)];
         const uint32_t under = sky.pixels()[size_t(len * sc) * size_t(w)];
@@ -5887,6 +5943,63 @@ void test_phoenix_rom(const std::string& path) {
             std::vector<uint32_t> b(a.size());
             p.render_rgb(b.data());
             check(a != b, "phoenix: the credits text hidden");
+            p.reset();
+            p.inputs = {};
+            for (int i = 0; i < 110; ++i) p.run_frame();
+            p.render_rgb(b.data());
+            bool prices = !p.start_prompt() && p.fg_tile(15, 5) == 3 && p.fg_tile(16, 9) == 3;
+            p.hide_credit_text = true;
+            p.render_rgb(a.data());
+            prices = prices && p.start_prompt() && a != b;
+            p.set_text_language(ae::GlFr);
+            p.set_start_keys("MENU", "Y");
+            p.render_rgb(a.data());
+            prices = prices && p.fg_pixel(7 * 8, 5 * 8).code == 1 && p.fg_pixel(15 * 8, 7 * 8).code == 13 &&
+                     p.fg_pixel(15 * 8, 9 * 8).code == 25 && p.fg_tile(15, 5) == 3 && p.fg_tile(16, 9) == 3;
+            for (int line : {5, 7, 9})
+                for (int y = line * 8; y < (line + 1) * 8; ++y)
+                    for (int x = 0; x < P::kScreenWidth; ++x) {
+                        auto f = p.fg_pixel(x, y);
+                        prices = prices && a[size_t(y) * P::kScreenWidth + x] == (f.pixel ? p.fg_rgb(f) : p.bg_rgb(x, y));
+                    }
+            check(prices, "phoenix: native and enhanced start instructions use ROM glyphs without changing VRAM");
+            auto reads = [&](int row, int x, std::string_view text) {
+                for (char c : text) {
+                    const int code = c == ' ' ? 0 : c <= '9' ? 0x20 + c - '0' : 1 + c - 'A';
+                    if (p.fg_pixel(x++ * 8, row * 8).code != code) return false;
+                }
+                return true;
+            };
+            for (int i = 0; i < 3; ++i) p.run_frame();
+            check(reads(0, 10, "RECORD") && reads(14, 4, "BA ") && p.fg_tile(3, 14) == 19,
+                  "phoenix: French record and first letters follow the ROM printing");
+            for (int i = 0; i < 30; ++i) p.run_frame();
+            check(reads(14, 4, "BAREME DES POINTS"), "phoenix: French points table");
+            const auto title = p.save_state();
+            p.set_text_language(ae::GlEn);
+            check(reads(14, 3, "SCORE AVERAGE TABLE") && title == p.save_state(),
+                  "phoenix: original text restored without changing state");
+            p.set_text_language(ae::GlFr);
+            auto add_credit = [&]() {
+                for (int i = 0; i < 30; ++i) {
+                    p.inputs.coin = i < 6;
+                    p.run_frame();
+                }
+            };
+            add_credit();
+            check(reads(8, 8, "APPUYEZ SUR") && reads(12, 4, "LE BOUTON 1 JOUEUR"), "phoenix: French start for one");
+            add_credit();
+            check(reads(12, 1, "LE BOUTON 1 OU 2 JOUEURS"), "phoenix: French start for two");
+            p.inputs.start1 = true;
+            bool ended = false;
+            for (int i = 0; i < 6000 && !ended; ++i) {
+                if (i == 10) p.inputs.start1 = false;
+                p.run_frame();
+                ended = reads(8, 6, "FIN DE PARTIE");
+            }
+            check(ended && p.fg_tile(8, 8) == 7, "phoenix: French game over keeps original tiles");
+            check(p.load_state(title) && reads(14, 4, "BAREME DES POINTS"), "phoenix: restored French title");
+            p.hide_credit_text = false;
             // Save states: the same frames after a load, a damaged state refused.
             const std::vector<uint8_t> st = p.save_state();
             for (int i = 0; i < 120; ++i) p.run_frame();

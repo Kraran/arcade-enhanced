@@ -28,6 +28,9 @@ void apply_persistence(uint32_t* frame, size_t n, int level, std::vector<uint32_
 void apply_persistence(uint32_t* frame, size_t n, int level, std::vector<uint32_t>& trail, float dt,
                        std::vector<uint32_t>& rest);
 
+// Disjoint bands of an already sized frame, with one decay factor per refresh.
+void apply_persistence_range(uint32_t* frame, size_t n, uint32_t* trail, uint32_t* rest, uint32_t factor);
+
 // The factor, in 1/65536 steps, kept by the trail of `level` after `dt` seconds.
 uint32_t persistence_factor(int level, float dt);
 

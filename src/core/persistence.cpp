@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace ae {
 
@@ -62,8 +65,43 @@ void apply_persistence(uint32_t* frame, size_t n, int level, std::vector<uint32_
         std::fill(rest.begin(), rest.end(), 0u);
         return;
     }
-    const uint32_t k = persistence_factor(level, dt);
-    for (size_t i = 0; i < n; ++i) {
+    apply_persistence_range(frame, n, trail.data(), rest.data(), persistence_factor(level, dt));
+}
+
+void apply_persistence_range(uint32_t* frame, size_t n, uint32_t* trail, uint32_t* rest, uint32_t k) {
+    size_t i = 0;
+#if defined(_M_X64) || defined(__SSE2__)
+    // Pack the fractional and visible bytes into 8.8 words. Unsigned
+    // multiply-high gives exactly the scalar decay. 65536 needs 17 bits.
+    if (k < 65536) {
+        const auto factor = _mm_set1_epi16(short(k));
+        const auto rgb = _mm_set1_epi32(0xffffff);
+        const auto zero = _mm_setzero_si128();
+        const auto low = _mm_set1_epi16(255);
+        for (; i + 4 <= n; i += 4) {
+            const auto cur = _mm_loadu_si128(reinterpret_cast<const __m128i*>(frame + i));
+            const auto old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(trail + i));
+            const auto clear = _mm_or_si128(_mm_cmpeq_epi32(_mm_and_si128(old, rgb), zero), _mm_cmpeq_epi32(cur, rgb));
+            if (_mm_movemask_epi8(clear) == 0xffff) {
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(trail + i), cur);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(rest + i), zero);
+                continue;
+            }
+            const auto sub = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rest + i));
+            const auto a = _mm_mulhi_epu16(_mm_unpacklo_epi8(sub, old), factor);
+            const auto b = _mm_mulhi_epu16(_mm_unpackhi_epi8(sub, old), factor);
+            const auto shown = _mm_packus_epi16(_mm_srli_epi16(a, 8), _mm_srli_epi16(b, 8));
+            const auto fraction = _mm_packus_epi16(_mm_and_si128(a, low), _mm_and_si128(b, low));
+            const auto keep = _mm_andnot_si128(clear, rgb);
+            const auto next = _mm_or_si128(_mm_and_si128(clear, cur), _mm_and_si128(keep, _mm_max_epu8(cur, shown)));
+            const auto valid = _mm_cmpeq_epi8(next, shown);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(rest + i), _mm_and_si128(keep, _mm_and_si128(valid, fraction)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(trail + i), next);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(frame + i), next);
+        }
+    }
+#endif
+    for (; i < n; ++i) {
         const uint32_t cur = frame[i];
         uint32_t old = trail[i];
         if ((old & 0xFFFFFF) == 0 || cur == 0xFFFFFF) { // nothing to fade: the common case
