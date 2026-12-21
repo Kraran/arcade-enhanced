@@ -118,7 +118,12 @@ private:
     // The sky's glide: a place moving at a steady speed (lines a frame),
     // drawn gently to the game's (whose steps come every 1 or 2 frames).
     int sky_rows_ = -1;
-    double sky_t_ = 0.0, sky_e_ = 0.0, sky_v_ = 0.0, sky_step_t_ = 0.0;
+    double sky_t_ = 0.0, sky_e_ = 0.0, sky_v_ = 0.0;
+    double sky_pace_ = 0.0;  // the game's steps, lines a frame
+    double sky_err_ = 0.0;   // how far behind it, smoothed
+    bool sky_own_ = false;   // drifting on its own (waves 3-5)
+    static constexpr double kSkyDrift = 0.25; // lines a frame, waves 3-5
+    static constexpr double kSkyPaceGain = 0.03, kSkyPull = 0.08;
 };
 
 } // namespace ae

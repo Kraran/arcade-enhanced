@@ -84,7 +84,8 @@ void PhoenixFx::reset() {
     ship_pic_.clear();
     halves_.clear();
     sky_rows_ = -1;
-    sky_t_ = sky_e_ = sky_v_ = sky_step_t_ = 0.0;
+    sky_t_ = sky_e_ = sky_v_ = sky_pace_ = sky_err_ = 0.0;
+    sky_own_ = false;
     sparks_.clear();
     blasts_.clear();
     prev_.clear();
@@ -217,27 +218,41 @@ double PhoenixFx::sky_rows(double t) const {
 void PhoenixFx::update(const Phoenix& p) {
     const double t = double(p.frame_count());
     // The sky: its place glides at the speed of the game's steps (a line
-    // every 1 or 2 frames, unevenly), pulled softly to half a line behind
-    // the game's; a jump (the background set up again) is followed at once.
+    // every 1 or 2 frames, unevenly), never backwards: the place drawn goes
+    // on from where it was, its speed (the steps' pace, learnt as they come)
+    // nudged so it closes on half a line behind the game's. A jump (the
+    // background set up again) is followed at once. In waves 3-5 the game
+    // moves its background up and down (the big birds and the mothership
+    // are in it): the sky drifts on its own there, slowly.
     {
         const int rows = p.sky_rows();
         const double target = double(rows) - 0.5;
-        if (sky_rows_ < 0 || rows < sky_rows_ || rows - sky_rows_ > 8) {
+        const double pred = sky_e_ + sky_v_ * std::clamp(t - sky_t_, 0.0, 2.0);
+        const bool own = p.wave() >= 2;
+        if (own) {
+            sky_e_ = sky_rows_ < 0 ? 0.0 : pred;
+            sky_v_ = kSkyDrift;
+            sky_own_ = true;
+        } else if (sky_rows_ < 0 || sky_own_ || rows < sky_rows_ || rows - sky_rows_ > 8) {
             sky_e_ = target;
-            if (sky_rows_ < 0) sky_v_ = 0.0;
+            sky_v_ = sky_pace_ = sky_err_ = 0.0;
+            sky_own_ = false;
         } else {
-            const double pred = sky_e_ + sky_v_ * std::clamp(t - sky_t_, 0.0, 2.0);
-            const double err = target - pred;
-            const bool off = std::abs(err) > 0.8; // its pace changed: catch up faster
-            sky_e_ = pred + (off ? 0.2 : 0.04) * err;
-            sky_v_ = std::clamp(sky_v_ + (off ? 0.02 : 0.002) * err, 0.0, 4.0);
-            if (sky_v_ < 0.05 && rows > sky_rows_) { // moving off: its first pace
-                sky_v_ = double(rows - sky_rows_) / std::max(1.0, t - sky_step_t_);
+            // Its pace: the lines of the last frames (some 16), on average.
+            sky_pace_ += kSkyPaceGain * (double(rows - sky_rows_) - sky_pace_);
+            sky_e_ = pred;
+            double err = target - sky_e_;
+            if (err > 6.0) { // far behind: no glide
                 sky_e_ = target;
+                err = sky_err_ = 0.0;
             }
-            if (std::abs(target - sky_e_) > 2.0) sky_e_ = target; // far off: no glide
+            // Closing on it within a few frames, at a speed that never
+            // goes back (ahead: slower, or still).
+            // (the error smoothed: the game's lines come as steps).
+            sky_err_ += 0.15 * (err - sky_err_);
+            // More than a line behind (it sped up): catching up quicker.
+            sky_v_ = std::clamp(sky_pace_ + sky_err_ * kSkyPull + 0.3 * std::max(0.0, err - 1.0), 0.0, 4.0);
         }
-        if (rows != sky_rows_) sky_step_t_ = t;
         sky_rows_ = rows;
         sky_t_ = t;
     }
