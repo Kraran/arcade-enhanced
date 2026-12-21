@@ -181,6 +181,7 @@ private:
     void build_palette();
     void watch();
     void render_native(uint32_t* out) const;
+    bool coins_hidden() const;
 
     I8080 cpu_;
     std::vector<uint8_t> rom_;
