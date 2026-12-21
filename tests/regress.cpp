@@ -5732,10 +5732,10 @@ void test_phoenix_synthetic() {
                    std::abs(past[1].src) < 1e-9 && std::abs(past[0].lines - 10.0) < 1e-9;
         const uint32_t seam_top = sky.pixels()[0], before_loop = pic[size_t(1 + (len - S::kLoopFrom) * sc) * size_t(w)];
         check(spans_ok && seam_top == before_loop, "phoenix sky: the screen's lines in pieces of the picture, looping past its end");
-        // Its place: all of the background in waves 1-2, later only the stars.
-        check(ae::Phoenix::sky_tile(0x90, 0) && ae::Phoenix::sky_tile(0x05, 2) && !ae::Phoenix::sky_tile(0x90, 2) &&
-                  !ae::Phoenix::sky_tile(0x50, 4) && ae::Phoenix::sky_tile(0x1F, 4),
-              "phoenix sky: in place of the space, the big birds and the mothership kept");
+        // Its place: the space, not the things drawn in the background.
+        check(ae::Phoenix::sky_tile(0x05) && ae::Phoenix::sky_tile(0x3F) && !ae::Phoenix::sky_tile(0x74) &&
+                  !ae::Phoenix::sky_tile(0x90) && !ae::Phoenix::sky_tile(0xE8),
+              "phoenix sky: in place of the space, the birds and the mothership in the background kept");
         // Brought to 4 pixels per game pixel: a 6x picture's averages.
         {
             const int w6 = S::kWidth * 6, l6 = 700 * 6;
@@ -5758,6 +5758,35 @@ void test_phoenix_rom(const std::string& path) {
     using P = ae::Phoenix;
     check(ae::game_for_rom_name("phoenix.zip") == ae::find_game("phoenix") && ae::find_game("phoenix")->available(),
           "phoenix.zip is Phoenix's set");
+    {
+        // The attract mode's score table: its birds and mothership are
+        // background tiles, kept over the painted sky (one grey here).
+        P p;
+        if (p.load_roms(path).ok) {
+            for (int f = 0; f < 350; ++f) p.run_frame();
+            ae::PhoenixSky grey;
+            const int gw = ae::PhoenixSky::kWidth * ae::PhoenixFx::kFactor, gl = 700 * ae::PhoenixFx::kFactor;
+            std::vector<uint32_t> g(size_t(gw) * size_t(gl), 0xFF404040u);
+            grey.build(g.data(), gw, gl);
+            ae::PhoenixFx fx;
+            fx.update(p);
+            fx.sky = true;
+            fx.sky_picture = &grey;
+            std::vector<uint32_t> big;
+            std::vector<uint8_t> mask;
+            fx.compose(p, double(p.frame_count()), big, &mask);
+            fx.paint_sky(big, mask, double(p.frame_count()));
+            int things = 0, kept = 0;
+            for (int y = 0; y < P::kScreenHeight; ++y)
+                for (int x = 0; x < P::kScreenWidth; ++x) {
+                    if (ae::Phoenix::sky_tile(p.bg_code(x, y)) || p.fg_pixel(x, y).pixel || !(p.bg_rgb(x, y) & 0xFFFFFFu)) continue;
+                    ++things;
+                    const size_t i = size_t(y * ae::PhoenixFx::kFactor + 1) * size_t(gw) + size_t(x * ae::PhoenixFx::kFactor + 1);
+                    kept += big[i] != 0xFF404040u;
+                }
+            check(things > 200 && kept == things, "phoenix: the score table's birds kept over the painted sky");
+        }
+    }
     for (int players = 1; players <= 2; ++players) {
         P p;
         const ae::RomLoadResult r = p.load_roms(path);
