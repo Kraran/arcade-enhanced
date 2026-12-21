@@ -62,7 +62,7 @@ bool Settings::profile_matches() const {
     ref.apply_profile();
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
-           ((active_game != "galaxian" && active_game != "mouncrst" && active_game != "galaga") || ref.gal_stars == gal_stars) &&
+           ((active_game != "galaxian" && active_game != "mouncrst" && active_game != "galaga" && active_game != "phoenix") || ref.gal_stars == gal_stars) &&
            ((active_game != "galaga" && active_game != "berzerkf" && active_game != "mouncrst" && active_game != "phoenix") || ref.gal_fx == gal_fx) && ref.vector_glow == vector_glow &&
            (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
            ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors)) &&

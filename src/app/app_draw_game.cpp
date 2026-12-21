@@ -435,6 +435,7 @@ void App::draw_game_texture() {
         return;
     }
     if (parallax_sky()) draw_sky(g);
+    else if (ph_sky_drawn) draw_phoenix_sky(g);
     if (settings.crt) {
         ae::CrtParams p;
         p.scanlines = settings.crt_scanlines;

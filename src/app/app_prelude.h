@@ -273,7 +273,7 @@ struct MenuItem {
     bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe, Lunar Lander)
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
-    bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga)
+    bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga), Phoenix's painted sky
     bool mooncrst_only = false;                // Options > Game: a Moon Cresta setting
     bool berzerk_only = false;                 // Options > Game: a Berzerk setting
     bool galaga_only = false;                  // Options > Game: a Galaga setting, hidden for the other games

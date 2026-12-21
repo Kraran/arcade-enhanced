@@ -152,6 +152,7 @@ void App::run_test_input() {
             }
         }
         else if (c == "shot") test_shot = arg(1);
+        else if (c == "view-shot") test_view_shot = arg(1);
         else if (c == "quit") running = false;
         else if (c == "state") {
             const int page = stack.empty() ? -1 : int(stack.back());

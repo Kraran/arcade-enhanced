@@ -137,6 +137,15 @@ public:
     // saved: after a load, one frame primes them.
     const PhoenixEvents& events() const { return events_; }
     bool shield_on() const { return shield_; }  // the ship is in its force field
+    // The background's place in its long strip of space (PhoenixSky): the
+    // lines it has scrolled down since it was last put back (the scroll
+    // jumps when a wave or the attract mode sets it up). Saved.
+    int sky_rows() const { return sky_rows_; }
+    // The wave (0-4: 1-2 small birds, 3-4 big birds, 5 the mothership), of
+    // the player in play; -1 before the game set it.
+    int wave() const;
+    // The starry sky of waves 1-2 (or the attract mode's) is on the screen.
+    bool sky_wave() const { return booted_ && wave() >= 0 && wave() <= 1; }
     float ship_x() const { return ship_x_; }    // the ship's centre (last seen)
     // Explosions that started in the last frame: small birds (kind 0), the
     // mothership (1), the player's ship (2), big birds (3).
@@ -183,6 +192,8 @@ private:
     int64_t t_ = 0;          // cycle of the frame the CPU is at (0: the vertical blank starts)
     uint64_t frames_ = 0;
     bool booted_ = false;
+    int32_t sky_rows_ = 0;
+    uint8_t sky_scroll_ = 0;
     mutable std::vector<uint32_t> picture_; // the last frame, native
 
     // Sound: the latches as the frame began, and the frame's writes.

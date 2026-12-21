@@ -399,6 +399,7 @@ void App::shutdown() {
     // Only a game being played: an abandoned game stays the one to resume.
     autosave();
     save_settings();
+    release_phoenix_sky();
     if (sky_texture) {
         SDL_DestroyTexture(sky_texture);
         sky_texture = nullptr;

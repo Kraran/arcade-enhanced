@@ -884,6 +884,10 @@ void App::draw() {
         save_shot(test_shot);
         test_shot.clear();
     }
+    if (!test_view_shot.empty()) {
+        save_shot(test_view_shot);
+        test_view_shot.clear();
+    }
     if (capture_pending) {
         capture_pending = false;
         take_capture();

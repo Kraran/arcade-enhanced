@@ -30,6 +30,9 @@ public:
     // Smooth motion (PhoenixMotion): birds glide and beat their wings
     // between the game's pictures, the background scrolls smoothly.
     bool motion = true;
+    // The game's background left out (black): a painted sky goes under
+    // the picture (PhoenixSky, added to it).
+    bool sky = false;
 
     void reset();
     // After each frame of the game.
@@ -43,6 +46,9 @@ public:
     // Things between two pictures at time t.
     int gliding(double t) const { return motion_.moving(t); }
     const PhoenixMotion& smooth() const { return motion_; }
+    // The painted sky's place at time t (Phoenix::sky_rows, gliding at a
+    // steady speed between the game's steps, half a line behind).
+    double sky_rows(double t) const;
 
     // Tiles of the game's own explosions, hidden with ours: a bird's burst
     // and its sparks, and in the ship's lines while it blows up, its debris.
@@ -102,6 +108,10 @@ private:
     static constexpr float kShieldRadius = 15.0f; // game pixels
 
     PhoenixMotion motion_;
+    // The sky's glide: a place moving at a steady speed (lines a frame),
+    // drawn gently to the game's (whose steps come every 1 or 2 frames).
+    int sky_rows_ = -1;
+    double sky_t_ = 0.0, sky_e_ = 0.0, sky_v_ = 0.0, sky_step_t_ = 0.0;
 };
 
 } // namespace ae

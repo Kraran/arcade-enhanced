@@ -83,6 +83,8 @@ void PhoenixFx::reset() {
     shield_t0_ = -1e9;
     ship_pic_.clear();
     halves_.clear();
+    sky_rows_ = -1;
+    sky_t_ = sky_e_ = sky_v_ = sky_step_t_ = 0.0;
     sparks_.clear();
     blasts_.clear();
     prev_.clear();
@@ -206,8 +208,39 @@ void PhoenixFx::split(const Phoenix& p, float x, float y, double t) {
     }
 }
 
+double PhoenixFx::sky_rows(double t) const {
+    if (sky_rows_ < 0) return 0.0;
+    const double dt = std::clamp(t - sky_t_, 0.0, 2.0);
+    return std::max(0.0, sky_e_ + sky_v_ * dt);
+}
+
 void PhoenixFx::update(const Phoenix& p) {
     const double t = double(p.frame_count());
+    // The sky: its place glides at the speed of the game's steps (a line
+    // every 1 or 2 frames, unevenly), pulled softly to half a line behind
+    // the game's; a jump (the background set up again) is followed at once.
+    {
+        const int rows = p.sky_rows();
+        const double target = double(rows) - 0.5;
+        if (sky_rows_ < 0 || rows < sky_rows_ || rows - sky_rows_ > 8) {
+            sky_e_ = target;
+            if (sky_rows_ < 0) sky_v_ = 0.0;
+        } else {
+            const double pred = sky_e_ + sky_v_ * std::clamp(t - sky_t_, 0.0, 2.0);
+            const double err = target - pred;
+            const bool off = std::abs(err) > 0.8; // its pace changed: catch up faster
+            sky_e_ = pred + (off ? 0.2 : 0.04) * err;
+            sky_v_ = std::clamp(sky_v_ + (off ? 0.02 : 0.002) * err, 0.0, 4.0);
+            if (sky_v_ < 0.05 && rows > sky_rows_) { // moving off: its first pace
+                sky_v_ = double(rows - sky_rows_) / std::max(1.0, t - sky_step_t_);
+                sky_e_ = target;
+            }
+            if (std::abs(target - sky_e_) > 2.0) sky_e_ = target; // far off: no glide
+        }
+        if (rows != sky_rows_) sky_step_t_ = t;
+        sky_rows_ = rows;
+        sky_t_ = t;
+    }
     if (motion)
         motion_.update(p, t, p.game_running() && p.page_byte(p.page(), Phoenix::kPhase) == Phoenix::kPhaseDeath);
     else
@@ -432,6 +465,9 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
             }
         }
     };
+    if (sky)
+        for (size_t i = 0; i < pic.size(); ++i)
+            if (!code[i]) pic[i] = 0xFF000000u;
     if (!motion) {
         for (int y = 0; y < H; ++y) {
             const uint32_t* src = &pic[size_t(y / kF) * kW];
@@ -446,7 +482,7 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x) {
                 const size_t i = size_t(y) * kW + size_t(x);
-                bg[i] = explosions && dying && y >= 192 && p.bg_code(x, y) >= 0x80 ? 0xFF000000u : p.bg_rgb(x, y);
+                bg[i] = sky || (explosions && dying && y >= 192 && p.bg_code(x, y) >= 0x80) ? 0xFF000000u : p.bg_rgb(x, y);
             }
         const std::vector<PhoenixMotion::Shown> moving = motion_.shown(t);
         std::vector<uint8_t> away(pic.size(), 0);
@@ -552,7 +588,7 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out) 
                 }
             }
         };
-        trips(true);
+        if (!sky) trips(true);
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x) {
                 const size_t i = size_t(y) * kW + size_t(x);

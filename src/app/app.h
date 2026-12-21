@@ -15,6 +15,7 @@
 #include "../core/berzerk_fx.h"
 #include "../core/phoenix.h"
 #include "../core/phoenix_fx.h"
+#include "../core/phoenix_sky.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -57,6 +58,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -90,6 +92,15 @@ struct App {
     std::vector<uint32_t> sky_pixels;
     uint64_t sky_ticks = 0; // when the sky last followed the ship
     float galaga_ship = 0.0f; // the fighter's last place, -1..1
+    // Phoenix's painted sky (artwork/phoenix_sky.png), shown in place of the
+    // game's background in waves 1-2: read in the background (a large
+    // picture), then held in textures of a few thousand lines each.
+    std::unique_ptr<ae::PhoenixSky> ph_sky;
+    std::thread ph_sky_thread;
+    std::atomic<int> ph_sky_state{0}; // 0 not looked for, 1 reading, 2 read, 3 ready (textures), 4 none
+    std::vector<SDL_Texture*> ph_sky_tex;
+    int ph_sky_chunk = 0;
+    bool ph_sky_drawn = false; // the last picture left its background to the sky
     int upscaled_w = 0, upscaled_h = 0;
     // Every gamepad plugged in is opened; the last one used drives the game,
     // vibrates and gives its glyphs to the menus.
@@ -319,6 +330,10 @@ struct App {
     // Galaxian's parallax sky (black adds nothing).
     bool game_added() const;
     bool parallax_sky() const;
+    bool phoenix_sky() const; // the painted sky goes under Phoenix's picture now
+    void phoenix_sky_poll();
+    void draw_phoenix_sky(const SDL_FRect& g);
+    void release_phoenix_sky();
 
     bool artwork_active() const;
 
@@ -960,6 +975,7 @@ struct App {
     std::vector<TestLine> test_lines;
     size_t test_next = 0;
     std::string test_shot;
+    std::string test_view_shot; // test input "view-shot": the screen as shown, effects and all
     SDL_Joystick* test_pad = nullptr;
     SDL_Joystick* test_joy = nullptr;
 
