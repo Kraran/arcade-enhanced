@@ -201,7 +201,7 @@ void App::build_menus() {
              profile_touched();
          },
          nullptr, nullptr}),
-        // The invaders and their shots; Pac-Man's death.
+        // The invaders and their shots; Pac-Man's death; Donkey Kong's barrels.
         poses_only({fixed(T("Poses intermédiaires", "In-between poses")), [this] { return on_off(settings.invader_poses); },
          nullptr,
          [this](int) {
@@ -455,7 +455,7 @@ void App::build_menus() {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
                (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong()) ||
-               (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix());
+               (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst() && !dkong()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !dkong());
     });
     if (!invaders()) {
         // Pac-Man: the same profiles, without the explosions of Space Invaders.

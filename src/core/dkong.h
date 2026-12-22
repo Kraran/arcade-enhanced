@@ -130,6 +130,9 @@ public:
     static int sprite_x(const uint8_t* s) { return ((s[0] + 8) & 0xFF) - 31; }
     static int sprite_y(const uint8_t* s) { return (s[3] + 0xF8) & 0xFF; }
     void render_tiles(uint32_t* out);
+    // The ring drawn where the hammer smashes something (6A2C, codes 60-63).
+    static constexpr int kImpactSlot = 75;
+    static bool impact(const uint8_t* s) { return s[0] && (s[1] & 0x7C) == 0x60; }
     // 16 x 16, upright, `clear` where nothing is drawn.
     void sprite_upright(const uint8_t* s, uint32_t* out, uint32_t clear) const;
     // Another text or palette: the tiles must be drawn again even in the same frame.

@@ -17,6 +17,7 @@
 #include "../core/phoenix_fx.h"
 #include "../core/phoenix_sky.h"
 #include "../core/dkong.h"
+#include "../core/dkong_fx.h"
 #include "../core/dkong_motion.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
@@ -253,6 +254,7 @@ struct App {
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
     ae::DonkeyKongMotion dk_motion; // and of Donkey Kong's sprites
+    ae::DonkeyKongFx dk_fx;         // and its explosions
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
