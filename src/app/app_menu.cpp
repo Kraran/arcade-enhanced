@@ -286,6 +286,7 @@ void App::abandon_game() {
     pac_motion.reset();
     gal_motion.reset();
     galaga_motion.reset();
+    dk_motion.reset();
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();

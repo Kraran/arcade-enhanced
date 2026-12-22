@@ -11,7 +11,7 @@ bool App::interpolating() const {
     // 61.04 Hz). Compose only once, after all due emulation steps.
     if (phoenix() && settings.smoothing == 0 && vsync)
         return !pacer.locked || (pacer.refreshes_per_frame > 1 && settings.smooth_motion);
-    return (invaders() || pacman() || gal_board() || galaga() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+    return (invaders() || pacman() || gal_board() || galaga() || dkong() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
 }
 
 double App::display_time() const {
@@ -268,6 +268,22 @@ void App::upload_colour_frame() {
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
+    // Donkey Kong's: each sprite at a constant speed, also at 60 Hz (locked).
+    if (dkong() && (interpolating() || settings.smooth_motion) && !(capture_pending || !test_shot.empty())) {
+        const int kd = ae::DonkeyKongMotion::factor(level);
+        if (!ensure_game_texture(kd, sf > 1)) return;
+        dk_motion.compose(static_cast<ae::DonkeyKong&>(*board), display_time(), level, frame_rgb);
+        const size_t nd = frame_rgb.size();
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nd, settings.persistence, trail, afterglow_dt(nd), trail_rest);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kd * int(sizeof(uint32_t)));
         upload_all = false;
         const uint64_t t_end = SDL_GetTicksNS();
         perf.img_upload += t_end - t_up;

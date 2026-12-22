@@ -17,6 +17,7 @@
 #include "../core/phoenix_fx.h"
 #include "../core/phoenix_sky.h"
 #include "../core/dkong.h"
+#include "../core/dkong_motion.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -251,6 +252,7 @@ struct App {
     bool texture_linear = false;    // smoothed picture: filtered when resized
     ae::MotionSmoother motion;      // smooth motion of the invaders, shots and saucer
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
+    ae::DonkeyKongMotion dk_motion; // and of Donkey Kong's sprites
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
@@ -578,6 +580,7 @@ struct App {
     // Phoenix: the shot, a bird or the mothership blowing up, the ship hit,
     // the force field (a hum while it is up), the bonus ship.
     void on_phoenix_events();
+    void on_dkong_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();

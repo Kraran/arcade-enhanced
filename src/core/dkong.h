@@ -15,12 +15,24 @@
 #include "mcs48.h"
 #include "z80.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace ae {
+
+// What happens in the game, for the vibrations, the light bar and the flash.
+struct DonkeyKongEvents {
+    bool death = false;      // Mario is hit, burnt or falls
+    bool last_life = false;  // ... and it was the last one (of both players)
+    bool smash = false;      // the hammer hits a barrel or a fireball
+    bool kong_falls = false; // the last rivet pulled: Kong hits the ground
+    bool stage_won = false;  // Mario reaches Pauline, or pulls the last rivet
+    bool extra_life = false; // a bonus Mario
+    bool any() const { return death || smash || kong_falls || stage_won || extra_life; }
+};
 
 class DonkeyKong : public Board {
 public:
@@ -62,6 +74,7 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
     bool game_running() const override;
     int credits() const override;
@@ -99,6 +112,29 @@ public:
     const std::array<uint32_t, 256>& palette() const { return palette_; }
     // The sound samples of the last frame (48 kHz), for the tests.
     const std::vector<float>& samples() const { return samples_; }
+    // The same for each ear, with the stereo at full width, two by two.
+    const std::vector<float>& sides() const { return sides_; }
+    // Where each part of the sound goes (-1 left, 1 right): the walk, the
+    // jump, the stomp, the sound processor.
+    const std::array<float, DonkeyKongSound::kVoices>& sound_places() const { return places_; }
+    // What the last frame brought.
+    const DonkeyKongEvents& events() const { return events_; }
+
+    // For the smooth motion: the picture without its sprites, upright, and
+    // the sprites on their own. Slot k is drawn over the slots before it.
+    static constexpr int kSlots = 128;
+    using SpriteList = std::array<uint8_t, size_t(kSlots) * 4>;
+    SpriteList sprite_list() const;
+    // The upright place of a sprite's top left corner. The height goes round
+    // (0-255); off the screen, x is outside -15 to 223.
+    static int sprite_x(const uint8_t* s) { return ((s[0] + 8) & 0xFF) - 31; }
+    static int sprite_y(const uint8_t* s) { return (s[3] + 0xF8) & 0xFF; }
+    void render_tiles(uint32_t* out);
+    // 16 x 16, upright, `clear` where nothing is drawn.
+    void sprite_upright(const uint8_t* s, uint32_t* out, uint32_t clear) const;
+    // Another text or palette: the tiles must be drawn again even in the same frame.
+    int text_language() const { return text_language_; }
+
     uint8_t stick() const { return joy_; } // the direction sent: 1 right, 2 left, 4 up, 8 down
     uint64_t sound_odd_ops() const { return sound_cpu_.odd_ops(); }
 
@@ -115,6 +151,10 @@ private:
     void build_palette();
     void dma();
     void run_sound(int64_t until);
+    void place_sound(int line);
+    void watch();
+    void forget_watch();
+    void draw_tiles(int y, uint32_t* dst);
     uint8_t tune_byte(uint8_t addr) const;
     uint8_t sound_p2() const;
     void draw_lines(int64_t until);
@@ -161,6 +201,20 @@ private:
     DonkeyKongSound snd_;
     std::vector<float> samples_;
     float last_sample_ = 0.0f; // of the frame before, for the resampling
+
+    // The stereo and the events: worked out from the game, not saved.
+    float stereo_ = 0.0f;
+    DonkeyKongStereo split_;
+    std::array<float, DonkeyKongSound::kVoices> places_{};
+    int tune_place_frames_ = 0; // left before the sound processor's part goes back to the middle
+    bool death_line_ = false;
+    std::vector<float> sides_;
+    std::array<float, 2> last_sides_{};
+    DonkeyKongEvents events_;
+    struct Seen {
+        bool valid = false;
+        uint8_t alive = 0, step = 0, smash = 0, lives = 0, stomp = 0;
+    } seen_;
 };
 
 } // namespace ae

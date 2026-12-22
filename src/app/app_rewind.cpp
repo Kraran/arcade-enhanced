@@ -84,6 +84,7 @@ void App::update_time_mode() {
         pac_motion.reset();
         gal_motion.reset();
         galaga_motion.reset();
+        dk_motion.reset();
     bz_fx.reset();
     ph_fx.reset();
     }
@@ -116,6 +117,7 @@ void App::rewind_frame() {
     if (gal_board()) gal_motion.reset();
     if (mooncrst()) mc_fx.reset();
     if (galaga()) galaga_motion.reset();
+    if (dkong()) dk_motion.reset();
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) bz_fx.reset();
@@ -174,6 +176,8 @@ bool App::play_frame(bool shown) {
         ph_fx.glow = settings.gal_fx;
         ph_fx.motion = settings.smooth_motion;
         ph_fx.update(static_cast<const ae::Phoenix&>(*board));
+    } else if (dkong()) {
+        dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
     }
     if (game_running() && !launcher.busy()) rewind.push(board->save_state());
     if (shown) audio.push(*board, inv, pacer.emu_rate);
@@ -295,6 +299,26 @@ void App::on_phoenix_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_dkong_events() {
+    const auto& ev = static_cast<const ae::DonkeyKong&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("DKONG f=%llu death=%d last=%d smash=%d kong=%d won=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.death), int(ev.last_life), int(ev.smash), int(ev.kong_falls), int(ev.stage_won), int(ev.extra_life));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.kong_falls) {
+        rumble(Rumble::Death);
+        flash_light(0.8);
+    } else if (ev.smash) {
+        rumble(Rumble::Shot);
+    } else if (ev.stage_won) {
+        rumble(Rumble::Landing);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -379,6 +403,10 @@ void App::on_pacman_events() {
     }
     if (phoenix()) {
         on_phoenix_events();
+        return;
+    }
+    if (dkong()) {
+        on_dkong_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

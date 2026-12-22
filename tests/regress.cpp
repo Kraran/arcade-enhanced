@@ -18,6 +18,7 @@
 #include "core/galaga.h"
 #include "core/berzerk.h"
 #include "core/dkong.h"
+#include "core/dkong_motion.h"
 #include "core/mcs48.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
@@ -6117,6 +6118,26 @@ void test_dkong_synthetic() {
         check(same && !u.load(q, st.data() + st.size() - 1), "dkong: sound state round trip, short state refused");
     }
     {
+        // The stereo: everything in the middle is the cabinet's sound, exactly;
+        // a noise on a side is heard there, the others not moved.
+        ae::DonkeyKongSound s;
+        s.reset();
+        ae::DonkeyKongStereo middle, side;
+        double off = 0.0, left = 0.0, right = 0.0;
+        for (int k = 0; k < 19200; ++k) {
+            s.set_effect(1, k > 4800 && k < 9600);
+            const float m = s.step();
+            float l, r;
+            middle.step(m, s.voices(), {0.0f, 0.0f, 0.0f, 0.0f}, l, r);
+            off = std::max({off, double(std::abs(l - m)), double(std::abs(r - m))});
+            side.step(m, s.voices(), {1.0f, -1.0f, 1.0f, 1.0f}, l, r);
+            left += double(l) * l;
+            right += double(r) * r;
+        }
+        check(off < 1e-6, "dkong: every part in the middle gives the cabinet's sound");
+        check(left > 100.0 * right && left > 1.0, "dkong: a jump on the left is heard on the left");
+    }
+    {
         // A program of zeros (NOPs through an empty ROM): the board runs,
         // its state comes back, and nothing is taken for a game.
         ae::DonkeyKong d;
@@ -6157,6 +6178,13 @@ void test_dkong_rom(const std::string& path) {
         bool lives_ok = false, leftover = false, state_ok = false, false_over = false;
         double energy = 0.0, peak = 0.0;
         std::vector<float> mix(800 * 2);
+        ae::DonkeyKongMotion motion;
+        ae::DonkeyKongEvents seen;
+        int deaths = 0, last_deaths = 0, glides = 0;
+        double jolts = 0.0, shown_jolts = 0.0, late = 0.0;
+        std::array<double, 3> own{}, shown{};
+        float farthest = 0.0f;
+        d.set_stereo(0.0f);
         for (int f = 0; f < 40000 && (over < 0 || f < over + 60); ++f) {
             if (!d.booting()) {
                 if (booted < 0) booted = f;
@@ -6197,6 +6225,25 @@ void test_dkong_rom(const std::string& path) {
             // Mario at the top of the first screen: it is won, its bonus counted.
             if (players == 1 && started >= 0 && f == started + 1200) d.poke(0x6205, 0x28);
             d.run_frame();
+            // The events, and the smooth motion: Mario's speed (slot 19) changes less than in the game.
+            const auto& ev = d.events();
+            deaths += ev.death;
+            last_deaths += ev.last_life;
+            seen.stage_won |= ev.stage_won;
+            for (float p : d.sound_places()) farthest = std::max(farthest, std::abs(p));
+            motion.update(d);
+            if (d.game_running() && d.peek(0x600A) == 0x0C && d.peek(0x6200)) {
+                const auto sprites = d.sprite_list();
+                own = {double(D::sprite_x(&sprites[19 * 4])), own[0], own[1]};
+                shown = {motion.place(19, double(d.frame_count())).x, shown[0], shown[1]};
+                if (++glides > 3) {
+                    jolts += std::abs(own[0] - 2 * own[1] + own[2]);
+                    shown_jolts += std::abs(shown[0] - 2 * shown[1] + shown[2]);
+                    late = std::max(late, std::abs(own[0] - shown[0]));
+                }
+            } else {
+                glides = 0;
+            }
             if (f == 1300) { // the same frames again from a saved state
                 const auto st = d.save_state();
                 D e;
@@ -6253,7 +6300,28 @@ void test_dkong_rom(const std::string& path) {
         check(losses >= players, "dkong: the lives go down");
         if (players == 1) check(screens >= 2 && best >= 3000, "dkong: the first screen won, its bonus scored, the next one");
         check(energy > 1000.0 && peak > 0.2 && peak <= 1.0 && d.sound_odd_ops() == 0, "dkong: the game has sound");
+        check(deaths >= 3 * players - 1 && last_deaths == 1 && (players == 2 || seen.stage_won),
+              "dkong: every death seen, the last one known, the stage won");
+        check(farthest > 0.3f && farthest <= 1.0f, "dkong: the noises have their places");
+        check(jolts > 0.0 && shown_jolts < jolts / 3 && late < 3.0, "dkong: Mario walks at a steady speed, close behind the game");
         check(state_ok, "dkong: a state gives the same picture and sound again, a damaged one is refused");
+    }
+    {
+        // Nothing gliding: the smooth picture is the game's own, enlarged.
+        D d;
+        d.load_roms(path);
+        for (int f = 0; f < 400; ++f) d.run_frame();
+        ae::DonkeyKongMotion motion;
+        std::vector<uint32_t> small(size_t(D::kScreenWidth) * D::kScreenHeight), big;
+        d.render_rgb(small.data());
+        motion.compose(d, double(d.frame_count()), 0, big);
+        const int k = ae::DonkeyKongMotion::kFactor, w = D::kScreenWidth;
+        bool same = big.size() == small.size() * size_t(k * k);
+        for (size_t i = 0; i < big.size() && same; ++i)
+            same = big[i] == small[(i / size_t(w * k) / size_t(k)) * size_t(w) + (i % size_t(w * k)) / size_t(k)];
+        check(same, "dkong: without motion, the smooth picture is the game's");
+        motion.compose(d, double(d.frame_count()), 1, big);
+        check(big.size() == small.size() * 4, "dkong: the smooth picture with the pixel smoothing");
     }
     {
         // The 4-way stick: one direction at a time, the last pressed.
