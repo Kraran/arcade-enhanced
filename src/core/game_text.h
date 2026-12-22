@@ -47,6 +47,7 @@ std::span<const GamePhrase> invaders_phrases();
 std::span<const GamePhrase> pacman_phrases();
 std::span<const GamePhrase> galaxian_phrases();
 std::span<const GamePhrase> galaga_phrases();
+std::span<const GamePhrase> dkong_phrases();
 
 // The translation of a phrase in a language, as code points ('#' kept).
 std::u32string phrase_text(const GamePhrase& p, int lang);

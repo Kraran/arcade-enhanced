@@ -151,6 +151,37 @@ const ae::VectorList* App::vector_lines() {
     return lines;
 }
 
+std::string App::prompt_label(ae::Action action, ae::JoyRole role, bool fr) {
+    const int joy_button = settings.joy_buttons[size_t(role)];
+    if (show_joy() && joy_button >= 0)
+        return (fr ? "BOUTON" : "BUTTON") + std::to_string(joy_button + 1);
+    if (!show_pad()) {
+        const auto key = settings.keys[size_t(action)];
+        if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) return fr ? "ENTREE" : "ENTER";
+        if (key == SDL_SCANCODE_SPACE) return fr ? "ESPACE" : "SPACE";
+        std::string name = SDL_GetScancodeName(key);
+        if (name.size() == 1 && name[0] >= '0' && name[0] <= '9')
+            return (fr ? "TOUCHE " : "KEY ") + name;
+        return name;
+    }
+    const auto button = settings.buttons[size_t(action)];
+    switch (SDL_GetGamepadButtonLabelForType(ui.pad_type, button)) {
+    case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+    case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+    case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+    case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return fr ? "CROIX" : "CROSS";
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return fr ? "ROND" : "CIRCLE";
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return fr ? "CARRE" : "SQUARE";
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "TRIANGLE";
+    default: break;
+    }
+    auto name = ui.button_name(button);
+    if (name == "+") return "PLUS";
+    if (name == "−") return fr ? "MOINS" : "MINUS";
+    return name;
+}
+
 void App::upload_colour_frame() {
     if (const ae::VectorList* lines = vector_lines()) {
         upload_vector_frame(*lines);
@@ -161,38 +192,16 @@ void App::upload_colour_frame() {
         auto& p = static_cast<ae::Phoenix&>(*board);
         if (p.start_prompt()) {
             const bool fr = p.text_language() == ae::GlFr;
-            auto label = [&](ae::Action action, ae::JoyRole role) -> std::string {
-                const int joy_button = settings.joy_buttons[size_t(role)];
-                if (show_joy() && joy_button >= 0)
-                    return (fr ? "BOUTON" : "BUTTON") + std::to_string(joy_button + 1);
-                if (!show_pad()) {
-                    const auto key = settings.keys[size_t(action)];
-                    if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) return fr ? "ENTREE" : "ENTER";
-                    if (key == SDL_SCANCODE_SPACE) return fr ? "ESPACE" : "SPACE";
-                    std::string name = SDL_GetScancodeName(key);
-                    if (name.size() == 1 && name[0] >= '0' && name[0] <= '9')
-                        return (fr ? "TOUCHE " : "KEY ") + name;
-                    return name;
-                }
-                const auto button = settings.buttons[size_t(action)];
-                switch (SDL_GetGamepadButtonLabelForType(ui.pad_type, button)) {
-                case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
-                case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
-                case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
-                case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
-                case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return fr ? "CROIX" : "CROSS";
-                case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return fr ? "ROND" : "CIRCLE";
-                case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return fr ? "CARRE" : "SQUARE";
-                case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "TRIANGLE";
-                default: break;
-                }
-                auto name = ui.button_name(button);
-                if (name == "+") return "PLUS";
-                if (name == "−") return fr ? "MOINS" : "MINUS";
-                return name;
-            };
-            p.set_start_keys(label(ae::Action::Start1, ae::JoyRole::Start1),
-                             label(ae::Action::Start2, ae::JoyRole::Start2));
+            p.set_start_keys(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, fr),
+                             prompt_label(ae::Action::Start2, ae::JoyRole::Start2, fr));
+        }
+    }
+    if (dkong()) {
+        auto& d = static_cast<ae::DonkeyKong&>(*board);
+        if (d.start_prompt()) {
+            const bool fr = d.text_language() == ae::GlFr;
+            d.set_start_keys(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, fr),
+                             prompt_label(ae::Action::Start2, ae::JoyRole::Start2, fr));
         }
     }
     if (gal_board()) static_cast<ae::Galaxian&>(*board).draw_stars = !parallax_sky();

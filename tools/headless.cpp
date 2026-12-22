@@ -99,6 +99,7 @@ void scripted_inputs_4way(uint64_t frame, ae::Inputs& in) {
         in.p1_up = phase == 1;
         in.p1_right = phase == 2;
         in.p1_down = phase == 3;
+        in.p1_fire = frame % 80 < 4; // (Donkey Kong jumps)
     }
 }
 

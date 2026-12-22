@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -150,6 +150,16 @@ Pilote `src/core/berzerk.cpp` : Z80 à 2,5 MHz, deux interruptions par image (li
 **Changement de salle** (réglage « Changement de salle », Fluide en Enhanced, Original en Original) : en sortant, le jeu fait défiler la salle par pas de 8 points toutes les 5 images (parfois 6) : 27 pas vers le haut (sortie en bas), 26 vers le bas, 32 de côté, compte à rebours en `42F1` (une case de la pile, valable seulement pendant le défilement). La salle glisse ici à vitesse régulière (environ 1,6 point par image, au quart de point) en suivant ces pas, toute en bleu comme dans le jeu ; la salle suivante apparaît en fondu. Après une mort, la salle s'éteint en fondu au lieu de disparaître d'un coup, puis la suivante apparaît en fondu.
 
 **Compteur de robots** (réglage « Compteur de robots », à côté du jeu, dans la bande à droite qui tient en 16:9) : un robot par robot de la salle (le dessin du jeu lu dans sa ROM, de la couleur des robots du niveau), éteint quand il est détruit, et dessous le bonus de la salle (10 points par robot, gris tant qu'il en reste, doré quand le dernier tombe). Les robots sont comptés dans les fiches d'objets, seulement ceux dessinés avec une image de robot (`10D1`-`1197` sur berzerkf) et visibles : après une mort, la salle suivante peut avoir moins de robots, les fiches des autres restent telles quelles sans être dessinées.
+
+### Donkey Kong
+
+Pilote `src/core/dkong.cpp`, d'après MAME (`dkong.cpp`, `dkong_v.cpp`, `dkong_a.cpp`), carte TKG-04 : Z80 à 3,072 MHz, 60,61 images/s, interruption (NMI) au retour de trame. Image de 256 × 224 tournée à la verticale : une couche de 32 × 32 tuiles et jusqu'à 16 sprites de 16 × 16 par ligne, copiés de la mémoire de travail vers la carte vidéo par une puce DMA (8257) pendant que le Z80 attend ; couleurs des deux PROM à travers les résistances de la carte, quatre bancs (un par décor), et une troisième PROM qui donne sa couleur à chaque groupe de 4 tuiles. L'image est dessinée ligne par ligne pendant que le programme tourne, comme le faisceau de l'écran. **Son** : un second processeur (Fujitsu MB8884, un 8035 : `src/core/mcs48.cpp`) joue les musiques et la plupart des bruits sur un convertisseur, et trois circuits analogiques font les pas, le saut et les coups de Kong (`src/core/dkong_sound.cpp`, simulés composant par composant à 48 kHz). Jeu accepté : `dkong.zip` (MAME `dkong`, version américaine, « set 1 »).
+
+**Comparé à MAME** avec les mêmes commandes et le même tirage au sort, sur les quatre décors (25, 50, 75 et 100 m), la mort et la victoire : mémoire de travail identique à chaque image, même image au pixel près (à une ligne près là où le programme écrit pendant que le faisceau passe), son au même niveau (1 %), à 0,5 dB près par bande jusqu'à 4 kHz.
+
+**Commandes** : le manche à 4 directions (la dernière pressée l'emporte) et un bouton, « Saut ». **Mémoire du jeu** (vérifiée sur la vraie ROM) : crédits `6001` (BCD), mode `6005` (1 démo, 2 crédit mis, 3 partie), étape de la partie `600A`, joueur `600E`, deux joueurs `600F`, scores `60B2` et `60B5`, record `60B8` (BCD sur 3 octets, poids faible d'abord), tableau des scores `6100` (5 fiches de 34 octets), décor `6227` (1 à 4), vies `6228` (avec celle en jeu), niveau `6229`.
+
+**Ce que l'appli remplace** : le texte « CREDIT » est caché, et dans la démo « INSERT COIN » et ses prix deviennent « PRESS TO PLAY » et les touches ou boutons qui lancent une partie. La saisie du nom du jeu est retirée (la routine en `13CA` rend la main aussitôt) : c'est celle de l'appli qui sert, et ses meilleurs scores s'affichent dans le tableau du jeu, complétés par ceux d'origine. Les textes suivent le réglage « Langue du jeu ». Avec l'artwork MAME (`artwork/dkong.zip`), la vue large `Hausjam_Artwork` (16:9) est choisie par défaut. Avec la ROM, `cmake -DAE_DKONG_ROM=<chemin>` ajoute `regress_dkong` à ctest.
 
 ### Phoenix
 

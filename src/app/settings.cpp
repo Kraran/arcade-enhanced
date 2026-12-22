@@ -232,6 +232,8 @@ void Settings::select_game(const std::string& id) {
     if (id == "berzerkf") artwork_zoom = 0;
     // Phoenix: the whole of hausjam's widescreen view as well.
     if (id == "phoenix") artwork_zoom = 0;
+    // Donkey Kong: the same.
+    if (id == "dkong") artwork_zoom = 0;
     if (auto it = games.find(id); it != games.end())
         for (const auto& [k, v] : it->second) set_game_value(k, v);
     active_game = id;

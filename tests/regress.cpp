@@ -17,6 +17,8 @@
 #include "core/galaxian.h"
 #include "core/galaga.h"
 #include "core/berzerk.h"
+#include "core/dkong.h"
+#include "core/mcs48.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
@@ -950,6 +952,7 @@ void test_game_texts() {
         {ae::pacman_phrases(), "pacman", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !-\"./pts"},
         {ae::galaxian_phrases(), "galaxian", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:pts"},
         {ae::galaga_phrases(), "galaga", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.!%"},
+        {ae::dkong_phrases(), "dkong", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-<>?"},
     };
     for (const Set& b : bold) {
         const auto problems = ae::phrase_problems(b.phrases, b.game, b.font, true);
@@ -6043,6 +6046,232 @@ void test_phoenix_rom(const std::string& path) {
     }
 }
 
+// Donkey Kong without its ROM: the sound processor on a small program of
+// ours, the analog effects, the save states.
+void test_dkong_synthetic() {
+    std::printf("dkong (synthetic)\n");
+    {
+        // A tune written by hand: count the bytes of a table with MOVX, add
+        // them, and put the sum on P1; then wait for /INT, whose routine
+        // puts 5A on P2; the timer counts meanwhile.
+        const std::vector<uint8_t> program = {
+            0x04, 0x10,                         // 000 JMP 010
+            0x00, 0x23, 0x5A, 0x3A, 0x93,       // 002 (003: interrupt) MOV A,#5A; OUTL P2,A; RETR
+            0, 0, 0, 0, 0, 0, 0, 0, 0,          // 007
+            0xB8, 0x04, 0x27, 0xAA,             // 010 MOV R0,#4; CLR A; MOV R2,A
+            0xC8, 0x80, 0x6A, 0xAA,             // 014 DEC R0; MOVX A,@R0; ADD A,R2; MOV R2,A
+            0xF8, 0x96, 0x14, 0xFA, 0x39,       // 018 MOV A,R0; JNZ 014; MOV A,R2; OUTL P1,A
+            0x55, 0x05, 0x04, 0x1F,             // 01D STRT T; EN I; 01F JMP 01F
+        };
+        const std::array<uint8_t, 4> table = {0x10, 0x21, 0x32, 0x43};
+        std::array<int, 3> out = {-1, -1, -1};
+        ae::MCS48 cpu(ae::MCS48::Bus{
+            [&](uint16_t a) { return a < program.size() ? program[a] : uint8_t(0); },
+            [&](uint8_t a) { return table[a & 3]; },
+            [](uint8_t, uint8_t) {},
+            [](int) { return uint8_t(0xFF); },
+            [&](int port, uint8_t v) { out[size_t(port)] = v; },
+            [](int) { return false; },
+        });
+        cpu.reset();
+        out = {-1, -1, -1};
+        for (int k = 0; k < 60; ++k) cpu.step();
+        check(out[1] == 0xA6 && out[2] == -1, "mcs48: a loop over its external memory");
+        cpu.set_irq(true);
+        for (int k = 0; k < 6; ++k) cpu.step();
+        check(out[2] == 0x5A && cpu.odd_ops() == 0, "mcs48: the interrupt taken");
+        std::vector<uint8_t> st;
+        cpu.save(st);
+        check(st.size() == ae::MCS48::kStateSize && !cpu.load(st.data(), st.size() - 1) && cpu.load(st.data(), st.size()),
+              "mcs48: state round trip, short state refused");
+    }
+    {
+        ae::DonkeyKongSound s;
+        s.reset();
+        auto level = [&](int samples) {
+            double e = 0.0;
+            for (int k = 0; k < samples; ++k) {
+                const double v = s.step();
+                e += v * v;
+            }
+            return std::sqrt(e / samples);
+        };
+        check(level(4800) < 1e-3, "dkong: silent at power on");
+        for (int k = 0; k < 3; ++k) {
+            s.set_effect(k, true);
+            const double on = level(9600);
+            s.set_effect(k, false);
+            level(96000);
+            const double off = level(4800);
+            check(on > 0.01 && off < on / 10, "dkong: each analog effect sounds, then dies away");
+        }
+        std::vector<uint8_t> st;
+        s.set_effect(2, true);
+        level(1000);
+        s.save(st);
+        ae::DonkeyKongSound u;
+        const uint8_t* p = st.data();
+        bool same = u.load(p, st.data() + st.size()) && p == st.data() + st.size();
+        for (int k = 0; k < 4800 && same; ++k) same = s.step() == u.step();
+        const uint8_t* q = st.data();
+        check(same && !u.load(q, st.data() + st.size() - 1), "dkong: sound state round trip, short state refused");
+    }
+    {
+        // A program of zeros (NOPs through an empty ROM): the board runs,
+        // its state comes back, and nothing is taken for a game.
+        ae::DonkeyKong d;
+        for (int f = 0; f < 5; ++f) d.run_frame();
+        const auto st = d.save_state();
+        ae::DonkeyKong e;
+        check(d.booting() && !d.game_running() && e.load_state(st) && e.save_state() == st, "dkong: board state round trip");
+        auto bad = st;
+        bad.pop_back();
+        check(!e.load_state(bad) && !e.load_state({}) && e.save_state() == st, "dkong: short states refused, nothing changed");
+    }
+}
+
+// Donkey Kong with the player's ROM (dkong.zip): one and two player games
+// through the launcher to their end, the RAM facts, the scores, the texts,
+// the sound and the save states.
+void test_dkong_rom(const std::string& path) {
+    std::printf("dkong (ROM)\n");
+    using D = ae::DonkeyKong;
+    check(ae::game_for_rom_name("dkong.zip") == ae::find_game("dkong") && ae::find_game("dkong")->available(),
+          "dkong.zip is Donkey Kong's set");
+    auto reads = [](D& d, int cx, int cy, std::string_view text) {
+        for (char c : text)
+            if (d.shown_tile(cx++, cy) != uint16_t(d.texts().encode(char32_t(uint8_t(c))))) return false;
+        return true;
+    };
+    const std::vector<ae::ScoreEntry> list = {{"FRK", 12340}, {"ABC", 7000}, {"---", 900}};
+    for (int players = 1; players <= 2; ++players) {
+        D d;
+        const auto r = d.load_roms(path);
+        check(r.ok && r.verified, "dkong: ROM set verified");
+        if (!r.ok) return;
+        ae::Launcher launcher;
+        ae::GameOverWatch watch;
+        uint32_t rnd = 12345;
+        int booted = -1, started = -1, over = -1, swaps = 0, last_player = 0, last_lives = 3, losses = 0, best = 0;
+        int screens = 0, last_screen = 0, move = 0;
+        bool lives_ok = false, leftover = false, state_ok = false, false_over = false;
+        double energy = 0.0, peak = 0.0;
+        std::vector<float> mix(800 * 2);
+        for (int f = 0; f < 40000 && (over < 0 || f < over + 60); ++f) {
+            if (!d.booting()) {
+                if (booted < 0) booted = f;
+                if (d.high_score() < 12340) d.set_high_score(12340);
+            }
+            d.set_score_list(list);
+            if (f == 150) {
+                check(reads(d, 17, 31, "         ") && reads(d, 7, 7, "PRESS TO PLAY") && reads(d, 4, 12, "1 PLAYER "),
+                      "dkong: the coins hidden, how to start shown");
+                check(reads(d, 1, 20, "1ST  012340  FRK") && reads(d, 1, 22, "2ND  007650     ") &&
+                          reads(d, 1, 24, "3RD  007000  ABC") && reads(d, 11, 1, "012340"),
+                      "dkong: the application's scores in the game's table, and its record");
+                d.set_start_keys("Enter", "2");
+                check(reads(d, 17, 12, "ENTER ") && reads(d, 17, 14, "2 "), "dkong: the start keys named");
+                d.set_text_language(ae::GlFr);
+                check(reads(d, 5, 7, "APPUYEZ POUR JOUER") && reads(d, 4, 14, "2 JOUEURS") && reads(d, 1, 20, "1ER"),
+                      "dkong: French texts");
+                d.set_text_language(ae::kGameEnglish);
+                d.hide_credit_text = false;
+                check(reads(d, 17, 31, "CREDIT 00") && reads(d, 8, 7, "INSERT COIN"), "dkong: the original texts kept");
+                d.hide_credit_text = true;
+                launcher.request(players);
+            }
+            ae::Inputs in;
+            if (d.game_running()) {
+                if (f % 24 == 0) {
+                    rnd = rnd * 1103515245u + 12345u;
+                    move = int(rnd >> 16 & 15);
+                }
+                in.p1_left = move < 5;
+                in.p1_right = move >= 5 && move < 10;
+                in.p1_up = move >= 10 && move < 13;
+                in.p1_down = move == 13;
+                in.p1_fire = (rnd >> 20 & 3) == 0 && f % 24 < 6;
+            }
+            launcher.drive(d, in);
+            d.inputs = in;
+            // Mario at the top of the first screen: it is won, its bonus counted.
+            if (players == 1 && started >= 0 && f == started + 1200) d.poke(0x6205, 0x28);
+            d.run_frame();
+            if (f == 1300) { // the same frames again from a saved state
+                const auto st = d.save_state();
+                D e;
+                e.load_roms(path);
+                state_ok = e.load_state(st);
+                D g;
+                g.load_roms(path);
+                state_ok = state_ok && g.load_state(st);
+                std::vector<uint32_t> a(size_t(D::kScreenWidth) * D::kScreenHeight), b(a.size());
+                for (int k = 0; k < 120; ++k) {
+                    e.inputs = g.inputs = in;
+                    e.run_frame();
+                    g.run_frame();
+                }
+                e.render_rgb(a.data());
+                g.render_rgb(b.data());
+                state_ok = state_ok && a == b && e.save_state() == g.save_state() && e.samples() == g.samples();
+                auto bad = st;
+                bad.resize(bad.size() / 2);
+                state_ok = state_ok && !e.load_state(bad);
+            }
+            std::fill(mix.begin(), mix.end(), 0.0f);
+            d.mix_sound(mix.data(), 792, 48000);
+            for (int k = 0; k < 792; ++k) {
+                energy += double(mix[size_t(2 * k)]) * mix[size_t(2 * k)];
+                peak = std::max(peak, double(std::abs(mix[size_t(2 * k)])));
+            }
+            if (d.game_running()) {
+                if (started < 0) started = f;
+                if (f == started + 60) lives_ok = d.lives() == 3 && d.players() == players;
+                if (f > started + 2 && d.credits()) leftover = true;
+                if (d.current_player() != last_player) {
+                    ++swaps;
+                    last_lives = -1;
+                }
+                last_player = d.current_player();
+                if (last_lives > 0 && d.lives() == last_lives - 1) ++losses;
+                last_lives = d.lives();
+                best = std::max({best, d.score(0), d.score(1)});
+                const int screen = d.peek(0x6227);
+                screens += screen != last_screen;
+                last_screen = screen;
+            }
+            if (watch.update(d)) {
+                if (started < 0) false_over = true;
+                else over = f;
+            }
+        }
+        check(booted >= 0 && booted < 30, "dkong: boots in a few frames");
+        check(started > 0 && lives_ok && !leftover, "dkong: the launcher starts a game, 3 lives, players counted, no credit left");
+        check(over > 0 && !false_over, "dkong: the game ends");
+        check(d.peek(0x6005) == 1, "dkong: back to the attract mode at once, no name asked for");
+        check(players == 1 ? swaps == 0 : swaps >= 3, "dkong: two players take turns");
+        check(losses >= players, "dkong: the lives go down");
+        if (players == 1) check(screens >= 2 && best >= 3000, "dkong: the first screen won, its bonus scored, the next one");
+        check(energy > 1000.0 && peak > 0.2 && peak <= 1.0 && d.sound_odd_ops() == 0, "dkong: the game has sound");
+        check(state_ok, "dkong: a state gives the same picture and sound again, a damaged one is refused");
+    }
+    {
+        // The 4-way stick: one direction at a time, the last pressed.
+        D d;
+        d.load_roms(path);
+        auto stick = [&](bool left, bool up) {
+            d.inputs = {};
+            d.inputs.p1_left = left;
+            d.inputs.p1_up = up;
+            d.run_frame();
+            d.run_frame();
+            return d.stick();
+        };
+        check(stick(true, false) == 2 && stick(true, true) == 4 && stick(true, false) == 2 && stick(false, false) == 0,
+              "dkong: the stick sends the last direction pressed");
+    }
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_dips();
@@ -6079,6 +6308,7 @@ int main(int argc, char** argv) {
     test_berzerk_synthetic();
     test_berzerk_state();
     test_phoenix_synthetic();
+    test_dkong_synthetic();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
@@ -6098,6 +6328,9 @@ int main(int argc, char** argv) {
         test_berzerk_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
         test_phoenix_rom(args[1].substr(10));
+    } else if (args.size() > 1 && args[1].rfind("--dkong=", 0) == 0) {
+        test_dkong_rom(args[1].substr(8));
+        test_tile_texts_rom("dkong", args[1].substr(8), 150);
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_mooncrst_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {

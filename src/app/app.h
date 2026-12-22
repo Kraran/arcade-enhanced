@@ -16,6 +16,7 @@
 #include "../core/phoenix.h"
 #include "../core/phoenix_fx.h"
 #include "../core/phoenix_sky.h"
+#include "../core/dkong.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -122,6 +123,7 @@ struct App {
     bool llander() const { return !invaders() && std::string_view(board->info().id) == "llander"; }
     bool berzerk() const { return !invaders() && std::string_view(board->info().id) == "berzerkf"; }
     bool phoenix() const { return !invaders() && std::string_view(board->info().id) == "phoenix"; }
+    bool dkong() const { return !invaders() && std::string_view(board->info().id) == "dkong"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }
@@ -615,6 +617,9 @@ struct App {
     const ae::VectorList* vector_lines();
     ae::VectorList halo_lines;
 
+    // The key or button of an action, for the games that write it in their
+    // own letters (capitals and digits).
+    std::string prompt_label(ae::Action action, ae::JoyRole role, bool fr);
     void upload_colour_frame();
 
     void upload_frame();

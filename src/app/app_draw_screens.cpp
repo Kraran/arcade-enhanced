@@ -320,6 +320,73 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "dkong") {
+        // A building site: slanting girders and their ladders, barrels
+        // rolling down, a burning oil drum at the foot.
+        const ae::Color steel = ae::Color{236, 60, 140, 255}.alpha(vis);
+        const ae::Color dark = ae::Color{150, 24, 60, 255}.alpha(vis);
+        const ae::Color rung = ae::Color{96, 222, 255, 255}.alpha(vis);
+        const ae::Color wood = ae::Color{240, 146, 56, 255}.alpha(vis);
+        const ae::Color band = ae::Color{70, 96, 220, 255}.alpha(vis);
+        constexpr int kFloors = 4;
+        const float left = r.x + r.w * 0.10f, right = r.x + r.w * 0.90f, open = r.w * 0.10f;
+        const float drop = u * 0.9f, thick = u * 0.42f, line = std::max(1.0f, u * 0.13f);
+        // Floor k from the top: its two ends, and its height at x. The first
+        // goes down to the right, the next one to the left...
+        auto x0 = [&](int k) { return k % 2 && k < kFloors - 1 ? left + open : left; };
+        auto x1 = [&](int k) { return k % 2 || k == kFloors - 1 ? right : right - open; };
+        auto y_at = [&](int k, float x) {
+            const float top = r.y + r.h * (0.20f + 0.21f * float(k));
+            const float along = (x - left) / (right - left);
+            return top + drop * (k % 2 ? 1.0f - along : along);
+        };
+        for (int k = 0; k + 1 < kFloors; ++k) {
+            const float lx = k % 2 ? left + r.w * 0.17f : right - r.w * 0.17f, lw = u * 0.55f;
+            const float a = y_at(k, lx) + thick, b = y_at(k + 1, lx);
+            ui.fill({lx - lw, a, line, b - a}, rung);
+            ui.fill({lx + lw, a, line, b - a}, rung);
+            for (float y = a + u * 0.3f; y < b; y += std::max(3.0f, u * 0.42f)) ui.fill({lx - lw, y, lw * 2.0f, line}, rung);
+        }
+        constexpr int kPieces = 8;
+        for (int k = 0; k < kFloors; ++k) {
+            const float w = (x1(k) - x0(k)) / float(kPieces);
+            for (int i = 0; i < kPieces; ++i) {
+                const float x = x0(k) + w * float(i), y = y_at(k, x + w * 0.5f);
+                ui.fill({x, y, w + 1.0f, thick}, steel);
+                ui.triangle({x + w * 0.15f, y + thick * 0.8f}, {x + w * 0.85f, y + thick * 0.8f},
+                            {x + w * 0.5f, y + thick * 0.2f}, dark);
+            }
+        }
+        // The barrels: along each floor in turn, falling to the next one.
+        const float size = u * 0.52f;
+        for (int n = 0; n < 3; ++n) {
+            const float way = float(std::fmod((lit ? t * 0.45 : 0.55) + double(n) * kFloors / 3.0, double(kFloors)));
+            const int k = std::min(int(way), kFloors - 1);
+            const float f = way - float(k), roll = std::min(1.0f, f / 0.88f);
+            const float from = k == 0 ? left + open : (k % 2 ? right - open * 0.5f : left + open * 0.5f);
+            const float to = k % 2 ? left + open * 0.5f : right - open * 0.5f;
+            const float x = from + (to - from) * roll;
+            float y = y_at(k, x) - size;
+            if (f > 0.88f && k + 1 < kFloors) y += (y_at(k + 1, x) - y_at(k, x)) * (f - 0.88f) / 0.12f;
+            const float turn = float(k % 2 ? -1 : 1) * x / size;
+            ui.circle(x, y, size, wood);
+            ui.circle(x, y, size * 0.55f, band);
+            ui.circle(x + std::cos(turn) * size * 0.55f, y + std::sin(turn) * size * 0.55f, size * 0.22f, hi);
+        }
+        // The drum and its flames.
+        const float dx = left + u * 0.9f, dy = y_at(kFloors - 1, dx) + 1.0f, dw = u * 0.65f, dh = u * 1.25f;
+        ui.fill({dx - dw, dy - dh, dw * 2.0f, dh}, band);
+        ui.fill({dx - dw, dy - dh * 0.65f, dw * 2.0f, line}, rung);
+        ui.fill({dx - dw, dy - dh * 0.3f, dw * 2.0f, line}, rung);
+        for (int i = 0; i < 3; ++i) {
+            const float h = u * (0.6f + (lit ? 0.3f * float(std::sin(t * 9.0 + i * 2.1)) : 0.1f * float(i)));
+            const float fx = dx + dw * (float(i) - 1.0f) * 0.6f;
+            ui.triangle({fx - dw * 0.4f, dy - dh}, {fx + dw * 0.4f, dy - dh}, {fx, dy - dh - h},
+                        (i == 1 ? ae::Color{255, 214, 64, 255} : ae::Color{255, 120, 48, 255}).alpha(vis));
+        }
+        return;
+    }
+
     if (id == "galaga") {
         // Boss Galaga casting a wide luminous tractor beam, flanked by wingmen, over a twin-style fighter.
         stars(18, 0.15f, th.muted);

@@ -68,6 +68,10 @@ std::string App::default_artwork_view() const {
     if (phoenix())
         for (const auto& n : names)
             if (n == "Hausjam_Artwork") return n;
+    // Donkey Kong: the same, hausjam's rather than the cabinet's bezel.
+    if (dkong())
+        for (const auto& n : names)
+            if (n == "Hausjam_Artwork") return n;
     // Galaga: MAME's artwork has no wide view; Franck's choice is the
     // Xbox Live Arcade one (16:9), zoomed on the game.
     if (galaga())
