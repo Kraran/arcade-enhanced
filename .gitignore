@@ -21,4 +21,8 @@ captures/
 !/artwork/phoenix_sky/02-etoiles.png
 !/artwork/phoenix_sky/03-planetes-cometes.png
 *.lay
+!/artwork/phoenix/
+/artwork/phoenix/*
+!/artwork/phoenix/default.lay
+!/artwork/phoenix/phoenix219.png
 __pycache__/

@@ -51,6 +51,7 @@ void App::select_artwork_view(const std::string& name) {
 }
 
 std::string App::default_artwork_view() const {
+    if (phoenix() && artwork.view("Phoenix_21:9")) return "Phoenix_21:9";
     const std::vector<std::string> names = artwork.view_names();
     for (const auto& n : names) {
         std::string low = n;
@@ -89,7 +90,12 @@ bool App::load_artwork(const std::string& path) {
         rebuild_pending = true;
         return false;
     }
-    if (!artwork.view(settings.artwork_view)) select_artwork_view(default_artwork_view());
+    if (!artwork.view(settings.artwork_view)) {
+        const auto name = default_artwork_view();
+        // The Phoenix 21:9 opening already follows the entire game screen.
+        if (phoenix() && name == "Phoenix_21:9") settings.artwork_screen_size = 100;
+        select_artwork_view(name);
+    }
     artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
                      T(" vues", " views");
     SDL_Log("artwork: %s", path.c_str());

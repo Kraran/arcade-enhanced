@@ -9,9 +9,13 @@ Put a MAME artwork for a game here: the zip file named like the ROM
 (or a folder of the same name). It is drawn around the game: backdrop,
 cabinet bezel, colour overlay. Settings in Options > Display > Artwork.
 
+Le dossier phoenix contient le cadre 21:9 à trois oiseaux. Si tu ajoutes
+ton propre artwork/phoenix.zip, il est prioritaire sur ce cadre.
 Les décors MAME doivent provenir de ta propre copie.
 Le ciel HD de Phoenix est inclus dans phoenix_sky. Choisis « Peint (HD) »
 dans le réglage « Fond étoilé » pour activer les trois plans.
 
+The phoenix folder contains the three-bird 21:9 bezel. Your own
+artwork/phoenix.zip takes precedence over the included bezel.
 Supply your own MAME artwork. The three HD sky layers for Phoenix
 are included in phoenix_sky. Select the painted HD starfield to use them.

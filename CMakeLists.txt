@@ -278,6 +278,8 @@ endif()
 #   cmake --build build --config Release --target package
 if(AE_BUILD_APP)
     install(TARGETS arcade_enhanced RUNTIME DESTINATION .)
+    install(FILES artwork/phoenix/default.lay artwork/phoenix/phoenix219.png
+        DESTINATION artwork/phoenix)
     install(FILES
         artwork/phoenix_sky/01-fond.png
         artwork/phoenix_sky/02-etoiles.png
