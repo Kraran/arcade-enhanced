@@ -66,7 +66,9 @@ add_library(ae_core STATIC
     src/core/dkong.cpp
     src/core/dkong_motion.cpp
     src/core/dkong_fx.cpp
+    src/core/dkong_kong.cpp
     src/core/dkong_mario.cpp
+    src/core/pose_morph.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
     src/core/phoenix_fx.cpp

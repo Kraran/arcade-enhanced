@@ -6155,10 +6155,10 @@ void test_dkong_synthetic() {
 // Donkey Kong with the player's ROM (dkong.zip): one and two player games
 // through the launcher to their end, the RAM facts, the scores, the texts,
 // the sound and the save states.
-// Mario with and without his in-between pictures: other pictures between two
-// poses, exactly the same once he holds one.
+// Mario and Kong with and without their in-between pictures: other pictures between two
+// poses, exactly the same once they hold one.
 struct PosesCheck {
-    int between = 0, settled = 0, wrong = 0;
+    int between = 0, settled = 0, wrong = 0, kong = 0, kong_same = 0;
     std::vector<uint32_t> with, without;
     void look(ae::DonkeyKong& d, ae::DonkeyKongMotion& motion) {
         const double t = double(d.frame_count());
@@ -6168,11 +6168,15 @@ struct PosesCheck {
         motion.compose(d, t, 0, without);
         motion.poses = true;
         const bool same = with == without;
+        if (motion.kong().between(t)) {
+            ++kong;
+            kong_same += same;
+        }
         if (motion.mario().between(t)) {
             ++between;
             // Two drawings alike, or Mario off the picture: nothing to tell.
             wrong += same && motion.mario().swing(t) > 0.0 && motion.mario().swing(t) < 1.0;
-        } else {
+        } else if (!motion.kong().between(t)) {
             ++settled;
             wrong += !same;
         }
@@ -6258,7 +6262,7 @@ void test_dkong_rom(const std::string& path) {
             seen.stage_won |= ev.stage_won;
             for (float p : d.sound_places()) farthest = std::max(farthest, std::abs(p));
             motion.update(d);
-            if (f % 5 == 0 && d.peek(0x6005) == 3) walks.look(d, motion);
+            if (f % 5 == 0 && d.peek(0x6005) == 3 && d.peek(0x600A) >= 0x0C) walks.look(d, motion);
             if (d.game_running() && d.peek(0x600A) == 0x0C && d.peek(0x6200)) {
                 const auto sprites = d.sprite_list();
                 own = {double(D::sprite_x(&sprites[19 * 4])), own[0], own[1]};
@@ -6333,6 +6337,7 @@ void test_dkong_rom(const std::string& path) {
         check(jolts > 0.0 && shown_jolts < jolts / 3 && late < 3.0, "dkong: Mario walks at a steady speed, close behind the game");
         check(walks.between > 100 && walks.settled > 100 && walks.wrong == 0,
               "dkong: Mario's in-between pictures, the game's own once he holds a pose");
+        check(walks.kong > 100 && walks.kong_same < walks.kong / 10, "dkong: Kong's in-between pictures");
         check(state_ok, "dkong: a state gives the same picture and sound again, a damaged one is refused");
     }
     {
@@ -6389,6 +6394,45 @@ void test_dkong_rom(const std::string& path) {
         check(swings > 20 && higher == swings && blows.wrong == 0 && blows.between == swings,
               "dkong: the hammer swings from above his head to before him");
         check(lit && quiet && after > burst_at, "dkong: the burst is drawn, then gone");
+    }
+    {
+        // Kong with a barrel in his arms: it goes with his hands, a few
+        // pixels a frame, where the game puts it 29 pixels away at once.
+        D d;
+        d.load_roms(path);
+        ae::Launcher launcher;
+        ae::DonkeyKongMotion motion;
+        int started = -1, carried = 0;
+        double farthest_step = 0.0, last_x = 0.0;
+        int last_slot = -1;
+        for (int f = 0; f < 6000 && (started < 0 || f < started + 1500); ++f) {
+            if (f == 150) launcher.request(1);
+            if (d.game_running() && started < 0) started = f;
+            ae::Inputs in;
+            launcher.drive(d, in);
+            d.inputs = in;
+            d.run_frame();
+            motion.update(d);
+            int slot = -1;
+            double x = 0.0, y = 0.0;
+            const uint8_t* shown = nullptr;
+            for (int i = 32; i < 52 && slot < 0; ++i) {
+                const auto at = motion.place(i, double(d.frame_count()));
+                x = at.x;
+                y = at.y;
+                if (motion.kong().carry(i, double(d.frame_count()), x, y, shown)) slot = i;
+            }
+            if (slot >= 0) {
+                if (slot == last_slot) {
+                    ++carried;
+                    farthest_step = std::max(farthest_step, std::abs(x - last_x));
+                }
+                last_x = x;
+            }
+            last_slot = slot;
+        }
+        std::printf("  barrel carried %d frames, %.1f pixels a frame at most\n", carried, farthest_step);
+        check(carried > 20 && farthest_step > 1.0 && farthest_step < 5.0, "dkong: the barrel goes with Kong's hands");
     }
     {
         // A barrel rolling: its outline kept, the inside turned by the way gone.

@@ -9,8 +9,8 @@
 #pragma once
 
 #include "dkong.h"
+#include "pose_morph.h"
 
-#include <array>
 #include <cstdint>
 #include <map>
 #include <vector>
@@ -46,23 +46,15 @@ public:
     double swing(double t) const;
 
 private:
-    using Picture = std::array<uint32_t, 256>;
-    struct Flow { // for each dot, where it goes in the other drawing
-        std::array<float, 256> x{}, y{};
-    };
-    struct Pair {
-        Flow there, back;
-    };
     struct Track { // from one state to another, over some frames
         int from = 0, to = 0;
         double start = -1000.0, length = 1.0;
     };
     static double part(const Track& a, double t);
 
-    Picture picture(const DonkeyKong& dk, int code) const;
-    const Pair& pair(const DonkeyKong& dk, int from, int to);
-    static Pair match(const Picture& a, const Picture& b);
-    static uint32_t bent(const Picture& p, const Flow& f, double u, double x, double y);
+    PosePicture picture(const DonkeyKong& dk, int code) const;
+    const PoseWays& pair(const DonkeyKong& dk, int from, int to);
+    static uint32_t bent(const PosePicture& p, const PoseFlow& f, double u, double x, double y);
     void prepare(const DonkeyKong& dk);
     // One dot of the finer grid, fx, fy from his top left corner, in his drawing facing left.
     void dot(double x, double y, int k, int fx, int fy, uint32_t v, std::vector<uint32_t>& out) const;
@@ -73,7 +65,7 @@ private:
     int hammer_slot_ = -1;
     Track pose_, swing_;
     double swing_from_ = 0.0;
-    std::map<int, Pair> pairs_;
+    std::map<int, PoseWays> pairs_;
     size_t prepared_ = 0;
 };
 

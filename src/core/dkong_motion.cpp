@@ -79,8 +79,9 @@ void DonkeyKongMotion::update(const DonkeyKong& dk) {
         s.x.move(dx, !pose);
         s.y.move(dy, !pose);
     }
-    list_ = list;
     mario_.update(dk, list);
+    kong_.update(dk, list, list_);
+    list_ = list;
     frame_ = f;
     frames_ = std::min(frames_ + 1, 2);
 }
@@ -158,6 +159,7 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
     }
     const bool drawn = poses && level == 0;
     small_.resize(256);
+    bool kong_drawn = false;
     for (int i = 0; i < DonkeyKong::kSlots; ++i) {
         const uint8_t* s = &list_[size_t(i) * 4];
         if (!s[0] || (hide_impact && i == DonkeyKong::kImpactSlot && DonkeyKong::impact(s))) continue;
@@ -166,7 +168,14 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
             mario_.draw_hammer(dk, list_, him.x, him.y, t, f, out);
             continue;
         }
-        const Place at = place(i, t);
+        if (drawn && kong_.part(i)) { // whole, with the first of his sprites
+            const Place body = place(DonkeyKongKong::kBody, t);
+            if (!kong_drawn) kong_.draw(body.x, body.y, t, f, out);
+            kong_drawn = true;
+            continue;
+        }
+        Place at = place(i, t);
+        if (drawn) kong_.carry(i, t, at.x, at.y, s);
         if (drawn && i == DonkeyKongMario::kSlot && mario_.draw(dk, at.x, at.y, t, f, out)) continue;
         const int x0 = int(std::lround(at.x * f)), y0 = int(std::lround(at.y * f));
         if (x0 <= -size || x0 >= ow) continue;
