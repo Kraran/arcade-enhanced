@@ -9,6 +9,7 @@
 #pragma once
 
 #include "dkong.h"
+#include "dkong_belts.h"
 #include "dkong_kong.h"
 #include "dkong_mario.h"
 #include "dkong_things.h"
@@ -29,7 +30,7 @@ public:
 
     bool glide = true;        // off: the sprites at the game's own places
     bool roll = true;         // the barrels turn as they roll
-    bool poses = true;        // the in-between pictures (dkong_mario.h, dkong_kong.h, dkong_things.h), without the pixel smoothing
+    bool poses = true;        // the in-between pictures (dkong_mario.h, dkong_kong.h, dkong_things.h), the belts (dkong_belts.h), without the pixel smoothing
     bool hide_impact = false; // the ring of a smash is drawn by the effects (dkong_fx.h)
 
     void reset() {
@@ -40,6 +41,7 @@ public:
     }
     const DonkeyKongKong& kong() const { return kong_; }
     const DonkeyKongThings& things() const { return things_; }
+    const DonkeyKongBelts& belts() const { return belts_; }
     const DonkeyKongMario& mario() const { return mario_; }
     // After every emulated frame.
     void update(const DonkeyKong& dk);
@@ -85,6 +87,7 @@ private:
     DonkeyKongMario mario_;
     DonkeyKongKong kong_;
     DonkeyKongThings things_;
+    DonkeyKongBelts belts_;
     uint64_t frame_ = 0;
     int frames_ = 0; // seen since reset() (up to 2)
 

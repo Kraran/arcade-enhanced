@@ -1,8 +1,7 @@
 // The in-between pictures of what is neither Mario nor Kong, for Donkey Kong's
 // smooth motion: Pauline's dress as she calls for help, the fireballs, the
-// fire on the oil drum, the springs, and the wheels of the conveyor belts.
-// Each has two to four drawings, held from 2 to 32 frames; the one shown bends
-// into the next (pose_morph.h), the wheels turn.
+// fire on the oil drum and the springs. Each has two to four drawings, held
+// from 2 to 16 frames; the one shown bends into the next (pose_morph.h).
 #pragma once
 
 #include "dkong.h"

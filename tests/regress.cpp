@@ -6168,7 +6168,7 @@ struct PosesCheck {
         motion.compose(d, t, 0, without);
         motion.poses = true;
         const bool same = with == without;
-        bool others = false;
+        bool others = motion.belts().shown();
         for (int i = 0; i < ae::DonkeyKong::kSlots; ++i) others |= motion.things().between(i, t);
         if (motion.kong().between(t)) {
             ++kong;
@@ -6460,7 +6460,7 @@ void test_dkong_rom(const std::string& path) {
         }
     }
     {
-        // The rest of the cast (fire, fireballs, wheels, springs, Pauline): the
+        // The rest of the cast (fire, fireballs, springs, Pauline): the
         // in-between pictures, and the game's own once each holds its drawing.
         for (int screen = 2; screen <= 4; ++screen) {
             D d;
@@ -6496,6 +6496,67 @@ void test_dkong_rom(const std::string& path) {
             std::printf("  screen %d: %d in-between pictures of the rest of the cast\n", screen, between);
             check(between > 50 && drawn > between / 2 && wrong == 0, "dkong: the rest of the cast has in-between pictures");
         }
+    }
+    {
+        // The belts go with the pies on them, half a pixel a frame.
+        D d;
+        d.load_roms(path);
+        ae::Launcher launcher;
+        ae::DonkeyKongMotion motion;
+        int started = -1, steady = 0, uneven = 0, with = 0, against = 0, pies = 0, astray = 0;
+        D::SpriteList before{};
+        std::array<double, 3> last{};
+        std::vector<uint32_t> moved, still;
+        bool differs = false;
+        for (int f = 0; f < 3000 && (started < 0 || f < started + 1700); ++f) {
+            if (f == 150) launcher.request(1);
+            if (d.game_running() && started < 0) started = f;
+            ae::Inputs in;
+            launcher.drive(d, in);
+            d.inputs = in;
+            d.run_frame();
+            if (started >= 0 && d.peek(0x600A) < 0x0B) d.poke(0x6227, 2);
+            motion.update(d);
+            const auto sprites = d.sprite_list();
+            const double now = double(d.frame_count());
+            if (started >= 0 && d.peek(0x600A) == 0x0C && motion.belts().shown()) {
+                std::array<double, 3> gone{};
+                for (int b = 0; b < 3; ++b) {
+                    gone[size_t(b)] = motion.belts().travel(b, now);
+                    const double step = std::abs(gone[size_t(b)] - last[size_t(b)]);
+                    (std::abs(step - 0.5) < 0.01 ? steady : uneven) += 1;
+                }
+                for (int i = 32; i < 52; ++i) {
+                    const uint8_t* s = &sprites[size_t(i) * 4];
+                    const uint8_t* old = &before[size_t(i) * 4];
+                    if (s[0] && (s[1] & 0x7F) == 0x4B) {
+                        ++pies;
+                        astray += std::abs(motion.place(i, now).x - D::sprite_x(s)) > 4.0;
+                    }
+                    const int dx = s[0] - old[0], line = D::sprite_y(s), x = D::sprite_x(s);
+                    if (!s[0] || !old[0] || (s[1] & 0x7F) != 0x4B || std::abs(dx) != 1) continue;
+                    const size_t b = line < 150 ? 1 : 2;
+                    const double way = (gone[b] - last[b]) * (b == 1 && x < 104 ? -1.0 : 1.0);
+                    (way * dx > 0.0 ? with : against) += 1;
+                }
+                if (!differs) {
+                    motion.poses = true;
+                    motion.compose(d, now, 0, moved);
+                    motion.poses = false;
+                    motion.compose(d, now, 0, still);
+                    const size_t w = size_t(D::kScreenWidth) * 4, line = 26 * 8 * 4 + 14;
+                    differs = !std::equal(moved.begin() + ptrdiff_t(line * w), moved.begin() + ptrdiff_t((line + 1) * w),
+                                          still.begin() + ptrdiff_t(line * w));
+                }
+                last = gone;
+            }
+            before = sprites;
+        }
+        std::printf("  pies: %d places, %d far from the game's\n", pies, astray);
+        check(pies > 100 && astray == 0, "dkong: the pies are drawn where the game has them, in from either side");
+        std::printf("  belts: %d steady steps, %d uneven; pies with them %d, against %d\n", steady, uneven, with, against);
+        check(steady > 1000 && uneven < steady / 20 && with > 100 && against < with / 20 && differs,
+              "dkong: the belts move with what lies on them");
     }
     {
         // A barrel rolling: its outline kept, the inside turned by the way gone.

@@ -78,10 +78,15 @@ void DonkeyKongMotion::update(const DonkeyKong& dk) {
         const bool pose = ((now[1] ^ before[1]) & 0x7F) != 0 && far > kMaxPose;
         s.x.move(dx, !pose);
         s.y.move(dy, !pose);
+        // In from the right, a pie starts where the count goes round, left of the picture.
+        const int round = DonkeyKong::sprite_x(now) - s.x.at[0];
+        if (std::abs(round) == 256)
+            for (int& v : s.x.at) v += round;
     }
     mario_.update(dk, list);
     kong_.update(dk, list, list_);
     things_.update(dk, list);
+    belts_.update(dk);
     list_ = list;
     frame_ = f;
     frames_ = std::min(frames_ + 1, 2);
@@ -159,6 +164,7 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
         update(dk);
     }
     const bool drawn = poses && level == 0;
+    if (drawn) belts_.draw(dk, t, f, out);
     small_.resize(256);
     bool kong_drawn = false;
     for (int i = 0; i < DonkeyKong::kSlots; ++i) {
@@ -181,7 +187,8 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
         const int x0 = int(std::lround(at.x * f)), y0 = int(std::lround(at.y * f));
         if (x0 <= -size || x0 >= ow) continue;
         const int top = (y0 % oh + oh) % oh;
-        const bool fine = (roll && rolling(dk, s, at, f, big_)) || (drawn && things_.draw(dk, i, s, t, f, big_));
+        const bool fine = (roll && rolling(dk, s, at, f, big_)) ||
+                          (drawn && (things_.draw(dk, i, s, t, f, big_) || belts_.draw_wheel(dk, i, s, t, f, big_)));
         if (!fine) {
             dk.sprite_upright(s, small_.data(), kClear);
             if (level > 0) smooth(small_.data(), 16, 16, level, big_);
