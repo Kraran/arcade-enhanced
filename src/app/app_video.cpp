@@ -281,6 +281,7 @@ void App::upload_colour_frame() {
         if (!ensure_game_texture(kd, sf > 1)) return;
         dk_motion.glide = settings.smooth_motion;
         dk_motion.roll = settings.smooth_motion && settings.invader_poses;
+        dk_motion.poses = settings.smooth_motion && settings.invader_poses;
         dk_motion.hide_impact = settings.invader_explosions;
         const double td = display_time();
         dk_motion.compose(static_cast<ae::DonkeyKong&>(*board), td, level, frame_rgb);

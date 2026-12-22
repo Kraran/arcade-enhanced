@@ -29,7 +29,7 @@ void DonkeyKongMotion::Axis::move(int d, bool glide) {
 int DonkeyKongMotion::Axis::target() const {
     auto step = [&](int k) { return at[size_t(k)] - at[size_t(k + 1)]; };
     // The same steps again and again: how many frames before they repeat?
-    for (const int n : {1, 2, 3, 4, kMaxPace}) {
+    for (const int n : {1, 2, 3, 4, 5, kMaxPace}) {
         const int checked = std::max(n, 4);
         bool same = true, moves = false;
         for (int k = 0; k < checked && same; ++k) {
@@ -46,7 +46,7 @@ int DonkeyKongMotion::Axis::target() const {
         if (last >= 0) wait = std::max(wait, k - last);
         last = k;
     }
-    return std::min(wait, 4);
+    return std::min(wait, 5);
 }
 
 // The mean of the places from `age` frames ago to `pace` frames before that.
@@ -62,7 +62,7 @@ double DonkeyKongMotion::Axis::mean(double age) const {
 
 void DonkeyKongMotion::update(const DonkeyKong& dk) {
     const uint64_t f = dk.frame_count();
-    if (frames_ > 0 && f != frame_ + 1) frames_ = 0; // not the next frame: a state, a rewind
+    if (frames_ > 0 && f != frame_ + 1) reset(); // not the next frame: a state, a rewind
     const DonkeyKong::SpriteList list = dk.sprite_list();
     for (int i = 0; i < DonkeyKong::kSlots; ++i) {
         const uint8_t* now = &list[size_t(i) * 4];
@@ -80,6 +80,7 @@ void DonkeyKongMotion::update(const DonkeyKong& dk) {
         s.y.move(dy, !pose);
     }
     list_ = list;
+    mario_.update(dk, list);
     frame_ = f;
     frames_ = std::min(frames_ + 1, 2);
 }
@@ -152,14 +153,21 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
     }
     out = back_;
     if (frames_ == 0 || frame_ != dk.frame_count()) { // never seen, a state just loaded: the game's own places
-        frames_ = 0;
+        reset();
         update(dk);
     }
+    const bool drawn = poses && level == 0;
     small_.resize(256);
     for (int i = 0; i < DonkeyKong::kSlots; ++i) {
         const uint8_t* s = &list_[size_t(i) * 4];
         if (!s[0] || (hide_impact && i == DonkeyKong::kImpactSlot && DonkeyKong::impact(s))) continue;
+        if (drawn && mario_.holds(i)) {
+            const Place him = place(DonkeyKongMario::kSlot, t);
+            mario_.draw_hammer(dk, list_, him.x, him.y, t, f, out);
+            continue;
+        }
         const Place at = place(i, t);
+        if (drawn && i == DonkeyKongMario::kSlot && mario_.draw(dk, at.x, at.y, t, f, out)) continue;
         const int x0 = int(std::lround(at.x * f)), y0 = int(std::lround(at.y * f));
         if (x0 <= -size || x0 >= ow) continue;
         const int top = (y0 % oh + oh) % oh;
