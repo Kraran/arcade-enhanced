@@ -15,6 +15,7 @@
 #include "mcs48.h"
 #include "z80.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
