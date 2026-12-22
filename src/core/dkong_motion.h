@@ -9,6 +9,7 @@
 #pragma once
 
 #include "dkong.h"
+#include "dkong_mario.h"
 
 #include <array>
 #include <cstdint>
@@ -26,9 +27,14 @@ public:
 
     bool glide = true;        // off: the sprites at the game's own places
     bool roll = true;         // the barrels turn as they roll
+    bool poses = true;        // Mario's in-between pictures (dkong_mario.h), without the pixel smoothing
     bool hide_impact = false; // the ring of a smash is drawn by the effects (dkong_fx.h)
 
-    void reset() { frames_ = 0; }
+    void reset() {
+        frames_ = 0;
+        mario_.reset();
+    }
+    const DonkeyKongMario& mario() const { return mario_; }
     // After every emulated frame.
     void update(const DonkeyKong& dk);
 
@@ -70,6 +76,7 @@ private:
     };
     std::array<Slot, size_t(DonkeyKong::kSlots)> slots_{};
     DonkeyKong::SpriteList list_{};
+    DonkeyKongMario mario_;
     uint64_t frame_ = 0;
     int frames_ = 0; // seen since reset() (up to 2)
 

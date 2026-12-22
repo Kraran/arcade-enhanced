@@ -6155,6 +6155,30 @@ void test_dkong_synthetic() {
 // Donkey Kong with the player's ROM (dkong.zip): one and two player games
 // through the launcher to their end, the RAM facts, the scores, the texts,
 // the sound and the save states.
+// Mario with and without his in-between pictures: other pictures between two
+// poses, exactly the same once he holds one.
+struct PosesCheck {
+    int between = 0, settled = 0, wrong = 0;
+    std::vector<uint32_t> with, without;
+    void look(ae::DonkeyKong& d, ae::DonkeyKongMotion& motion) {
+        const double t = double(d.frame_count());
+        motion.poses = true;
+        motion.compose(d, t, 0, with);
+        motion.poses = false;
+        motion.compose(d, t, 0, without);
+        motion.poses = true;
+        const bool same = with == without;
+        if (motion.mario().between(t)) {
+            ++between;
+            // Two drawings alike, or Mario off the picture: nothing to tell.
+            wrong += same && motion.mario().swing(t) > 0.0 && motion.mario().swing(t) < 1.0;
+        } else {
+            ++settled;
+            wrong += !same;
+        }
+    }
+};
+
 void test_dkong_rom(const std::string& path) {
     std::printf("dkong (ROM)\n");
     using D = ae::DonkeyKong;
@@ -6182,6 +6206,7 @@ void test_dkong_rom(const std::string& path) {
         ae::DonkeyKongMotion motion;
         ae::DonkeyKongEvents seen;
         int deaths = 0, last_deaths = 0, glides = 0;
+        PosesCheck walks;
         double jolts = 0.0, shown_jolts = 0.0, late = 0.0;
         std::array<double, 3> own{}, shown{};
         float farthest = 0.0f;
@@ -6233,6 +6258,7 @@ void test_dkong_rom(const std::string& path) {
             seen.stage_won |= ev.stage_won;
             for (float p : d.sound_places()) farthest = std::max(farthest, std::abs(p));
             motion.update(d);
+            if (f % 5 == 0 && d.peek(0x6005) == 3) walks.look(d, motion);
             if (d.game_running() && d.peek(0x600A) == 0x0C && d.peek(0x6200)) {
                 const auto sprites = d.sprite_list();
                 own = {double(D::sprite_x(&sprites[19 * 4])), own[0], own[1]};
@@ -6305,6 +6331,8 @@ void test_dkong_rom(const std::string& path) {
               "dkong: every death seen, the last one known, the stage won");
         check(farthest > 0.3f && farthest <= 1.0f, "dkong: the noises have their places");
         check(jolts > 0.0 && shown_jolts < jolts / 3 && late < 3.0, "dkong: Mario walks at a steady speed, close behind the game");
+        check(walks.between > 100 && walks.settled > 100 && walks.wrong == 0,
+              "dkong: Mario's in-between pictures, the game's own once he holds a pose");
         check(state_ok, "dkong: a state gives the same picture and sound again, a damaged one is refused");
     }
     {
@@ -6319,6 +6347,8 @@ void test_dkong_rom(const std::string& path) {
         std::vector<uint32_t> plain, drawn;
         int started = -1, held = -1, smashes = 0, burst_at = -1, after = -1;
         bool lit = false, quiet = false;
+        PosesCheck blows;
+        int swings = 0, higher = 0;
         for (int f = 0; f < 6000 && (burst_at < 0 || f < burst_at + 100); ++f) {
             if (f == 150) launcher.request(1);
             ae::Inputs in;
@@ -6336,6 +6366,14 @@ void test_dkong_rom(const std::string& path) {
             if (d.peek(0x6217)) held = f;
             smashes += d.events().smash;
             motion.update(d);
+            const double now = double(d.frame_count());
+            const double swung = motion.mario().swing(now), more = motion.mario().swing(now + 0.5);
+            if (swung > 0.0 && swung < 1.0) {
+                ++swings;
+                const bool front = d.sprite_list()[19 * 4 + 1] & 1; // on its way there
+                higher += front ? more > swung : more < swung;
+                blows.look(d, motion);
+            }
             fx.update(d);
             if (burst_at < 0 && fx.barrels_burst() + fx.others_burst() > 0) burst_at = f;
             if (burst_at >= 0 && (f == burst_at + 4 || f == burst_at + 99)) {
@@ -6348,6 +6386,8 @@ void test_dkong_rom(const std::string& path) {
             }
         }
         check(held > 0 && smashes >= 1 && fx.barrels_burst() + fx.others_burst() == smashes, "dkong: what the hammer smashes bursts, once");
+        check(swings > 20 && higher == swings && blows.wrong == 0 && blows.between == swings,
+              "dkong: the hammer swings from above his head to before him");
         check(lit && quiet && after > burst_at, "dkong: the burst is drawn, then gone");
     }
     {
