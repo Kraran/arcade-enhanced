@@ -85,9 +85,49 @@ void DonkeyKongMotion::update(const DonkeyKong& dk) {
 }
 
 DonkeyKongMotion::Place DonkeyKongMotion::place(int i, double t) const {
+    if (!glide) {
+        const uint8_t* now = &list_[size_t(i) * 4];
+        return {double(DonkeyKong::sprite_x(now)), double(DonkeyKong::sprite_y(now))};
+    }
     const Slot& s = slots_[size_t(i)];
     const double age = std::clamp(double(frame_) - t, 0.0, 1.0);
     return {s.x.mean(age), s.y.mean(age)};
+}
+
+bool DonkeyKongMotion::rolling(const DonkeyKong& dk, const uint8_t* s, Place at, int k, std::vector<uint32_t>& out) {
+    // The lit part of the pictures: 12 x 10 seen from the end, 10 high from the side.
+    constexpr double kMiddle = 8.0, kAcross = 6.0, kDown = 5.0;
+    const int code = s[1] & 0x7F;
+    const bool end = code == 0x15 || code == 0x19;
+    const bool side = code == 0x16 || code == 0x17 || code == 0x1A || code == 0x1B;
+    if (!end && !side) return false;
+    const uint8_t base[4] = {s[0], uint8_t(end ? code : code >= 0x1A ? 0x1A : 0x16), uint8_t(s[2] & 0x0F), s[3]};
+    std::array<uint32_t, 256> px;
+    dk.sprite_upright(base, px.data(), kClear);
+    const int size = 16 * k;
+    out.resize(size_t(size) * size_t(size));
+    const double turn = end ? at.x / ((kAcross + kDown) / 2.0) : at.y / kDown;
+    const double c = std::cos(turn), n = std::sin(turn);
+    const uint32_t rim = px[3 * 16 + 8], fill = px[11 * 16 + 8]; // from the end
+    const uint32_t dark = px[8 * 16 + 8], light = px[5 * 16 + 8];
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            uint32_t v = px[size_t(y / k) * 16 + size_t(x / k)];
+            const double dx = ((x + 0.5) / k - kMiddle) / kAcross, dy = ((y + 0.5) / k - kMiddle) / kDown;
+            if (end && v != kClear && v != rim) {
+                // The outline stays; what is inside turns (clockwise to the right).
+                const int sx = int(std::floor(kMiddle + (dx * c + dy * n) * kAcross));
+                const int sy = int(std::floor(kMiddle + (dy * c - dx * n) * kDown));
+                const uint32_t w = sx >= 0 && sx < 16 && sy >= 0 && sy < 16 ? px[size_t(sy * 16 + sx)] : kClear;
+                v = w == kClear || w == rim ? fill : w;
+            } else if (side && x >= 2 * k && x < 14 * k && (v == dark || v == light)) {
+                // Planks an eighth of a turn wide, by turns dark and light, coming down.
+                const double angle = std::asin(std::clamp(dy, -1.0, 1.0)) - turn;
+                v = std::cos(4.0 * angle) > 0.0 ? dark : light;
+            }
+            out[size_t(y) * size_t(size) + size_t(x)] = v;
+        }
+    return true;
 }
 
 void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<uint32_t>& out) {
@@ -118,18 +158,21 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
     small_.resize(256);
     for (int i = 0; i < DonkeyKong::kSlots; ++i) {
         const uint8_t* s = &list_[size_t(i) * 4];
-        if (!s[0]) continue;
+        if (!s[0] || (hide_impact && i == DonkeyKong::kImpactSlot && DonkeyKong::impact(s))) continue;
         const Place at = place(i, t);
         const int x0 = int(std::lround(at.x * f)), y0 = int(std::lround(at.y * f));
         if (x0 <= -size || x0 >= ow) continue;
         const int top = (y0 % oh + oh) % oh;
-        dk.sprite_upright(s, small_.data(), kClear);
-        if (level > 0) smooth(small_.data(), 16, 16, level, big_);
+        const bool fine = roll && rolling(dk, s, at, f, big_);
+        if (!fine) {
+            dk.sprite_upright(s, small_.data(), kClear);
+            if (level > 0) smooth(small_.data(), 16, 16, level, big_);
+        }
         for (int r = 0; r < size; ++r) {
             uint32_t* row = &out[size_t((top + r) % oh) * size_t(ow)]; // (the height goes round)
-            const uint32_t* px = level > 0 ? &big_[size_t(r) * size_t(size)] : &small_[size_t(r / f) * 16];
+            const uint32_t* px = fine || level > 0 ? &big_[size_t(r) * size_t(size)] : &small_[size_t(r / f) * 16];
             for (int c = std::max(0, -x0); c < size && x0 + c < ow; ++c) {
-                const uint32_t v = level > 0 ? px[c] : px[c / f];
+                const uint32_t v = fine || level > 0 ? px[c] : px[c / f];
                 if (v != kClear) row[x0 + c] = v;
             }
         }

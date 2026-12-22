@@ -23,6 +23,7 @@ void App::start_game() {
     gal_motion.reset();
     galaga_motion.reset();
     dk_motion.reset();
+    dk_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();
@@ -572,6 +573,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     gal_motion.reset();
     galaga_motion.reset();
     dk_motion.reset();
+    dk_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();

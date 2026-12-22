@@ -18,6 +18,7 @@
 #include "core/galaga.h"
 #include "core/berzerk.h"
 #include "core/dkong.h"
+#include "core/dkong_fx.h"
 #include "core/dkong_motion.h"
 #include "core/mcs48.h"
 #include "core/phoenix.h"
@@ -6305,6 +6306,63 @@ void test_dkong_rom(const std::string& path) {
         check(farthest > 0.3f && farthest <= 1.0f, "dkong: the noises have their places");
         check(jolts > 0.0 && shown_jolts < jolts / 3 && late < 3.0, "dkong: Mario walks at a steady speed, close behind the game");
         check(state_ok, "dkong: a state gives the same picture and sound again, a damaged one is refused");
+    }
+    {
+        // The hammer in hand (Mario put on it as he jumps): what it smashes
+        // bursts, over a picture without the game's ring, then nothing is left.
+        D d;
+        d.load_roms(path);
+        ae::Launcher launcher;
+        ae::DonkeyKongMotion motion;
+        ae::DonkeyKongFx fx;
+        motion.hide_impact = true;
+        std::vector<uint32_t> plain, drawn;
+        int started = -1, held = -1, smashes = 0, burst_at = -1, after = -1;
+        bool lit = false, quiet = false;
+        for (int f = 0; f < 6000 && (burst_at < 0 || f < burst_at + 100); ++f) {
+            if (f == 150) launcher.request(1);
+            ae::Inputs in;
+            if (d.game_running() && started < 0) started = f;
+            const bool playing = started >= 0 && d.peek(0x600A) == 0x0C;
+            if (playing && !d.peek(0x6217)) in.p1_fire = f % 60 < 4;
+            if (playing && d.peek(0x6217)) (f / 90 % 2 ? in.p1_right : in.p1_left) = true;
+            launcher.drive(d, in);
+            d.inputs = in;
+            if (playing && d.peek(0x6216) == 1 && !d.peek(0x6217)) {
+                d.poke(0x6203, d.peek(0x6693));
+                d.poke(0x6205, d.peek(0x6695));
+            }
+            d.run_frame();
+            if (d.peek(0x6217)) held = f;
+            smashes += d.events().smash;
+            motion.update(d);
+            fx.update(d);
+            if (burst_at < 0 && fx.barrels_burst() + fx.others_burst() > 0) burst_at = f;
+            if (burst_at >= 0 && (f == burst_at + 4 || f == burst_at + 99)) {
+                motion.compose(d, double(d.frame_count()), 0, plain);
+                drawn = plain;
+                fx.draw(double(d.frame_count()), ae::DonkeyKongMotion::kFactor, drawn);
+                if (f == burst_at + 4) lit = drawn != plain && fx.active();
+                else quiet = drawn == plain && !fx.active();
+                after = f;
+            }
+        }
+        check(held > 0 && smashes >= 1 && fx.barrels_burst() + fx.others_burst() == smashes, "dkong: what the hammer smashes bursts, once");
+        check(lit && quiet && after > burst_at, "dkong: the burst is drawn, then gone");
+    }
+    {
+        // A barrel rolling: its outline kept, the inside turned by the way gone.
+        D d;
+        d.load_roms(path);
+        for (int f = 0; f < 60; ++f) d.run_frame();
+        const uint8_t barrel[4] = {100, 0x15, 0x0B, 100};
+        std::vector<uint32_t> a, b;
+        const bool drawn = ae::DonkeyKongMotion::rolling(d, barrel, {0.0, 0.0}, 4, a) &&
+                           ae::DonkeyKongMotion::rolling(d, barrel, {4.0, 0.0}, 4, b);
+        bool outline = drawn && a != b;
+        for (size_t i = 0; i < a.size() && outline; ++i) outline = (a[i] >> 24 == 1) == (b[i] >> 24 == 1);
+        const uint8_t mario[4] = {100, 0x00, 0x02, 100};
+        check(outline && !ae::DonkeyKongMotion::rolling(d, mario, {0.0, 0.0}, 4, b), "dkong: a barrel turns inside its outline");
     }
     {
         // Nothing gliding: the smooth picture is the game's own, enlarged.

@@ -24,6 +24,10 @@ public:
     static constexpr int kMaxPace = 8;  // frames
     static int factor(int level);
 
+    bool glide = true;        // off: the sprites at the game's own places
+    bool roll = true;         // the barrels turn as they roll
+    bool hide_impact = false; // the ring of a smash is drawn by the effects (dkong_fx.h)
+
     void reset() { frames_ = 0; }
     // After every emulated frame.
     void update(const DonkeyKong& dk);
@@ -41,6 +45,12 @@ public:
     // The picture, factor(level) times larger, upright. Level: the pixel
     // smoothing (scale.h), 0 for none; each sprite is smoothed on its own.
     void compose(DonkeyKong& dk, double t, int level, std::vector<uint32_t>& out);
+
+    // A barrel rolling, seen from its end (15; 19 the skull barrel) or from its
+    // side, down a ladder (16-17, 1A-1B): the game shows a quarter turn, or
+    // swaps its planks, every 4 or 5 frames. Drawn here turned by the way it
+    // has gone, without slipping: into `out`, 16k x 16k. False: not a barrel.
+    static bool rolling(const DonkeyKong& dk, const uint8_t* s, Place at, int k, std::vector<uint32_t>& out);
 
 private:
     static constexpr int kPast = 2 * kMaxPace + 2;

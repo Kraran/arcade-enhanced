@@ -76,6 +76,7 @@ bool App::load_rom(const std::string& path, bool start) {
     gal_motion.reset();
     galaga_motion.reset();
     dk_motion.reset();
+    dk_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();

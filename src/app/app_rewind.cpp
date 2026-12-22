@@ -85,6 +85,7 @@ void App::update_time_mode() {
         gal_motion.reset();
         galaga_motion.reset();
         dk_motion.reset();
+        dk_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     }
@@ -117,7 +118,10 @@ void App::rewind_frame() {
     if (gal_board()) gal_motion.reset();
     if (mooncrst()) mc_fx.reset();
     if (galaga()) galaga_motion.reset();
-    if (dkong()) dk_motion.reset();
+    if (dkong()) {
+        dk_motion.reset();
+        dk_fx.reset();
+    }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) bz_fx.reset();
@@ -178,6 +182,7 @@ bool App::play_frame(bool shown) {
         ph_fx.update(static_cast<const ae::Phoenix&>(*board));
     } else if (dkong()) {
         dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
+        dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));
     }
     if (game_running() && !launcher.busy()) rewind.push(board->save_state());
     if (shown) audio.push(*board, inv, pacer.emu_rate);
