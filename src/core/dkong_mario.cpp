@@ -1,7 +1,5 @@
 #include "core/dkong_mario.h"
 
-#include "core/motion.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -41,6 +39,12 @@ bool same_kind(int a, int b) {
 }
 // The drawing of a pose, with the hammer up or in front.
 int drawing(int pose, bool front) { return pose & kHammerPose ? 8 + (pose & 3) * 2 + (front ? 1 : 0) : pose; }
+
+PosePicture upright(const DonkeyKong& dk, const uint8_t* s) {
+    PosePicture p{16, 16, std::vector<uint32_t>(256), {}};
+    dk.sprite_upright(s, p.px.data(), DonkeyKongMario::kClear);
+    return p;
+}
 
 } // namespace
 
@@ -94,103 +98,15 @@ void DonkeyKongMario::update(const DonkeyKong& dk, const DonkeyKong::SpriteList&
     valid_ = s[0] != 0;
 }
 
-DonkeyKongMario::Picture DonkeyKongMario::picture(const DonkeyKong& dk, int code) const {
+PosePicture DonkeyKongMario::picture(const DonkeyKong& dk, int code) const {
     const uint8_t s[4] = {100, uint8_t(code), 2, 100}; // his colours
-    Picture p;
-    dk.sprite_upright(s, p.data(), kClear);
-    return p;
+    return upright(dk, s);
 }
 
-// The dots of the smaller drawing each go to a dot of the other, the shortest
-// ways and the same colour first; then again, each now also wanting to go as
-// its neighbours do, so that a foot moves as one.
-DonkeyKongMario::Pair DonkeyKongMario::match(const Picture& a, const Picture& b) {
-    constexpr double kOtherColour = 10.0;
-    std::vector<int> dots_a, dots_b;
-    for (int i = 0; i < 256; ++i) {
-        if (a[size_t(i)] != kClear) dots_a.push_back(i);
-        if (b[size_t(i)] != kClear) dots_b.push_back(i);
-    }
-    Pair result;
-    if (dots_a.empty() || dots_b.empty()) return result;
-    const bool swapped = dots_a.size() > dots_b.size();
-    const std::vector<int>& few = swapped ? dots_b : dots_a;
-    const std::vector<int>& many = swapped ? dots_a : dots_b;
-    const Picture& few_picture = swapped ? b : a;
-    const Picture& many_picture = swapped ? a : b;
-
-    auto smooth = [](Flow& f, std::array<bool, 256>& known, const Picture& p, int passes, bool fill) {
-        for (int pass = 0; pass < passes; ++pass) {
-            Flow next = f;
-            std::array<bool, 256> now = known;
-            for (int y = 0; y < 16; ++y)
-                for (int x = 0; x < 16; ++x) {
-                    const size_t at = size_t(y * 16 + x);
-                    if (fill && known[at]) continue;
-                    float w = 0.0f, sx = 0.0f, sy = 0.0f;
-                    for (int v = std::max(0, y - 1); v <= std::min(15, y + 1); ++v)
-                        for (int u = std::max(0, x - 1); u <= std::min(15, x + 1); ++u) {
-                            const size_t q = size_t(v * 16 + u);
-                            if (!known[q]) continue;
-                            const float weight = q == at ? 2.0f : p[q] == p[at] ? 1.0f : 0.35f;
-                            w += weight;
-                            sx += weight * f.x[q];
-                            sy += weight * f.y[q];
-                        }
-                    if (w <= 0.0f) continue;
-                    next.x[at] = sx / w;
-                    next.y[at] = sy / w;
-                    now[at] = true;
-                }
-            f = next;
-            known = now;
-        }
-    };
-
-    Flow flow;
-    std::vector<int> way;
-    std::vector<std::vector<double>> cost(few.size(), std::vector<double>(many.size()));
-    for (int round = 0; round < 4; ++round) {
-        for (size_t i = 0; i < few.size(); ++i)
-            for (size_t j = 0; j < many.size(); ++j) {
-                const size_t from = size_t(few[i]), to = size_t(many[j]);
-                const double dx = many[j] % 16 - few[i] % 16, dy = many[j] / 16 - few[i] / 16;
-                const double ex = dx - double(flow.x[from]), ey = dy - double(flow.y[from]);
-                const double far = dx * dx + dy * dy, apart = ex * ex + ey * ey;
-                cost[i][j] = (round ? 0.35 * far + apart : far) + (few_picture[from] == many_picture[to] ? 0.0 : kOtherColour);
-            }
-        way = min_cost_assignment(cost);
-        std::array<bool, 256> known{};
-        flow = {};
-        for (size_t i = 0; i < few.size(); ++i) {
-            const size_t from = size_t(few[i]);
-            const int to = many[size_t(way[i])];
-            flow.x[from] = float(to % 16 - few[i] % 16);
-            flow.y[from] = float(to / 16 - few[i] / 16);
-            known[from] = true;
-        }
-        smooth(flow, known, few_picture, 2, false);
-        if (round == 3) smooth(flow, known, few_picture, 16, true);
-    }
-    Flow back;
-    std::array<bool, 256> known{};
-    for (size_t i = 0; i < few.size(); ++i) {
-        const int to = many[size_t(way[i])];
-        back.x[size_t(to)] = float(few[i] % 16 - to % 16);
-        back.y[size_t(to)] = float(few[i] / 16 - to / 16);
-        known[size_t(to)] = true;
-    }
-    smooth(back, known, many_picture, 2, false);
-    smooth(back, known, many_picture, 16, true);
-    result.there = swapped ? back : flow;
-    result.back = swapped ? flow : back;
-    return result;
-}
-
-const DonkeyKongMario::Pair& DonkeyKongMario::pair(const DonkeyKong& dk, int from, int to) {
+const PoseWays& DonkeyKongMario::pair(const DonkeyKong& dk, int from, int to) {
     const int key = from << 8 | to;
     auto it = pairs_.find(key);
-    if (it == pairs_.end()) it = pairs_.emplace(key, match(picture(dk, from), picture(dk, to))).first;
+    if (it == pairs_.end()) it = pairs_.emplace(key, match_poses(picture(dk, from), picture(dk, to), kClear, 1, 10.0)).first;
     return it->second;
 }
 
@@ -208,23 +124,10 @@ void DonkeyKongMario::prepare(const DonkeyKong& dk) {
 }
 
 // The drawing's dot at x, y once its dots have gone the part u of their way.
-uint32_t DonkeyKongMario::bent(const Picture& p, const Flow& f, double u, double x, double y) {
-    double sx = x, sy = y;
-    if (u > 0.0)
-        for (int round = 0; round < 6; ++round) {
-            const double gx = std::clamp(sx - 0.5, 0.0, 14.999), gy = std::clamp(sy - 0.5, 0.0, 14.999);
-            const size_t at = size_t(int(gy) * 16 + int(gx));
-            const double a = gx - int(gx), b = gy - int(gy);
-            auto mean = [&](const std::array<float, 256>& v) {
-                return (double(v[at]) * (1 - a) + double(v[at + 1]) * a) * (1 - b) +
-                       (double(v[at + 16]) * (1 - a) + double(v[at + 17]) * a) * b;
-            };
-            const double nx = x - u * mean(f.x), ny = y - u * mean(f.y);
-            sx = (sx + nx) / 2.0;
-            sy = (sy + ny) / 2.0;
-        }
-    const int px = int(std::floor(sx)), py = int(std::floor(sy));
-    return px < 0 || px > 15 || py < 0 || py > 15 ? kClear : p[size_t(py * 16 + px)];
+uint32_t DonkeyKongMario::bent(const PosePicture& p, const PoseFlow& f, double u, double x, double y) {
+    pose_source(f, u, x, y);
+    const int px = int(std::floor(x)), py = int(std::floor(y));
+    return px < 0 || px > 15 || py < 0 || py > 15 ? kClear : p.at(px, py);
 }
 
 // Everything is worked out facing left, and turned round as it is drawn.
@@ -247,14 +150,13 @@ bool DonkeyKongMario::draw(const DonkeyKong& dk, double x, double y, double t, i
         const double way = ((head_of(pose_.to) - head_of(pose_.from)) & 3) == 1 ? 1.0 : -1.0;
         const double angle = pose_.from == pose_.to ? 0.0 : (late ? u - 1.0 : u) * way * kQuarter;
         const uint8_t s[4] = {100, uint8_t(0x78 | (shown & 1) | (shown & 2 ? 0x80 : 0)), uint8_t(shown & 4 ? 0x82 : 2), 100};
-        Picture p;
-        dk.sprite_upright(s, p.data(), kClear);
+        const PosePicture p = upright(dk, s);
         const double c = std::cos(angle), n = std::sin(angle);
         for (int fy = -4 * k; fy < 20 * k; ++fy)
             for (int fx = -4 * k; fx < 20 * k; ++fx) {
                 const double dx = (fx + 0.5) / k - 8.0, dy = (fy + 0.5) / k - 8.0;
                 const int px = int(std::floor(8.0 + dx * c + dy * n)), py = int(std::floor(8.0 + dy * c - dx * n));
-                if (px >= 0 && px < 16 && py >= 0 && py < 16) dot(x, y, k, fx, fy, p[size_t(py * 16 + px)], out);
+                if (px >= 0 && px < 16 && py >= 0 && py < 16) dot(x, y, k, fx, fy, p.px[size_t(py * 16 + px)], out);
             }
         return true;
     }
@@ -263,17 +165,17 @@ bool DonkeyKongMario::draw(const DonkeyKong& dk, double x, double y, double t, i
     const bool swinging = front > 0.0 && front < 1.0;
     const int from = drawing(pose_.from, front > 0.0), to = drawing(pose_.to, front > 0.0);
     const bool late = u >= 0.5 || from == to;
-    Picture base = picture(dk, late ? to : from);
-    const uint32_t skin = picture(dk, 9)[kSkin];
+    PosePicture base = picture(dk, late ? to : from);
+    const uint32_t skin = picture(dk, 9).px[kSkin];
     if (swinging) // the arm is drawn apart, with the hammer: take the hand off
         for (size_t py = 7; py < 12; ++py)
             for (size_t px = 0; px < 4; ++px)
-                if (base[py * 16 + px] == skin) base[py * 16 + px] = kClear;
-    static const Flow still{};
-    const Flow* flow = &still;
+                if (base.px[py * 16 + px] == skin) base.px[py * 16 + px] = kClear;
+    static const PoseFlow still{};
+    const PoseFlow* flow = &still;
     double far = 0.0;
     if (from != to && u > 0.0 && u < 1.0) {
-        const Pair& both = pair(dk, from, to);
+        const PoseWays& both = pair(dk, from, to);
         flow = late ? &both.back : &both.there;
         far = late ? 1.0 - u : u;
     }
@@ -290,15 +192,14 @@ void DonkeyKongMario::draw_hammer(const DonkeyKong& dk, const DonkeyKong::Sprite
     const uint8_t colour = uint8_t(list[size_t(hammer_slot_) * 4 + 2] & 0x0F);
     const bool down = front >= 0.5;
     const uint8_t s[4] = {100, uint8_t(down ? 0x1F : 0x1E), colour, 100};
-    Picture head;
-    dk.sprite_upright(s, head.data(), kClear);
+    PosePicture head = upright(dk, s);
     if (down && front < 1.0) // the marks of the blow, once it lands only
         for (size_t py = 0; py < 16; ++py)
             for (size_t px = 0; px < 16; ++px)
-                if (py == 14 || (py > 10 && (px < 4 || px > 10))) head[py * 16 + px] = kClear;
+                if (py == 14 || (py > 10 && (px < 4 || px > 10))) head.px[py * 16 + px] = kClear;
     if (front > 0.0 && front < 1.0) {
-        const Picture him = picture(dk, 9);
-        const uint32_t sleeve = him[kSleeve], skin = him[kSkin];
+        const PosePicture him = picture(dk, 9);
+        const uint32_t sleeve = him.px[kSleeve], skin = him.px[kSkin];
         const double reach = 8.5 - 1.5 * front, ax = -std::sin(angle), ay = -std::cos(angle);
         for (int fy = -2 * k; fy < 14 * k; ++fy)
             for (int fx = -3 * k; fx < 13 * k; ++fx) {
@@ -314,7 +215,7 @@ void DonkeyKongMario::draw_hammer(const DonkeyKong& dk, const DonkeyKong::Sprite
         for (int fx = -18 * k; fx < 17 * k; ++fx) {
             const double dx = (fx + 0.5) / k - kShoulderX, dy = (fy + 0.5) / k - kShoulderY;
             const int px = int(std::floor(kShoulderX + dx * c - dy * n - hx)), py = int(std::floor(kShoulderY + dx * n + dy * c - hy));
-            if (px >= 0 && px < 16 && py >= 0 && py < 16) dot(x, y, k, fx, fy, head[size_t(py * 16 + px)], out);
+            if (px >= 0 && px < 16 && py >= 0 && py < 16) dot(x, y, k, fx, fy, head.px[size_t(py * 16 + px)], out);
         }
 }
 
