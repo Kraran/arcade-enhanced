@@ -16,10 +16,10 @@
 # Phoenix: its smooth motion, explosions and light effects, and the stereo.
 # expect GAME phoenix
 # expect ITEMS page=3 title=Jeu n=12: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
-# Donkey Kong: the picture and time settings; its sound is mono (no stereo line), its button jumps.
+# Donkey Kong: the picture and time settings, its smooth motion, and the stereo.
 # expect GAME dkong
-# expect ITEMS page=3 title=Jeu n=8: Profil | Lissage des pixels | Rémanence | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
-# expect ITEMS page=7 title=Son n=4: Volume | Muet | Sons du menu | Retour
+# expect ITEMS page=3 title=Jeu n=9: Profil | Mouvements fluides | Lissage des pixels | Rémanence | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman
 1.3 menu game

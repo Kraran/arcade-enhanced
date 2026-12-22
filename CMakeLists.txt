@@ -64,6 +64,7 @@ add_library(ae_core STATIC
     src/core/mcs48.cpp
     src/core/dkong_sound.cpp
     src/core/dkong.cpp
+    src/core/dkong_motion.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
     src/core/phoenix_fx.cpp

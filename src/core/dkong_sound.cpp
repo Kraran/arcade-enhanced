@@ -340,12 +340,48 @@ double DonkeyKongSound::sample() {
     const double dac = y * 0.9;
 
     // Mixer and amplifier.
+    voices_ = {walk, jump, stomp, dac};
     mix_low_ += ((stomp + jump + dac + walk) / 47e3 * k.mix_r - mix_low_) * k.mix_low;
     mix_couple_ += (mix_low_ - mix_couple_) * k.mix_couple;
     const double in = mix_low_ - mix_couple_ + kV * 43.0 / 143.0;
     const double iq = k.amp.step(amp_.v_cap, amp_.v_ce, in);
     const double amp = std::max(0.0, kV - iq * k.amp.r3);
     return couple(out2_, couple(out1_, amp, k.out1), k.out2) * (3.41 / kV * 0.9);
+}
+
+// ----------------------------------------------------------------- stereo
+
+void DonkeyKongStereo::step(float mono, const std::array<double, DonkeyKongSound::kVoices>& voices,
+                            const std::array<float, DonkeyKongSound::kVoices>& places, float& left, float& right) {
+    // The mixer's low-pass filter, then the amplifier as measured on the
+    // circuit above (it turns the signal over): its gain, its high end, and
+    // the bass its emitter takes away; then the last coupling.
+    static const double mixer = circuit().mix_r / 47e3, mix_low = circuit().mix_low, last = circuit().out2;
+    static const double high_end = 1.0 - std::exp(-2.0 * kPi * 697.0 * kDt);
+    static const double bass_end = 1.0 - std::exp(-2.0 * kPi * 86.4 * kDt);
+    constexpr double kGain = -5.74, kBassTaken = 0.62;
+    static const double glide = 1.0 - std::exp(-kDt / 5e-3);
+    double l = mono, r = mono;
+    for (size_t i = 0; i < voices.size(); ++i) {
+        Path& p = paths_[i];
+        const double in = voices[i] * mixer;
+        if (!settled_) { // as if the level had always been there: no thump
+            p.mix = p.low = p.bass = in;
+            p.couple = in * (1.0 - kBassTaken);
+            p.place = places[i];
+        }
+        p.mix += (in - p.mix) * mix_low;
+        p.low += (p.mix - p.low) * high_end;
+        p.bass += (p.low - p.bass) * bass_end;
+        const double part = couple(p.couple, p.low - kBassTaken * p.bass, last) * kGain;
+        p.place += (places[i] - p.place) * glide;
+        const double angle = (1.0 + std::clamp(p.place, -1.0, 1.0)) * kPi / 4.0; // the same power everywhere
+        l += part * (std::sqrt(2.0) * std::cos(angle) - 1.0);
+        r += part * (std::sqrt(2.0) * std::sin(angle) - 1.0);
+    }
+    settled_ = true;
+    left = float(l);
+    right = float(r);
 }
 
 // ------------------------------------------------------------------ state

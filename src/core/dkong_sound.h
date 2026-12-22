@@ -9,6 +9,7 @@
 // BSD-3-Clause, see THIRD-PARTY.txt).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -31,6 +32,11 @@ public:
 
     // One sample, in MAME's speaker units (-1 to 1).
     float step();
+
+    // The parts of the last sample, before the mixer: 0-2 the effects as
+    // above, 3 the sound processor's (tunes and the other noises).
+    static constexpr int kVoices = 4;
+    const std::array<double, kVoices>& voices() const { return voices_; }
 
     void save(std::vector<uint8_t>& out) const;
     bool load(const uint8_t*& p, const uint8_t* end);
@@ -76,10 +82,31 @@ private:
     double mix_low_ = 0.0, mix_couple_ = 0.0;
     Integrator amp_;
     double out1_ = 0.0, out2_ = 0.0;
+    std::array<double, kVoices> voices_{}; // (made again at each sample, not part of the state)
 
     double sample();
     // Calls f(value&) for every value of the state, in a fixed order.
     template <class S, class F> static void visit(S& s, F&& f);
+};
+
+// The cabinet has one speaker: its sound, each part moved to a place between
+// the left and the right. What a part adds at the speaker is worked out with
+// a straight-line model of the mixer and the amplifier; what the model leaves
+// out (under 4 %) stays in the middle, so that every part in the middle gives
+// back the cabinet's own sound exactly.
+class DonkeyKongStereo {
+public:
+    void reset() { settled_ = false; }
+    // The next sample: the whole sound, its parts, where each goes (-1 left, 1 right).
+    void step(float mono, const std::array<double, DonkeyKongSound::kVoices>& voices,
+              const std::array<float, DonkeyKongSound::kVoices>& places, float& left, float& right);
+
+private:
+    struct Path { // the filters' memories, and the place, reached in a few milliseconds
+        double mix = 0.0, low = 0.0, bass = 0.0, couple = 0.0, place = 0.0;
+    };
+    std::array<Path, DonkeyKongSound::kVoices> paths_{};
+    bool settled_ = false;
 };
 
 } // namespace ae

@@ -35,6 +35,8 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
+constexpr int kDeathLine = 8; // the sound processor's interrupt line, after the latch's 8
+
 constexpr uint32_t kStateMagic = 0x31474B44; // "DKG1"
 
 int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
@@ -221,6 +223,7 @@ void DonkeyKong::reset() {
     codes_old_ = true;
     samples_.assign(size_t(kSamplesPerFrame), 0.0f);
     last_sample_ = 0.0f;
+    forget_watch();
     sound_cpu_.set_irq(false);
     sound_cpu_.reset();
 }
@@ -308,12 +311,17 @@ void DonkeyKong::write(uint16_t addr, uint8_t v) {
         tune_ = v;
     } else if (addr >= 0x7D00 && addr < 0x7D08) {
         const int bit = addr & 7;
+        if ((v & 1) && !(sound_latch_ >> bit & 1)) place_sound(bit);
         sound_latch_ = uint8_t((sound_latch_ & ~(1 << bit)) | (v & 1) << bit);
         if (bit < 3) snd_.set_effect(bit, v & 1);
     } else {
         draw_lines(t_);
         switch (addr) {
-        case 0x7D80: sound_cpu_.set_irq(v != 0); break;
+        case 0x7D80:
+            if (v && !death_line_) place_sound(kDeathLine);
+            death_line_ = v != 0;
+            sound_cpu_.set_irq(v != 0);
+            break;
         case 0x7D83: sprite_bank_ = v & 1; break;
         case 0x7D84: nmi_on_ = v & 1; break;
         case 0x7D85:
@@ -359,7 +367,11 @@ void DonkeyKong::run_sound(int64_t until) {
         while (sound_t_ < stop) sound_t_ += int64_t(sound_cpu_.step()) * kSoundPer;
         if (next > until) return;
         const float s = snd_.step();
-        if (sample_at_ < kSamplesPerFrame) samples_[size_t(sample_at_)] = s;
+        if (sample_at_ < kSamplesPerFrame) {
+            samples_[size_t(sample_at_)] = s;
+            float* side = &sides_[size_t(sample_at_) * 2];
+            split_.step(s, snd_.voices(), places_, side[0], side[1]);
+        }
         ++sample_at_;
     }
 }
@@ -375,9 +387,124 @@ void DonkeyKong::mix_sound(float* out, int frames, int rate) {
         const float a = k < 0 ? last_sample_ : samples_[size_t(std::min(k, kSamplesPerFrame - 1))];
         const float b = samples_[size_t(std::clamp(k + 1, 0, kSamplesPerFrame - 1))];
         const float v = a + (b - a) * float(at - k);
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        for (int ear = 0; ear < 2; ++ear) {
+            const float c = k < 0 ? last_sides_[size_t(ear)] : sides_[size_t(std::min(k, kSamplesPerFrame - 1) * 2 + ear)];
+            const float d = sides_[size_t(std::clamp(k + 1, 0, kSamplesPerFrame - 1) * 2 + ear)];
+            // From the cabinet's single speaker (0) to the full width (1).
+            out[2 * j + ear] += v + (c + (d - c) * float(at - k) - v) * stereo_;
+        }
     }
+}
+
+// ------------------------------------------------- the places, the events
+
+namespace {
+
+// The game's facts, all checked on the running program.
+constexpr uint16_t kStep = 0x600A;       // of a game: 0C playing, 0D Mario dies, 16 the stage is won
+constexpr uint16_t kAlive = 0x6200, kMarioX = 0x6203;
+constexpr uint16_t kLives = 0x6228, kScreen = 0x6227;
+constexpr uint16_t kSmash = 0x6350;      // the hammer hits something: all stops a while
+constexpr uint16_t kStompCount = 0x6082; // frames left of the stomp's line
+constexpr uint16_t kChest = 0x6390;      // Kong beats his chest: a count, a beat every 32
+constexpr uint16_t kChestOn = 0x6391;
+constexpr uint16_t kPoints = 0x6A30;     // the sprite of the points won
+constexpr uint16_t kSprings = 0x6500;    // 10 of 16 bytes: +3 the place, +0D 4 falling, +0E a bounce's table
+constexpr uint16_t kSpringBounce = 0x39AA;
+constexpr uint16_t kKong = 0x6908;       // his 10 sprites
+constexpr int kDrumX = 0x25;             // the burning drum of the barrels
+
+float side_of(double x) { return float(std::clamp((x - 127.5) / 112.0, -1.0, 1.0)); }
+
+} // namespace
+
+// A line of the sound board goes up: where is what makes the noise?
+void DonkeyKong::place_sound(int line) {
+    if (!game_running()) {
+        places_.fill(0.0f);
+        tune_place_frames_ = 0;
+        return;
+    }
+    const float mario = side_of(peek(kMarioX));
+    auto kong = [&] {
+        int sum = 0, n = 0;
+        for (int k = 0; k < 10; ++k)
+            if (const int x = peek(uint16_t(kKong + k * 4)); x && peek(uint16_t(kKong + k * 4 + 1)) != 0x70) sum += x, ++n;
+        return n ? side_of(double(sum) / n) : 0.0f;
+    };
+    float tune = 0.0f;
+    int frames = 0; // how long the sound processor's noise lasts, as measured
+    switch (line) {
+    case 0:
+    case 1: places_[size_t(line)] = mario; return;
+    case 2: {
+        // Kong's chest or his jumps; on the barrels' screen, also a barrel
+        // reaching the burning drum.
+        const bool chest = peek(kChestOn) && peek(kChest) && (peek(kChest) & 0x1F) == 0;
+        places_[2] = peek(kStep) == 0x0C && peek(kScreen) == 1 && !chest ? side_of(kDrumX) : kong();
+        return;
+    }
+    case 3: // a spring bounces
+        for (int k = 0; k < 10; ++k) {
+            const uint16_t s = uint16_t(kSprings + k * 16);
+            if (peek(s) && (peek(uint16_t(s + 14)) | peek(uint16_t(s + 15)) << 8) == kSpringBounce) tune = side_of(peek(uint16_t(s + 3)));
+        }
+        frames = 14;
+        break;
+    case 4: // a fall: Kong, a spring or Mario
+        tune = mario;
+        if (peek(kStep) == 0x16) tune = kong();
+        else if (peek(kScreen) == 3)
+            for (int k = 0; k < 10; ++k) {
+                const uint16_t s = uint16_t(kSprings + k * 16);
+                if (peek(s) && peek(uint16_t(s + 13)) == 4 && peek(uint16_t(s + 5)) < 0x60) tune = side_of(peek(uint16_t(s + 3)));
+            }
+        frames = 92;
+        break;
+    case 5: // points won: a jump over a barrel, a smash, a thing picked up
+        tune = peek(kPoints) ? side_of(peek(kPoints)) : mario;
+        frames = 50;
+        break;
+    case kDeathLine:
+        tune = mario;
+        frames = 240;
+        break;
+    default: return;
+    }
+    places_[3] = tune;
+    tune_place_frames_ = frames;
+}
+
+void DonkeyKong::watch() {
+    if (tune_place_frames_ > 0 && --tune_place_frames_ == 0) places_[3] = 0.0f;
+    events_ = {};
+    if (!game_running()) {
+        seen_.valid = false;
+        return;
+    }
+    const Seen now{true, peek(kAlive), peek(kStep), peek(kSmash), peek(kLives), peek(kStompCount)};
+    if (seen_.valid) {
+        events_.death = now.step == 0x0D && seen_.step == 0x0C;
+        // The count includes the Mario playing; it goes down once he is dead.
+        const uint8_t other = players() == 2 ? peek(current_player() ? 0x6040 : 0x6048) : 0;
+        events_.last_life = events_.death && now.lives <= 1 && other == 0;
+        events_.smash = now.smash && !seen_.smash;
+        events_.stage_won = now.step == 0x16 && seen_.step == 0x0C;
+        events_.kong_falls = now.step == 0x16 && peek(kScreen) == 4 && now.stomp > seen_.stomp;
+        events_.extra_life = now.step == 0x0C && seen_.step == 0x0C && now.lives == seen_.lives + 1;
+    }
+    seen_ = now;
+}
+
+void DonkeyKong::forget_watch() {
+    seen_ = {};
+    events_ = {};
+    places_.fill(0.0f);
+    tune_place_frames_ = 0;
+    death_line_ = false;
+    split_.reset();
+    sides_.assign(size_t(kSamplesPerFrame) * 2, 0.0f);
+    last_sides_.fill(0.0f);
 }
 
 // ------------------------------------------------------------------ frame
@@ -385,6 +512,7 @@ void DonkeyKong::mix_sound(float* out, int frames, int rate) {
 void DonkeyKong::run_frame() {
     update_joystick();
     last_sample_ = samples_.back();
+    last_sides_ = {sides_[sides_.size() - 2], sides_.back()};
     // The vertical blank starts the frame, with the program's interrupt; the
     // picture is drawn after it.
     lines_done_ = 0;
@@ -400,6 +528,7 @@ void DonkeyKong::run_frame() {
     sample_at_ -= kSamplesPerFrame;
     ++frames_;
     if (!booted_ && peek(0x6005) != 0) booted_ = true;
+    watch();
 }
 
 // Whether the letters, digits and spaces of `text` are on row cy from column cx.
@@ -478,7 +607,7 @@ void DonkeyKong::draw_all() {
     for (int y = 0; y < kNativeHeight; ++y) draw_row(y, &picture_[size_t(y) * kNativeWidth]);
 }
 
-void DonkeyKong::draw_row(int y, uint32_t* dst) {
+void DonkeyKong::draw_tiles(int y, uint32_t* dst) {
     const std::vector<uint16_t>& codes = shown_codes();
     const uint8_t* colours = rom_.data() + kProms + 0x200;
     const int bank = palette_bank_ << 6;
@@ -490,6 +619,11 @@ void DonkeyKong::draw_row(int y, uint32_t* dst) {
         const int colour = bank | (colours[(from >> 7) * 32 + (from & 31)] & 0x0F) << 2;
         for (int x = 0; x < 8; ++x) dst[col * 8 + x] = palette_[size_t(colour | px[x])];
     }
+}
+
+void DonkeyKong::draw_row(int y, uint32_t* dst) {
+    draw_tiles(y, dst);
+    const int bank = palette_bank_ << 6, line = y + kFirstLine;
     // Sprites: the first 16 on this line, the last ones over the others,
     // going round from the right edge to the left.
     int count = 0;
@@ -515,6 +649,32 @@ void DonkeyKong::render_rgb(uint32_t* out) const {
         for (int ux = 0; ux < kScreenWidth; ++ux)
             out[size_t(uy) * kScreenWidth + size_t(ux)] =
                 picture_[size_t(kNativeHeight - 1 - ux) * kNativeWidth + size_t(uy)];
+}
+
+DonkeyKong::SpriteList DonkeyKong::sprite_list() const {
+    SpriteList list;
+    std::copy_n(sprite_ram_.begin() + sprite_bank_ * 0x200, list.size(), list.begin());
+    return list;
+}
+
+void DonkeyKong::render_tiles(uint32_t* out) {
+    std::array<uint32_t, size_t(kNativeWidth)> row;
+    for (int y = 0; y < kNativeHeight; ++y) {
+        draw_tiles(y, row.data());
+        for (int x = 0; x < kNativeWidth; ++x)
+            out[size_t(x) * kScreenWidth + size_t(kNativeHeight - 1 - y)] = row[size_t(x)];
+    }
+}
+
+void DonkeyKong::sprite_upright(const uint8_t* s, uint32_t* out, uint32_t clear) const {
+    const int colour = palette_bank_ << 6 | (s[2] & 0x0F) << 2;
+    const uint8_t* px = &sprites_[size_t(s[1] & 0x7F) * 256];
+    for (int uy = 0; uy < 16; ++uy)
+        for (int ux = 0; ux < 16; ++ux) {
+            const int row = s[1] & 0x80 ? ux : 15 - ux, col = s[2] & 0x80 ? 15 - uy : uy;
+            const uint8_t p = px[row * 16 + col];
+            out[uy * 16 + ux] = p ? palette_[size_t(colour | p)] : clear;
+        }
 }
 
 // ------------------------------------------------------------- RAM facts
@@ -663,6 +823,7 @@ bool DonkeyKong::load_state(const std::vector<uint8_t>& data) {
     frames_ = frames;
     snd_ = snd;
     std::fill(samples_.begin(), samples_.end(), 0.0f);
+    forget_watch();
     draw_all();
     return true;
 }
