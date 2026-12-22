@@ -196,4 +196,60 @@ void pose_source(const PoseFlow& f, double u, double& x, double& y) {
     y = sy;
 }
 
+namespace {
+
+// The picture k times larger, its dots gone the part u of their way: worked
+// out at each corner of the game's pixels, straight in between.
+void bend(const PosePicture& p, const PoseFlow& flow, double u, uint32_t clear, int k, std::vector<uint32_t>& out) {
+    std::vector<std::pair<double, double>> source(size_t(p.w + 1) * size_t(p.h + 1));
+    for (int gy = 0; gy <= p.h; ++gy)
+        for (int gx = 0; gx <= p.w; ++gx) {
+            auto& s = source[size_t(gy * (p.w + 1) + gx)];
+            s = {double(gx), double(gy)};
+            pose_source(flow, u, s.first, s.second);
+        }
+    out.assign(size_t(p.w * k) * size_t(p.h * k), clear);
+    for (int gy = 0; gy < p.h; ++gy)
+        for (int gx = 0; gx < p.w; ++gx) {
+            const auto& a = source[size_t(gy * (p.w + 1) + gx)];
+            const auto& b = source[size_t(gy * (p.w + 1) + gx + 1)];
+            const auto& c = source[size_t((gy + 1) * (p.w + 1) + gx)];
+            const auto& d = source[size_t((gy + 1) * (p.w + 1) + gx + 1)];
+            for (int j = 0; j < k; ++j)
+                for (int i = 0; i < k; ++i) {
+                    const double m = (i + 0.5) / k, n = (j + 0.5) / k;
+                    const double sx = (a.first * (1 - m) + b.first * m) * (1 - n) + (c.first * (1 - m) + d.first * m) * n;
+                    const double sy = (a.second * (1 - m) + b.second * m) * (1 - n) + (c.second * (1 - m) + d.second * m) * n;
+                    const int px = int(std::floor(sx)), py = int(std::floor(sy));
+                    out[size_t(gy * k + j) * size_t(p.w * k) + size_t(gx * k + i)] = px < 0 || px >= p.w || py < 0 || py >= p.h ? clear : p.at(px, py);
+                }
+        }
+}
+
+} // namespace
+
+void blend_poses(const PosePicture& a, const PosePicture& b, const PoseWays& ways, double u, uint32_t clear, int k,
+                 std::vector<uint32_t>& out) {
+    constexpr double kFade = 0.2; // each side of half way
+    const double mix = std::clamp((u - 0.5 + kFade) / (2.0 * kFade), 0.0, 1.0);
+    if (mix >= 1.0) return bend(b, ways.back, 1.0 - u, clear, k, out);
+    bend(a, ways.there, u, clear, k, out);
+    if (mix <= 0.0) return;
+    std::vector<uint32_t> next;
+    bend(b, ways.back, 1.0 - u, clear, k, next);
+    const uint32_t share = uint32_t(std::lround(mix * 256.0));
+    for (size_t i = 0; i < out.size(); ++i) {
+        const uint32_t v = out[i], w = next[i];
+        if (v == w) continue;
+        if (v == clear || w == clear) {
+            if (mix >= 0.5) out[i] = w;
+            continue;
+        }
+        uint32_t mean = 0;
+        for (const int shift : {0, 8, 16})
+            mean |= (((v >> shift & 0xFF) * (256 - share) + (w >> shift & 0xFF) * share) >> 8) << shift;
+        out[i] = mean;
+    }
+}
+
 } // namespace ae

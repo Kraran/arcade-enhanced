@@ -403,6 +403,15 @@ void test_galaxian_rules() {
     ae::Settings bad = load_text("galaxian.gal_lives=5\ngalaxian.gal_bonus=15000\n");
     bad.select_game("galaxian");
     check(bad.gal_lives == 3 && bad.gal_bonus == 7000, "unknown lives or bonus: the default");
+    // Donkey Kong: 3 to 6 lives, extra life at 7000, 10000, 15000 or 20000.
+    check(d.dk_lives == 3 && d.dk_bonus == 7000, "Donkey Kong defaults: 3 lives, bonus at 7000");
+    ae::Settings dk = load_text("dkong.dk_lives=5\ndkong.dk_bonus=15000\n");
+    check(dk.dk_lives == 3 && dk.dk_bonus == 7000, "Donkey Kong's rules are its own");
+    dk.select_game("dkong");
+    check(dk.dk_lives == 5 && dk.dk_bonus == 15000, "Donkey Kong gets its rules back");
+    dk = load_text("dkong.dk_lives=9\ndkong.dk_bonus=12000\n");
+    dk.select_game("dkong");
+    check(dk.dk_lives == 3 && dk.dk_bonus == 7000, "unknown lives or bonus: the default");
     // Moon Cresta: extra life at 30000 (factory) or 50000.
     check(d.mc_bonus == 30000, "Moon Cresta default: extra life at 30000");
     ae::Settings ms;

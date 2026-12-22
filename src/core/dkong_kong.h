@@ -55,7 +55,6 @@ private:
     static Kind kind_of(const uint8_t* body);
     static void corner(Kind kind, int& x, int& y); // his picture's, from the body sprite's
     static PosePicture picture(const DonkeyKong& dk, const std::string& key);
-    static void bend(const PosePicture& p, const PoseFlow& flow, double u, int k, std::vector<uint32_t>& out);
     double way(double t) const;   // 0 the old pose, 1 the new one, steady
     double eased(double t) const; // the same, starting and ending slowly
     const PoseWays& ways(const Pose& a, const Pose& b);

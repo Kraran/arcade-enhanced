@@ -101,6 +101,7 @@ public:
     // Operator switches (MAME's DSW0): bits 0-1 lives (3-6), 2-3 the extra
     // life (7000, 10000, 15000, 20000), 4-6 coins, 7 upright cabinet.
     uint8_t dsw = 0x80;
+    void set_rules(int lives, int bonus); // read by the game as it boots
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);

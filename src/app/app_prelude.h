@@ -275,6 +275,7 @@ struct MenuItem {
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga), Phoenix's painted sky
     bool mooncrst_only = false;                // Options > Game: a Moon Cresta setting
+    bool dkong_only = false;                   // Options > Game: a Donkey Kong setting
     bool berzerk_only = false;                 // Options > Game: a Berzerk setting
     bool galaga_only = false;                  // Options > Game: a Galaga setting, hidden for the other games
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games

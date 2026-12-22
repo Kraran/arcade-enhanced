@@ -13,7 +13,6 @@ namespace {
 constexpr int kWide = 64, kHigh = 56;       // the picture of him whole
 constexpr int kBodyX = 24, kBodyY = 20;     // his body sprite in it, seen from the front
 constexpr double kOtherColour = 30.0, kOtherLimb = 150.0;
-constexpr double kFade = 0.2;               // each side of half way, from one drawing to the other
 constexpr int kNear = 12;                   // farther between two poses: put elsewhere, not a motion
 constexpr double kHalfTurn = 3.14159265358979;
 constexpr double kMiddleX = kBodyX + 8.0, kMiddleY = kBodyY;
@@ -242,33 +241,6 @@ bool DonkeyKongKong::carry(int i, double t, double& x, double& y, const uint8_t*
     return true;
 }
 
-// The picture k times larger, its dots gone the part u of their way: worked
-// out at each corner of the game's pixels, straight in between.
-void DonkeyKongKong::bend(const PosePicture& p, const PoseFlow& flow, double u, int k, std::vector<uint32_t>& out) {
-    std::vector<std::pair<double, double>> source(size_t(kWide + 1) * size_t(kHigh + 1));
-    for (int gy = 0; gy <= kHigh; ++gy)
-        for (int gx = 0; gx <= kWide; ++gx) {
-            auto& s = source[size_t(gy * (kWide + 1) + gx)];
-            s = {double(gx), double(gy)};
-            pose_source(flow, u, s.first, s.second);
-        }
-    out.assign(size_t(kWide * k) * size_t(kHigh * k), kClear);
-    for (int gy = 0; gy < kHigh; ++gy)
-        for (int gx = 0; gx < kWide; ++gx) {
-            const auto& a = source[size_t(gy * (kWide + 1) + gx)];
-            const auto& b = source[size_t(gy * (kWide + 1) + gx + 1)];
-            const auto& c = source[size_t((gy + 1) * (kWide + 1) + gx)];
-            const auto& d = source[size_t((gy + 1) * (kWide + 1) + gx + 1)];
-            for (int j = 0; j < k; ++j)
-                for (int i = 0; i < k; ++i) {
-                    const double m = (i + 0.5) / k, n = (j + 0.5) / k;
-                    const double sx = (a.first * (1 - m) + b.first * m) * (1 - n) + (c.first * (1 - m) + d.first * m) * n;
-                    const double sy = (a.second * (1 - m) + b.second * m) * (1 - n) + (c.second * (1 - m) + d.second * m) * n;
-                    out[size_t(gy * k + j) * size_t(kWide * k) + size_t(gx * k + i)] = dot_of(p, sx, sy);
-                }
-        }
-}
-
 void DonkeyKongKong::draw(double x, double y, double t, int k, std::vector<uint32_t>& out) const {
     const int w = DonkeyKong::kScreenWidth * k, h = DonkeyKong::kScreenHeight * k;
     const double u = eased(t);
@@ -293,25 +265,10 @@ void DonkeyKongKong::draw(double x, double y, double t, int k, std::vector<uint3
             }
         return;
     }
-    // Both drawings bent to the same shape; one fades into the other around half
-    // way, its colours only, the outline that of the nearer one.
-    const double mix = std::clamp((u - 0.5 + kFade) / (2.0 * kFade), 0.0, 1.0);
-    std::vector<uint32_t> old, next;
-    if (mix < 1.0) bend(from_.picture, ways_->there, u, k, old);
-    if (mix > 0.0) bend(to_.picture, ways_->back, 1.0 - u, k, next);
-    const uint32_t share = uint32_t(std::lround(mix * 256.0));
+    std::vector<uint32_t> between;
+    blend_poses(from_.picture, to_.picture, *ways_, u, kClear, k, between);
     for (int fy = 0; fy < kHigh * k; ++fy)
-        for (int fx = 0; fx < kWide * k; ++fx) {
-            const size_t at = size_t(fy) * size_t(kWide * k) + size_t(fx);
-            const uint32_t a = old.empty() ? kClear : old[at], b = next.empty() ? kClear : next[at];
-            uint32_t v = mix < 0.5 ? a : b;
-            if (a != b && a != kClear && b != kClear) {
-                v = 0;
-                for (const int shift : {0, 8, 16})
-                    v |= (((a >> shift & 0xFF) * (256 - share) + (b >> shift & 0xFF) * share) >> 8) << shift;
-            }
-            dot(fx, fy, v);
-        }
+        for (int fx = 0; fx < kWide * k; ++fx) dot(fx, fy, between[size_t(fy) * size_t(kWide * k) + size_t(fx)]);
 }
 
 } // namespace ae

@@ -39,6 +39,10 @@ void App::build_menus() {
         m.galaga_only = true;
         return m;
     };
+    auto dkong_only = [](MenuItem m) {
+        m.dkong_only = true;
+        return m;
+    };
     auto mooncrst_only = [](MenuItem m) {
         m.mooncrst_only = true;
         return m;
@@ -425,6 +429,18 @@ void App::build_menus() {
          nullptr,
          [this](int) { settings.mc_bonus = settings.mc_bonus == 30000 ? 50000 : 30000; },
          nullptr, nullptr}),
+        dkong_only(group_header(T("Règles de la borne", "Cabinet rules"))),
+        dkong_only({fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.dk_lives); }, nullptr,
+         [this](int dir) { settings.dk_lives = std::clamp(settings.dk_lives + dir, 3, 6); }, nullptr, nullptr}),
+        dkong_only({fixed(T("Vie bonus à", "Extra life at")), [this] { return std::to_string(settings.dk_bonus); },
+         nullptr,
+         [this](int dir) {
+             static const int steps[] = {7000, 10000, 15000, 20000};
+             int i = 0;
+             while (i < 3 && steps[i] != settings.dk_bonus) ++i;
+             settings.dk_bonus = steps[(i + (dir < 0 ? 3 : 1)) % 4];
+         },
+         nullptr, nullptr}),
         back_item(),
     };
     g.body = [this]() -> std::string {
@@ -454,7 +470,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst() && !dkong()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !dkong());
     });
     if (!invaders()) {
@@ -523,7 +539,7 @@ void App::build_menus() {
             };
         else
             g.body = nullptr;
-        if (!is_pacman && !is_galaxian && !mooncrst()) g.note = nullptr; // no cabinet rules
+        if (!is_pacman && !is_galaxian && !mooncrst() && !dkong()) g.note = nullptr; // no cabinet rules
     }
 
     auto& d = pages[size_t(Page::Picture)];

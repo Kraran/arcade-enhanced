@@ -6168,6 +6168,8 @@ struct PosesCheck {
         motion.compose(d, t, 0, without);
         motion.poses = true;
         const bool same = with == without;
+        bool others = false;
+        for (int i = 0; i < ae::DonkeyKong::kSlots; ++i) others |= motion.things().between(i, t);
         if (motion.kong().between(t)) {
             ++kong;
             kong_same += same;
@@ -6176,7 +6178,7 @@ struct PosesCheck {
             ++between;
             // Two drawings alike, or Mario off the picture: nothing to tell.
             wrong += same && motion.mario().swing(t) > 0.0 && motion.mario().swing(t) < 1.0;
-        } else if (!motion.kong().between(t)) {
+        } else if (!motion.kong().between(t) && !others) {
             ++settled;
             wrong += !same;
         }
@@ -6433,6 +6435,67 @@ void test_dkong_rom(const std::string& path) {
         }
         std::printf("  barrel carried %d frames, %.1f pixels a frame at most\n", carried, farthest_step);
         check(carried > 20 && farthest_step > 1.0 && farthest_step < 5.0, "dkong: the barrel goes with Kong's hands");
+    }
+    {
+        // The cabinet's rules: read at boot, the extra life given at its score.
+        for (const auto& [lives, bonus] : {std::pair{3, 7000}, std::pair{5, 10000}, std::pair{6, 20000}}) {
+            D d;
+            d.load_roms(path);
+            d.set_rules(lives, bonus);
+            ae::Launcher launcher;
+            int started = -1, given = 0, before = 0;
+            for (int f = 0; f < 3000 && (started < 0 || f < started + 1100); ++f) {
+                if (f == 150) launcher.request(1);
+                ae::Inputs in;
+                if (d.game_running() && started < 0) started = f;
+                const bool playing = started >= 0 && d.peek(0x600A) == 0x0C;
+                launcher.drive(d, in);
+                d.inputs = in;
+                d.run_frame();
+                if (playing && before == 0) before = d.lives();
+                given += d.events().extra_life;
+            }
+            check(before == lives && given == 0 && d.peek(0x6021) == (bonus / 10000 << 4 | bonus / 1000 % 10),
+                  "dkong: the cabinet's lives and extra life");
+        }
+    }
+    {
+        // The rest of the cast (fire, fireballs, wheels, springs, Pauline): the
+        // in-between pictures, and the game's own once each holds its drawing.
+        for (int screen = 2; screen <= 4; ++screen) {
+            D d;
+            d.load_roms(path);
+            ae::Launcher launcher;
+            ae::DonkeyKongMotion motion;
+            int started = -1, between = 0, drawn = 0, wrong = 0;
+            std::vector<uint32_t> px;
+            std::array<uint32_t, 256> own{};
+            for (int f = 0; f < 3000 && (started < 0 || f < started + 1700); ++f) {
+                if (f == 150) launcher.request(1);
+                if (d.game_running() && started < 0) started = f;
+                ae::Inputs in;
+                launcher.drive(d, in);
+                d.inputs = in;
+                d.run_frame();
+                if (started >= 0 && d.peek(0x600A) < 0x0B) d.poke(0x6227, uint8_t(screen));
+                motion.update(d);
+                if (started < 0 || d.peek(0x600A) != 0x0C) continue;
+                const auto sprites = d.sprite_list();
+                const double now = double(d.frame_count());
+                for (int i = 0; i < D::kSlots; ++i) {
+                    const uint8_t* s = &sprites[size_t(i) * 4];
+                    const bool moves = motion.things().between(i, now);
+                    const bool given = motion.things().draw(d, i, s, now, 1, px);
+                    wrong += given && !moves;
+                    if (!given) continue;
+                    ++between;
+                    d.sprite_upright(s, own.data(), ae::DonkeyKongThings::kClear);
+                    drawn += !std::equal(own.begin(), own.end(), px.begin());
+                }
+            }
+            std::printf("  screen %d: %d in-between pictures of the rest of the cast\n", screen, between);
+            check(between > 50 && drawn > between / 2 && wrong == 0, "dkong: the rest of the cast has in-between pictures");
+        }
     }
     {
         // A barrel rolling: its outline kept, the inside turned by the way gone.

@@ -81,6 +81,7 @@ void DonkeyKongMotion::update(const DonkeyKong& dk) {
     }
     mario_.update(dk, list);
     kong_.update(dk, list, list_);
+    things_.update(dk, list);
     list_ = list;
     frame_ = f;
     frames_ = std::min(frames_ + 1, 2);
@@ -180,7 +181,7 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
         const int x0 = int(std::lround(at.x * f)), y0 = int(std::lround(at.y * f));
         if (x0 <= -size || x0 >= ow) continue;
         const int top = (y0 % oh + oh) % oh;
-        const bool fine = roll && rolling(dk, s, at, f, big_);
+        const bool fine = (roll && rolling(dk, s, at, f, big_)) || (drawn && things_.draw(dk, i, s, t, f, big_));
         if (!fine) {
             dk.sprite_upright(s, small_.data(), kClear);
             if (level > 0) smooth(small_.data(), 16, 16, level, big_);
