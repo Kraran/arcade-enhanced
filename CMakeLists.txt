@@ -66,6 +66,7 @@ add_library(ae_core STATIC
     src/core/dkong.cpp
     src/core/dkong_motion.cpp
     src/core/dkong_fx.cpp
+    src/core/dkong_belts.cpp
     src/core/dkong_kong.cpp
     src/core/dkong_mario.cpp
     src/core/dkong_things.cpp
