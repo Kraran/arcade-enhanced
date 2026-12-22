@@ -38,6 +38,8 @@ ROWS = [
 ["Début du retour", "Rewind limit", "Límite del rebobinado", "Limite do recuo", "Anfang erreicht", "Limite del riavvolgimento", "Grænse for tilbagespoling", "Begin bereikt", "Grense for tilbakespoling", "Limit cofania", "Предел перемотки", "Gräns för bakåtspolning", "Geri sarma sınırı"],
 ["Retour", "Rewind", "Rebobinar", "Recuar", "Zurückspulen", "Riavvolgi", "Spol tilbage", "Terugspoelen", "Spol tilbake", "Cofnij", "Назад", "Spola bakåt", "Geri sar"],
 ["Déplacer", "Move", "Mover", "Mover", "Bewegen", "Sposta", "Flyt", "Bewegen", "Flytt", "Ruch", "Движение", "Flytta", "Hareket"],
+["Saut", "Jump", "Salto", "Salto", "Sprung", "Salto", "Hop", "Sprong", "Hopp", "Skok", "Прыжок", "Hopp", "Zıplama"],
+["Sauter", "Jump", "Saltar", "Saltar", "Springen", "Salta", "Hop", "Springen", "Hopp", "Skacz", "Прыгать", "Hoppa", "Zıpla"],
 ["Tirer", "Fire", "Disparar", "Disparar", "Feuern", "Spara", "Skyd", "Schieten", "Skyt", "Strzelaj", "Огонь", "Skjut", "Ateş et"],
 ["Sauver / charger l'état", "Save / load state", "Guardar / cargar estado", "Guardar / carregar estado", "Zustand speichern / laden", "Salva / carica stato", "Gem / indlæs tilstand", "Status opslaan / laden", "Lagre / last tilstand", "Zapisz / wczytaj stan", "Сохранить / загрузить", "Spara / ladda läge", "Durumu kaydet / yükle"],
 ["Capture d'écran", "Screenshot", "Captura de pantalla", "Captura de ecrã", "Bildschirmfoto", "Screenshot", "Skærmbillede", "Schermafbeelding", "Skjermbilde", "Zrzut ekranu", "Снимок экрана", "Skärmbild", "Ekran görüntüsü"],

@@ -228,10 +228,56 @@ constexpr GamePhrase kGalaga[] = {
     {"NAME", 6, "NOM|NOMBRE|NOME|NAME|NOME|NAVN|NAAM|NAVN|IMIE|ИМЯ|NAMN|AD"},
 };
 
+// Donkey Kong: letters, digits, . - < > ? and the roman numerals I and II
+// (one tile each, written p and q). "PRESS TO PLAY", "1 PLAYER" and "2
+// PLAYERS" are ours, in place of "INSERT COIN" and its prices.
+constexpr GamePhrase kDonkeyKong[] = {
+    {"HIGH SCORE", 10, "RECORD|RECORD|RECORDE|REKORD|RECORD|REKORD|RECORD|REKORD|REKORD|РЕКОРД|REKORD|REKOR"},
+    {"GAME  OVER", 16,
+     "FIN DE PARTIE|FIN DEL JUEGO|FIM DE JOGO|SPIELENDE|FINE PARTITA|SPIL SLUT|SPEL VOORBIJ|SPILL SLUTT|KONIEC GRY|"
+     "КОНЕЦ ИГРЫ|SPELET SLUT|OYUN BITTI"},
+    {"PLAYER <#>", 14,
+     "JOUEUR <#>|JUGADOR <#>|JOGADOR <#>|SPIELER <#>|GIOCATORE <#>|SPILLER <#>|SPELER <#>|SPILLER <#>|GRACZ <#>|"
+     "ИГРОК <#>|SPELARE <#>|OYUNCU <#>"},
+    {"HOW HIGH CAN YOU GET ?", 26,
+     "A QUELLE HAUTEUR IRAS-TU ?|HASTA DONDE LLEGARAS ?|ATE ONDE CONSEGUES IR ?|WIE HOCH KOMMST DU ?|"
+     "FIN DOVE ARRIVERAI ?|HVOR HOJT KAN DU NA ?|HOE HOOG KUN JE KOMEN ?|HVOR HOYT KOMMER DU ?|JAK WYSOKO DOJDZIESZ ?|"
+     "КАК ВЫСОКО ЗАБЕРЕШЬСЯ ?|HUR HOGT NAR DU ?|NE KADAR CIKABILIRSIN ?"},
+    {"PUSH", 12, "APPUYEZ|PULSE|PRIMA|DRUECKEN|PREMI|TRYK|DRUK|TRYKK|WCISNIJ|НАЖМИТЕ|TRYCK|BASIN"},
+    {"ONLY 1 PLAYER BUTTON", 26,
+     "BOUTON 1 JOUEUR SEULEMENT|SOLO BOTON 1 JUGADOR|SO BOTAO 1 JOGADOR|NUR 1 SPIELER-KNOPF|SOLO TASTO 1 GIOCATORE|"
+     "KUN 1 SPILLER-KNAP|ALLEEN 1 SPELER-KNOP|KUN 1 SPILLER-KNAPP|TYLKO PRZYCISK 1 GRACZ|ТОЛЬКО КНОПКА 1 ИГРОК|"
+     "BARA 1 SPELARE-KNAPP|SADECE 1 OYUNCU TUSU"},
+    {"1 OR 2 PLAYERS BUTTON", 26,
+     "BOUTON 1 OU 2 JOUEURS|BOTON 1 O 2 JUGADORES|BOTAO 1 OU 2 JOGADORES|1 ODER 2 SPIELER-KNOPF|TASTO 1 O 2 GIOCATORI|"
+     "1 ELLER 2 SPILLER-KNAP|1 OF 2 SPELERS-KNOP|1 ELLER 2 SPILLER-KNAPP|PRZYCISK 1 LUB 2 GRACZY|КНОПКА 1 ИЛИ 2 ИГРОКА|"
+     "1 ELLER 2 SPELARE-KNAPP|1 VEYA 2 OYUNCU TUSU"},
+    {"PRESS TO PLAY", 26,
+     "APPUYEZ POUR JOUER|PULSA PARA JUGAR|PRIMA PARA JOGAR|ZUM SPIELEN DRUECKEN|PREMI PER GIOCARE|TRYK FOR AT SPILLE|"
+     "DRUK OM TE SPELEN|TRYKK FOR A SPILLE|WCISNIJ BY GRAC|НАЖМИТЕ ДЛЯ ИГРЫ|TRYCK FOR ATT SPELA|OYNAMAK ICIN BASIN"},
+    {"1 PLAYER", 12,
+     "1 JOUEUR|1 JUGADOR|1 JOGADOR|1 SPIELER|1 GIOCATORE|1 SPILLER|1 SPELER|1 SPILLER|1 GRACZ|1 ИГРОК|1 SPELARE|1 OYUNCU",
+     false, -1},
+    {"2 PLAYERS", 12,
+     "2 JOUEURS|2 JUGADORES|2 JOGADORES|2 SPIELER|2 GIOCATORI|2 SPILLERE|2 SPELERS|2 SPILLERE|2 GRACZY|2 ИГРОКА|"
+     "2 SPELARE|2 OYUNCU",
+     false, -1},
+    // The table of best scores.
+    {"RANK", 5, "RANG|RANGO|LUGAR|RANG|POSTO|RANG|RANG|RANG|RANGA|МЕСТО|RANG|SIRA", false, -1},
+    {"SCORE", 6, "SCORE|PUNTOS|PONTOS|PUNKTE|PUNTI|POINT|SCORE|POENG|WYNIK|ОЧКИ|POANG|PUAN", false, -1},
+    {"NAME", 6, "NOM|NOMBRE|NOME|NAME|NOME|NAVN|NAAM|NAVN|IMIE|ИМЯ|NAMN|AD", false, -1},
+    {"1ST", 3, "1ER|1O|1O|1.|1O|1.|1E|1.|1.|1.|1A|1.", false, -1},
+    {"2ND", 3, "2E|2O|2O|2.|2O|2.|2E|2.|2.|2.|2A|2.", false, -1},
+    {"3RD", 3, "3E|3O|3O|3.|3O|3.|3E|3.|3.|3.|3E|3.", false, -1},
+    {"4TH", 3, "4E|4O|4O|4.|4O|4.|4E|4.|4.|4.|4E|4.", false, -1},
+    {"5TH", 3, "5E|5O|5O|5.|5O|5.|5E|5.|5.|5.|5E|5.", false, -1},
+};
+
 } // namespace
 
 std::span<const GamePhrase> invaders_phrases() { return kInvaders; }
 std::span<const GamePhrase> galaga_phrases() { return kGalaga; }
+std::span<const GamePhrase> dkong_phrases() { return kDonkeyKong; }
 std::span<const GamePhrase> galaxian_phrases() { return kGalaxian; }
 std::span<const GamePhrase> pacman_phrases() { return kPacMan; }
 

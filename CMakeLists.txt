@@ -61,6 +61,9 @@ add_library(ae_core STATIC
     src/core/s14001a.cpp
     src/core/berzerk.cpp
     src/core/berzerk_fx.cpp
+    src/core/mcs48.cpp
+    src/core/dkong_sound.cpp
+    src/core/dkong.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
     src/core/phoenix_fx.cpp
@@ -149,6 +152,10 @@ if(AE_BUILD_TOOLS)
     set(AE_PHOENIX_ROM "" CACHE FILEPATH "The user's phoenix.zip, for the Phoenix tests (never committed)")
     if(AE_PHOENIX_ROM)
         add_test(NAME regress_phoenix COMMAND ae_regress --phoenix=${AE_PHOENIX_ROM})
+    endif()
+    set(AE_DKONG_ROM "" CACHE FILEPATH "The user's dkong.zip, for the Donkey Kong tests (never committed)")
+    if(AE_DKONG_ROM)
+        add_test(NAME regress_dkong COMMAND ae_regress --dkong=${AE_DKONG_ROM})
     endif()
     set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
     if(AE_LLANDER_ROM)

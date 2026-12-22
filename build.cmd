@@ -57,6 +57,7 @@ rem ROM des tests de jeu (jamais versionnees) : invaders.zip pour Space Invaders
 rem pacman.zip ou puckman.zip pour Pac-Man, galaxian.zip pour Galaxian,
 rem astdelux.zip pour Asteroids Deluxe, galaga.zip pour Galaga, berzerkf.zip pour Berzerk,
 rem mouncrst.zip (ou mooncrst.zip) pour Moon Cresta, phoenix.zip pour Phoenix,
+rem dkong.zip pour Donkey Kong,
 rem dans build\Release\roms.
 set "AE_ROM_FILE="
 if exist "build\Release\roms\invaders.zip" set "AE_ROM_FILE=%CD%\build\Release\roms\invaders.zip"
@@ -77,6 +78,8 @@ if exist "build\Release\roms\mooncrst.zip" set "AE_MOONCRST_FILE=%CD%\build\Rele
 if exist "build\Release\roms\mouncrst.zip" set "AE_MOONCRST_FILE=%CD%\build\Release\roms\mouncrst.zip"
 set "AE_PHOENIX_FILE="
 if exist "build\Release\roms\phoenix.zip" set "AE_PHOENIX_FILE=%CD%\build\Release\roms\phoenix.zip"
+set "AE_DKONG_FILE="
+if exist "build\Release\roms\dkong.zip" set "AE_DKONG_FILE=%CD%\build\Release\roms\dkong.zip"
 set "AE_LLANDER_FILE="
 if exist "build\Release\roms\llander.zip" set "AE_LLANDER_FILE=%CD%\build\Release\roms\llander.zip"
 
@@ -115,9 +118,13 @@ if not defined AE_MOONCRST_FILE goto check_phoenix
 findstr /b /r /c:"AE_MOONCRST_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Moon Cresta trouvee : reconfiguration pour ses tests.& goto configure
 :check_phoenix
-if not defined AE_PHOENIX_FILE goto build
+if not defined AE_PHOENIX_FILE goto check_dkong
 findstr /b /r /c:"AE_PHOENIX_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Phoenix trouvee : reconfiguration pour ses tests.& goto configure
+:check_dkong
+if not defined AE_DKONG_FILE goto build
+findstr /b /r /c:"AE_DKONG_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 echo ROM Donkey Kong trouvee : reconfiguration pour ses tests.& goto configure
 goto build
 
 :configure
@@ -139,12 +146,14 @@ set "AE_MOONCRST_ARG="
 if defined AE_MOONCRST_FILE set AE_MOONCRST_ARG="-DAE_MOONCRST_ROM=%AE_MOONCRST_FILE%"
 set "AE_PHOENIX_ARG="
 if defined AE_PHOENIX_FILE set AE_PHOENIX_ARG="-DAE_PHOENIX_ROM=%AE_PHOENIX_FILE%"
+set "AE_DKONG_ARG="
+if defined AE_DKONG_FILE set AE_DKONG_ARG="-DAE_DKONG_ROM=%AE_DKONG_FILE%"
 rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
 set "AE_ARCH_ARG="
 if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
 echo.
 echo === Configuration ===
-"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG% %AE_BERZERK_ARG% %AE_MOONCRST_ARG% %AE_PHOENIX_ARG%
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG% %AE_BERZERK_ARG% %AE_MOONCRST_ARG% %AE_PHOENIX_ARG% %AE_DKONG_ARG%
 if errorlevel 1 goto failed
 
 rem --- 3. Compiler en Release ---

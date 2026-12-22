@@ -348,7 +348,7 @@ std::string App::action_name(ae::Action a) const {
     switch (a) {
     case ae::Action::Left: return T("Gauche", "Left");
     case ae::Action::Right: return T("Droite", "Right");
-    case ae::Action::Fire: return T("Tir", "Fire");
+    case ae::Action::Fire: return dkong() ? T("Saut", "Jump") : T("Tir", "Fire");
     case ae::Action::Coin: return T("Crédit", "Coin");
     case ae::Action::Start1: return info().one_player ? T("Partie", "Game") : T("Partie 1 joueur", "1 player game");
     case ae::Action::Start2:
