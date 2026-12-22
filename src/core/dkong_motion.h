@@ -11,6 +11,7 @@
 #include "dkong.h"
 #include "dkong_kong.h"
 #include "dkong_mario.h"
+#include "dkong_things.h"
 
 #include <array>
 #include <cstdint>
@@ -28,15 +29,17 @@ public:
 
     bool glide = true;        // off: the sprites at the game's own places
     bool roll = true;         // the barrels turn as they roll
-    bool poses = true;        // Mario's and Kong's in-between pictures (dkong_mario.h, dkong_kong.h), without the pixel smoothing
+    bool poses = true;        // the in-between pictures (dkong_mario.h, dkong_kong.h, dkong_things.h), without the pixel smoothing
     bool hide_impact = false; // the ring of a smash is drawn by the effects (dkong_fx.h)
 
     void reset() {
         frames_ = 0;
         mario_.reset();
         kong_.restart();
+        things_.restart();
     }
     const DonkeyKongKong& kong() const { return kong_; }
+    const DonkeyKongThings& things() const { return things_; }
     const DonkeyKongMario& mario() const { return mario_; }
     // After every emulated frame.
     void update(const DonkeyKong& dk);
@@ -81,6 +84,7 @@ private:
     DonkeyKong::SpriteList list_{};
     DonkeyKongMario mario_;
     DonkeyKongKong kong_;
+    DonkeyKongThings things_;
     uint64_t frame_ = 0;
     int frames_ = 0; // seen since reset() (up to 2)
 

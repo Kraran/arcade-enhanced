@@ -36,4 +36,10 @@ PoseWays match_poses(const PosePicture& a, const PosePicture& b, uint32_t clear,
 // The place in the drawing that is seen at x, y once its dots have gone the part u of their way.
 void pose_source(const PoseFlow& f, double u, double& x, double& y);
 
+// The picture between the two, u from 0 (a) to 1 (b), k times larger: both bent
+// to the same shape, one fading into the other around half way; its outline is
+// that of the nearer one.
+void blend_poses(const PosePicture& a, const PosePicture& b, const PoseWays& ways, double u, uint32_t clear, int k,
+                 std::vector<uint32_t>& out);
+
 } // namespace ae

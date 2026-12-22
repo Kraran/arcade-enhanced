@@ -679,6 +679,11 @@ void DonkeyKong::sprite_upright(const uint8_t* s, uint32_t* out, uint32_t clear)
 
 // ------------------------------------------------------------- RAM facts
 
+void DonkeyKong::set_rules(int lives, int bonus) {
+    const int step = bonus >= 20000 ? 3 : bonus >= 15000 ? 2 : bonus >= 10000 ? 1 : 0;
+    dsw = uint8_t((dsw & 0xF0) | step << 2 | (std::clamp(lives, 3, 6) - 3));
+}
+
 bool DonkeyKong::game_running() const { return booted_ && peek(0x6005) == 3; }
 int DonkeyKong::credits() const { return booted_ ? bcd(peek(0x6001)) : 0; }
 int DonkeyKong::players() const { return booted_ && peek(0x600F) ? 2 : 1; }
