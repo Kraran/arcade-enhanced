@@ -148,12 +148,12 @@ void App::draw_selector() {
 
     // The middle card, picture and frame, as large as the screen allows.
     const float corner = ui.px(th.shape.panel_corner);
-    const float pad = std::max(ui.px(12), corner * 0.5f);
+    const float rim = std::max(ui.px(12), corner * 0.5f);
     const float aspect = layout.side ? 1.5f : 1.2f;
     const float avail_h = std::max(ui.px(200), by - ui.px(18) - info_h - y);
-    const float ph = std::round(std::min(avail_h - 2 * pad, (W_ * (layout.side ? 0.5f : 0.74f) - 2 * pad) / aspect));
+    const float ph = std::round(std::min(avail_h - 2 * rim, (W_ * (layout.side ? 0.5f : 0.74f) - 2 * rim) / aspect));
     const float pw = std::round(ph * aspect);
-    const float cw = pw + 2 * pad, ch = ph + 2 * pad;
+    const float cw = pw + 2 * rim, ch = ph + 2 * rim;
     const float gap = ui.px(layout.side ? 40.0f : 30.0f);
     const float y0 = y + (avail_h - ch) * 0.5f;
     const float mid_x = W_ * 0.5f, mid_y = y0 + ch * 0.5f;
@@ -179,12 +179,12 @@ void App::draw_selector() {
         const float w = cw * scale, h = ch * scale;
         if (cx + w * 0.5f < -ui.px(20) || cx - w * 0.5f > W_ + ui.px(20)) continue;
         SDL_FRect r{cx - w * 0.5f, mid_y - h * 0.5f, w, h};
-        const float p = pad * scale, cut = corner * scale;
+        const float p = rim * scale, cut = corner * scale;
         SDL_FRect pic{r.x + p, r.y + p, pw * scale, ph * scale};
         if (away == 0.0f && std::abs(scale - 1.0f) < 0.001f) {
             // At rest: one pixel of the picture for one of the screen.
             pic = {std::round(mid_x - pw * 0.5f), std::round(mid_y - ph * 0.5f), pw, ph};
-            r = {pic.x - pad, pic.y - pad, cw, ch};
+            r = {pic.x - rim, pic.y - rim, cw, ch};
         }
         const float focus = std::clamp(sel_zoom, 0.0f, 1.0f) * close;
         const bool hover = hover_item == kHitCard - card.i && !confirm;
