@@ -149,12 +149,25 @@ void App::mouse_click(float x, float y, int button) {
     if (button == SDL_BUTTON_RIGHT || button == SDL_BUTTON_X1) { // X1: the mouse's back button
         if (initials_active()) skip_initials();
         else if (in_menu) back();
+        else if (replaying()) leave_replay();
         return;
     }
     if (button != SDL_BUTTON_LEFT) return;
     const Hit* h = hit_at(x, y);
     if (!h) return;
     Hit hit = *h; // the list is rebuilt by what the click does
+    if (hit.item == kHitReplayBar) {
+        seek_replay_to(uint32_t(std::clamp((x - hit.rect.x) / std::max(1.0f, hit.rect.w), 0.0f, 1.0f) * float(replayer.length())));
+        return;
+    }
+    if (hit.item == kHitReplayPause) {
+        toggle_pause();
+        return;
+    }
+    if (hit.item == kHitReplayLeave) {
+        leave_replay();
+        return;
+    }
     if (hit.item == kHitOpenMenu) {
         open_menu();
         beep(UiSound::Select);
@@ -257,6 +270,19 @@ void App::mouse_release(int button) {
 }
 
 void App::handle_event(SDL_Event ev) {
+    if (filming()) {
+        film_event(ev);
+        switch (ev.type) { // the player's hands are off; the screen and the devices are not
+        case SDL_EVENT_QUIT:
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+        case SDL_EVENT_JOYSTICK_ADDED:
+        case SDL_EVENT_JOYSTICK_REMOVED: break;
+        default: return;
+        }
+    }
     if (ev.type == file_dialog_event) {
         char* path = static_cast<char*>(ev.user.data1);
         if (path) {
@@ -401,6 +427,16 @@ void App::handle_event(SDL_Event ev) {
         if (selecting) { selector_button(b); break; }
         if (initials_active()) { initials_button(b); break; }
         if (in_menu) { menu_button(b); break; }
+        if (replaying() && !(hotkey_held() && !is_hotkey_button(b))) {
+            guide_combo = false;
+            guide_armed = b == SDL_GAMEPAD_BUTTON_GUIDE; // leaves once released, unless used as a hotkey
+            if (!is_hotkey_button(b)) replay_button(b);
+            break;
+        }
+        if (replaying()) { // hotkey + right stick: a screenshot, as in a game
+            if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) capture_pending = true;
+            break;
+        }
         // Select and Guide are the hotkey; Guide alone, when released,
         // opens the menu.
         if (is_hotkey_button(b)) {
@@ -421,7 +457,8 @@ void App::handle_event(SDL_Event ev) {
             const bool open = guide_armed && !guide_combo && !in_menu && !selecting && !initials_active();
             guide_armed = false;
             guide_combo = false;
-            if (open) open_menu();
+            if (open && replaying()) leave_replay();
+            else if (open) open_menu();
         }
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -468,6 +505,7 @@ void App::handle_event(SDL_Event ev) {
         if (selecting) { selector_key(ev.key); break; }
         if (initials_active()) { initials_key(ev.key); break; }
         if (in_menu) { menu_key(ev.key); break; }
+        if (replaying()) { replay_key(ev.key); break; }
         if (ev.key.repeat && ev.key.key != SDLK_K) break;
         game_key(ev.key);
         break;
@@ -495,6 +533,10 @@ void App::joy_button_down(int b) {
     }
     if (in_menu) {
         menu_joy_button(b);
+        return;
+    }
+    if (replaying()) {
+        replay_joy_button(b);
         return;
     }
     if (joy_is(b, ae::JoyRole::Menu)) {

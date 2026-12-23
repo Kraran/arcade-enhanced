@@ -7,6 +7,7 @@
 namespace ae::app {
 
 bool App::interpolating() const {
+    if (filming()) return false; // one picture per frame of the game
     // Phoenix can advance twice on a 60 Hz refresh (its board runs at
     // 61.04 Hz). Compose only once, after all due emulation steps.
     if (phoenix() && settings.smoothing == 0 && vsync)
@@ -88,7 +89,7 @@ void App::upload_vector_frame(const ae::VectorList& lines) {
     style.glow = float(settings.vector_glow) * 0.07f;
     style.afterglow = settings.persistence;
     // The afterglow fades with the time since the last drawing.
-    const uint64_t now_ns = SDL_GetTicksNS();
+    const uint64_t now_ns = clock_ns();
     style.dt = vec_drawn_ns ? float(double(now_ns - vec_drawn_ns) * 1e-9) : 1.0f / 60.0f;
     vec_drawn_ns = now_ns;
     vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);

@@ -22,6 +22,8 @@ std::string App::find_rom() const { return find_rom(*game); }
 void App::select_board(const ae::GameEntry& g) {
     if (&g == game && rom_loaded) return;
     autosave();
+    replayer.stop();
+    recorder.clear();
     game = &g;
     if (g.info == &ae::Machine::kInfo) {
         board = &machine;
@@ -80,6 +82,7 @@ bool App::load_rom(const std::string& path, bool start) {
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();
+    recorder.clear();
     audio.synth.reset();
     rom_loaded = true;
     load_nvram();

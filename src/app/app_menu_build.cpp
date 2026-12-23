@@ -135,6 +135,7 @@ void App::build_menus() {
         load_state_item(),
         slot_item(),
         sub("Meilleurs scores", "Best scores", Page::Scores),
+        sub("Replays", "Replays", Page::Replays),
         sub("Statistiques et succès", "Statistics and achievements", Page::Stats),
         {fixed(T("Changer de jeu", "Change game")), nullptr, [this] { change_game_from_menu(); }, nullptr, nullptr,
          nullptr},
@@ -1054,6 +1055,8 @@ void App::build_menus() {
         back_item(),
     };
     sc.note = nullptr;
+
+    build_replay_pages();
 
     // Statistics and achievements of the game shown behind the menu.
     auto& st = pages[size_t(Page::Stats)];

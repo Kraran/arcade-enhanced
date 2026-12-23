@@ -134,7 +134,7 @@ void App::run_test_input() {
                 {"crt", Page::Crt}, {"artwork", Page::Artwork}, {"sound", Page::Sound},
                 {"controls", Page::Controls}, {"interface", Page::Interface}, {"language", Page::Language}, {"game-language", Page::GameLanguage},
                 {"advanced", Page::Advanced}, {"scores", Page::Scores},
-                {"stats", Page::Stats}, {"achievements", Page::Achievements}, {"all-stats", Page::AllStats}};
+                {"stats", Page::Stats}, {"achievements", Page::Achievements}, {"all-stats", Page::AllStats}, {"replays", Page::Replays}, {"replay", Page::Replay}};
             bool found = false;
             for (const auto& [name, page] : kPages)
                 if (arg(1) == name) {

@@ -15,7 +15,11 @@ void App::compute_layout() {
     ui.configure(settings.theme, u);
     const float m = ui.px(22);
     SDL_FRect region;
-    if (l.side) {
+    if (filming()) {
+        // A video: the game and what surrounds it, without the panel.
+        const float e = game_started && artwork_active() ? 0.0f : m;
+        region = {e, e, l.w - 2 * e, l.h - 2 * e};
+    } else if (l.side) {
         float pw = std::min(ui.px(660), l.w * 0.46f);
         SDL_FRect panel{settings.menu_left ? m : l.w - pw - m, m, pw, l.h - 2 * m};
         region = {settings.menu_left ? pw + 2 * m : m, m, l.w - pw - 3 * m, l.h - 2 * m};
@@ -56,6 +60,7 @@ void App::compute_layout() {
 
 bool App::panel_needed() const {
     if (!settings.menu_autohide || in_menu || paused || confirm || initials) return true;
+    if (replaying()) return false;
     return !(game_running() || launcher.busy());
 }
 

@@ -61,6 +61,7 @@ void App::update_time_mode() {
         if (back && settings.rewind_seconds > 0) want = TimeMode::Rewind;
         else if (fast && !back) want = TimeMode::Fast;
     }
+    if (replaying()) want = fast && !in_menu && !paused && !confirm ? TimeMode::Fast : TimeMode::Normal;
     if (want == time_mode) return;
     if (want == TimeMode::Rewind) {
         // The sounds of the moment rewound from stop at once.
@@ -104,8 +105,10 @@ void App::rewind_frame() {
     }
     if (!board->load_state(*st)) {
         rewind.clear();
+        recorder.clear();
         return;
     }
+    recorder.rewound_to(*board); // the replay shows the game as if it had never happened
     if (!rewind_used) {
         rewind_used = true;
         notify(T("Retour arrière : cette partie ne comptera pas dans les records",
@@ -148,18 +151,39 @@ void App::emulate_frame() {
         if (!play_frame(i == n - 1)) break;
 }
 
-bool App::play_frame(bool shown) {
-    apply_settings_to_machine();
-    read_inputs();
+void App::run_board(const ae::ReplayRules& rules) {
     // The game clears its high score while booting: restore ours just
     // after (Space Invaders: at its second frame; other games keep it
     // up to date at every frame, the game only ever raising it).
-    bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
-    if (restore_hs && best_score() > board->high_score() && !rewind_used && !rules_changed) board->set_high_score(best_score());
-    board->set_score_list(scoreboard.entries()); // games that show a whole table (Asteroids Deluxe)
+    const bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
+    if (restore_hs && rules.best > board->high_score() && rules.scored) board->set_high_score(rules.best);
+    board->set_score_list(rules.scores); // games that show a whole table (Asteroids Deluxe)
     const uint64_t t_emu = SDL_GetTicksNS();
     board->run_frame();
     perf.emulate += SDL_GetTicksNS() - t_emu;
+    if (!rules.scored && board->high_score() > rules.best) board->set_high_score(rules.best);
+}
+
+bool App::play_frame(bool shown) {
+    apply_settings_to_machine();
+    const bool replay = replaying();
+    if (replay) board->inputs = replayer.inputs();
+    else read_inputs();
+    // What the game is given besides the inputs: a replay's own.
+    const ae::ReplayRules rules = replay ? replayer.rules() : current_rules();
+    if (replay) apply_replay_rules(rules);
+    if (!replay) recorder.before_frame(*board, rules);
+    run_board(rules);
+    if (replay) {
+        if (replayer.after_frame(*board)) {
+            SDL_Log("replay: put back on its rails at frame %u", replayer.position());
+            reset_effects();
+        }
+    } else if (recorder.active()) {
+        recorder.after_frame(*board);
+    } else if (game_running()) {
+        recorder.begin(*board, launcher.busy()); // not busy: taken up from a loaded state
+    }
     const ae::Machine* inv = invaders() ? &machine : nullptr;
     if (inv) {
         take_mono();
@@ -185,12 +209,28 @@ bool App::play_frame(bool shown) {
         dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
         dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));
     }
-    if (game_running() && !launcher.busy()) rewind.push(board->save_state());
-    if (shown) audio.push(*board, inv, pacer.emu_rate);
+    if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
+    if (filming()) {
+        film->samples_due += kAudioRate / info().refresh_hz;
+        const int n = int(film->samples_due);
+        film->samples_due -= n;
+        audio.synth.volume = 1.0f;
+        audio.synth.muted = false;
+        audio.render(*board, inv, n);
+        film->sound = audio.buf;
+    } else if (shown) audio.push(*board, inv, pacer.emu_rate);
     else audio.skip(*board, inv, pacer.emu_rate);
     if (inv) on_sound_events();
     else on_pacman_events();
-    if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
+    if (replay) {
+        if (replayer.position() >= replay_end() && !filming()) {
+            leave_replay();
+            return false;
+        }
+        if (shown && !interpolating()) upload_frame();
+        if (shown) ++stat_frames;
+        return true;
+    }
     if (board->frame_count() % 30 == 0) check_nvram();
     track_play();
     if (game_over.update(*board)) {
@@ -436,6 +476,7 @@ void App::on_pacman_events() {
 }
 
 void App::shutdown() {
+    end_film(false);
     // Only a game being played: an abandoned game stays the one to resume.
     autosave();
     save_record();

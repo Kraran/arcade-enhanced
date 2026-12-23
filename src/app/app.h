@@ -30,6 +30,7 @@
 #include "../core/galaga_motion.h"
 #include "../core/starfield.h"
 #include "../core/persistence.h"
+#include "../core/replay.h"
 #include "../core/rewind.h"
 #include "../core/scoreboard.h"
 #include "../core/vector_render.h"
@@ -45,6 +46,7 @@
 #include "crt.h"
 #include "lang.h"
 #include "ui.h"
+#include "video_file.h"
 #include "app_prelude.h"
 
 #include <SDL3/SDL.h>
@@ -82,7 +84,7 @@ constexpr int kDefaultScale = 3;
 struct App {
     ae::Settings settings;
     CmdLine cmd;
-    fs::path base_dir, roms_dir, save_dir, artwork_dir, captures_dir;
+    fs::path base_dir, roms_dir, save_dir, artwork_dir, captures_dir, videos_dir;
     ae::Artwork artwork;
     std::string artwork_status; // shown in the artwork page
 
@@ -242,7 +244,7 @@ struct App {
     // resized or cleared (new picture size, vector texture) is seen here; for
     // Space Invaders, `pixels` reset is signalled by the caller.
     float afterglow_dt(size_t n) {
-        const uint64_t now_ns = SDL_GetTicksNS();
+        const uint64_t now_ns = clock_ns();
         const bool fresh = !afterglow_ns || afterglow_n != n || (!invaders() && trail.size() != n);
         const float dt = fresh ? 1.0f / 60.0f : float(double(now_ns - afterglow_ns) * 1e-9);
         afterglow_ns = now_ns;
@@ -281,7 +283,11 @@ struct App {
     float flash = 0.0f;
 
     const char* T(const char* fr, const char* en) const { return ae::translate(settings.language, fr, en); }
-    double seconds() const { return double(SDL_GetTicksNS() - t0) / 1e9; }
+    // The time the pictures follow: the real one, or, while a video is made,
+    // the video's own, which goes on by one frame at each picture.
+    uint64_t film_clock = 0;
+    uint64_t clock_ns() const { return film_clock ? film_clock : SDL_GetTicksNS(); }
+    double seconds() const { return double(clock_ns() - t0) / 1e9; }
 
     // ------------------------------------------------------------ paths
 
@@ -581,6 +587,8 @@ struct App {
     // heard and drawn.
     // False when the game just ended.
     bool play_frame(bool shown);
+    // The board's part of it: the best scores the game is given, then its frame.
+    void run_board(const ae::ReplayRules& rules);
 
     // Space Invaders' picture, without the credit counter and "INSERT COIN".
     void take_mono();
@@ -1049,6 +1057,68 @@ struct App {
     void take_capture();
 
     void finish_captures();
+
+    // ------------------------------------------------------------ replays (app_replay.cpp)
+    //
+    // Every game is recorded as it is played (core/replay.h). At its end it is
+    // kept in save/<game>/replays: the last game, and the five best. A saved
+    // state takes its recording along (slot1.aereplay beside slot1.state).
+    // The menu plays them again on the game's own board, where nothing is then
+    // counted, saved or recorded.
+    ae::ReplayRecorder recorder;
+    ae::ReplayPlayer replayer;
+    ae::ReplayRules cabinet_rules;  // the switches the board was given when it was reset
+    std::vector<ae::ReplayFile> replays; // the current game's, best first
+    int replay_chosen = -1;         // in `replays`, for the Replay page
+    uint64_t replay_seen_at = 0;    // when its bar was last called for
+    uint64_t replay_jump_at = 0;
+    bool replaying() const { return replayer.active(); }
+    fs::path replays_dir() const { return game_dir() / "replays"; }
+    static fs::path recording_path(const fs::path& state);
+    ae::ReplayRules current_rules() const;
+    void apply_replay_rules(const ae::ReplayRules& r);
+    void keep_replay();             // the game just ended
+    void reset_effects();           // motion, effects and watchers, after a jump in time
+    void refresh_replays();         // the folder, and the Replays page
+    void build_replay_pages();
+    std::string replay_name(const ae::Replay::Summary& s) const;
+    std::string time_text(double secs) const; // "4:07"
+    double replay_seconds(uint32_t frames) const { return double(frames) / info().refresh_hz; }
+    uint32_t replay_end() const;    // its last frame, the "GAME OVER" that follows included
+    bool start_replay(int i);
+    void leave_replay();            // back to the game's demo, the menu on the Replays page
+    void seek_replay(double secs);  // from where it is
+    void seek_replay_to(uint32_t frame);
+    void replay_key(const SDL_KeyboardEvent& k);
+    void replay_button(SDL_GamepadButton b);
+    void replay_joy_button(int b);
+    void draw_replay_bar(const SDL_FRect& g);
+    void draw_replay_help(float x, float y, float w, float bottom);
+
+    // ------------------------------------------------------------ videos (app_film.cpp)
+    //
+    // A replay played as fast as the PC can, each picture drawn at the size of
+    // the video on a texture, read back and given to the encoder with its sound.
+    struct Film {
+        ae::VideoFile file;
+        ae::VideoFormat format;
+        fs::path path, final_path;
+        SDL_Texture* target = nullptr;
+        double samples_due = 0.0;
+        uint64_t drawn_at = 0, began_at = 0; // real time
+        uint32_t pictures = 0;
+        std::vector<float> sound;            // of the picture being made
+        bool game_only = false;
+    };
+    std::unique_ptr<Film> film;
+    bool filming() const { return film != nullptr; }
+    void start_film(int i);
+    void film_tick();               // called in place of the usual loop: some pictures, then the progress
+    void film_picture();
+    void end_film(bool keep);
+    void draw_film_progress();
+    void film_event(const SDL_Event& ev);
+    void open_videos_folder();
 
     // ------------------------------------------------------------ test input
     //
