@@ -70,8 +70,6 @@ const Row kRows[] = {
      {"2 jugadores", "2 jogadores", "2 Spieler", "2 giocatori", "2 spillere", "2 spelers", "2 spillere", "2 graczy", "2 игрока", "2 spelare", "2 oyuncu"}},
     {"Retour / Menu", "Back / Menu",
      {"Volver / Menú", "Voltar / Menu", "Zurück / Menü", "Indietro / Menu", "Tilbage / Menu", "Terug / Menu", "Tilbake / Meny", "Wstecz / Menu", "Назад / Меню", "Tillbaka / Meny", "Geri / Menü"}},
-    {"Pause / Menu", "Pause / Menu",
-     {"Pausa / Menú", "Pausa / Menu", "Pause / Menü", "Pausa / Menu", "Pause / Menu", "Pauze / Menu", "Pause / Meny", "Pauza / Menu", "Пауза / Меню", "Paus / Meny", "Duraklat / Menü"}},
     {"Gauche", "Left",
      {"Izquierda", "Esquerda", "Links", "Sinistra", "Venstre", "Links", "Venstre", "Lewo", "Влево", "Vänster", "Sol"}},
     {"Droite", "Right",

@@ -35,7 +35,6 @@ ROWS = [
 ["1 joueur", "1 player", "1 jugador", "1 jogador", "1 Spieler", "1 giocatore", "1 spiller", "1 speler", "1 spiller", "1 gracz", "1 игрок", "1 spelare", "1 oyuncu"],
 ["2 joueurs", "2 players", "2 jugadores", "2 jogadores", "2 Spieler", "2 giocatori", "2 spillere", "2 spelers", "2 spillere", "2 graczy", "2 игрока", "2 spelare", "2 oyuncu"],
 ["Retour / Menu", "Back / Menu", "Volver / Menú", "Voltar / Menu", "Zurück / Menü", "Indietro / Menu", "Tilbage / Menu", "Terug / Menu", "Tilbake / Meny", "Wstecz / Menu", "Назад / Меню", "Tillbaka / Meny", "Geri / Menü"],
-["Pause / Menu", "Pause / Menu", "Pausa / Menú", "Pausa / Menu", "Pause / Menü", "Pausa / Menu", "Pause / Menu", "Pauze / Menu", "Pause / Meny", "Pauza / Menu", "Пауза / Меню", "Paus / Meny", "Duraklat / Menü"],
 ["Gauche", "Left", "Izquierda", "Esquerda", "Links", "Sinistra", "Venstre", "Links", "Venstre", "Lewo", "Влево", "Vänster", "Sol"],
 ["Droite", "Right", "Derecha", "Direita", "Rechts", "Destra", "Højre", "Rechts", "Høyre", "Prawo", "Вправо", "Höger", "Sağ"],
 ["Tir", "Fire", "Disparo", "Disparar", "Feuer", "Fuoco", "Skyd", "Vuur", "Skyt", "Strzał", "Огонь", "Skjut", "Ateş"],

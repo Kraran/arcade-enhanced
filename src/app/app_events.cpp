@@ -50,13 +50,26 @@ void App::menu_button(SDL_GamepadButton b) {
     else if (b == cancel_button()) back();
     else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) menu_jump(-1);
     else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) menu_jump(1);
-    else if (b == SDL_GAMEPAD_BUTTON_START && !confirm && !about) close_menu();
+    else if (b == SDL_GAMEPAD_BUTTON_START) menu_start();
 }
 
 void App::menu_joy_button(int b) {
     if (joy_is(b, ae::JoyRole::Fire)) menu_activate();
     else if (joy_is(b, ae::JoyRole::Back)) back();
-    else if (joy_is(b, ae::JoyRole::Menu) && !confirm && !about) close_menu();
+    else if (joy_is(b, ae::JoyRole::Menu)) menu_start();
+}
+
+void App::menu_start() {
+    if (confirm || about) return;
+    if (!rom_loaded || game_in_progress()) {
+        close_menu(); // back to the game
+        return;
+    }
+    // On one of the home menu's own start lines (players, Lunar Lander's
+    // missions), that one; anywhere else, a one-player game.
+    const int start_lines = info().mission_select ? 4 : info().one_player ? 1 : 2;
+    if (stack.back() == Page::Home && current_page().cursor < start_lines) menu_activate();
+    else launch_from_menu(1, last_mission);
 }
 
 const Hit* App::hit_at(float x, float y) const {
@@ -304,10 +317,6 @@ void App::handle_event(SDL_Event ev) {
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
         if (joy && SDL_GetJoystickID(joy) == ev.jbutton.which) joy_button_down(ev.jbutton.button);
         break;
-    case SDL_EVENT_JOYSTICK_BUTTON_UP:
-        if (joy && SDL_GetJoystickID(joy) == ev.jbutton.which && joy_is(ev.jbutton.button, ae::JoyRole::Menu))
-            start_released();
-        break;
     case SDL_EVENT_JOYSTICK_AXIS_MOTION:
         if (joy && SDL_GetJoystickID(joy) == ev.jaxis.which && ev.jaxis.axis < 2 && std::abs(ev.jaxis.value) > 16000)
             last_input_pad = last_input_joy = true;
@@ -394,8 +403,6 @@ void App::handle_event(SDL_Event ev) {
         break;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_START)
-            start_released();
         if (pad && SDL_GetGamepadID(pad) == ev.gbutton.which && ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) {
             const bool open = guide_armed && !guide_combo && !in_menu && !selecting && !initials_active();
             guide_armed = false;
@@ -485,14 +492,7 @@ void App::joy_button_down(int b) {
 }
 
 void App::start_pressed() {
-    start_pressed_at = SDL_GetTicksNS();
-    start_long_fired = false;
-    start_press_pauses = game_running() && !launcher.busy();
-}
-
-void App::start_released() {
-    if (start_pressed_at && !start_long_fired && start_press_pauses && !in_menu) toggle_pause();
-    start_pressed_at = 0;
+    if (game_running() && !launcher.busy()) toggle_pause();
 }
 
 void App::controller_lost(const std::string& what) {
@@ -625,15 +625,6 @@ void App::frame_advance() {
 
 void App::toggle_fullscreen() {
     set_fullscreen(!settings.fullscreen);
-}
-
-void App::poll_long_press() {
-    if (in_menu || selecting || !start_pressed_at || start_long_fired) return;
-    if (SDL_GetTicksNS() - start_pressed_at >= kLongPressNs) {
-        start_long_fired = true;
-        open_menu();
-        beep(UiSound::Select);
-    }
 }
 
 void App::after_events() {

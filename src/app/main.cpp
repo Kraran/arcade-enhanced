@@ -206,7 +206,6 @@ int main(int argc, char** argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) app.handle_event(ev);
         app.after_events();
-        app.poll_long_press();
         app.poll_directions();
         app.update_light();
         app.run_test_input();

@@ -115,7 +115,7 @@ std::vector<App::HintItem> App::hint_items() {
     } else if (p) {
         const ae::Glyph hk = B(hotkey_glyph_button());
         h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
-        h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_SOUTH)}, "Menu"});
+        h.push_back({{B(SDL_GAMEPAD_BUTTON_GUIDE)}, T("Menu", "Menu")});
         h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_START)}, T("Quitter", "Quit")});
     } else {
         h.push_back({{K(SDL_SCANCODE_F1)}, T("Menu", "Menu")});
