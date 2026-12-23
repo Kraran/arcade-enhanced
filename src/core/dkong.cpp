@@ -401,7 +401,7 @@ void DonkeyKong::mix_sound(float* out, int frames, int rate) {
 namespace {
 
 // The game's facts, all checked on the running program.
-constexpr uint16_t kStep = 0x600A;       // of a game: 0C playing, 0D Mario dies, 16 the stage is won
+constexpr uint16_t kStep = 0x600A;       // of a game: 07 Kong climbs then jumps, 0C playing, 0D Mario dies, 16 the stage is won
 constexpr uint16_t kAlive = 0x6200, kMarioX = 0x6203;
 constexpr uint16_t kLives = 0x6228, kScreen = 0x6227;
 constexpr uint16_t kHammer = 0x6217;     // in his hands
@@ -493,6 +493,7 @@ void DonkeyKong::watch() {
         events_.smash = now.smash && !seen_.smash;
         events_.stage_won = now.step == 0x16 && seen_.step == 0x0C;
         events_.kong_falls = now.step == 0x16 && peek(kScreen) == 4 && now.stomp > seen_.stomp;
+        events_.kong_lands = now.step == 0x07 && now.stomp > seen_.stomp;
         events_.extra_life = now.step == 0x0C && seen_.step == 0x0C && now.lives == seen_.lives + 1;
     }
     seen_ = now;

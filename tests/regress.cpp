@@ -6211,7 +6211,7 @@ void test_dkong_rom(const std::string& path) {
         std::vector<float> mix(800 * 2);
         ae::DonkeyKongMotion motion;
         ae::DonkeyKongEvents seen;
-        int deaths = 0, last_deaths = 0, glides = 0;
+        int deaths = 0, last_deaths = 0, glides = 0, jumps = 0, late_jumps = 0;
         PosesCheck walks;
         double jolts = 0.0, shown_jolts = 0.0, late = 0.0;
         std::array<double, 3> own{}, shown{};
@@ -6261,6 +6261,8 @@ void test_dkong_rom(const std::string& path) {
             const auto& ev = d.events();
             deaths += ev.death;
             last_deaths += ev.last_life;
+            jumps += ev.kong_lands;
+            late_jumps += ev.kong_lands && d.peek(0x600A) != 0x07;
             seen.stage_won |= ev.stage_won;
             for (float p : d.sound_places()) farthest = std::max(farthest, std::abs(p));
             motion.update(d);
@@ -6335,6 +6337,8 @@ void test_dkong_rom(const std::string& path) {
         check(energy > 1000.0 && peak > 0.2 && peak <= 1.0 && d.sound_odd_ops() == 0, "dkong: the game has sound");
         check(deaths >= 3 * players - 1 && last_deaths == 1 && (players == 2 || seen.stage_won),
               "dkong: every death seen, the last one known, the stage won");
+        std::printf("  %d players: Kong lands %d times, %d after step 07\n", players, jumps, late_jumps);
+        check(jumps == 6 * players && late_jumps == 0, "dkong: Kong lands six times before each player's game, not after");
         check(farthest > 0.3f && farthest <= 1.0f, "dkong: the noises have their places");
         check(jolts > 0.0 && shown_jolts < jolts / 3 && late < 3.0, "dkong: Mario walks at a steady speed, close behind the game");
         check(walks.between > 100 && walks.settled > 100 && walks.wrong == 0,
