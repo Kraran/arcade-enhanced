@@ -275,17 +275,20 @@ void App::upload_colour_frame() {
         return;
     }
     // Donkey Kong's: each sprite at a constant speed, also at 60 Hz (locked),
-    // the barrels rolling, and the explosions, with or without the motion.
-    if (dkong() && (settings.smooth_motion || settings.invader_explosions) && !(capture_pending || !test_shot.empty())) {
+    // the barrels rolling, and the explosions and lights, with or without the motion.
+    if (dkong() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx) && !(capture_pending || !test_shot.empty())) {
         const int kd = ae::DonkeyKongMotion::factor(level);
         if (!ensure_game_texture(kd, sf > 1)) return;
         dk_motion.glide = settings.smooth_motion;
         dk_motion.roll = settings.smooth_motion && settings.invader_poses;
         dk_motion.poses = settings.smooth_motion && settings.invader_poses;
         dk_motion.hide_impact = settings.invader_explosions;
+        dk_motion.hide_heart = settings.gal_fx;
         const double td = display_time();
         dk_motion.compose(static_cast<ae::DonkeyKong&>(*board), td, level, frame_rgb);
-        if (settings.invader_explosions) dk_fx.draw(td, kd, frame_rgb);
+        dk_fx.explosions = settings.invader_explosions;
+        dk_fx.lights = settings.gal_fx;
+        if (dk_fx.explosions || dk_fx.lights) dk_fx.draw(dk_motion, td, kd, frame_rgb);
         const size_t nd = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nd, settings.persistence, trail, afterglow_dt(nd), trail_rest);
         const uint64_t t_up = SDL_GetTicksNS();

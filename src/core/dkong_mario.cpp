@@ -184,6 +184,16 @@ bool DonkeyKongMario::draw(const DonkeyKong& dk, double x, double y, double t, i
     return true;
 }
 
+bool DonkeyKongMario::hammer_head(double t, double& x, double& y) const {
+    if (!valid_ || hammer_slot_ < 0) return false;
+    constexpr double kReach = 16.0;
+    const double angle = swing(t) * kQuarter;
+    x = kShoulderX - std::sin(angle) * kReach;
+    y = kShoulderY - std::cos(angle) * kReach;
+    if (mirror_) x = 16.0 - x;
+    return true;
+}
+
 void DonkeyKongMario::draw_hammer(const DonkeyKong& dk, const DonkeyKong::SpriteList& list, double x, double y, double t,
                                   int k, std::vector<uint32_t>& out) const {
     if (!valid_ || hammer_slot_ < 0) return;

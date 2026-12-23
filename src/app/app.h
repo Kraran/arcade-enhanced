@@ -806,9 +806,12 @@ struct App {
     // II on III): in colour those docked, dim those still to come, dark those
     // lost; a glow for a moment at a docking. Fades out between games.
     float stages_shown = 0.0f;
+    float hammer_shown = 0.0f, hammer_level = 0.0f; // Donkey Kong's gauge: how visible, how full
     int stages_mask = 0;      // the stages docked, last seen (the rocket's tiles)
     int stages_reached = 0;   // the highest stage used so far in this game (bit index + 1)
     void draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds);
+    // Donkey Kong: the time left with the hammer, beside the game while he holds it.
+    void draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds);
 
     // Corner size of the game frame and the bezel: the theme's panel corners,
     // a bit larger to read on the big picture.

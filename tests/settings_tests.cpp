@@ -412,6 +412,15 @@ void test_galaxian_rules() {
     dk = load_text("dkong.dk_lives=9\ndkong.dk_bonus=12000\n");
     dk.select_game("dkong");
     check(dk.dk_lives == 3 && dk.dk_bonus == 7000, "unknown lives or bonus: the default");
+    // Donkey Kong's lights follow the profile, the hammer's gauge does not.
+    dk = load_text("dkong.dk_gauge=0\n");
+    check(dk.dk_gauge, "Donkey Kong's gauge is its own");
+    dk.select_game("dkong");
+    dk.profile = ae::ProfileEnhanced;
+    dk.apply_profile();
+    check(!dk.dk_gauge && dk.gal_fx && dk.profile_matches(), "Donkey Kong: Enhanced, its lights; the gauge is apart");
+    dk.gal_fx = false;
+    check(!dk.profile_matches(), "Donkey Kong: without its lights, not the profile any more");
     // Moon Cresta: extra life at 30000 (factory) or 50000.
     check(d.mc_bonus == 30000, "Moon Cresta default: extra life at 30000");
     ae::Settings ms;

@@ -31,6 +31,7 @@ public:
     bool glide = true;        // off: the sprites at the game's own places
     bool roll = true;         // the barrels turn as they roll
     bool poses = true;        // the in-between pictures (dkong_mario.h, dkong_kong.h, dkong_things.h), the belts (dkong_belts.h), without the pixel smoothing
+    bool hide_heart = false;  // the game's heart left out: drawn elsewhere
     bool hide_impact = false; // the ring of a smash is drawn by the effects (dkong_fx.h)
 
     void reset() {
