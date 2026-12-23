@@ -215,7 +215,7 @@ bool write_file(const fs::path& p, const std::vector<uint8_t>& data);
 // play while the game sound is paused.
 struct UiSound {
     SDL_AudioStream* stream = nullptr;
-    enum Kind { Move, Select, Back, Toggle, Error };
+    enum Kind { Move, Select, Back, Toggle, Error, Trophy };
 
     void open() {
         SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kAudioRate};
@@ -232,6 +232,7 @@ struct UiSound {
         case Back: notes = {{700, 700, 0.03f}, {470, 470, 0.045f}}; break;
         case Toggle: notes = {{990, 1180, 0.04f}}; break;
         case Error: notes = {{220, 180, 0.09f}}; break;
+        case Trophy: notes = {{784, 784, 0.09f}, {988, 988, 0.09f}, {1175, 1175, 0.09f}, {1568, 1568, 0.32f}}; break;
         }
         std::vector<float> buf;
         double phase = 0.0;
@@ -310,7 +311,7 @@ struct MenuPage {
 // Home is the main menu (no game in progress), Pause the menu opened during a game.
 // About is no longer a page (the About window), kept so the numbers stay put.
 enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Language, Advanced,
-                  Rom, About, Scores, Initials, GameLanguage, Count };
+                  Rom, About, Scores, Initials, GameLanguage, Stats, Achievements, AllStats, Count };
 
 struct Confirm {
     std::string question;

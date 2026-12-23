@@ -1,0 +1,32 @@
+# Statistics and achievements: the pages, from the home menu and back, and the
+# setting that turns the announcements off.
+# expect ITEMS page=17 title=Statistiques n=4: Succès | Tous les jeux | Effacer les statistiques… | Retour
+# expect ITEMS page=18 title=Succès n=1: Retour
+# expect ITEMS page=19 title=Tous les jeux n=1: Retour
+# expect Statistiques et succès | Changer de jeu
+# expect Annonce des succès
+# expect menu=1 page=17 cursor=3 confirm=0
+# reject test input: unknown command
+# reject test input: no page
+# file stats.png
+# file achievements.png
+# file all.png
+1.0 menu stats
+1.2 items
+1.4 shot stats.png
+1.8 key Return
+2.0 items
+2.2 shot achievements.png
+2.6 key Escape
+2.8 key Down
+3.0 key Return
+3.2 items
+3.4 shot all.png
+3.8 key Escape
+4.0 key Down
+4.2 state
+4.4 menu home
+4.6 items
+4.8 menu interface
+5.0 items
+5.2 quit

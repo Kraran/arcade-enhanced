@@ -35,6 +35,7 @@ void App::start_game() {
     galaga_watch.reset();
     ast_watch.reset();
     lander_watch.reset();
+    tracker.reset();
     game_started = true;
     paused = false;
     launcher.cancel();
@@ -284,6 +285,7 @@ bool App::last_cannon() const {
 void App::on_game_over() {
     if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)board->frame_count());
     rewind.clear(); // the scores are taken: no going back into this game
+    save_record();
     pending_entries.clear();
     if (keeps_own_scores()) {
         // The game asks for the initials itself; a rewound game's entry is undone.
@@ -559,11 +561,12 @@ bool App::save_state_to(const fs::path& p) {
     if (!game_started) return false;
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed));
+    return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed, tracker.save()));
 }
 
 void App::autosave() {
     check_nvram(); // a best score just entered
+    save_record();
     if (!game_in_progress()) return;
     if (!save_state_to(autosave_path())) {
         SDL_Log("save: cannot write %s", path_str(autosave_path()).c_str());
@@ -595,6 +598,8 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     galaga_watch.reset();
     ast_watch.reset();
     lander_watch.reset();
+    tracker.load(saved.progress);
+    tracker.resync(*board);
     game_started = true;
     if (board->high_score() < best_score()) board->set_high_score(best_score());
     game_over.reset(*board);

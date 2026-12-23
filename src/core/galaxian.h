@@ -273,6 +273,10 @@ private:
     // Moon Cresta: the player up as the game last ran (the game puts player
     // 1 up as it ends, the blocks not swapped back).
     int last_up_ = 0;
+    // Moon Cresta: a coin is in and the game waits for start, over its demo.
+    // Not saved: such a moment is not a game, and no state is saved then.
+    bool awaiting_start_ = false;
+    int coins_seen_ = -1, coin_in_seen_ = -1; // credits and `playing` last frame (-1: not known)
     bool booted_ = false;
     uint32_t star_origin_ = 0;          // where the star generator starts this frame
     int frame_cycles_ = 0;              // cycles run in the frame under way

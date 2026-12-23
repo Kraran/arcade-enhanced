@@ -135,6 +135,7 @@ void App::build_menus() {
         load_state_item(),
         slot_item(),
         sub("Meilleurs scores", "Best scores", Page::Scores),
+        sub("Statistiques et succès", "Statistics and achievements", Page::Stats),
         {fixed(T("Changer de jeu", "Change game")), nullptr, [this] { change_game_from_menu(); }, nullptr, nullptr,
          nullptr},
         sub("Options", "Options", Page::Options),
@@ -162,6 +163,7 @@ void App::build_menus() {
         {fixed(T("Sauver l'état", "Save state")), nullptr, [this] { save_state_now(); }, nullptr, nullptr, nullptr},
         load_state_item(),
         slot_item(),
+        sub("Statistiques et succès", "Statistics and achievements", Page::Stats),
         sub("Options", "Options", Page::Options),
         {fixed(T("Changer de jeu…", "Change game…")), nullptr, [this] { change_game_from_menu(); }, nullptr, nullptr,
          nullptr},
@@ -984,6 +986,9 @@ void App::build_menus() {
         {fixed(T("Masquer le menu en partie", "Hide menu while playing")),
          [this] { return on_off(settings.menu_autohide); }, nullptr,
          [this](int) { settings.menu_autohide = !settings.menu_autohide; }, nullptr, nullptr},
+        {fixed(T("Annonce des succès", "Announce achievements")),
+         [this] { return on_off(settings.announce_achievements); }, nullptr,
+         [this](int) { settings.announce_achievements = !settings.announce_achievements; }, nullptr, nullptr},
         back_item(),
     };
 
@@ -1049,6 +1054,43 @@ void App::build_menus() {
         back_item(),
     };
     sc.note = nullptr;
+
+    // Statistics and achievements of the game shown behind the menu.
+    auto& st = pages[size_t(Page::Stats)];
+    st.title = T("Statistiques", "Statistics");
+    MenuItem done_item = sub("Succès", "Achievements", Page::Achievements);
+    done_item.value = [this] {
+        return std::to_string(record().done_count(info().id)) + "/" + std::to_string(ae::achievements_of(info().id).size());
+    };
+    st.items = {
+        done_item,
+        sub("Tous les jeux", "All games", Page::AllStats),
+        {fixed(T("Effacer les statistiques…", "Clear the statistics…")), nullptr,
+         [this] {
+             ask(T("Effacer les statistiques et les succès de ce jeu ?", "Clear this game's statistics and achievements?"), [this] {
+                 clear_record();
+                 notify(T("Statistiques effacées", "Statistics cleared"));
+             });
+         },
+         nullptr, [this] { return record().seconds > 0.0 || !record().done.empty(); }, nullptr},
+        back_item(),
+    };
+    st.note = [this] {
+        return std::string(info().title) + ". " +
+               T("Une partie avec retour arrière ou règles modifiées ne compte que pour le temps de jeu.",
+                 "A game with rewind or changed rules only counts for the time played.");
+    };
+    auto& ac = pages[size_t(Page::Achievements)];
+    ac.title = T("Succès", "Achievements");
+    ac.items = {back_item()};
+    ac.note = [this] {
+        return std::string(info().title) + " · " +
+               done_text(record().done_count(info().id), int(ae::achievements_of(info().id).size()));
+    };
+    auto& al = pages[size_t(Page::AllStats)];
+    al.title = T("Tous les jeux", "All games");
+    al.items = {back_item()};
+    al.note = [this] { return done_text(achievements_done(), int(ae::achievements().size())); };
 
     auto& in = pages[size_t(Page::Initials)];
     in.title = T("Meilleur score !", "High score!");

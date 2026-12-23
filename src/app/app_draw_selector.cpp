@@ -219,6 +219,8 @@ void App::draw_selector() {
         if (!g.available()) status = T("Bientôt", "Coming soon");
         else if (ready) { status = T("Prêt à jouer", "Ready to play"); sc = th.success; }
         else { status = std::string(T("ROM manquante : ", "Missing ROM: ")) + g.rom_names.front() + ".zip"; sc = th.danger; }
+        if (const auto rec = records.find(g.info->id); ready && rec != records.end() && rec->second.games > 0)
+            status += " · " + done_text(rec->second.done_count(g.info->id), int(ae::achievements_of(g.info->id).size()));
         // Beside the middle, the name alone, and what is missing if anything.
         const float side = smooth(2.0f * away - 1.0f);
         if (side > 0.02f) {

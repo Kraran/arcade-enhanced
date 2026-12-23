@@ -842,6 +842,7 @@ void App::draw() {
         if (!(game_started && artwork_active())) ui.backdrop(layout.w, layout.h, seconds(), flash);
         draw_game_area();
         draw_panel();
+        draw_announcement();
     }
     if (about) draw_about();
     if (!cmd.shot.empty() && seconds() >= cmd.shot_after) {

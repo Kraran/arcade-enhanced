@@ -10,7 +10,7 @@ import json, os, re, runpy, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 rows = []
-for part in ("rows_a.py", "rows_b.py", "rows_c.py"):
+for part in ("rows_a.py", "rows_b.py", "rows_c.py", "rows_d.py"):
     rows += runpy.run_path(os.path.join(HERE, part))["ROWS"]
 
 errors = []

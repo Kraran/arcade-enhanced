@@ -79,6 +79,7 @@ void App::update_time_mode() {
         galaga_watch.reset();
         ast_watch.reset();
         lander_watch.reset();
+        tracker.resync(*board);
         game_over.reset(*board);
         motion.reset();
         pac_motion.reset();
@@ -191,6 +192,7 @@ bool App::play_frame(bool shown) {
     else on_pacman_events();
     if ((rewind_used || rules_changed) && board->high_score() > best_score()) board->set_high_score(best_score());
     if (board->frame_count() % 30 == 0) check_nvram();
+    track_play();
     if (game_over.update(*board)) {
         time_mode = TimeMode::Normal;
         on_game_over();
@@ -436,6 +438,7 @@ void App::on_pacman_events() {
 void App::shutdown() {
     // Only a game being played: an abandoned game stays the one to resume.
     autosave();
+    save_record();
     save_settings();
     release_phoenix_sky();
     if (sky_texture) {

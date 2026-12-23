@@ -5,6 +5,7 @@
 // methods can be defined in other files.
 #pragma once
 
+#include "../core/achievements.h"
 #include "../core/games.h"
 #include "../core/pacman.h"
 #include "../core/astdelux.h"
@@ -57,10 +58,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -180,6 +183,14 @@ struct App {
     ae::GalagaWatcher galaga_watch; // and Galaga's
     ae::AsteroidsWatcher ast_watch; // and Asteroids Deluxe's
     ae::LanderWatcher lander_watch; // and Lunar Lander's
+    // Statistics and achievements: every game's record, by GameInfo::id, the
+    // counters of the game in progress, and the achievements to announce.
+    std::map<std::string, ae::GameRecord> records;
+    ae::PlayTracker tracker;
+    bool record_dirty = false; // the current game's record is not saved yet
+    uint64_t records_saved_at = 0;
+    std::deque<const ae::Achievement*> announcements;
+    double announce_since = -1.0; // when the first one came in, -1: not shown yet
     std::optional<int> slider_drag;            // menu item whose slider the mouse is dragging
     int vibration_item = -1;                   // the vibration slider in the Controls page
     float slider_drag_x0 = 0, slider_drag_x1 = 0;
@@ -403,6 +414,20 @@ struct App {
     void load_scores();
     void save_scores();
     int best_score() const;
+
+    // Statistics and achievements (core/achievements.h), a file per game:
+    // save/<game>/stats.txt.
+    fs::path stats_path(const std::string& id) const;
+    ae::GameRecord& record(); // the current game's
+    void load_records();      // every game's, at the start
+    void save_record();       // the current game's, if it changed
+    void track_play();        // after each frame played
+    void clear_record();
+    int achievements_done() const; // over every game
+    std::string done_text(int done, int all) const;      // "3 succès sur 6"
+    std::string duration_text(double secs) const;        // "12 min", "3 h 05"
+    std::string day_text(const std::string& day) const;  // a YYYY-MM-DD day, as the language writes it
+    std::vector<std::pair<std::string, std::string>> stats_rows();
 
     // Games that keep their own table of best scores, initials included, in
     // a memory kept at power off: the game asks for the initials itself,
@@ -924,6 +949,14 @@ struct App {
 
     // The ten best scores, from y; returns the height used.
     float draw_score_table(float x, float y, float w, float avail);
+
+    // Statistics and achievements, from y; each returns the height used.
+    void draw_medal(float cx, float cy, float radius, bool done);
+    float draw_stats_table(float x, float y, float w, float avail);
+    float draw_achievements(float x, float y, float w, float avail);
+    float draw_all_stats(float x, float y, float w, float avail);
+    // The achievement just reached, at the top of the game for a few seconds.
+    void draw_announcement();
 
     // The three letters, as big tiles, with Save and Skip under them.
     void draw_initials(float x, float y, float w, float bottom);
