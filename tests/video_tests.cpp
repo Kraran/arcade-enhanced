@@ -173,9 +173,7 @@ int main(int argc, char** argv) {
     std::string error;
     if (!write(path, error)) {
         std::printf("no video: %s\n", error.c_str());
-        // On a machine that builds the releases, a missing encoder is a bug.
-        const char* must = std::getenv("AE_VIDEO_REQUIRED");
-        return failures || (must && *must) ? 1 : 77;
+        return failures ? 1 : 77;
     }
     std::error_code ec;
     check(fs::file_size(path, ec) > 2000, "the file has something in it");

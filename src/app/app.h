@@ -1072,6 +1072,7 @@ struct App {
     int replay_chosen = -1;         // in `replays`, for the Replay page
     uint64_t replay_seen_at = 0;    // when its bar was last called for
     uint64_t replay_jump_at = 0;
+    int recorded_players = 1;       // while the game runs: Moon Cresta changes it at its end
     bool replaying() const { return replayer.active(); }
     fs::path replays_dir() const { return game_dir() / "replays"; }
     static fs::path recording_path(const fs::path& state);

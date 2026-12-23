@@ -68,7 +68,7 @@ void App::keep_replay() {
     ae::Replay r = recorder.finish(*board);
     recorder.clear();
     r.date = local_time();
-    r.players = game_over.players();
+    r.players = recorded_players;
     for (int p = 0; p < 2; ++p) r.score[p] = p < r.players ? game_over.score(p) : 0;
     r.rewound = rewind_used;
     r.rules_changed = rules_changed;
@@ -340,11 +340,11 @@ void App::draw_replay_bar(const SDL_FRect& g) {
     const float k = paused ? 1.0f : float(std::clamp((kBarSecs - since) / 0.4, 0.0, 1.0));
     if (k <= 0.0f) return;
     const ae::Theme& th = ui.th();
-    const float pad = ui.px(12), lh = ui.line_height(ae::Font::Small), bar = std::max(3.0f, ui.px(8));
-    const float h = lh + bar + 3 * pad * 0.7f;
+    const float edge = ui.px(12), lh = ui.line_height(ae::Font::Small), bar = std::max(3.0f, ui.px(8));
+    const float h = lh + bar + 3 * edge * 0.7f;
     const SDL_FRect box{g.x, g.y + g.h - h, g.w, h};
     ui.fill(box, ae::Color{0, 0, 0, 200}.alpha(k));
-    const float x = box.x + pad, w = box.w - 2 * pad, ty = box.y + pad * 0.7f, by = ty + lh + pad * 0.7f;
+    const float x = box.x + edge, w = box.w - 2 * edge, ty = box.y + edge * 0.7f, by = ty + lh + edge * 0.7f;
     // A triangle while it plays, two bars in a pause.
     const float s = lh * 0.34f, cy = ty + lh / 2;
     if (paused) {
@@ -354,12 +354,12 @@ void App::draw_replay_bar(const SDL_FRect& g) {
         ui.triangle({x, cy - s}, {x, cy + s}, {x + s * 1.7f, cy}, th.accent.alpha(k));
     }
     const uint32_t at = std::min(replayer.position(), replayer.length());
-    ui.text(ae::Font::Small, x + s * 2 + pad * 0.7f, ty, ui.label(T("Replay", "Replay")), th.text.alpha(k));
+    ui.text(ae::Font::Small, x + s * 2 + edge * 0.7f, ty, ui.label(T("Replay", "Replay")), th.text.alpha(k));
     ui.text(ae::Font::Small, x + w, ty, time_text(replay_seconds(at)) + " / " + time_text(replay_seconds(replayer.length())),
             th.text.alpha(k), ae::Align::Right);
     ui.fill({x, by, w, bar}, th.muted.alpha(0.35f * k));
     ui.fill({x, by, w * float(at) / float(std::max(1u, replayer.length())), bar}, th.accent.alpha(k));
-    hits.push_back({{x, by - pad, w, bar + 2 * pad}, kHitReplayBar});
+    hits.push_back({{x, by - edge, w, bar + 2 * edge}, kHitReplayBar});
 }
 
 void App::draw_replay_help(float x, float y, float w, float bottom) {
@@ -435,11 +435,11 @@ void App::draw_replay_help(float x, float y, float w, float bottom) {
                                                    {kHitReplayLeave, T("Retour", "Back")}};
     float bx = x;
     for (const auto& [code, label] : buttons) {
-        const SDL_FRect r{bx, y, bw, bh};
+        const SDL_FRect box{bx, y, bw, bh};
         ae::Ui::ButtonState st;
         st.hovered = hover_item == code;
-        ui.button(r, label, "", ae::Glyph{}, st, seconds());
-        hits.push_back({r, code});
+        ui.button(box, label, "", ae::Glyph{}, st, seconds());
+        hits.push_back({box, code});
         bx += bw + gap;
     }
 }

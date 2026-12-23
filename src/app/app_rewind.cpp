@@ -181,6 +181,7 @@ bool App::play_frame(bool shown) {
         }
     } else if (recorder.active()) {
         recorder.after_frame(*board);
+        if (game_running()) recorded_players = board->players();
     } else if (game_running()) {
         recorder.begin(*board, launcher.busy()); // not busy: taken up from a loaded state
     }
