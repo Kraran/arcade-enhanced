@@ -308,8 +308,8 @@ void App::on_dkong_events() {
     const auto& ev = static_cast<const ae::DonkeyKong&>(*board).events();
     if (!ev.any()) return;
     if (!test_lines.empty())
-        SDL_Log("DKONG f=%llu death=%d last=%d smash=%d kong=%d won=%d bonus=%d", (unsigned long long)board->frame_count(),
-                int(ev.death), int(ev.last_life), int(ev.smash), int(ev.kong_falls), int(ev.stage_won), int(ev.extra_life));
+        SDL_Log("DKONG f=%llu death=%d last=%d smash=%d kong=%d jump=%d won=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.death), int(ev.last_life), int(ev.smash), int(ev.kong_falls), int(ev.kong_lands), int(ev.stage_won), int(ev.extra_life));
     if (ev.death) {
         rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
         flash_light(ev.last_life ? 1.6 : 0.8);
@@ -318,6 +318,8 @@ void App::on_dkong_events() {
         flash_light(0.8);
     } else if (ev.smash) {
         rumble(Rumble::Shot);
+    } else if (ev.kong_lands) {
+        rumble(Rumble::Stomp);
     } else if (ev.stage_won) {
         rumble(Rumble::Landing);
     }

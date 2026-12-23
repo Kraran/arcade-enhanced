@@ -29,9 +29,10 @@ struct DonkeyKongEvents {
     bool last_life = false;  // ... and it was the last one (of both players)
     bool smash = false;      // the hammer hits a barrel or a fireball
     bool kong_falls = false; // the last rivet pulled: Kong hits the ground
+    bool kong_lands = false; // from each of his jumps before the game, the girders bending
     bool stage_won = false;  // Mario reaches Pauline, or pulls the last rivet
     bool extra_life = false; // a bonus Mario
-    bool any() const { return death || smash || kong_falls || stage_won || extra_life; }
+    bool any() const { return death || smash || kong_falls || kong_lands || stage_won || extra_life; }
 };
 
 class DonkeyKong : public Board {

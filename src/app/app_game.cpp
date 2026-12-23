@@ -209,6 +209,7 @@ void App::rumble(Rumble kind, float amount) {
     switch (kind) {
     case Rumble::Thrust: low = 0.04f + 0.18f * amount; high = 0.0f; ms = 160; break; // a hum, by the push
     case Rumble::Landing: low = 0.45f; high = 0.1f; ms = 220; break; // the legs touch down
+    case Rumble::Stomp: low = 0.85f; high = 0.3f; ms = 200; break;   // Kong, all his weight
     case Rumble::FuelLow: low = 0.0f; high = 0.4f; ms = 90; break;    // a short tick with each low fuel beep
     case Rumble::Shield: low = 0.16f; high = 0.0f; ms = 160; break;   // soft hum, renewed while the shield is up
     case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short
