@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 # The version can come from a release tag: cmake -DAE_VERSION=1.1.0 (tag v1.1.0).
-set(AE_VERSION "1.2.0" CACHE STRING "Version of the program and of the portable ZIP")
+set(AE_VERSION "1.3.0" CACHE STRING "Version of the program and of the portable ZIP")
 # PowerShell (default shell of the Windows runners) splits an unquoted 1.1.0 at
 # the dots, so CMake would only see "1": refuse anything but X.Y.Z.
 if(NOT AE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
