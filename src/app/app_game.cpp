@@ -73,6 +73,7 @@ void App::apply_settings_to_machine() {
     audio.synth.stereo = float(settings.stereo) / 100.0f;
     board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).dock_clunk = settings.mc_clunk;
+    if (dkong()) static_cast<ae::DonkeyKong&>(*board).repair_level_22(settings.dk_level22);
     if (berzerk()) {
         auto& bz = static_cast<ae::Berzerk&>(*board);
         bz.clear_voice = settings.bz_voice;

@@ -412,6 +412,13 @@ void test_galaxian_rules() {
     dk = load_text("dkong.dk_lives=9\ndkong.dk_bonus=12000\n");
     dk.select_game("dkong");
     check(dk.dk_lives == 3 && dk.dk_bonus == 7000, "unknown lives or bonus: the default");
+    // Donkey Kong's level 22: repaired unless told otherwise, whatever the profile.
+    check(d.dk_level22, "Donkey Kong default: level 22 repaired");
+    dk = load_text("dkong.dk_level22=0\n");
+    dk.select_game("dkong");
+    dk.profile = ae::ProfileOriginal;
+    dk.apply_profile();
+    check(!dk.dk_level22 && dk.profile_matches(), "Donkey Kong gets its level 22 back as it was");
     // Donkey Kong's lights follow the profile, the hammer's gauge does not.
     dk = load_text("dkong.dk_gauge=0\n");
     check(dk.dk_gauge, "Donkey Kong's gauge is its own");

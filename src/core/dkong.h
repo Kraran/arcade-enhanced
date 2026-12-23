@@ -102,6 +102,11 @@ public:
     // life (7000, 10000, 15000, 20000), 4-6 coins, 7 upright cabinet.
     uint8_t dsw = 0x80;
     void set_rules(int lives, int bonus); // read by the game as it boots
+    // The game counts a screen's bonus, its time, in one byte: 10 x level + 40,
+    // 80 at most. From level 22 it goes round: 400 points, and Mario dies in
+    // seconds. Repaired, a level past 5 counts as the fifth, 8000 as before.
+    // Up to level 21, the same game to the cycle. Used as a screen starts.
+    void repair_level_22(bool on);
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
