@@ -5,6 +5,10 @@ Mets ici tes ROM, au format MAME, sous leur nom MAME :
   galaga.zip    (Galaga, rév. B, avec 51xx.bin et 54xx.bin)
   astdelux.zip  (Asteroids Deluxe, rév. 3)
   llander.zip   (Lunar Lander, rév. 2)
+  berzerkf.zip  (Berzerk, voix française, ou berzerk.zip)
+  mouncrst.zip  (Moon Cresta, version Jeutel, ou mooncrst.zip)
+  phoenix.zip   (Phoenix, Amstar)
+  dkong.zip     (Donkey Kong, version américaine)
 Les jeux présents sont « Prêts à jouer » sur l'écran de choix.
 
 Put your ROMs here, in MAME format, under their MAME names (see above).
