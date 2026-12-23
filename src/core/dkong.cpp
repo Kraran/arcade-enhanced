@@ -406,6 +406,8 @@ constexpr uint16_t kAlive = 0x6200, kMarioX = 0x6203;
 constexpr uint16_t kLives = 0x6228, kScreen = 0x6227;
 constexpr uint16_t kHammer = 0x6217;     // in his hands
 constexpr uint16_t kHammerCount = 0x6394; // frames since he took it, 2 bytes
+constexpr uint16_t kBonus = 0x62B1;      // the time left, in hundreds
+constexpr std::array<int, 4> kAlarmBeat = {120, 120, 60, 30}; // frames, by time_alarm()
 constexpr uint16_t kSmash = 0x6350;      // the hammer hits something: all stops a while
 constexpr uint16_t kStompCount = 0x6082; // frames left of the stomp's line
 constexpr uint16_t kChest = 0x6390;      // Kong beats his chest: a count, a beat every 32
@@ -482,9 +484,10 @@ void DonkeyKong::watch() {
     events_ = {};
     if (!game_running()) {
         seen_.valid = false;
+        blink_bonus(0);
         return;
     }
-    const Seen now{true, peek(kAlive), peek(kStep), peek(kSmash), peek(kLives), peek(kStompCount)};
+    const Seen now{true, peek(kAlive), peek(kStep), peek(kSmash), peek(kLives), peek(kStompCount), peek(kBonus)};
     if (seen_.valid) {
         events_.death = now.step == 0x0D && seen_.step == 0x0C;
         // The count includes the Mario playing; it goes down once he is dead.
@@ -496,11 +499,36 @@ void DonkeyKong::watch() {
         events_.kong_lands = now.step == 0x07 && now.stomp > seen_.stomp;
         events_.extra_life = now.step == 0x0C && seen_.step == 0x0C && now.lives == seen_.lives + 1;
     }
+    // The alarm beats with each hundred lost, then every second, then twice.
+    const int alarm = time_alarm();
+    ++beat_;
+    if (alarm && seen_.valid && (now.bonus < seen_.bonus || (alarm >= 2 && beat_ >= kAlarmBeat[size_t(alarm)]))) {
+        events_.hurry = true;
+        beat_ = 0;
+    }
+    blink_bonus(alarm);
     seen_ = now;
+}
+
+int DonkeyKong::time_alarm() const {
+    if (!game_running() || peek(kStep) != 0x0C || !peek(kAlive)) return 0;
+    const int left = peek(kBonus);
+    return left >= 10 ? 0 : left >= 4 ? 1 : left ? 2 : 3;
+}
+
+// Seen two thirds of the time, from each beat on.
+void DonkeyKong::blink_bonus(int alarm) {
+    const int period = kAlarmBeat[size_t(alarm)] / 2;
+    const bool out = time_alert && alarm && beat_ % period >= period * 2 / 3;
+    if (out != bonus_out_) codes_old_ = true;
+    bonus_out_ = out;
 }
 
 void DonkeyKong::forget_watch() {
     seen_ = {};
+    beat_ = 0;
+    bonus_out_ = false;
+    codes_old_ = true;
     events_ = {};
     places_.fill(0.0f);
     tune_place_frames_ = 0;
@@ -581,6 +609,8 @@ const std::vector<uint16_t>& DonkeyKong::shown_codes() {
             shown[cell(cx++, cy)] = code >= 0 && code < 256 ? uint8_t(code) : text_.blank;
         }
     };
+    if (bonus_out_)
+        for (int cx = 22; cx < 26; ++cx) shown[cell(cx, 6)] = text_.blank;
     if (hide_credit_text && reads(17, 31, "CREDIT")) put(17, 31, "         ");
     if (start_prompt()) {
         put(7, 7, "PRESS TO PLAY");

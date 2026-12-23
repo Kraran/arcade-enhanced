@@ -73,7 +73,11 @@ void App::apply_settings_to_machine() {
     audio.synth.stereo = float(settings.stereo) / 100.0f;
     board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).dock_clunk = settings.mc_clunk;
-    if (dkong()) static_cast<ae::DonkeyKong&>(*board).repair_level_22(settings.dk_level22);
+    if (dkong()) {
+        auto& dk = static_cast<ae::DonkeyKong&>(*board);
+        dk.repair_level_22(settings.dk_level22);
+        dk.time_alert = settings.dk_time_alert;
+    }
     if (berzerk()) {
         auto& bz = static_cast<ae::Berzerk&>(*board);
         bz.clear_voice = settings.bz_voice;
@@ -210,6 +214,7 @@ void App::rumble(Rumble kind, float amount) {
     case Rumble::Thrust: low = 0.04f + 0.18f * amount; high = 0.0f; ms = 160; break; // a hum, by the push
     case Rumble::Landing: low = 0.45f; high = 0.1f; ms = 220; break; // the legs touch down
     case Rumble::Stomp: low = 0.85f; high = 0.3f; ms = 200; break;   // Kong, all his weight
+    case Rumble::Hurry: low = 0.25f + 0.35f * amount; high = 0.35f; ms = 110; break; // time nearly up: a beat, harder at the end
     case Rumble::FuelLow: low = 0.0f; high = 0.4f; ms = 90; break;    // a short tick with each low fuel beep
     case Rumble::Shield: low = 0.16f; high = 0.0f; ms = 160; break;   // soft hum, renewed while the shield is up
     case Rumble::Shot: low = 0.15f; high = 0.45f; ms = 80; break;     // light and short

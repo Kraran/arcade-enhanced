@@ -419,6 +419,11 @@ void test_galaxian_rules() {
     dk.profile = ae::ProfileOriginal;
     dk.apply_profile();
     check(!dk.dk_level22 && dk.profile_matches(), "Donkey Kong gets its level 22 back as it was");
+    check(d.dk_time_alert, "Donkey Kong default: the time alert");
+    dk = load_text("dkong.dk_time_alert=0\n");
+    check(dk.dk_time_alert, "Donkey Kong's time alert is its own");
+    dk.select_game("dkong");
+    check(!dk.dk_time_alert, "Donkey Kong gets its time alert back");
     // Donkey Kong's lights follow the profile, the hammer's gauge does not.
     dk = load_text("dkong.dk_gauge=0\n");
     check(dk.dk_gauge, "Donkey Kong's gauge is its own");

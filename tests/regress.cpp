@@ -6503,6 +6503,51 @@ void test_dkong_rom(const std::string& path) {
         }
     }
     {
+        // Time nearly up: beats from 900 on, closer and closer; the bonus
+        // blinks, there at each beat; the game itself not touched.
+        D d, plain;
+        d.load_roms(path);
+        plain.load_roms(path);
+        d.time_alert = true;
+        ae::Launcher launcher;
+        std::array<int, 4> beats{}, out{}, frames{};
+        int early = 0, hidden = 0, wrong = 0;
+        bool dead = false, same = true;
+        for (int f = 0; f < 9000 && !dead; ++f) {
+            if (f == 150) launcher.request(1);
+            ae::Inputs in;
+            launcher.drive(d, in);
+            for (D* b : {&d, &plain}) {
+                b->inputs = in;
+                b->run_frame();
+                if (b->peek(0x600A) < 0x0B && b->game_running()) b->poke(0x6227, 2);
+                for (int i = 0; i < 15; ++i) b->poke(uint16_t(i < 10 ? 0x6700 + 32 * i : 0x6400 + 32 * (i - 10)), 0);
+                // (a short bonus: the last seconds only)
+                if (b->peek(0x600A) == 0x0C && b->peek(0x62B1) > 12) b->poke(0x62B1, 12);
+            }
+            dead = d.game_running() && d.peek(0x600A) == 0x0D;
+            const int alarm = d.time_alarm();
+            const bool blank = d.shown_tile(25, 6) == d.texts().blank && d.shown_tile(24, 6) == d.texts().blank;
+            if (d.events().hurry) {
+                ++beats[size_t(alarm)];
+                hidden += blank;
+                early += d.peek(0x62B1) >= 10;
+            }
+            if (d.game_running() && d.peek(0x600A) == 0x0C) {
+                ++frames[size_t(alarm)];
+                out[size_t(alarm)] += blank;
+            }
+            wrong += plain.game_running() && plain.peek(0x600A) == 0x0C && plain.shown_tile(25, 6) == plain.texts().blank;
+            same = same && d.save_state() == plain.save_state();
+        }
+        std::printf("  time alert: beats %d, %d, %d; frames blinked out %d of %d, %d of %d, %d of %d\n", beats[1], beats[2], beats[3],
+                    out[1], frames[1], out[2], frames[2], out[3], frames[3]);
+        check(dead && early == 0 && beats[0] == 0 && beats[1] == 6 && beats[2] == 6 && beats[3] == 4, "dkong: the time alert beats faster and faster");
+        check(hidden == 0 && out[0] == 0 && wrong == 0 && out[1] > frames[1] / 4 && out[1] < frames[1] * 2 / 5 && out[3] > frames[3] / 4,
+              "dkong: the bonus blinks when time is nearly up");
+        check(same, "dkong: the time alert leaves the game as it is");
+    }
+    {
         // Level 22: 400 points of bonus, time up in seconds; 8000 repaired.
         // Below, the same game, to the last byte of its memory.
         struct Run {

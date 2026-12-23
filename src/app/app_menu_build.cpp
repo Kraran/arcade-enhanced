@@ -319,6 +319,8 @@ void App::build_menus() {
          nullptr, nullptr}),
         dkong_only({fixed(T("Jauge du marteau", "Hammer gauge")), [this] { return on_off(settings.dk_gauge); }, nullptr,
          [this](int) { settings.dk_gauge = !settings.dk_gauge; }, nullptr, nullptr}),
+        dkong_only({fixed(T("Alerte de temps", "Time alert")), [this] { return on_off(settings.dk_time_alert); }, nullptr,
+         [this](int) { settings.dk_time_alert = !settings.dk_time_alert; }, nullptr, nullptr}),
         // Its bonus counter goes round from level 22: repaired, from the next screen on.
         dkong_only({fixed(T("Bug du niveau 22", "Level 22 bug")),
          [this] { return std::string(settings.dk_level22 ? T("Corrigé", "Repaired") : T("D'origine", "Original")); }, nullptr,
