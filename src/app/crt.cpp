@@ -63,6 +63,8 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
                 vig = level(p.vignette);
     const int bw = game_w * factor, bh = game_h * factor;
 
+    SDL_Texture* const out = SDL_GetRenderTarget(r); // the canvas of a vertical screen
+
     // Glow source: the frame blurred by two linear downscales.
     if (glow > 0.0f) {
         SDL_SetRenderTarget(r, half_);
@@ -120,7 +122,7 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
         SDL_SetTextureBlendMode(quarter_, SDL_BLENDMODE_NONE);
     }
 
-    SDL_SetRenderTarget(r, nullptr);
+    SDL_SetRenderTarget(r, out);
 
     SDL_SetTextureBlendMode(big_, p.additive ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE);
     if (curve <= 0.0f) {

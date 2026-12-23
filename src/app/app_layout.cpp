@@ -40,8 +40,9 @@ void App::compute_layout() {
     l.region = region;
     const float pw = float(pic_w()), ph = float(pic_h());
     // Without artwork the game sits on a monitor's glass, a bit wider
-    // and taller than the picture, with round corners.
-    const bool glass = !(game_started && artwork_active());
+    // and taller than the picture, with round corners. On a vertical screen
+    // the picture takes the whole width, as on the cabinet.
+    const bool glass = l.side && !(game_started && artwork_active());
     const float mx = glass ? kGlassSide * pw : 0.0f, my = glass ? kGlassTop * ph : 0.0f;
     float fit = std::min(region.w / (pw + 2 * mx), region.h / (ph + 2 * my));
     float scale = fit;

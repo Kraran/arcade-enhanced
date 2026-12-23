@@ -532,6 +532,21 @@ void test_berzerk_rooms() {
     check(b.bz_counter, "other games keep the default");
 }
 
+void test_screen() {
+    ae::Settings s;
+    check(s.tate == 0 && s.display == 1 && s.display_name.empty(), "no vertical screen, no screen chosen by default");
+    s.tate = 2;
+    s.display = 3;
+    s.display_name = "DELL U2515H = 2";
+    const auto p = dir() / "screen.ini";
+    check(s.save(p), "saved");
+    ae::Settings b;
+    check(b.load(p), "loaded");
+    check(b.tate == 2 && b.display == 3 && b.display_name == s.display_name, "the screen and its side come back");
+    check(load_text("tate=sideways\ndisplay=-4\n").tate == 0, "an unknown side is no vertical screen");
+    check(load_text("display=-4\n").display == 1, "screens count from 1");
+}
+
 int main() {
     test_defaults();
     test_round_trip();
@@ -544,6 +559,7 @@ int main() {
     test_galaxian_stars();
     test_galaga_fx();
     test_berzerk_rooms();
+    test_screen();
     std::error_code ec;
     fs::remove_all(dir(), ec);
     std::printf("%d checks, %d failed\n", checks, failures);

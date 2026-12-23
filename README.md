@@ -279,6 +279,14 @@ La fenêtre s'ouvre en 16:9. Le jeu est affiché à gauche dans un cadre, à la 
 
 Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
+### Écran vertical (tate) et choix de l'écran
+
+**Écran** (Options > Image) : l'écran qui affiche la fenêtre, en plein écran ou non, parmi ceux branchés (grisé s'il n'y en a qu'un). Le choix est gardé (`display`, `display_name`) : au lancement suivant, la fenêtre s'ouvre dessus ; si cet écran est débranché, sur l'écran principal.
+
+**Écran vertical (tate)** (Options > Image) : pour un écran posé sur le côté. « Tourné à droite » si tu as fait pivoter l'écran d'un quart de tour dans le sens des aiguilles d'une montre, « Tourné à gauche » dans l'autre sens (réglage `tate` : `off`, `right`, `left`). Tout est tourné : l'écran de choix, les menus, les jeux, l'habillage, et la souris suit. Si le système affiche déjà l'écran en portrait, rien n'est tourné une deuxième fois : la mise en page verticale se fait toute seule.
+
+Sur un écran vertical, l'image du jeu prend toute la largeur, sans la vitre simulée ; l'écran de choix montre trois cartes par ligne ; le menu s'ouvre par-dessus le jeu ; les jauges et compteurs dessinés à côté du jeu (bouclier, robots, fusée, marteau) passent dessous. Un habillage plus large que haut, réglé sur le cadrage « Tout », est cadré sur le jeu. Les captures d'écran restent à l'endroit.
+
 F1 au clavier, hotkey + bouton du bas ou de droite, Start maintenu ou le bouton Guide à la manette, le bouton Retour ou Pause / Menu maintenu au joystick, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Échap, ou hotkey + Start, quitte (avec confirmation si une partie est en cours). Fermer le menu reprend toujours la partie, même mise en pause avec P.
 
 | Page | Contenu |
@@ -287,7 +295,7 @@ F1 au clavier, hotkey + bouton du bas ou de droite, Start maintenu ou le bouton 
 | Pause (en partie) | Continuer, Recommencer…, Sauver l'état, Charger l'état, Options, Abandonner la partie… (retour à l'accueil, la partie reste reprenable), Quitter… |
 | Meilleurs scores | Le tableau des 10, Effacer les scores… |
 | Options > Jeu | Version du jeu : profil (Original, Enhanced ou Personnalisé), mouvements fluides, poses intermédiaires, explosions animées, lissage des pixels, rémanence ; Règles de la borne : vies (3 à 6), vie bonus à 1000 ou 1500 points. Pour Pac-Man : profil (gardé par jeu), mouvements fluides, poses intermédiaires, lissage des pixels, rémanence, retour arrière et avance rapide, et ses propres règles de la borne (vies 1, 2, 3 ou 5 ; vie bonus à 10 000, 15 000, 20 000 ou aucune ; difficulté normale ou difficile ; noms des fantômes normaux ou alternatifs). Pour Galaxian : profil, mouvements fluides, lissage des pixels, rémanence, fond étoilé (parallaxe ou original), retour arrière et avance rapide, règles de la borne (vies 2 ou 3 ; vie bonus à 7000, 10 000, 12 000 ou 20 000). Pour Asteroids Deluxe : profil, mouvements fluides, explosions animées, halo et jauge du bouclier, flamme du réacteur, halo des lignes, rémanence, retour arrière et avance rapide |
-| Options > Image | Plein écran, mise à l'échelle (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs (six palettes), Effet CRT, Habillage (artwork) |
+| Options > Image | Plein écran, écran, écran vertical (tate), mise à l'échelle (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs (six palettes), Effet CRT, Habillage (artwork) |
 | Options > Image > Effet CRT | Oui ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
 | Options > Son | Volume (réglette), muet, largeur stéréo (réglette, 100 % par défaut, 0 = mono comme la borne ; Space Invaders, Pac-Man, Galaxian, Moon Cresta et Asteroids Deluxe), sons du menu |
 | Options > Commandes | Clavier : une touche par action. Manette : un bouton par action (gâchettes L2/R2, ZL/ZR, LT/RT comprises), « Valider (Nintendo) » : bouton A (à droite, comme sur la Switch) ou B (en bas), vibration (réglette, 0 = non, 70 % par défaut ; Space Invaders : légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon ; Pac-Man : légère quand un fantôme est mangé, très forte quand Pac-Man est attrapé, très forte et plus longue à la dernière vie ; aucune en mode démo), Essayer la vibration, barre lumineuse PlayStation (couleur du thème, clignote en rouge à la perte d'un canon ou d'une vie, ou normale). Le fond de l'écran s'illumine à la vie bonus, dans les deux jeux. Joystick (quand il est branché) : un bouton par rôle. Valeurs par défaut |

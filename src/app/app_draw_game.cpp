@@ -94,6 +94,13 @@ ae::Artwork::Options App::artwork_options() const {
     o.hidden = split_list(settings.artwork_hidden);
     o.zoom = settings.artwork_zoom;
     o.screen_size = float(settings.artwork_screen_size) / 100.0f;
+    // A wide art shown whole on a vertical screen would leave a tiny game in
+    // the middle: it is framed on the game, as wide as the screen.
+    if (!layout.side && o.zoom == 0)
+        if (const auto* v = artwork.view(o.view)) {
+            const auto all = ae::layout::extent(*v, o.hidden);
+            if (all.w > all.h) o.zoom = 2;
+        }
     o.margin = float(settings.artwork_margin) / 100.0f;
     o.fill_sides = settings.artwork_fill_sides;
     o.port = dip_port();
@@ -133,17 +140,29 @@ void App::draw_artwork() {
     layout.game = saved;
 }
 
+App::GaugeSpot App::gauge_spot(const SDL_FRect& g, const SDL_FRect& bounds) const {
+    if (layout.side) {
+        const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
+        const float band = right - (g.x + g.w);
+        return {g.x + g.w + band / 2, band, g.y, g.h};
+    }
+    // A vertical screen has no room beside the game, but some under it.
+    const float gap = ui.px(18), y = g.y + g.h + gap;
+    const float h = std::max(0.0f, bounds.y + bounds.h - gap - y);
+    return {g.x + g.w / 2, h * 0.6f, y, h};
+}
+
 void App::draw_shield_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
     if (!astdelux() || !settings.ast_gauge || !board->game_running()) return;
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     const float target = ast.shield_energy();
     gauge_shown += (target - gauge_shown) * 0.2f;
     if (std::fabs(target - gauge_shown) < 0.002f) gauge_shown = target;
-    const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
-    const float band = right - (g.x + g.w);
+    const GaugeSpot spot = gauge_spot(g, bounds);
+    const float band = spot.band;
     if (band < ui.px(26)) return;
     const float w = std::clamp(band * 0.22f, ui.px(12), ui.px(34));
-    const float cx = g.x + g.w + band / 2, h = g.h * 0.5f, top = g.y + (g.h - h) / 2 - w * 0.6f;
+    const float cx = spot.cx, h = spot.h * 0.5f, top = spot.y + (spot.h - h) / 2 - w * 0.6f;
     const float t = std::max(1.0f, ui.px(2)), rail = w / 2 + ui.px(6);
     const ae::Color white{235, 235, 235, 255}, orange{255, 92, 28, 255}, dim{62, 22, 8, 255};
     const ae::Color cyan{143, 216, 255, 255}, red{255, 48, 40, 255};
@@ -207,24 +226,25 @@ void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     counter_shown += ((on ? 1.0f : 0.0f) - counter_shown) * 0.15f;
     if (std::fabs((on ? 1.0f : 0.0f) - counter_shown) < 0.01f) counter_shown = on ? 1.0f : 0.0f;
     if (counter_shown <= 0.0f || counter_total <= 0) return;
-    const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
-    const float band = right - (g.x + g.w);
+    const GaugeSpot spot = gauge_spot(g, bounds);
+    const float band = spot.band;
     if (band < ui.px(40)) return;
     const auto& bz = static_cast<const ae::Berzerk&>(*board);
     const std::vector<uint8_t> picture = ae::BerzerkFx::robot_picture(bz);
     const float k = counter_shown;
-    const float cx = g.x + g.w + band / 2;
-    const float panel_w = std::min(band * 0.78f, ui.px(190));
-    constexpr int kCols = 2;
-    const int rows_n = (counter_total + kCols - 1) / kCols;
-    const float gap = panel_w * 0.10f;
-    const float cell = std::max(1.0f, std::floor((panel_w - gap * (kCols + 1)) / float(kCols * 8)));
+    const float cx = spot.cx;
+    // Two columns beside the game, a wide and low panel under it.
+    const int cols = layout.side ? 2 : 6;
+    const float panel_w = layout.side ? std::min(band * 0.78f, ui.px(190)) : std::min(bounds.w * 0.8f, ui.px(420));
+    const int rows_n = (counter_total + cols - 1) / cols;
+    const float gap = std::min(panel_w * 0.10f, ui.px(19));
+    const float cell = std::max(1.0f, std::floor((panel_w - gap * float(cols + 1)) / float(cols * 8)));
     const float icon_w = cell * 8, icon_h = cell * 11;
     const float label_h = ui.line_height(ae::Font::Small);
     const float score_h = ui.line_height(ae::Font::Heading);
     const float grid_h = float(rows_n) * icon_h + float(rows_n - 1) * gap * 0.7f;
     const float panel_h = gap + label_h + gap * 0.6f + grid_h + gap * 1.2f + label_h + score_h + gap;
-    const float top = g.y + (g.h - panel_h) / 2;
+    const float top = spot.y + (spot.h - panel_h) / 2;
     const ae::Theme& th = ui.th();
     ui.fill({cx - panel_w / 2, top, panel_w, panel_h}, ae::Color{0, 0, 0, uint8_t(255 * k)});
     ui.outline({cx - panel_w / 2, top, panel_w, panel_h}, ae::Color{0x20, 0x30, 0xA0, 255}.alpha(k),
@@ -245,9 +265,9 @@ void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
         for (int i = 0; i < 8; ++i) rows[size_t(j)] += (bits & (0x80 >> i)) ? 'X' : '.';
         ptrs[size_t(j)] = rows[size_t(j)].c_str();
     }
-    const float grid_w = float(kCols) * icon_w + float(kCols - 1) * gap;
+    const float grid_w = float(cols) * icon_w + float(cols - 1) * gap;
     for (int n = 0; n < counter_total; ++n) {
-        const int col = n % kCols, row = n / kCols;
+        const int col = n % cols, row = n / cols;
         const float x = cx - grid_w / 2 + float(col) * (icon_w + gap);
         const float iy = y + float(row) * (icon_h + gap * 0.7f);
         ui.pixels(ptrs.data(), 11, x, iy, cell, (n < counter_left ? lit : dark).alpha(k));
@@ -285,8 +305,8 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     stages_shown += ((on ? 1.0f : 0.0f) - stages_shown) * 0.15f;
     if (std::fabs((on ? 1.0f : 0.0f) - stages_shown) < 0.01f) stages_shown = on ? 1.0f : 0.0f;
     if (stages_shown <= 0.0f || stages_mask == 0) return;
-    const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
-    const float band = right - (g.x + g.w);
+    const GaugeSpot spot = gauge_spot(g, bounds);
+    const float band = spot.band;
     if (band < ui.px(40)) return;
     // The stages' pictures (sprites, as when they fly in or dock): I alone,
     // II and III each two halves, left then right.
@@ -317,7 +337,7 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
         if (y1[size_t(k)] < 0) y0[size_t(k)] = y1[size_t(k)] = 0;
     }
     const float k = stages_shown;
-    const float cx = g.x + g.w + band / 2;
+    const float cx = spot.cx;
     const float panel_w = std::min(band * 0.78f, ui.px(190));
     const float gap = panel_w * 0.10f;
     const float cell = std::max(1.0f, std::floor((panel_w - 2 * gap) / 32.0f));
@@ -326,7 +346,7 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     for (int s = 0; s < 3; ++s) pics_h += float(y1[size_t(s)] - y0[size_t(s)] + 1) * cell;
     pics_h += 2.0f * gap * 0.8f;
     const float panel_h = gap + label_h + gap * 0.8f + pics_h + gap + count_h + gap;
-    const float top = g.y + (g.h - panel_h) / 2;
+    const float top = spot.y + (spot.h - panel_h) / 2;
     const ae::Theme& th = ui.th();
     // A glow around the panel for two seconds after a docking.
     const int since = mc.frames_since_docking();
@@ -369,17 +389,17 @@ void App::draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
     hammer_shown += (seen - hammer_shown) * 0.18f;
     if (std::fabs(seen - hammer_shown) < 0.01f) hammer_shown = seen;
     if (hammer_shown <= 0.0f) return;
-    const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
-    const float band = right - (g.x + g.w);
+    const GaugeSpot spot = gauge_spot(g, bounds);
+    const float band = spot.band;
     if (band < ui.px(40)) return;
-    const float k = hammer_shown, cx = g.x + g.w + band / 2;
+    const float k = hammer_shown, cx = spot.cx;
     const float panel_w = std::min(band * 0.62f, ui.px(130)), gap = panel_w * 0.12f;
     // The hammer's own picture (12 x 8 dots of it), the bar, the seconds.
     const float cell = std::max(1.0f, std::floor((panel_w - 2 * gap) / 12.0f));
     const float label_h = ui.line_height(ae::Font::Small), count_h = ui.line_height(ae::Font::Heading);
-    const float bar_h = g.h * 0.30f, bar_w = panel_w * 0.34f, picture_h = 9.0f * cell;
+    const float bar_h = spot.h * 0.30f, bar_w = panel_w * 0.34f, picture_h = 9.0f * cell;
     const float panel_h = gap + label_h + gap * 0.6f + picture_h + gap + bar_h + gap * 0.6f + count_h + gap * 0.6f;
-    const float top = g.y + (g.h - panel_h) / 2;
+    const float top = spot.y + (spot.h - panel_h) / 2;
     const ae::Theme& th = ui.th();
     const double seconds_left = double(hammer_level) * ae::DonkeyKong::kHammerFrames / ae::DonkeyKong::kRefreshHz;
     const bool low = seconds_left < 2.0 && left > 0.0f;
@@ -526,9 +546,10 @@ void App::draw_game_texture() {
     }
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
+    SDL_Texture* const out = SDL_GetRenderTarget(renderer); // the canvas of a vertical screen
     SDL_SetRenderTarget(renderer, upscaled);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-    SDL_SetRenderTarget(renderer, nullptr);
+    SDL_SetRenderTarget(renderer, out);
     SDL_SetTextureScaleMode(texture, texture_linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     SDL_SetTextureBlendMode(upscaled, over);
     SDL_RenderTexture(renderer, upscaled, nullptr, &g);
