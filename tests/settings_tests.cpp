@@ -96,6 +96,7 @@ void test_round_trip() {
     a.language = ae::kTurkish;
     a.game_language = ae::kFrench;
     a.ui_sounds = false;
+    a.announce_achievements = false;
     a.integer_scale = true;
     a.smoothing = 2;
     a.renderer = "direct3d11";
@@ -134,6 +135,7 @@ void test_round_trip() {
     check(b.lives == 5 && b.bonus_at_1000 && b.rewind_seconds == 60 && b.fast_forward == 8 && b.state_slot == 4,
           "rules, rewind, slot");
     check(b.theme == a.theme && b.menu_left && b.menu_autohide && b.language == ae::kTurkish && !b.ui_sounds &&
+              !b.announce_achievements &&
               b.game_language == ae::kFrench,
           "interface");
     check(b.integer_scale && b.smoothing == 2 && b.renderer == "direct3d11" && !b.smooth_motion && !b.invader_poses &&

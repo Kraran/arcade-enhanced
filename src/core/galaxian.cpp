@@ -312,6 +312,8 @@ const std::vector<uint16_t>& Galaxian::shown_codes() const {
 
 void Galaxian::reset() {
     cpu_.reset();
+    awaiting_start_ = false;
+    coins_seen_ = coin_in_seen_ = -1;
     dock_flag_ = -1;
     dock_top_.fill(-1);
     dock_moved_ = -1;
@@ -518,8 +520,18 @@ void Galaxian::run_frame() {
         boot_frames_ = std::min(boot_frames_ + 1, kMaxBootFrames);
         if ((boot_frames_ > 2 && peek(facts().boot) != 0) || boot_frames_ >= kMaxBootFrames) booted_ = true;
     }
-    if (moon_cresta() && game_running()) last_up_ = current_player();
     if (moon_cresta()) {
+        // A coin inserted during the demo: `playing` is 1 at once and `state`
+        // still is, but the game waits for start ("PUSH START") until it
+        // takes its credits (verified on mouncrst).
+        const int coins = credits(), coin_in = peek(facts().playing);
+        if (coin_in != 1 || (coins_seen_ >= 0 && coins < coins_seen_)) awaiting_start_ = false;
+        else if (coin_in_seen_ == 0 && coins > 0) awaiting_start_ = true;
+        coins_seen_ = coins;
+        coin_in_seen_ = coin_in;
+    }
+    if (moon_cresta()) {
+        if (game_running()) last_up_ = current_player();
         // Docking: the stage coming down touches the rocket. The game sets
         // kDockFlag then and snaps the stage onto the rocket (verified on
         // mouncrst: "BRAVO !!" the same frame; the stages turn into tiles
@@ -1209,7 +1221,7 @@ GalaxianEvents GalaxianWatcher::update(const Galaxian& g) {
 bool Galaxian::game_running() const {
     const Facts& k = facts();
     const uint8_t s = peek(k.state);
-    if (moon_cresta()) return booted_ && s == 1 && peek(k.playing) == 1;
+    if (moon_cresta()) return booted_ && s == 1 && peek(k.playing) == 1 && !awaiting_start_;
     return booted_ && (s == 3 || s == 4);
 }
 int Galaxian::credits() const {
@@ -1337,6 +1349,8 @@ bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     } else if (data.size() != base) {
         return false;
     }
+    awaiting_start_ = false;
+    coins_seen_ = coin_in_seen_ = -1;
     dock_flag_ = -1;
     dock_top_.fill(-1);
     dock_moved_ = -1;

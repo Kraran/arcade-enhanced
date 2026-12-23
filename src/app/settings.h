@@ -95,6 +95,7 @@ struct Settings {
     int language = 1;            // interface language: index in ae::kLanguages (1 = French)
     int game_language = 0;       // the games' own texts: index in ae::kLanguages (0 = English, the original)
     bool ui_sounds = true;       // menu beeps
+    bool announce_achievements = true; // an achievement just reached is shown over the game
     bool integer_scale = false;  // false: largest size, sharp scaling
     int smoothing = 0;           // pixel smoothing: 0 off, 1 Scale2x, 2 Scale3x, 3 Scale4x
     bool smooth_motion = true;   // invaders, shots and saucer glide between their steps

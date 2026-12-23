@@ -9,6 +9,7 @@
 // restore and save state round trips.
 
 #include "../src/core/score_format.h"
+#include "core/achievements.h"
 #include "core/game_text.h"
 #include "core/attract_demo.h"
 #include "core/games.h"
@@ -6825,6 +6826,156 @@ void test_dkong_rom(const std::string& path) {
     }
 }
 
+// Statistics and achievements: the list, its translations, the record file
+// and the counters kept in a saved state.
+void test_achievements() {
+    std::printf("statistics and achievements\n");
+    std::vector<std::string> ids;
+    bool texts = true, targets = true;
+    for (const ae::Achievement& a : ae::achievements()) {
+        ids.push_back(a.id);
+        for (const char* t : {a.fr, a.what_fr})
+            if (!ae::has_translation(t)) {
+                texts = false;
+                std::printf("  no translation: %s\n", t);
+            }
+        if (std::string(ae::translate(ae::kEnglish, a.fr, a.en)) != a.en) texts = false;
+        for (const auto& [fr, en] : {std::pair{a.fr, a.en}, std::pair{a.what_fr, a.what_en}})
+            if (std::strcmp(ae::translate(ae::language_index("ru"), fr, en), en) == 0) texts = false; // the English text differs
+        targets = targets && a.target > 0 && ae::find_game(a.game);
+    }
+    check(texts, "every achievement is translated");
+    check(targets, "every achievement has a target and a game");
+    std::sort(ids.begin(), ids.end());
+    check(std::adjacent_find(ids.begin(), ids.end()) == ids.end(), "the achievements' ids are unique");
+    bool six = true, labels = true;
+    for (const ae::GameEntry& g : ae::game_catalogue()) {
+        if (!g.available()) continue;
+        six = six && ae::achievements_of(g.info->id).size() == 6;
+        for (int m = 0; m < ae::kMetricCount; ++m) {
+            const char *fr = nullptr, *en = nullptr;
+            if (ae::metric_label(g.info->id, ae::Metric(m), fr, en)) labels = labels && ae::has_translation(fr);
+        }
+    }
+    check(six, "six achievements for each game");
+    check(labels, "every counter's name is translated");
+
+    ae::GameRecord r;
+    r.seconds = 3725.0;
+    r.games = 12;
+    r.runs = 10;
+    r.best = 2900;
+    r.total[size_t(ae::Metric::Score)] = 15000;
+    r.total[size_t(ae::Metric::Kills)] = 640;
+    r.top[size_t(ae::Metric::Levels)] = 3;
+    r.done["inv_wave"] = "2026-12-23";
+    r.done["inv_saucers"] = "";
+    ae::GameRecord b;
+    b.parse(r.serialize());
+    check(b.serialize() == r.serialize() && b.seconds == 3725.0 && b.games == 12 && b.average() == 1500 && b.done.size() == 2 &&
+              b.done["inv_wave"] == "2026-12-23" && b.done.count("inv_saucers"),
+          "a record is written and read back");
+    check(b.done_count("invaders") == 2 && b.done_count("pacman") == 0, "achievements counted by game");
+    const auto inv = ae::achievements_of("invaders");
+    check(b.progress(*inv[0]) == 1 && b.progress(*inv[3]) == 2900 && b.progress(*inv[4]) == 3 && b.progress(*inv[5]) == 640,
+          "progress of a run, a score and a total");
+    b.parse("version 9\nseconds -5\ngames abc\nnonsense\ncount what 3 4\ncount kills 7\nbest 99999999999999999999999\n");
+    check(b.seconds == 0.0 && b.games == 0 && b.done.empty() && b.total[size_t(ae::Metric::Kills)] == 7 &&
+              b.top[size_t(ae::Metric::Kills)] == 0,
+          "a damaged record is read without harm");
+
+    ae::PlayTracker t;
+    const std::vector<uint8_t> empty = t.save();
+    std::vector<uint8_t> run = empty;
+    run[8 + 4 * size_t(ae::Metric::Kills)] = 42;
+    t.load(run);
+    check(t.run(0)[size_t(ae::Metric::Kills)] == 42 && t.save() == run, "a run's counters are kept");
+    run.pop_back();
+    t.load(run);
+    check(t.save() == empty, "damaged counters give an empty run");
+
+    const std::vector<uint8_t> board = {1, 2, 3}, progress = {9, 8, 7, 6, 5};
+    ae::SavedGame g;
+    check(ae::unwrap_saved_game(ae::wrap_saved_game(board, false, true, progress), g) && g.board == board &&
+              g.progress == progress && g.rules_changed,
+          "a saved state carries the counters");
+    check(ae::unwrap_saved_game(ae::wrap_saved_game(board, true), g) && g.board == board && g.progress.empty(),
+          "a saved state without counters");
+}
+
+// A game played at random to its end with the player's ROM: what the
+// statistics count agrees with the game.
+void test_play_tracking(const char* id, const std::string& rom) {
+    std::printf("statistics of a game: %s\n", id);
+    auto b = ae::find_game(id)->make();
+    if (!b->load_roms(rom).ok) {
+        check(false, "the ROM loads");
+        return;
+    }
+    b->reset();
+    for (int f = 0; f < 3000 && b->booting(); ++f) b->run_frame();
+    ae::PlayTracker t;
+    ae::GameRecord rec, unfair;
+    ae::PlayTracker unfair_t;
+    for (int f = 0; f < 1200; ++f) {
+        b->run_frame();
+        t.update(*b, true, "2026-12-23", rec);
+    }
+    check(rec.games == 0 && rec.seconds == 0.0, "the attract mode counts for nothing");
+    ae::Launcher l;
+    l.request(1, 0);
+    uint32_t seed = 7;
+    int dir = 0, frames = 0, score = 0;
+    bool started = false, reloaded = false, same = false;
+    for (int f = 0; f < 60 * 60 * 10; ++f) {
+        ae::Inputs in;
+        if (b->game_running()) {
+            if (f % 20 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int((seed >> 16) & 3u);
+            }
+            in.p1_left = dir == 0;
+            in.p1_right = dir == 1;
+            in.p1_up = dir == 2;
+            in.p1_down = dir == 3;
+            in.p1_fire = f % 8 < 4;
+        }
+        l.drive(*b, in);
+        b->inputs = in;
+        b->run_frame();
+        t.update(*b, true, "2026-12-23", rec);
+        unfair_t.update(*b, false, "2026-12-23", unfair);
+        if (b->game_running()) {
+            started = true;
+            ++frames;
+            score = b->score(0); // the game's last (a demo's may still be there at the start)
+            if (frames == 1200) { // saved and resumed: the same run
+                const auto state = b->save_state();
+                const auto run = t.save();
+                const auto before = rec.serialize();
+                b->load_state(state);
+                t.load(run);
+                t.resync(*b);
+                reloaded = true;
+                same = t.save() == run && rec.serialize() == before;
+            }
+        } else if (started) {
+            break;
+        }
+    }
+    const int64_t deaths = rec.total[size_t(ae::Metric::Deaths)];
+    std::printf("  %d frames, score %d, %d lives lost\n", frames, score, int(deaths));
+    check(started && !b->game_running(), "a game is played to its end");
+    check(rec.games == 1 && rec.runs == (score > 0 ? 1 : 0), "one game is counted, also when saved and resumed");
+    check(!reloaded || same, "resuming changes nothing");
+    check(std::abs(rec.seconds - double(frames) / b->info().refresh_hz) < 0.1, "the time played is counted");
+    check(rec.best == score && rec.total[size_t(ae::Metric::Score)] == score, "the score is the game's");
+    // (Lunar Lander's game ends with its fuel, not its modules.)
+    check(std::string_view(id) == "llander" ? deaths >= 1 : deaths >= 3 && deaths <= 5, "the lives lost are counted");
+    check(unfair.games == 1 && unfair.seconds > 0.0 && unfair.best == 0 && unfair.runs == 0 && unfair.done.empty(),
+          "a rewound game counts its time only");
+}
+
 int main(int argc, char** argv) {
     test_games();
     test_pacman_dips();
@@ -6857,6 +7008,7 @@ int main(int argc, char** argv) {
     test_rewind_synthetic();
     test_languages();
     test_score_format();
+    test_achievements();
     test_game_texts();
     test_berzerk_synthetic();
     test_berzerk_state();
@@ -6867,41 +7019,51 @@ int main(int argc, char** argv) {
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
         test_attract_demo("pacman", args[1].substr(9));
+        test_play_tracking("pacman", args[1].substr(9));
         test_pacman_rom(args[1].substr(9));
         test_tile_texts_rom("pacman", args[1].substr(9), 700);
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
         test_attract_demo("astdelux", args[1].substr(11));
+        test_play_tracking("astdelux", args[1].substr(11));
         test_astdelux_rom(args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
         test_astdelux_colors(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--llander=", 0) == 0) {
         test_attract_demo("llander", args[1].substr(10));
+        test_play_tracking("llander", args[1].substr(10));
         test_llander_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_attract_demo("galaga", args[1].substr(9));
+        test_play_tracking("galaga", args[1].substr(9));
         test_galaga_rom(args[1].substr(9));
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
         test_attract_demo("berzerkf", args[1].substr(10));
+        test_play_tracking("berzerkf", args[1].substr(10));
         test_berzerk_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
         test_attract_demo("phoenix", args[1].substr(10));
+        test_play_tracking("phoenix", args[1].substr(10));
         test_phoenix_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--dkong=", 0) == 0) {
         test_attract_demo("dkong", args[1].substr(8));
+        test_play_tracking("dkong", args[1].substr(8));
         test_dkong_rom(args[1].substr(8));
         test_tile_texts_rom("dkong", args[1].substr(8), 150);
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
+        test_play_tracking("mouncrst", args[1].substr(11));
         test_mooncrst_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_attract_demo("galaxian", args[1].substr(11));
+        test_play_tracking("galaxian", args[1].substr(11));
         test_galaxian_rom(args[1].substr(11));
         test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
     } else if (args.size() > 1) {
         test_rom(args[1]);
         test_attract_demo("invaders", args[1]);
+        test_play_tracking("invaders", args[1]);
         test_launcher_rom(args[1]);
         test_motion_rom(args[1]);
         test_motion_few_invaders(args[1]);

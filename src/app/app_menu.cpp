@@ -298,6 +298,7 @@ void App::abandon_game() {
     galaga_watch.reset();
     ast_watch.reset();
     lander_watch.reset();
+    tracker.reset();
     launcher.cancel();
     game_over.reset(*board);
     pending_entries.clear();

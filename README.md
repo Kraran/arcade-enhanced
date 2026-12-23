@@ -41,7 +41,7 @@ cmake --build build -j
 Au premier lancement, le programme crée deux dossiers à côté de l'exécutable :
 
 - `roms` : mets-y les ROM des jeux, sous leur nom MAME : `invaders.zip` (ou les 4 puces), `pacman.zip`, `galaxian.zip`, `astdelux.zip`...
-- `save` : réglages (`settings.ini`, communs à tous les jeux) et un dossier par jeu (`save/invaders`, `save/pacman`...) avec ses dix meilleurs scores (`scores.txt`) et ses sauvegardes d'état.
+- `save` : réglages (`settings.ini`, communs à tous les jeux) et un dossier par jeu (`save/invaders`, `save/pacman`...) avec ses dix meilleurs scores (`scores.txt`), ses statistiques et succès (`stats.txt`) et ses sauvegardes d'état.
 
 ## Choix du jeu
 
@@ -293,9 +293,10 @@ F1 au clavier, le bouton Guide (ou hotkey + bouton du bas ou de droite) à la ma
 
 | Page | Contenu |
 | --- | --- |
-| Accueil (hors partie) | 1 joueur, 2 joueurs, Reprendre la dernière partie, Charger l'état, Meilleurs scores, Options, Quitter ; sans ROM, « Charger une ROM » en tête |
-| Pause (en partie) | Continuer, Recommencer…, Sauver l'état, Charger l'état, Options, Abandonner la partie… (retour à l'accueil, la partie reste reprenable), Quitter… |
+| Accueil (hors partie) | 1 joueur, 2 joueurs, Reprendre la dernière partie, Charger l'état, Meilleurs scores, Statistiques et succès, Options, Quitter ; sans ROM, « Charger une ROM » en tête |
+| Pause (en partie) | Continuer, Recommencer…, Sauver l'état, Charger l'état, Statistiques et succès, Options, Abandonner la partie… (retour à l'accueil, la partie reste reprenable), Quitter… |
 | Meilleurs scores | Le tableau des 10, Effacer les scores… |
+| Statistiques et succès | Les chiffres du jeu, puis Succès, Tous les jeux, Effacer les statistiques… |
 | Options > Jeu | Version du jeu : profil (Original, Enhanced ou Personnalisé), mouvements fluides, poses intermédiaires, explosions animées, lissage des pixels, rémanence ; Règles de la borne : vies (3 à 6), vie bonus à 1000 ou 1500 points. Pour Pac-Man : profil (gardé par jeu), mouvements fluides, poses intermédiaires, lissage des pixels, rémanence, retour arrière et avance rapide, et ses propres règles de la borne (vies 1, 2, 3 ou 5 ; vie bonus à 10 000, 15 000, 20 000 ou aucune ; difficulté normale ou difficile ; noms des fantômes normaux ou alternatifs). Pour Galaxian : profil, mouvements fluides, lissage des pixels, rémanence, fond étoilé (parallaxe ou original), retour arrière et avance rapide, règles de la borne (vies 2 ou 3 ; vie bonus à 7000, 10 000, 12 000 ou 20 000). Pour Asteroids Deluxe : profil, mouvements fluides, explosions animées, halo et jauge du bouclier, flamme du réacteur, halo des lignes, rémanence, retour arrière et avance rapide |
 | Options > Image | Plein écran, écran, écran vertical (tate), mise à l'échelle (maximale avec mise à l'échelle nette, ou pixels entiers), couleurs (six palettes), Effet CRT, Habillage (artwork) |
 | Options > Image > Effet CRT | Oui ou non, puis lignes de balayage, phosphore, halo, écran bombé et vignettage, chacun de 0 à 10, avec aperçu en direct sur le jeu |
@@ -310,6 +311,14 @@ Navigation, calée sur RetroBat : flèches, croix ou stick (maintenir répète),
 Il n'y a pas de crédits : « 1 joueur » ou « 2 joueurs » lance la partie tout de suite (en démonstration, les touches 1 et 2 aussi). Le programme met lui-même les pièces et appuie sur Start sur les ports d'entrée de la borne, sans toucher à la ROM ; le compteur « CREDIT » du bas de l'écran et « INSERT COIN » dans la démo sont masqués, et la table « 1 PLAYER 1 COIN » n'est plus affichée.
 
 Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'origine oubliait son record à l'extinction) ; le premier est le HI-SCORE du jeu. Le record unique des versions précédentes devient la première ligne, avec « --- » pour initiales.
+
+### Statistiques et succès
+
+L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
+
+Comme pour les records, une partie où le retour arrière a servi, ou jouée avec des règles autres que celles d'usine, ne compte que pour le temps de jeu ; l'avance rapide ne change rien. À la première utilisation, les succès de score déjà mérités par le tableau des meilleurs scores sont donnés, sans annonce ni date. Les compteurs de la partie en cours sont gardés dans les sauvegardes d'état : une partie reprise continue là où elle en était. « Effacer les statistiques… » ne touche pas aux meilleurs scores.
+
+Côté code, `src/core/achievements.cpp` tient la liste des succès et suit le jeu (`PlayTracker`) d'après les évènements et la mémoire que les pilotes lisent déjà, sans jamais modifier le jeu : « Vague », « Labyrinthe », « Convoi » ou « Niveau » viennent du compteur du jeu, un atterrissage de Lunar Lander des points qu'il donne (5 : écrasé, 15 fois le multiplicateur : posé, 50 fois : parfait). Pour Berzerk et Asteroids Deluxe, les robots et les rochers comptent quelle que soit la cause de leur destruction. Avec les ROM, `ctest` joue une partie entière de chaque jeu et compare les statistiques au jeu.
 
 ### Saisie des initiales
 

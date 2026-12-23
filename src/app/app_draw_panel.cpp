@@ -349,6 +349,12 @@ void App::draw_menu_page(float x, float y, float w, float bottom) {
     if (stack.back() == Page::Scores) {
         const float button = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
         y += draw_score_table(x, y, w, bottom - y - button - ui.px(20)) + ui.px(20);
+    } else if (stack.back() == Page::Stats || stack.back() == Page::Achievements || stack.back() == Page::AllStats) {
+        const float button = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
+        const float avail = bottom - y - float(p.items.size()) * (button + ui.px(10)) - ui.px(10);
+        y += (stack.back() == Page::Stats          ? draw_stats_table(x, y, w, avail)
+              : stack.back() == Page::Achievements ? draw_achievements(x, y, w, avail)
+                                                   : draw_all_stats(x, y, w, avail)) + ui.px(20);
     }
 
     const float bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));

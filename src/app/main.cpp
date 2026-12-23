@@ -168,6 +168,7 @@ int main(int argc, char** argv) {
     app.vsync = app.cmd.vsync && SDL_SetRenderVSync(app.renderer, 1);
     if (!app.cmd.vsync) SDL_SetRenderVSync(app.renderer, 0);
     app.configure_pacing();
+    app.load_records();
     app.audio.open();
     app.ui_sound.open();
     app.build_menus();
