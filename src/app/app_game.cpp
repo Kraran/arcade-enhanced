@@ -490,7 +490,8 @@ void App::poll_directions() {
         pad_dir_latched = true;
     } else if (dir && !pad_dir_latched && !confirm && !about && now >= pad_dir_repeat_at) {
         direction_step(dir);
-        pad_dir_repeat_at = now + 80'000'000ull;
+        // The selector's row needs a little time to glide from card to card.
+        pad_dir_repeat_at = now + (selecting ? 170'000'000ull : 80'000'000ull);
     }
 }
 

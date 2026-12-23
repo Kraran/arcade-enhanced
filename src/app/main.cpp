@@ -306,6 +306,7 @@ int main(int argc, char** argv) {
     app.crt.release();
     if (app.upscaled) SDL_DestroyTexture(app.upscaled);
     app.artwork.close();
+    app.release_emblems();
     if (app.tate_canvas) SDL_DestroyTexture(app.tate_canvas);
     SDL_DestroyTexture(app.texture);
     SDL_DestroyRenderer(app.renderer);

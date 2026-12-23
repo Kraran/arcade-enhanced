@@ -6,6 +6,8 @@
 namespace ae::app {
 
 void App::selector_key(const SDL_KeyboardEvent& k) {
+    // A key held down repeats faster than the row can glide.
+    if (k.repeat && std::abs(float(sel_target) - sel_pos) > 0.9f) return;
     if (k.scancode == SDL_SCANCODE_X) { if (!k.repeat) selector_activate(); return; }
     if (k.scancode == SDL_SCANCODE_W) { if (!k.repeat) selector_back(); return; }
     switch (k.key) {
@@ -124,12 +126,13 @@ void App::mouse_motion(float x, float y) {
         confirm->choice = item == kHitConfirmYes ? 0 : 1;
         beep(UiSound::Move);
     } else if (selecting && !confirm) {
+        // The other cards wait for a click: picking them here would make the
+        // row run away under the mouse.
         int c = -1;
-        if (item <= kHitCard && item > kHitCard - sel_card_count()) c = kHitCard - item;
+        if (item == kHitCard - last_card) c = last_card;
         else if (item <= kHitSelButton && item > kHitSelButton - 3) c = sel_card_count() + (kHitSelButton - item);
         if (c >= 0 && c != sel_cursor) {
             sel_cursor = c;
-            if (c < sel_card_count()) last_card = c;
             beep(UiSound::Move);
         }
     } else if (!confirm && in_menu && item >= 0) {
@@ -180,8 +183,14 @@ void App::mouse_click(float x, float y, int button) {
             }
             return;
         }
-        if (hit.item <= kHitCard && hit.item > kHitCard - sel_card_count()) sel_cursor = kHitCard - hit.item;
-        else if (hit.item <= kHitSelButton && hit.item > kHitSelButton - 3)
+        if (hit.item <= kHitCard && hit.item > kHitCard - sel_card_count()) {
+            const int card = kHitCard - hit.item;
+            if (card != last_card) { // a side card comes to the middle first
+                selector_aim(card, 0);
+                return;
+            }
+            sel_cursor = card;
+        } else if (hit.item <= kHitSelButton && hit.item > kHitSelButton - 3)
             sel_cursor = sel_card_count() + (kHitSelButton - hit.item);
         else return;
         selector_activate();
@@ -259,6 +268,10 @@ void App::handle_event(SDL_Event ev) {
     SDL_FPoint ev_point{};
     switch (ev.type) {
     case SDL_EVENT_QUIT: running = false; break;
+    case SDL_EVENT_RENDER_TARGETS_RESET:
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+        release_emblems(); // their content is lost: drawn again
+        break;
     case SDL_EVENT_DROP_FILE:
         if (ev.drop.data) {
             ae::ArtworkFiles probe;
@@ -362,7 +375,7 @@ void App::handle_event(SDL_Event ev) {
         mouse_release(ev.button.button);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (selecting && !about && ev.wheel.y != 0.0f) selector_move(0, ev.wheel.y > 0 ? -1 : 1);
+        if (selecting && !about) selector_wheel(ev.wheel.y);
         else if (initials_active() && ev.wheel.y != 0.0f) initials_step(ev.wheel.y > 0 ? 1 : 2);
         else if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
         break;

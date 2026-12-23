@@ -627,18 +627,17 @@ struct App {
 
     // ------------------------------------------------------------ game selection
     //
-    // The screen that opens at launch (Franck's choice): one card per game
-    // of the catalogue, drawn by the program in the theme's colours (no
-    // original art), then three buttons. A game whose ROM set is found starts
-    // in its attract mode; the others say what is missing.
+    // The screen that opens at launch (Franck's choice): one row of large
+    // pictures, one per game of the catalogue, drawn by the program in the
+    // theme's colours (no original art), then three buttons. The row turns in
+    // a loop and glides sideways; the game picked sits in the middle, zoomed.
+    // A game whose ROM set is found starts in its attract mode; the others say
+    // what is missing.
 
     bool selecting = false;
     int sel_cursor = 0;                 // a card, then kSelOpen, kSelFolder, kSelQuit after them
     std::vector<std::string> sel_roms;  // each game's ROM set, empty when not found
     int sel_card_count() const;
-    int sel_columns() const; // cards per row
-    int sel_count() const;
-    bool sel_on_card() const;
     static constexpr int kHitCard = -200;   // -200, -201...: the cards
     static constexpr int kHitSelButton = -300; // -300, -301, -302: the buttons
 
@@ -650,7 +649,19 @@ struct App {
     // Back: to the game behind the screen, or quit when there is none.
     void selector_back();
     void selector_move(int vertical, int horizontal);
-    int last_card = 0;
+    void selector_wheel(float dy);
+    // Brings a card to the middle: dir -1 or 1 for the next one that way,
+    // 0 for the shortest way to this card.
+    void selector_aim(int card, int dir);
+    int last_card = 0;       // the card in the middle, also while on a button
+    int sel_target = 0;      // the same, counted on through the loop's turns
+    float sel_pos = 0.0f;    // where the row is, gliding towards sel_target
+    float sel_speed = 0.0f;  // in cards per second
+    float sel_zoom = 0.0f;   // 0..1, springy: the pop of the card picked
+    float sel_zoom_speed = 0.0f;
+    float sel_wheel = 0.0f;  // part of a wheel notch not used yet
+    uint64_t sel_step_at = 0;
+    void step_selector();
     void selector_activate();
     void open_roms_folder();
     std::string missing_rom_text(const ae::GameEntry& g) const;
@@ -668,6 +679,18 @@ struct App {
     void draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, double t);
 
     void draw_selector();
+    // Each card's picture, kept in a texture so that it slides and zooms
+    // smoothly. Its scene has its own clock, which only runs in the middle:
+    // the other cards stand still and are not drawn again.
+    struct EmblemPicture {
+        SDL_Texture* texture = nullptr;
+        double clock = 1.0, drawn_at = -1.0;
+    };
+    std::vector<EmblemPicture> emblems;
+    SDL_Texture* emblem_large = nullptr; // twice the size, reduced to smooth the edges
+    int emblem_w = 0, emblem_h = 0, emblem_theme = -1;
+    void release_emblems();
+    SDL_Texture* emblem_picture(int card, int w, int h);
 
     // ------------------------------------------------------------ menu
 
