@@ -686,6 +686,20 @@ void DonkeyKong::set_rules(int lives, int bonus) {
     dsw = uint8_t((dsw & 0xF0) | step << 2 | (std::clamp(lives, 3, 6) - 3));
 }
 
+void DonkeyKong::repair_level_22(bool on) {
+    // After the level is read (0F7A): x 10, + 40, no more than 80.
+    static constexpr std::array<uint8_t, 17> kGame = {0x47, 0xA7, 0x17, 0xA7, 0x17, 0xA7, 0x17, 0x80, 0x80, // LD B,A; 3 x (AND A; RLA); 2 x ADD A,B
+                                                      0xC6, 0x28, 0xFE, 0x51, 0x38, 0x02, 0x3E, 0x50}; // ADD A,40; CP 81; JR C,+2; LD A,80
+    // The limit put on the level, before: as long, and as many cycles.
+    static constexpr std::array<uint8_t, 17> kRepaired = {0xFE, 0x05, 0x38, 0x02, 0x3E, 0x04, // CP 5; JR C,+2; LD A,4
+                                                          0x47, 0x87, 0x87, 0x87, 0x80, 0x80, // LD B,A; 3 x ADD A,A; 2 x ADD A,B
+                                                          0xC6, 0x28, 0x00, 0x00, 0x00};      // ADD A,40; 3 x NOP
+    const auto at = rom_.begin() + 0x0F7D;
+    const auto& from = on ? kGame : kRepaired;
+    const auto& to = on ? kRepaired : kGame;
+    if (std::equal(from.begin(), from.end(), at)) std::copy(to.begin(), to.end(), at);
+}
+
 bool DonkeyKong::game_running() const { return booted_ && peek(0x6005) == 3; }
 int DonkeyKong::credits() const { return booted_ ? bcd(peek(0x6001)) : 0; }
 int DonkeyKong::players() const { return booted_ && peek(0x600F) ? 2 : 1; }

@@ -60,6 +60,7 @@ struct Settings {
     int gal_lives = 3;       // 2 or 3
     int gal_bonus = 7000;    // extra life at 7000, 10000, 12000 or 20000
     int dk_lives = 3;        // Donkey Kong: 3 to 6
+    bool dk_level22 = true;  // Donkey Kong: the bonus counter repaired from level 22
     bool dk_gauge = true;    // Donkey Kong: the hammer's time left shown beside the game
     int dk_bonus = 7000;     // extra life at 7000, 10000, 15000 or 20000
     bool gal_fx = true;      // Galaga: light effects (beam glow, shot trails, scores, fades); set by the profile
@@ -133,7 +134,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 41> kGameKeys;
+    static const std::array<const char*, 42> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

@@ -319,6 +319,14 @@ void App::build_menus() {
          nullptr, nullptr}),
         dkong_only({fixed(T("Jauge du marteau", "Hammer gauge")), [this] { return on_off(settings.dk_gauge); }, nullptr,
          [this](int) { settings.dk_gauge = !settings.dk_gauge; }, nullptr, nullptr}),
+        // Its bonus counter goes round from level 22: repaired, from the next screen on.
+        dkong_only({fixed(T("Bug du niveau 22", "Level 22 bug")),
+         [this] { return std::string(settings.dk_level22 ? T("Corrigé", "Repaired") : T("D'origine", "Original")); }, nullptr,
+         [this](int) {
+             settings.dk_level22 = !settings.dk_level22;
+             apply_settings_to_machine();
+         },
+         nullptr, nullptr}),
         // Moon Cresta: a metallic clunk when a stage docks (the board has none).
         mooncrst_only({fixed(T("Bruit d'amarrage", "Docking sound")), [this] { return on_off(settings.mc_clunk); }, nullptr,
          [this](int) {

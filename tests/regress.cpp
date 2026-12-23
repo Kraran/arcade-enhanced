@@ -6499,6 +6499,50 @@ void test_dkong_rom(const std::string& path) {
         }
     }
     {
+        // Level 22: 400 points of bonus, time up in seconds; 8000 repaired.
+        // Below, the same game, to the last byte of its memory.
+        struct Run {
+            int bonus = 0, dead = -1;
+            std::vector<uint8_t> memory;
+        };
+        auto play = [&](int level, bool repaired, int frames, bool safe) {
+            D d;
+            d.load_roms(path);
+            d.repair_level_22(repaired);
+            d.reset();
+            ae::Launcher launcher;
+            Run r;
+            int since = -1;
+            for (int f = 0; f < 3000 && since < frames && r.dead < 0; ++f) {
+                if (f == 150) launcher.request(1);
+                ae::Inputs in;
+                launcher.drive(d, in);
+                d.inputs = in;
+                d.run_frame();
+                if (since < 0 && d.game_running() && d.peek(0x600A) < 0x0B) d.poke(0x6229, uint8_t(level));
+                if (d.game_running() && d.peek(0x600A) == 0x0C && since++ < 0) r.bonus = d.peek(0x62B0);
+                if (since < 0) continue;
+                if (safe) // no barrel, no fireball: the time alone
+                    for (int i = 0; i < 15; ++i) d.poke(uint16_t(i < 10 ? 0x6700 + 32 * i : 0x6400 + 32 * (i - 10)), 0);
+                if (d.peek(0x600A) == 0x0D) r.dead = since;
+            }
+            for (int a = 0x6000; a < 0x6C00; ++a) r.memory.push_back(d.peek(uint16_t(a)));
+            return r;
+        };
+        const Run broken = play(22, false, 1500, true), fixed = play(22, true, 1500, true);
+        std::printf("  level 22: bonus %d00, dead after %d frames; repaired %d00, %s\n", broken.bonus, broken.dead, fixed.bonus,
+                    fixed.dead < 0 ? "alive" : "dead");
+        check(broken.bonus == 4 && broken.dead > 0 && fixed.bonus == 80 && fixed.dead < 0, "dkong: level 22 can be played, repaired");
+        bool eight = true, same = true;
+        for (const int level : {23, 29, 30, 48, 73, 98, 99}) eight = eight && play(level, true, 5, false).bonus == 80;
+        check(eight, "dkong: 8000 points at every level past 22, repaired");
+        for (const int level : {1, 2, 3, 4, 5, 21}) {
+            const Run a = play(level, false, 300, false), b = play(level, true, 300, false);
+            same = same && a.memory == b.memory && a.bonus == std::min(80, 40 + 10 * level);
+        }
+        check(same, "dkong: up to level 21, the repaired game is the same");
+    }
+    {
         // The hammer's time, 512 frames without those of a smash; the lights
         // on the fires and the hammers; the dust of a landing; the heart over
         // Pauline, whole then broken, in the game's place.
