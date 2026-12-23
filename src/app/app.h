@@ -73,7 +73,6 @@ namespace fs = std::filesystem;
 namespace ae::app {
 
 constexpr int kDefaultScale = 3;
-constexpr uint64_t kLongPressNs = 600'000'000ull;
 
 // ---------------------------------------------------------------- app
 
@@ -197,9 +196,6 @@ struct App {
     std::optional<int> capture_button_for; // action waiting for a pad button
     std::optional<int> capture_joy_for;    // joystick role waiting for a button
     bool rebuild_pending = false;
-    uint64_t start_pressed_at = 0;
-    bool start_long_fired = false;
-    bool start_press_pauses = false;   // a short press of Start pauses (a game was running)
     uint32_t file_dialog_event = 0;
     bool last_input_pad = false;       // gamepad or joystick used last (not keyboard or mouse)
     bool last_input_joy = false;       // and it was the joystick
@@ -741,6 +737,8 @@ struct App {
     void menu_key(const SDL_KeyboardEvent& k);
     void menu_button(SDL_GamepadButton b);
     void menu_joy_button(int b);
+    // Start in the menu: starts a game, or goes back to the one in progress.
+    void menu_start();
 
     // ------------------------------------------------------------ layout
 
@@ -933,11 +931,11 @@ struct App {
     // A joystick button, by its role (Controls page).
     void joy_button_down(int b);
 
-    // Start (gamepad) or Menu (joystick): a short press pauses or resumes a
-    // running game, a long one opens the menu (poll_long_press). In the attract
-    // mode the same button starts a game instead (read_inputs).
+    // Start (gamepad) or Pause (joystick) pauses or resumes a running game,
+    // however long it is held: the menu is on Guide (gamepad) or Back
+    // (joystick). In the attract mode the same button starts a game instead
+    // (read_inputs).
     void start_pressed();
-    void start_released();
     // The gamepad or joystick playing a game was unplugged, ran out of battery
     // or went out of range: the game stops on the Pause menu. Plugging it back
     // in does not resume it, the player picks Continue.
@@ -956,9 +954,6 @@ struct App {
     // K: pauses, then each press plays one more frame.
     void frame_advance();
     void toggle_fullscreen();
-
-    // Start held on the gamepad opens the menu.
-    void poll_long_press();
 
     // Menus are rebuilt outside of their own callbacks.
     void after_events();

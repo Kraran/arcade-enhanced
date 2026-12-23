@@ -287,7 +287,7 @@ Si la fenêtre est plus haute que large, le menu s'affiche par-dessus le jeu.
 
 Sur un écran vertical, l'image du jeu prend toute la largeur, sans la vitre simulée ; l'écran de choix montre trois cartes par ligne ; le menu s'ouvre par-dessus le jeu ; les jauges et compteurs dessinés à côté du jeu (bouclier, robots, fusée, marteau) passent dessous. Un habillage plus large que haut, réglé sur le cadrage « Tout », est cadré sur le jeu. Les captures d'écran restent à l'endroit.
 
-F1 au clavier, hotkey + bouton du bas ou de droite, Start maintenu ou le bouton Guide à la manette, le bouton Retour ou Pause / Menu maintenu au joystick, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Échap, ou hotkey + Start, quitte (avec confirmation si une partie est en cours). Fermer le menu reprend toujours la partie, même mise en pause avec P.
+F1 au clavier, le bouton Guide (ou hotkey + bouton du bas ou de droite) à la manette, le bouton Retour au joystick, ou le bouton « Menu » du panneau ouvre le menu et met le jeu en pause. Échap, ou hotkey + Start, quitte (avec confirmation si une partie est en cours). Fermer le menu reprend toujours la partie, même mise en pause avec P. Start (ou Pause au joystick) n'ouvre jamais le menu : il lance une partie depuis le menu ou la démo (sur « 2 joueurs » ou une mission, celle-là), et pendant une partie il la met en pause ou la reprend.
 
 | Page | Contenu |
 | --- | --- |
@@ -315,7 +315,7 @@ En fin de partie, un score qui entre dans le tableau ouvre la saisie de trois le
 
 - **Clavier** : tape les lettres directement, ou choisis la lettre avec haut / bas et la place avec gauche / droite. Retour arrière revient d'une lettre, Entrée enregistre, Échap passe la saisie. Les touches de jeu marchent aussi (tir = lettre suivante).
 - **Manette** : haut / bas à la croix ou au stick change la lettre, gauche / droite la place (maintenir répète). A passe à la lettre suivante et enregistre sur la dernière, B revient à la précédente et, sur la première, passe la saisie. Start enregistre.
-- **Joystick** : le manche ou le chapeau comme la croix, le bouton de tir passe à la lettre suivante, le bouton Retour revient en arrière, le bouton Pause / Menu enregistre.
+- **Joystick** : le manche ou le chapeau comme la croix, le bouton de tir passe à la lettre suivante, le bouton Retour revient en arrière, le bouton Pause enregistre.
 - **Souris** : clic sur une case pour la choisir, molette pour changer la lettre, boutons Enregistrer et Passer.
 
 Le tableau s'affiche ensuite avec le nouveau score en surbrillance. À égalité, les scores déjà inscrits gardent leur place. En quittant pendant une partie, elle est sauvegardée et « Reprendre la dernière partie » la relance.
@@ -330,8 +330,8 @@ Les touches de jeu se changent dans le menu Contrôles. Par défaut :
 | Partie 2 joueurs | 2 | Y (bouton du haut) | bouton 9 |
 | Gauche / droite | Flèches | Croix (le stick gauche marche toujours) | manche ou chapeau |
 | Tir | Espace | A (bouton du bas) | bouton 1 |
-| Pause | P | Start (appui court) | bouton 10 (appui court) |
-| Menu | F1 | Select + A, Select + B, Start maintenu, Guide (relâché seul) | bouton 2, ou bouton 10 maintenu |
+| Pause | P | Start | bouton 10 |
+| Menu | F1 | Guide (relâché seul), Select + A, Select + B | bouton 2 |
 | Quitter | Échap | Select + Start | |
 | Retour arrière (maintenu) | Retour arrière (⌫) | Select + croix gauche | |
 | Avance rapide (maintenue) | L (ou Tab) | Select + croix droite | |
@@ -344,7 +344,7 @@ Reconnues automatiquement : DualShock 4, DualSense, Switch Pro, Joy-Con (seul te
 
 Plusieurs manettes peuvent rester branchées : la dernière qui a servi pilote le jeu, vibre et donne ses glyphes. Les vibrations marchent sur toutes (Bluetooth compris pour la DualShock 4 et la DualSense) ; les témoins de joueur s'allument sur « joueur 1 ».
 
-Le joystick, c'est un contrôleur que SDL ne reconnaît pas comme une manette : stick arcade, joystick de vol, vieille manette USB. Ses boutons n'ont que des numéros (comptés à partir de 1, comme dans le panneau « Contrôleurs de jeu » de Windows), d'où les rôles réassignables dans Contrôles : Tir / Valider, 1 joueur, 2 joueurs, Retour / Menu, Pause / Menu. Les numéros par défaut sont ceux des manettes USB génériques.
+Le joystick, c'est un contrôleur que SDL ne reconnaît pas comme une manette : stick arcade, joystick de vol, vieille manette USB. Ses boutons n'ont que des numéros (comptés à partir de 1, comme dans le panneau « Contrôleurs de jeu » de Windows), d'où les rôles réassignables dans Contrôles : Tir / Valider, 1 joueur, 2 joueurs, Retour / Menu, Pause. Les numéros par défaut sont ceux des manettes USB génériques.
 
 Raccourcis en jeu, calés sur les hotkeys de RetroBat. À la manette, la hotkey est Select (− sur Nintendo, Share / Create sur PlayStation, Vue sur Xbox), à maintenir avant l'autre bouton ; Guide fait aussi hotkey. Si une action de jeu est assignée à Select dans Contrôles, seul Guide reste hotkey.
 
@@ -352,7 +352,7 @@ Raccourcis en jeu, calés sur les hotkeys de RetroBat. À la manette, la hotkey 
 | --- | --- | --- |
 | Quitter | Échap | Select + Start |
 | Menu | F1 | Select + A ou B |
-| Pause | P | Select + L3, ou Start (appui court) |
+| Pause | P | Select + L3, ou Start |
 | Image par image (met en pause, puis une image par appui) | K | |
 | Sauver / charger l'état | F2 / F4 | Select + X / Y |
 | Emplacement précédent / suivant (1 à 9) | F6 / F7 | Select + croix bas / haut |

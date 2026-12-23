@@ -317,7 +317,7 @@ std::string App::joy_role_name(ae::JoyRole r) const {
     case ae::JoyRole::Start1: return T("1 joueur", "1 player");
     case ae::JoyRole::Start2: return T("2 joueurs", "2 players");
     case ae::JoyRole::Back: return T("Retour / Menu", "Back / Menu");
-    case ae::JoyRole::Menu: return T("Pause / Menu", "Pause / Menu");
+    case ae::JoyRole::Menu: return T("Pause", "Pause");
     default: return "?";
     }
 }
