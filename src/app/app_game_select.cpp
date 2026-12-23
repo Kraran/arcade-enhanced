@@ -97,6 +97,7 @@ bool App::load_rom(const std::string& path, bool start) {
             SDL_PumpEvents();
             if (SDL_HasEvent(SDL_EVENT_QUIT)) return false;
             if (SDL_GetTicksNS() - begin > 100'000'000ull) {
+                begin_frame();
                 compute_layout();
                 ui.language = settings.language;
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -106,7 +107,7 @@ bool App::load_rom(const std::string& path, bool start) {
                 ui.text(ae::Font::Heading, cx, cy - ui.px(42), "PHOENIX", ui.th().title, ae::Align::Center);
                 ui.text(ae::Font::Small, cx, cy + ui.px(14), T("Chargement du ciel…", "Loading sky…"),
                         ui.th().accent, ae::Align::Center);
-                SDL_RenderPresent(renderer);
+                present_frame();
             }
             SDL_Delay(8);
         }
@@ -145,6 +146,13 @@ void App::copy_into_roms(const std::string& path) {
 }
 
 int App::sel_card_count() const { return int(ae::game_catalogue().size()); }
+
+// Two rows on a wide screen; three cards per row on a vertical one.
+int App::sel_columns() const {
+    const int n = sel_card_count();
+    if (!layout.side) return std::min(n, 3);
+    return n > 4 ? (n + 1) / 2 : n;
+}
 
 int App::sel_count() const { return sel_card_count() + 3; }
 
@@ -214,14 +222,14 @@ void App::selector_move(int vertical, int horizontal) {
         return;
     }
     const int cards = sel_card_count();
-    const int row0 = cards > 4 ? (cards + 1) / 2 : cards;
+    const int cols = sel_columns();
     int c = sel_cursor;
     if (vertical > 0) {
-        if (c < row0 && row0 < cards) c = std::min(cards - 1, row0 + std::min(c, cards - row0 - 1));
-        else if (c < cards) c = cards; // down to the buttons
+        if (c < cards) // the row below, or the buttons under the last one
+            c = c / cols < (cards - 1) / cols ? std::min(cards - 1, c + cols) : cards;
     } else if (vertical < 0) {
         if (c >= cards) c = std::min(cards - 1, std::max(0, last_card)); // back up
-        else if (c >= row0) c = std::min(row0 - 1, c - row0);
+        else if (c >= cols) c -= cols;
     } else if (horizontal != 0) {
         if (c < cards) c = std::clamp(c + horizontal, 0, cards - 1);
         else c = std::clamp(c + horizontal, cards, cards + 2);

@@ -1,0 +1,18 @@
+# The vertical screen (tate): turned on in Options > Image, a click still
+# reaches the button under it, and the choice is kept.
+# expect ITEMS page=4 title=Image n=8: Plein écran | Écran | Écran vertical (tate) | Mise à l'échelle
+# expect menu=1 page=4 cursor=2 confirm=0
+# expect menu=1 page=4 cursor=3 confirm=0
+# reject test input: unknown command
+# reject vertical screen:
+# filetext save/settings.ini tate=left
+# file picture.png
+1.0 menu picture
+1.1 items
+1.3 click 2
+1.6 key Right
+1.9 state
+2.1 shot picture.png
+2.4 key Down
+3.0 state
+3.3 quit

@@ -297,6 +297,9 @@ bool Settings::load(const std::filesystem::path& path) {
         const int n = std::atoi(v->c_str());
         fast_forward = n == 2 || n == 3 || n == 4 || n == 8 ? n : 3;
     }
+    if (auto v = get("tate")) tate = *v == "right" ? 1 : *v == "left" ? 2 : 0;
+    if (auto v = get("display")) display = std::max(1, std::atoi(v->c_str()));
+    if (auto v = get("display_name")) display_name = *v;
     if (auto v = get("theme")) theme = theme_index(*v);
     if (auto v = get("menu_left")) menu_left = to_bool(*v);
     if (auto v = get("menu_autohide")) menu_autohide = to_bool(*v);
@@ -364,6 +367,9 @@ bool Settings::save(const std::filesystem::path& path) const {
     std::ostream& f = out;
     f << "# Arcade Enhanced settings\n";
     f << "fullscreen=" << fullscreen << "\n";
+    f << "tate=" << (tate == 1 ? "right" : tate == 2 ? "left" : "off") << "\n";
+    f << "display=" << display << "\n";
+    f << "display_name=" << display_name << "\n";
     f << "palette=" << palette << "\n";
     f << "exact_sync=" << exact_sync << "\n";
     f << "frame_delay_ms=" << frame_delay_ms << "\n";

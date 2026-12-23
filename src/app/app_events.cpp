@@ -72,7 +72,8 @@ void App::update_hover() {
     float mx = 0, my = 0;
     SDL_GetMouseState(&mx, &my);
     float d = SDL_GetWindowPixelDensity(window);
-    const Hit* h = SDL_GetMouseFocus() == window && !last_input_pad ? hit_at(mx * d, my * d) : nullptr;
+    const SDL_FPoint p = to_canvas(mx * d, my * d);
+    const Hit* h = SDL_GetMouseFocus() == window && !last_input_pad ? hit_at(p.x, p.y) : nullptr;
     hover_item = h ? h->item : -100;
     // A hand over what opens a web page or the About window.
     const bool link = hover_item == kHitAboutPhoto || hover_item == kHitAboutLink ||
@@ -242,6 +243,7 @@ void App::handle_event(SDL_Event ev) {
         }
         return;
     }
+    SDL_FPoint ev_point{};
     switch (ev.type) {
     case SDL_EVENT_QUIT: running = false; break;
     case SDL_EVENT_DROP_FILE:
@@ -254,6 +256,11 @@ void App::handle_event(SDL_Event ev) {
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
         configure_pacing();
+        break;
+    case SDL_EVENT_DISPLAY_ORIENTATION:
+    case SDL_EVENT_DISPLAY_ADDED:
+    case SDL_EVENT_DISPLAY_REMOVED:
+        displays_changed();
         break;
     case SDL_EVENT_GAMEPAD_ADDED: {
         bool open = false;
@@ -334,11 +341,13 @@ void App::handle_event(SDL_Event ev) {
         break;
     case SDL_EVENT_MOUSE_MOTION:
         SDL_ConvertEventToRenderCoordinates(renderer, &ev);
-        mouse_motion(ev.motion.x, ev.motion.y);
+        ev_point = to_canvas(ev.motion.x, ev.motion.y);
+        mouse_motion(ev_point.x, ev_point.y);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         SDL_ConvertEventToRenderCoordinates(renderer, &ev);
-        mouse_click(ev.button.x, ev.button.y, ev.button.button);
+        ev_point = to_canvas(ev.button.x, ev.button.y);
+        mouse_click(ev_point.x, ev_point.y, ev.button.button);
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         mouse_release(ev.button.button);
@@ -615,8 +624,7 @@ void App::frame_advance() {
 }
 
 void App::toggle_fullscreen() {
-    settings.fullscreen = !settings.fullscreen;
-    SDL_SetWindowFullscreen(window, settings.fullscreen);
+    set_fullscreen(!settings.fullscreen);
 }
 
 void App::poll_long_press() {

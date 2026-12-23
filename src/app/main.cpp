@@ -114,17 +114,10 @@ int main(int argc, char** argv) {
     app.settings.apply_profile();
     app.file_dialog_event = SDL_RegisterEvents(1);
 
-    // A 16:9 window sized from the screen, like the game's side-panel layout expects.
+    // A 16:9 window (9:16 on an upright screen) sized from the screen chosen in the menu.
     int win_w = 1280, win_h = 720;
-    SDL_Rect usable;
-    if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable)) {
-        win_h = std::max(540, int(float(usable.h) * 0.82f));
-        win_w = win_h * 16 / 9;
-        if (win_w > int(float(usable.w) * 0.95f)) {
-            win_w = int(float(usable.w) * 0.95f);
-            win_h = win_w * 9 / 16;
-        }
-    }
+    const SDL_DisplayID display = app.chosen_display();
+    App::default_window_size(display ? display : SDL_GetPrimaryDisplay(), win_w, win_h);
     // Tests: AE_WINDOW_SIZE=WxH opens the window at that size (another
     // screen shape, a 21:9 one for instance).
     if (const char* size = SDL_getenv("AE_WINDOW_SIZE")) {
@@ -142,7 +135,8 @@ int main(int argc, char** argv) {
     if (driver == "auto") driver = "opengl";
 #endif
     if (driver != "auto" && !SDL_getenv("SDL_RENDER_DRIVER")) SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver.c_str());
-    const SDL_WindowFlags win_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    const SDL_WindowFlags win_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                      (display ? SDL_WINDOW_HIDDEN : 0); // shown once on its screen
     if (!SDL_CreateWindowAndRenderer("Arcade Enhanced", win_w, win_h, win_flags, &app.window, &app.renderer)) {
         SDL_Log("renderer %s: %s, trying the default one", driver.c_str(), SDL_GetError());
         SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
@@ -155,7 +149,17 @@ int main(int argc, char** argv) {
     SDL_Log("renderer: %s", app.renderer_name.c_str());
     SDL_SetWindowMinimumSize(app.window, 640, 400);
 
+    if (display) {
+        SDL_SetWindowPosition(app.window, int(SDL_WINDOWPOS_CENTERED_DISPLAY(display)),
+                              int(SDL_WINDOWPOS_CENTERED_DISPLAY(display)));
+        SDL_ShowWindow(app.window);
+    }
     if (app.settings.fullscreen) SDL_SetWindowFullscreen(app.window, true);
+    if (display) {
+        // A window manager may have placed the new window elsewhere.
+        SDL_SyncWindow(app.window);
+        if (SDL_GetDisplayForWindow(app.window) != display) app.move_to_display(display);
+    }
     if (!app.ui.init(app.renderer)) {
         std::fprintf(stderr, "fonts: %s\n", SDL_GetError());
         return 1;
@@ -303,6 +307,7 @@ int main(int argc, char** argv) {
     app.crt.release();
     if (app.upscaled) SDL_DestroyTexture(app.upscaled);
     app.artwork.close();
+    if (app.tate_canvas) SDL_DestroyTexture(app.tate_canvas);
     SDL_DestroyTexture(app.texture);
     SDL_DestroyRenderer(app.renderer);
     SDL_DestroyWindow(app.window);

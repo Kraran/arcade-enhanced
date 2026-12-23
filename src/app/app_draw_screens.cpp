@@ -681,20 +681,19 @@ void App::draw_selector() {
     const float hint_h = ui.px(58), bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
     const float bottom = H_ - m * 0.5f - hint_h - ui.px(20) - bh - ui.px(30);
     const float avail_w = W_ - 2 * m;
-    const int rows = n > 4 ? 2 : 1;
-    const int row0 = rows == 2 ? (n + 1) / 2 : n;
+    const int cols = sel_columns();
+    const int rows = (n + cols - 1) / cols;
     const float gap = ui.px(rows > 1 ? 24.0f : 36.0f);
     const float row_gap = ui.px(22);
     const float avail_h = std::max(ui.px(200), bottom - y);
-    float cw = std::min(ui.px(420), (avail_w - gap * float(row0 - 1)) / float(row0));
+    float cw = std::min(ui.px(420), (avail_w - gap * float(cols - 1)) / float(cols));
     float ch = std::min((avail_h - row_gap * float(rows - 1)) / float(rows), cw * (rows > 1 ? 0.90f : 1.20f));
     if (rows == 1) cw = std::min(cw, ch / 1.15f);
     const float grid_h = float(rows) * ch + float(rows - 1) * row_gap;
     const float y0 = y + std::max(0.0f, (avail_h - grid_h) * 0.35f);
     for (int i = 0; i < n; ++i) {
-        const int row = (rows == 2 && i >= row0) ? 1 : 0;
-        const int col = row == 0 ? i : i - row0;
-        const int rc = row == 0 ? row0 : (n - row0);
+        const int row = i / cols, col = i % cols;
+        const int rc = std::min(cols, n - row * cols); // cards on this row
         const float row_total = float(rc) * cw + float(rc - 1) * gap;
         const float cx = (W_ - row_total) / 2 + float(col) * (cw + gap);
         const float cy = y0 + float(row) * (ch + row_gap);
@@ -929,6 +928,7 @@ void App::draw() {
     if (rom_loaded && game_started && interpolating() && !selecting) upload_frame();
     const uint64_t t_render = SDL_GetTicksNS();
     if (capture_pending) osd_until = 0; // no old message in the capture
+    begin_frame();
     compute_layout();
     ui.language = settings.language;
     hits.clear();
@@ -964,7 +964,7 @@ void App::draw() {
     if (capture_failed.exchange(false)) notify(T("Échec de la capture d'écran", "Screenshot failed"));
     const uint64_t t_present = SDL_GetTicksNS();
     perf.render += t_present - t_render;
-    SDL_RenderPresent(renderer);
+    present_frame();
     uint64_t now = SDL_GetTicksNS();
     perf.present += now - t_present;
     if (perf.last_present) {

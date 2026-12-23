@@ -640,6 +640,7 @@ struct App {
     int sel_cursor = 0;                 // a card, then kSelOpen, kSelFolder, kSelQuit after them
     std::vector<std::string> sel_roms;  // each game's ROM set, empty when not found
     int sel_card_count() const;
+    int sel_columns() const; // cards per row
     int sel_count() const;
     bool sel_on_card() const;
     static constexpr int kHitCard = -200;   // -200, -201...: the cards
@@ -748,6 +749,27 @@ struct App {
 
     void compute_layout();
 
+    // The screen (app_screen.cpp): which one shows the window, and the
+    // vertical screen (tate): everything is drawn upright on a canvas, then
+    // turned a quarter turn onto the window.
+    static std::vector<SDL_DisplayID> displays();
+    static std::string display_name(SDL_DisplayID id);
+    static void default_window_size(SDL_DisplayID id, int& w, int& h);
+    SDL_DisplayID chosen_display() const; // 0: none chosen, or not plugged in
+    void move_to_display(SDL_DisplayID id);
+    void cycle_display(int dir);
+    void displays_changed();
+    std::string display_label() const;
+    void set_fullscreen(bool on);
+    int canvas_turn() const;   // degrees the picture is turned, clockwise: 0, 90 or -90
+    void begin_frame();        // every drawing of a frame goes between the two
+    void present_frame();
+    SDL_FPoint to_canvas(float x, float y) const; // from window pixels
+    bool screen_portrait = false; // the system already shows this screen upright
+    SDL_Texture* tate_canvas = nullptr;
+    int canvas_w = 0, canvas_h = 0;
+    int shown_turn = 0;        // of the last frame, for the mouse
+
     // Whether the side panel should be out, and whether the game makes room
     // for it. Both, unless menu_autohide is on and a game is being played with
     // nothing to show in the panel. Like a taskbar, the pointer touching the
@@ -789,6 +811,11 @@ struct App {
     // the bezel's side bands: white rails and bars, orange lights; it
     // glows with the shield's colour while the shield is up.
     float gauge_shown = 1.0f;
+    // Where a gauge goes: beside the game, or under it on a vertical screen.
+    struct GaugeSpot {
+        float cx, band, y, h; // its centre, the width to share, the height to centre it in
+    };
+    GaugeSpot gauge_spot(const SDL_FRect& g, const SDL_FRect& bounds) const;
     void draw_shield_gauge(const SDL_FRect& g, const SDL_FRect& bounds);
 
     // Berzerk: the robots left in the room and its bonus, in the band at the

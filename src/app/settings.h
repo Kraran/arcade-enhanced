@@ -38,6 +38,9 @@ enum Profile { ProfileOriginal = 0, ProfileEnhanced = 1, ProfileManual = 2 };
 struct Settings {
     int profile = ProfileEnhanced; // a settings file from before profiles loads as Manual
     bool fullscreen = false;
+    int tate = 0;                // vertical screen, as the player turned it: 0 no, 1 to the right (clockwise), 2 to the left
+    int display = 1;             // the screen chosen, from 1 in the system's order...
+    std::string display_name;    // ...and its name (empty: never chosen, the main screen)
     int palette = 0;             // 0 overlay bands, 1 white, 2 green, 3 amber, 4 rainbow, 5 neon
     bool exact_sync = false;     // false: lock to the display
     int frame_delay_ms = 0;      // 0..12

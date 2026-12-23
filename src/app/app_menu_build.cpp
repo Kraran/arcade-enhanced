@@ -567,10 +567,16 @@ void App::build_menus() {
     d.items = {
         {fixed(T("Plein écran", "Fullscreen")), [this] { return on_off(settings.fullscreen); }, nullptr,
          [this](int) {
-             settings.fullscreen = !settings.fullscreen;
-             SDL_SetWindowFullscreen(window, settings.fullscreen);
+             set_fullscreen(!settings.fullscreen);
          },
          nullptr, nullptr},
+        {fixed(T("Écran", "Display")), [this] { return display_label(); }, nullptr,
+         [this](int dir) { cycle_display(dir); }, [] { return displays().size() > 1; }, nullptr},
+        {fixed(T("Écran vertical (tate)", "Vertical screen (tate)")),
+         [this] { return std::string(settings.tate == 1   ? T("Tourné à droite", "Turned right")
+                                     : settings.tate == 2 ? T("Tourné à gauche", "Turned left")
+                                                          : T("Non", "Off")); },
+         nullptr, [this](int dir) { settings.tate = (settings.tate + (dir < 0 ? 2 : 1)) % 3; }, nullptr, nullptr},
         {fixed(T("Mise à l'échelle", "Scaling")),
          [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
                                                             : T("Maximale", "Fill")); },
@@ -588,8 +594,14 @@ void App::build_menus() {
          [this] { push_page(Page::Artwork); }, nullptr, nullptr, nullptr},
         back_item(),
     };
-    d.items[3].submenu = d.items[4].submenu = true;
-    if (!invaders()) d.items.erase(d.items.begin() + 2); // the colours are the game's own
+    d.items[5].submenu = d.items[6].submenu = true;
+    if (!invaders()) d.items.erase(d.items.begin() + 4); // the colours are the game's own
+    d.note = [this] {
+        return std::string(settings.tate && screen_portrait
+                               ? T("Le système affiche déjà cet écran à la verticale : l'image n'est pas tournée en plus.",
+                                   "The system already shows this screen upright: the picture is not turned again.")
+                               : "");
+    };
 
     auto& adv = pages[size_t(Page::Advanced)];
     adv.title = T("Avancé", "Advanced");

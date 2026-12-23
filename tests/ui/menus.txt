@@ -1,7 +1,7 @@
 # The option pages with the keyboard: Options, down to Picture, in and back.
 # expect ITEMS page=2 title=Options n=8: Jeu | Image | Son | Commandes | Interface | Avancé | À propos | Retour
 # expect menu=1 page=2 cursor=0 confirm=0
-# expect ITEMS page=4 title=Image n=6: Plein écran | Mise à l'échelle | Couleurs | Effet CRT | Habillage | Retour
+# expect ITEMS page=4 title=Image n=8: Plein écran | Écran | Écran vertical (tate) | Mise à l'échelle | Couleurs | Effet CRT | Habillage | Retour
 # expect menu=1 page=4 cursor=0 confirm=0
 # expect menu=1 page=2 cursor=1 confirm=0
 # expect ITEMS page=8 title=Commandes
