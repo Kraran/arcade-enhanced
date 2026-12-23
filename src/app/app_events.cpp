@@ -271,6 +271,7 @@ void App::handle_event(SDL_Event ev) {
     case SDL_EVENT_RENDER_TARGETS_RESET:
     case SDL_EVENT_RENDER_DEVICE_RESET:
         release_emblems(); // their content is lost: drawn again
+        release_demo();
         break;
     case SDL_EVENT_DROP_FILE:
         if (ev.drop.data) {

@@ -690,6 +690,24 @@ struct App {
     SDL_Texture* emblem_large = nullptr; // twice the size, reduced to smooth the edges
     int emblem_w = 0, emblem_h = 0, emblem_theme = -1;
     void release_emblems();
+    // The live demo in the middle card (app_demo.cpp): it fades in over the
+    // drawn picture once the row is at rest, and out when the row leaves.
+    std::unique_ptr<ae::AttractDemo> demo; // made at the first demo
+    ae::AttractDemo::Frame demo_data;
+    int demo_card = -1;
+    bool demo_running = false, demo_frame = false; // asked for; its pictures have come
+    float demo_alpha = 0.0f;
+    double demo_hz = 60.0, demo_due = 0.0; // frames of the game due now
+    uint64_t demo_step_at = 0, sel_rest_at = 0;
+    int demo_w = 0, demo_h = 0;
+    SDL_Texture* demo_native = nullptr;  // the game's own pixels
+    SDL_Texture* demo_sharp = nullptr;   // the same, a whole number of times larger
+    SDL_Texture* demo_glow = nullptr;    // its light, blurred, on the sides
+    SDL_Texture* demo_picture = nullptr; // all together, as the card shows it
+    void start_demo(int card, int w, int h);
+    void step_demo(int w, int h);
+    bool compose_demo(int w, int h, bool upload);
+    void release_demo();
     SDL_Texture* emblem_picture(int card, int w, int h);
 
     // ------------------------------------------------------------ menu

@@ -112,6 +112,7 @@ void App::step_selector() {
     for (int i = 0; i < n; ++i) {
         float d = float(i) - sel_pos;
         d -= float(n) * std::round(d / float(n));
+        if (i == demo_card && demo_alpha >= 1.0f) continue; // hidden by its demo
         emblems[size_t(i)].clock += double(dt * smooth(1.0f - std::abs(d)));
     }
 }
@@ -156,6 +157,7 @@ void App::draw_selector() {
     const float cw = pw + 2 * rim, ch = ph + 2 * rim;
     const float gap = ui.px(layout.side ? 40.0f : 30.0f);
     const float y0 = y + (avail_h - ch) * 0.5f;
+    step_demo(int(pw), int(ph));
     const float mid_x = W_ * 0.5f, mid_y = y0 + ch * 0.5f;
 
     // From the middle: one step to the first card beside it, then even ones.
@@ -201,6 +203,11 @@ void App::draw_selector() {
         if (SDL_Texture* tex = emblem_picture(card.i, int(pw), int(ph))) {
             SDL_SetTextureColorModFloat(tex, light, light, light);
             SDL_RenderTexture(renderer, tex, nullptr, &pic);
+        }
+        if (card.i == demo_card && demo_alpha > 0.0f && demo_picture) {
+            SDL_SetTextureColorModFloat(demo_picture, light, light, light);
+            SDL_SetTextureAlphaModFloat(demo_picture, smooth(demo_alpha));
+            SDL_RenderTexture(renderer, demo_picture, nullptr, &pic);
         }
         ui.box(r, ae::Color{0, 0, 0, 0}, blend(hover ? th.hover_border : th.panel_border, th.focus_border, focus),
                std::max(1.0f, ui.px(th.shape.border + (3.0f - th.shape.border) * focus)));

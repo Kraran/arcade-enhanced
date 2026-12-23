@@ -89,6 +89,7 @@ add_library(ae_core STATIC
     src/core/motion.cpp
     src/core/pacman_motion.cpp
     src/core/launcher.cpp
+    src/core/attract_demo.cpp
     src/core/game_text.cpp
     src/core/game_text_tables.cpp
     src/core/scoreboard.cpp
@@ -235,7 +236,7 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts and pictures")
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_events.cpp src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
