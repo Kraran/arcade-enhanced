@@ -11,6 +11,7 @@ void App::setup_paths() {
     save_dir = base_dir / "save";
     artwork_dir = base_dir / "artwork";
     captures_dir = base_dir / "captures"; // made on the first F12
+    videos_dir = base_dir / "videos";     // made with the first video
     std::error_code ec;
     fs::create_directories(roms_dir, ec);
     fs::create_directories(artwork_dir, ec);

@@ -311,7 +311,8 @@ struct MenuPage {
 // Home is the main menu (no game in progress), Pause the menu opened during a game.
 // About is no longer a page (the About window), kept so the numbers stay put.
 enum class Page { Home, Pause, Options, Game, Picture, Crt, Artwork, Sound, Controls, Interface, Language, Advanced,
-                  Rom, About, Scores, Initials, GameLanguage, Stats, Achievements, AllStats, Count };
+                  Rom, About, Scores, Initials, GameLanguage, Stats, Achievements, AllStats,
+                  Replays, Replay, Count };
 
 struct Confirm {
     std::string question;
@@ -339,6 +340,7 @@ constexpr int kHitInitialsSave = -20, kHitInitialsSkip = -21, kHitInitialsLetter
 // The About window (as in Swarm Attack) and the panel logo that opens it.
 constexpr int kHitAboutPhoto = -40, kHitAboutProfile = -41, kHitAboutProject = -42, kHitAboutClose = -43;
 constexpr int kHitAboutLink = -44, kHitAboutWindow = -45, kHitAboutVeil = -46, kHitLogo = -47;
+constexpr int kHitReplayBar = -50, kHitReplayPause = -51, kHitReplayLeave = -52, kHitFilmCancel = -53;
 constexpr const char* kAuthorName = "Franck Fornasari (Kraran)";
 constexpr const char* kAuthorUrl = "https://github.com/Kraran";
 constexpr const char* kProjectUrl = "https://github.com/Kraran/arcade-enhanced";

@@ -48,11 +48,14 @@ void App::draw_game_area() {
         draw_stage_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         draw_hammer_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
-        if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
-        if (paused && !in_menu)
+        // A replay stays bright: it is paused to look at the picture.
+        const bool halted = paused && !replaying();
+        if ((in_menu || halted) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
+        if (halted && !in_menu)
             ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
                              ui.label(T("Pause", "Pause")), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
         draw_time_badge(g);
+        draw_replay_bar(g);
     } else {
         // Nothing running yet: an original placeholder.
         float cx = g.x + g.w / 2, cy = g.y + g.h * 0.4f, size = std::min(g.w, g.h) * 0.16f;
@@ -67,7 +70,7 @@ void App::draw_game_area() {
                                          "Drop a ROM here, or put it in the roms folder.");
         ui.paragraph(ae::Font::Small, g.x + g.w * 0.1f, cy + size * 1.6f, g.w * 0.8f, msg, th.muted);
     }
-    if (settings.show_stats) draw_stats();
+    if (settings.show_stats && !filming()) draw_stats();
 }
 
 void App::draw_glass(const SDL_FRect& s) {
@@ -126,17 +129,19 @@ void App::draw_artwork() {
     draw_stage_counter(shown, region);
     draw_hammer_gauge(shown, region);
     bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
-    if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
-    if (paused && !in_menu)
+    const bool halted = paused && !replaying();
+    if ((in_menu || halted) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
+    if (halted && !in_menu)
         ui.text_shadowed(ae::Font::Title, shown.x + shown.w / 2,
                          shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label(T("Pause", "Pause")), th.title,
                          th.title_shadow, ui.px(3), ae::Align::Center);
     draw_time_badge(shown);
+    draw_replay_bar(shown);
     // The bezel takes the theme's corners (outside them, the window is black).
     const float cut = bezel_corner();
     ui.mask_corners(region, cut, ae::Color{0, 0, 0, 255});
     draw_bezel_frame(region, cut);
-    if (settings.show_stats) draw_stats();
+    if (settings.show_stats && !filming()) draw_stats();
     layout.game = saved;
 }
 
@@ -445,7 +450,7 @@ void App::draw_bezel_frame(const SDL_FRect& r, float cut) {
 }
 
 void App::draw_sky(const SDL_FRect& g) {
-    const uint64_t now = SDL_GetTicksNS();
+    const uint64_t now = clock_ns();
     const double dt = sky_ticks && !paused && !in_menu ? double(now - sky_ticks) / 1e9 : 0.0;
     sky_ticks = now;
     if (galaga()) {
@@ -588,7 +593,7 @@ void App::draw_stats() {
 }
 
 void App::draw_time_badge(const SDL_FRect& g) {
-    if (time_mode == TimeMode::Normal || !game_started) return;
+    if (time_mode == TimeMode::Normal || !game_started || filming()) return;
     const ae::Theme& th = ui.th();
     const bool back = time_mode == TimeMode::Rewind;
     std::string word = back ? (rewind_at_start ? T("Début du retour", "Rewind limit") : T("Retour", "Rewind"))

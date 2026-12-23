@@ -95,6 +95,7 @@ add_library(ae_core STATIC
     src/core/scoreboard.cpp
     src/core/achievements.cpp
     src/core/rewind.cpp
+    src/core/replay.cpp
     src/core/state_file.cpp
     src/core/atomic_file.cpp
     src/core/path_utf8.cpp
@@ -127,6 +128,9 @@ if(AE_BUILD_TOOLS)
 
     add_executable(ae_regress tests/regress.cpp src/app/lang.cpp src/app/lang_text.cpp)
     target_link_libraries(ae_regress PRIVATE ae_core miniz)
+
+    add_executable(ae_replay_tests tests/replay_tests.cpp)
+    target_link_libraries(ae_replay_tests PRIVATE ae_core)
 
     enable_testing()
     add_test(NAME regress COMMAND ae_regress)
@@ -170,6 +174,17 @@ if(AE_BUILD_TOOLS)
     if(AE_LLANDER_ROM)
         add_test(NAME regress_llander COMMAND ae_regress --llander=${AE_LLANDER_ROM})
     endif()
+    # Replays: an invented board always, then every game whose ROM is given.
+    add_test(NAME replay COMMAND ae_replay_tests)
+    foreach(game ROM=invaders PACMAN_ROM=pacman GALAXIAN_ROM=galaxian GALAGA_ROM=galaga ASTDELUX_ROM=astdelux
+                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong LLANDER_ROM=llander)
+        string(REPLACE "=" ";" game ${game})
+        list(GET game 0 var)
+        list(GET game 1 id)
+        if(AE_${var})
+            add_test(NAME replay_${id} COMMAND ae_replay_tests ${id} ${AE_${var}})
+        endif()
+    endforeach()
     set(AE_CPU_TEST_DIR "" CACHE PATH "Directory holding TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM")
     if(AE_CPU_TEST_DIR)
         add_test(NAME cpu_quick COMMAND ae_cpu_tests ${AE_CPU_TEST_DIR} --quick)
@@ -237,7 +252,21 @@ if(AE_BUILD_APP)
         DEPENDS ae_embed ${AE_FONTS}
         COMMENT "Embedding fonts and pictures")
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_stats.cpp src/app/app_draw_stats.cpp src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
+    # Videos: the encoder of the system.
+    if(WIN32)
+        set(AE_VIDEO_ENCODER src/app/video_encoder_mf.cpp)
+        set(AE_VIDEO_LIBS mfplat mfreadwrite mfuuid ole32)
+    else()
+        set(AE_VIDEO_ENCODER src/app/video_encoder_ffmpeg.cpp)
+        set(AE_VIDEO_LIBS)
+    endif()
+    # Windows "N" has no Media Foundation: its DLLs are only loaded for a video.
+    if(MSVC)
+        list(APPEND AE_VIDEO_LIBS delayimp)
+        set(AE_VIDEO_LINK /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+    endif()
+
+    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_stats.cpp src/app/app_draw_stats.cpp src/app/app_replay.cpp src/app/app_film.cpp src/app/video_file.cpp ${AE_VIDEO_ENCODER} src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
@@ -252,7 +281,8 @@ if(AE_BUILD_APP)
     add_executable(arcade_enhanced WIN32 ${AE_APP_SOURCES})
     target_include_directories(arcade_enhanced PRIVATE src)
     target_compile_definitions(arcade_enhanced PRIVATE AE_VERSION="${PROJECT_VERSION}")
-    target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3_ttf::SDL3_ttf SDL3::SDL3)
+    target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3_ttf::SDL3_ttf SDL3::SDL3 ${AE_VIDEO_LIBS})
+    target_link_options(arcade_enhanced PRIVATE ${AE_VIDEO_LINK})
     if(MSVC)
         target_compile_options(arcade_enhanced PRIVATE /W4 /utf-8)
     else()
@@ -270,6 +300,19 @@ if(AE_BUILD_APP)
         target_compile_options(ae_settings_tests PRIVATE -Wall -Wextra)
     endif()
     add_test(NAME settings COMMAND ae_settings_tests)
+
+    # Videos: two seconds written with the system's encoder, then read again.
+    add_executable(ae_video_tests tests/video_tests.cpp src/app/video_file.cpp ${AE_VIDEO_ENCODER})
+    target_include_directories(ae_video_tests PRIVATE src)
+    target_link_libraries(ae_video_tests PRIVATE ae_core SDL3::SDL3 ${AE_VIDEO_LIBS})
+    target_link_options(ae_video_tests PRIVATE ${AE_VIDEO_LINK})
+    if(MSVC)
+        target_compile_options(ae_video_tests PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(ae_video_tests PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME video COMMAND ae_video_tests ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(video PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120) # 77: no encoder on this machine
 
     # UI tests: the program driven by a script (AE_TEST_INPUT), its log
     # checked (tests/ui). They open a window: off by default, on in CI (Linux

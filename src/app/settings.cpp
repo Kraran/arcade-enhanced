@@ -310,6 +310,7 @@ bool Settings::load(const std::filesystem::path& path) {
         if (game_language == kFrench && *v != "fr") game_language = kEnglish;
     }
     if (auto v = get("ui_sounds")) ui_sounds = to_bool(*v);
+    if (auto v = get("video_game_only")) video_game_only = to_bool(*v);
     if (auto v = get("announce_achievements")) announce_achievements = to_bool(*v);
     if (auto v = get("integer_scale")) integer_scale = to_bool(*v);
     if (auto v = get("smoothing")) smoothing = std::clamp(std::atoi(v->c_str()), 0, 3);
@@ -391,6 +392,7 @@ bool Settings::save(const std::filesystem::path& path) const {
     f << "language=" << kLanguages[std::clamp(language, 0, kLanguageCount - 1)].id << "\n";
     f << "game_language=" << kLanguages[std::clamp(game_language, 0, kLanguageCount - 1)].id << "\n";
     f << "ui_sounds=" << ui_sounds << "\n";
+    f << "video_game_only=" << video_game_only << "\n";
     f << "announce_achievements=" << announce_achievements << "\n";
     f << "integer_scale=" << integer_scale << "\n";
     f << "renderer=" << renderer << "\n";

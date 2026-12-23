@@ -207,6 +207,14 @@ int main(int argc, char** argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) app.handle_event(ev);
         app.after_events();
+        if (app.filming()) {
+            app.run_test_input();
+            app.film_tick();
+            next_deadline = SDL_GetTicksNS();
+            refresh_index = emulated = last_draw = 0;
+            phoenix_tick = 0.0;
+            continue;
+        }
         app.poll_directions();
         app.update_light();
         app.run_test_input();

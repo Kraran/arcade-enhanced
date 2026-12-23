@@ -5,7 +5,7 @@
 
 namespace ae::app {
 
-bool App::game_in_progress() const { return rom_loaded && (game_running() || launcher.busy()); }
+bool App::game_in_progress() const { return rom_loaded && !replaying() && (game_running() || launcher.busy()); }
 
 Page App::root_page() const { return game_in_progress() ? Page::Pause : Page::Home; }
 
@@ -14,6 +14,7 @@ void App::open_menu(Page p) {
     confirm.reset();
     about.reset();
     stack = {root_page()};
+    if (p == Page::Replays) refresh_replays();
     if (p != Page::Home && p != stack.front()) stack.push_back(p);
     auto& page = pages[size_t(stack.back())];
     page.cursor = first_enabled(page, 0, 1);
@@ -41,6 +42,7 @@ void App::close_menu() {
 }
 
 void App::push_page(Page p) {
+    if (p == Page::Replays) refresh_replays();
     stack.push_back(p);
     auto& page = pages[size_t(p)];
     page.cursor = first_enabled(page, 0, 1);
@@ -291,6 +293,7 @@ void App::abandon_game() {
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();
+    recorder.clear();
     audio.synth.reset();
     last_port3 = 0;
     pac_watch.reset();

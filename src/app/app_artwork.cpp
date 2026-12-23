@@ -113,6 +113,7 @@ bool App::game_added() const { return artwork_screen || parallax_sky(); }
 bool App::parallax_sky() const { return (gal_board() || galaga()) && settings.gal_stars && game_started; }
 
 bool App::artwork_active() const {
+    if (filming() && film->game_only) return false;
     return settings.artwork && artwork.loaded() && artwork.view(settings.artwork_view) != nullptr;
 }
 

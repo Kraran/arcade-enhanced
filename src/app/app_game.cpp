@@ -14,6 +14,11 @@ void App::skip_boot() {
 }
 
 void App::start_game() {
+    if (replaying()) {
+        replayer.stop();
+        board->set_text_language(settings.game_language);
+    }
+    recorder.clear();
     apply_settings_to_machine();
     apply_cabinet_rules(); // the game reads its DIP switches while it boots
     board->reset();
@@ -76,7 +81,7 @@ void App::apply_settings_to_machine() {
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).dock_clunk = settings.mc_clunk;
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);
-        dk.repair_level_22(settings.dk_level22);
+        if (!replaying()) dk.repair_level_22(settings.dk_level22);
         dk.time_alert = settings.dk_time_alert;
     }
     if (berzerk()) {
@@ -121,6 +126,17 @@ void App::apply_cabinet_rules() {
     board->set_galaxian_dips(gd);
     if (llander()) static_cast<ae::LunarLander&>(*board).fuel_bonus = settings.ll_fuel_bonus;
     if (dkong()) static_cast<ae::DonkeyKong&>(*board).set_rules(settings.dk_lives, settings.dk_bonus);
+    cabinet_rules.lives = settings.lives;
+    cabinet_rules.bonus_at_1000 = settings.bonus_at_1000;
+    cabinet_rules.pac_lives = d.lives;
+    cabinet_rules.pac_bonus = d.bonus;
+    cabinet_rules.pac_hard = d.hard;
+    cabinet_rules.pac_alt_names = d.alt_names;
+    cabinet_rules.gal_lives = gd.lives;
+    cabinet_rules.gal_bonus = gd.bonus;
+    cabinet_rules.ll_fuel_bonus = settings.ll_fuel_bonus;
+    cabinet_rules.dk_lives = settings.dk_lives;
+    cabinet_rules.dk_bonus = settings.dk_bonus;
     applied_rules = rules_key();
     rules_changed = rules_differ_from_factory();
 }
@@ -209,6 +225,7 @@ void App::check_nvram() {
 }
 
 void App::rumble(Rumble kind, float amount) {
+    if (replaying()) return;
     float low = 1.0f, high = 1.0f;
     uint32_t ms = 500;
     switch (kind) {
@@ -238,7 +255,9 @@ bool App::has_light() const {
     return pad && SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad), SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
 }
 
-void App::flash_light(double secs) { light_flash_until = seconds() + secs; }
+void App::flash_light(double secs) {
+    if (!replaying()) light_flash_until = seconds() + secs;
+}
 
 bool App::lander_fuel_alarm() const {
     return llander() && settings.ll_fuel_alert && game_started && static_cast<const ae::LunarLander&>(*board).fuel_low();
@@ -285,6 +304,7 @@ bool App::last_cannon() const {
 void App::on_game_over() {
     if (!test_lines.empty()) SDL_Log("GAMEOVER f=%llu", (unsigned long long)board->frame_count());
     rewind.clear(); // the scores are taken: no going back into this game
+    keep_replay();
     save_record();
     pending_entries.clear();
     if (keeps_own_scores()) {
@@ -453,6 +473,8 @@ void App::initials_step(int dir) {
 
 bool App::directions_active() const {
     if (initials_active() || (selecting && !about)) return true;
+    if (filming()) return false;
+    if (replaying() && !in_menu) return !hotkey_held();
     return in_menu && !capture_key_for && !capture_button_for && !capture_joy_for;
 }
 
@@ -463,6 +485,10 @@ void App::direction_step(int dir) {
     }
     if (selecting && !about) {
         selector_move(dir == 1 ? -1 : dir == 2 ? 1 : 0, dir == 3 ? -1 : dir == 4 ? 1 : 0);
+        return;
+    }
+    if (replaying() && !in_menu) {
+        if (dir == 3 || dir == 4) seek_replay(dir == 3 ? -10.0 : 10.0);
         return;
     }
     switch (dir) {
@@ -493,7 +519,7 @@ void App::poll_directions() {
     } else if (dir && !pad_dir_latched && !confirm && !about && now >= pad_dir_repeat_at) {
         direction_step(dir);
         // The selector's row needs a little time to glide from card to card.
-        pad_dir_repeat_at = now + (selecting ? 170'000'000ull : 80'000'000ull);
+        pad_dir_repeat_at = now + (replaying() ? 350'000'000ull : selecting ? 170'000'000ull : 80'000'000ull);
     }
 }
 
@@ -561,7 +587,10 @@ bool App::save_state_to(const fs::path& p) {
     if (!game_started) return false;
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    return write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed, tracker.save()));
+    if (!write_file(p, ae::wrap_saved_game(board->save_state(), rewind_used, rules_changed, tracker.save()))) return false;
+    // Its recording so far goes along; without one, an older file must not stay.
+    if (!recorder.active() || !write_file(recording_path(p), recorder.finish(*board).serialize())) fs::remove(recording_path(p), ec);
+    return true;
 }
 
 void App::autosave() {
@@ -580,6 +609,9 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     ae::SavedGame saved;
     if (!file || !ae::unwrap_saved_game(*file, saved)) return false;
     if (!board->load_state(saved.board)) return false;
+    // The recording goes on where the saved one stopped; else a new one begins here.
+    std::optional<ae::Replay> recording = ae::load_replay(recording_path(p));
+    if (!recording || !recorder.resume(std::move(*recording), *board)) recorder.clear();
     rewind_used = saved.rewind_used || (in_play && rewind_used);
     rules_changed = saved.rules_changed || (in_play && rules_changed);
     motion.reset();

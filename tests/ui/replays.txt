@@ -1,0 +1,20 @@
+# Replays: the pages, from the home menu, and the frame of the videos, kept in
+# the settings. Without a ROM there is nothing to play again.
+# expect Replays | Statistiques et succès
+# expect ITEMS page=20 title=Replays n=2: Ouvrir le dossier des vidéos | Retour
+# expect ITEMS page=21 title=Replay n=5: Revoir la partie | Enregistrer en vidéo | Cadre de la vidéo | Supprimer ce replay… | Retour
+# reject test input: unknown command
+# reject test input: no page
+# filetext save/settings.ini video_game_only=1
+# file replays.png
+1.0 menu home
+1.2 items
+1.4 menu replays
+1.6 items
+1.8 shot replays.png
+2.2 menu replay
+2.4 items
+2.6 state
+2.8 key Right
+3.0 key Escape
+3.4 quit

@@ -109,6 +109,9 @@ std::vector<App::HintItem> App::hint_items() {
         }
         h.push_back({{select}, T("Valider", "Select")});
         if (stack.size() > 1 || game_started) h.push_back({{cancel}, T("Retour", "Back")});
+    } else if (replaying()) {
+        h.push_back({{select}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
+        h.push_back({{cancel}, T("Retour", "Back")});
     } else if (j) {
         h.push_back({{J(ae::JoyRole::Back)}, T("Menu", "Menu")});
         h.push_back({{J(ae::JoyRole::Menu)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
@@ -323,7 +326,7 @@ void App::draw_initials(float x, float y, float w, float bottom) {
 }
 
 bool App::attract_scores_turn() const {
-    return !scoreboard.entries().empty() && game_started && !game_running() && !launcher.busy() &&
+    return !replaying() && !scoreboard.entries().empty() && game_started && !game_running() && !launcher.busy() &&
            std::fmod(seconds(), 20.0) >= 10.0;
 }
 
@@ -519,6 +522,8 @@ void App::draw_panel() {
     const float bottom = hint_y - ui.px(14);
     if (in_menu) {
         draw_menu_page(x, y, w, bottom);
+    } else if (replaying()) {
+        draw_replay_help(x, y, w, bottom);
     } else if (attract_scores_turn()) {
         ui.text(ae::Font::Heading, x, y, ui.label(T("Meilleurs scores", "Best scores")), th_title());
         const float top = y + ui.line_height(ae::Font::Heading) + ui.px(10);

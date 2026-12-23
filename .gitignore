@@ -12,6 +12,9 @@ out/
 *.ppm
 *.wav
 captures/
+videos/
+*.mp4
+*.aereplay
 
 # Never commit MAME artwork (scans of the original cabinet)
 /artwork/*
