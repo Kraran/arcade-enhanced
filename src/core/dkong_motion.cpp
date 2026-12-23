@@ -169,7 +169,9 @@ void DonkeyKongMotion::compose(DonkeyKong& dk, double t, int level, std::vector<
     bool kong_drawn = false;
     for (int i = 0; i < DonkeyKong::kSlots; ++i) {
         const uint8_t* s = &list_[size_t(i) * 4];
-        if (!s[0] || (hide_impact && i == DonkeyKong::kImpactSlot && DonkeyKong::impact(s))) continue;
+        if (!s[0] || (hide_impact && i == DonkeyKong::kImpactSlot && DonkeyKong::impact(s)) ||
+            (hide_heart && i == DonkeyKong::kHeartSlot && DonkeyKong::heart(s)))
+            continue;
         if (drawn && mario_.holds(i)) {
             const Place him = place(DonkeyKongMario::kSlot, t);
             mario_.draw_hammer(dk, list_, him.x, him.y, t, f, out);

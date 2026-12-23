@@ -309,6 +309,16 @@ void App::build_menus() {
              profile_touched();
          },
          nullptr, nullptr}),
+        // Donkey Kong: the fires' and the hammer's light, the dust, the heart
+        // (profile); the hammer's time left beside the game.
+        dkong_only({fixed(T("Lumières et petits effets", "Lights and small effects")), [this] { return on_off(settings.gal_fx); }, nullptr,
+         [this](int) {
+             settings.gal_fx = !settings.gal_fx;
+             profile_touched();
+         },
+         nullptr, nullptr}),
+        dkong_only({fixed(T("Jauge du marteau", "Hammer gauge")), [this] { return on_off(settings.dk_gauge); }, nullptr,
+         [this](int) { settings.dk_gauge = !settings.dk_gauge; }, nullptr, nullptr}),
         // Moon Cresta: a metallic clunk when a stage docks (the board has none).
         mooncrst_only({fixed(T("Bruit d'amarrage", "Docking sound")), [this] { return on_off(settings.mc_clunk); }, nullptr,
          [this](int) {

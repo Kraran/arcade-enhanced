@@ -404,6 +404,8 @@ namespace {
 constexpr uint16_t kStep = 0x600A;       // of a game: 0C playing, 0D Mario dies, 16 the stage is won
 constexpr uint16_t kAlive = 0x6200, kMarioX = 0x6203;
 constexpr uint16_t kLives = 0x6228, kScreen = 0x6227;
+constexpr uint16_t kHammer = 0x6217;     // in his hands
+constexpr uint16_t kHammerCount = 0x6394; // frames since he took it, 2 bytes
 constexpr uint16_t kSmash = 0x6350;      // the hammer hits something: all stops a while
 constexpr uint16_t kStompCount = 0x6082; // frames left of the stomp's line
 constexpr uint16_t kChest = 0x6390;      // Kong beats his chest: a count, a beat every 32
@@ -692,6 +694,13 @@ int DonkeyKong::score(int player) const {
     const uint16_t a = player ? 0x60B5 : 0x60B2;
     return booted_ ? bcd(peek(uint16_t(a + 2))) * 10000 + bcd(peek(uint16_t(a + 1))) * 100 + bcd(peek(a)) : 0;
 }
+double DonkeyKong::hammer_left() const {
+    // (6217 stays up while he dies)
+    if (!booted_ || peek(kStep) != 0x0C || !peek(kHammer)) return 0.0;
+    const int gone = peek(kHammerCount) | peek(kHammerCount + 1) << 8;
+    return std::clamp(double(kHammerFrames - gone) / kHammerFrames, 0.0, 1.0);
+}
+
 int DonkeyKong::lives() const { return booted_ ? peek(0x6228) : 0; }
 int DonkeyKong::high_score() const {
     return booted_ ? bcd(peek(0x60BA)) * 10000 + bcd(peek(0x60B9)) * 100 + bcd(peek(0x60B8)) : 0;

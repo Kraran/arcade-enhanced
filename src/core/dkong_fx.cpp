@@ -50,11 +50,42 @@ struct Canvas {
     }
 };
 
+// Light on what is there: strong on the drawings, a haze on the dark.
+void shine(Canvas& c, float cx, float cy, float r, Rgb tint, float s) {
+    c.around(cx, cy, r, [&](int x, int y, float dx, float dy) {
+        const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
+        if (q <= 0.0f) return;
+        const Rgb own = rgb(c.out[size_t(y) * size_t(c.w) + size_t(x)]);
+        const float power = q * q * s;
+        c.light(x, y, {tint.r * (0.30f + own.r / 420.0f), tint.g * (0.30f + own.g / 420.0f), tint.b * (0.30f + own.b / 420.0f)}, power);
+    });
+}
+
+// 0.7 to 1, never twice the same: a flame's.
+float flicker(double t, int slot) {
+    const double a = t + slot * 37.0;
+    return float(0.85 + 0.07 * std::sin(a * 0.23) + 0.05 * std::sin(a * 0.61 + 1.0) + 0.03 * std::sin(a * 1.37 + 2.0));
+}
+
+// A little heart, its middle at 0, 0, about 2 across.
+bool in_heart(float x, float y) {
+    x = std::abs(x) * 1.15f;
+    y = -y * 1.1f + 0.1f;
+    const float a = x * x + y * y - 0.75f;
+    return a * a * a - x * x * y * y * y < 0.0f;
+}
+
 // How far something thrown at speed 1 has gone after `age` frames, the air slowing it down.
 float thrown(float age, float drag) { return (1.0f - std::exp(-drag * age)) / drag; }
 
 bool is_barrel(int code) { return code >= 0x15 && code <= 0x1B; }
 bool is_fire(int code) { return code == 0x3D || code == 0x3E || code == 0x4D || code == 0x4E; }
+bool is_drum_fire(int code) { return code >= 0x40 && code <= 0x43; }
+bool is_hammer(int code) { return code == 0x1E || code == 0x1F; }
+
+constexpr float kHeartSide = 16.0f, kBreakFrames = 22.0f;
+constexpr double kBeat = 44.0; // frames
+constexpr uint16_t kAlive = 0x6200;
 
 constexpr float kPlankFall = 0.075f, kPlankDrag = 0.03f, kSparkDrag = 0.07f;
 
@@ -65,6 +96,10 @@ void DonkeyKongFx::reset() {
     planks_.clear();
     blasts_.clear();
     dust_.clear();
+    puffs_.clear();
+    motes_.clear();
+    lamps_.clear();
+    heart_ = 0;
     valid_ = false;
 }
 
@@ -126,6 +161,76 @@ void DonkeyKongFx::crash(double born, float x, float y) {
     }
 }
 
+// The fires and the hammers of this frame.
+void DonkeyKongFx::light_up(const DonkeyKong& dk, const DonkeyKong::SpriteList& now) {
+    lamps_.clear();
+    hammer_left_ = float(dk.hammer_left());
+    for (int i = 0; i < DonkeyKong::kSlots; ++i) {
+        const uint8_t* s = &now[size_t(i) * 4];
+        const int code = s[1] & 0x7F;
+        if (!s[0] || i == DonkeyKongMario::kSlot) continue;
+        if (is_hammer(code)) {
+            const bool held = hammer_left_ > 0.0f && std::abs(DonkeyKong::sprite_x(s) - DonkeyKong::sprite_x(&now[size_t(DonkeyKongMario::kSlot) * 4])) <= 17 &&
+                              std::abs(DonkeyKong::sprite_y(s) - DonkeyKong::sprite_y(&now[size_t(DonkeyKongMario::kSlot) * 4])) <= 17;
+            lamps_.push_back({i, 8.0f, 10.0f, held ? 26.0f : 17.0f, held ? 0.75f : 0.38f, 0xFFC45Au, held});
+            continue;
+        }
+        const bool drum = is_drum_fire(code);
+        if (!drum && !is_fire(code)) continue;
+        // Its own colour, without its white: they turn blue before the hammer.
+        std::array<uint32_t, 256> picture;
+        dk.sprite_upright(s, picture.data(), kClear);
+        float red = 0.0f, green = 0.0f, blue = 0.0f;
+        for (const uint32_t v : picture) {
+            if (v == kClear) continue;
+            const Rgb c = rgb(v);
+            const float vivid = std::max({c.r, c.g, c.b}) - std::min({c.r, c.g, c.b});
+            red += c.r * vivid;
+            green += c.g * vivid;
+            blue += c.b * vivid;
+        }
+        const float most = std::max({red, green, blue, 1.0f});
+        const uint32_t colour = clip(red * 255.0f / most) << 16 | clip(green * 255.0f / most) << 8 | clip(blue * 255.0f / most);
+        lamps_.push_back({i, 8.0f, drum ? 11.0f : 9.0f, drum ? 46.0f : 30.0f, drum ? 0.95f : 0.85f, colour, false});
+    }
+}
+
+void DonkeyKongFx::follow_heart(const DonkeyKong& dk, const uint8_t* heart, double born) {
+    const int code = DonkeyKong::heart(heart) ? heart[1] & 0x7F : 0;
+    if (code == heart_) return;
+    const bool breaks = heart_ == 0x76 && code == 0x77;
+    if (!heart_) heart_born_ = born;
+    heart_ = code;
+    if (!code) return;
+    heart_x_ = float(DonkeyKong::sprite_x(heart));
+    heart_y_ = float(DonkeyKong::sprite_y(heart));
+    dk.sprite_upright(heart, heart_picture_.data(), kClear);
+    heart_half_.fill(0);
+    if (code != 0x77) return;
+    heart_broken_ = breaks ? born : born - double(kBreakFrames);
+    // Its two pieces: the left one, all that holds to its first dot.
+    std::vector<int> reach;
+    for (int x = 0; x < 16 && reach.empty(); ++x)
+        for (int y = 0; y < 16 && reach.empty(); ++y)
+            if (heart_picture_[size_t(y * 16 + x)] != kClear) reach.push_back(y * 16 + x);
+    for (size_t i = 0; i < 256; ++i) heart_half_[i] = heart_picture_[i] != kClear ? 2 : 0;
+    while (!reach.empty()) {
+        const int at = reach.back();
+        reach.pop_back();
+        if (heart_half_[size_t(at)] != 2) continue;
+        heart_half_[size_t(at)] = 1;
+        for (int y = std::max(0, at / 16 - 1); y <= std::min(15, at / 16 + 1); ++y)
+            for (int x = std::max(0, at % 16 - 1); x <= std::min(15, at % 16 + 1); ++x) reach.push_back(y * 16 + x);
+    }
+    if (!breaks) return;
+    ++hearts_;
+    for (int i = 0; i < 22; ++i) { // shards, from the crack
+        const float a = random(0.0f, kTurn), speed = random(0.3f, 1.4f);
+        motes_.push_back({heart_x_ + 8.0f, heart_y_ + random(3.0f, 13.0f), std::cos(a) * speed, std::sin(a) * speed - 0.4f, 0.045f,
+                          i % 3 ? 0xF057E8u : 0xFFC8FAu, born, random(24.0f, 46.0f), random(0.7f, 1.2f)});
+    }
+}
+
 void DonkeyKongFx::update(const DonkeyKong& dk) {
     const uint64_t f = dk.frame_count();
     if (valid_ && f != frame_ + 1) reset(); // a state, a rewind
@@ -161,31 +266,128 @@ void DonkeyKongFx::update(const DonkeyKong& dk) {
             if (right > left) crash(born, (left + right) / 2.0f, low);
         }
     }
+    light_up(dk, now);
+    follow_heart(dk, &now[size_t(DonkeyKong::kHeartSlot) * 4], born);
+    // Back on his feet.
+    const uint8_t* him = &now[size_t(DonkeyKongMario::kSlot) * 4];
+    const uint8_t* was = &list_[size_t(DonkeyKongMario::kSlot) * 4];
+    if (valid_ && dk.peek(kAlive) && him[0] && (him[1] & 0x7F) == 0x0F && (was[1] & 0x7F) == 0x0E) { // his landing, after a jump
+        ++landings_;
+        const float x = float(DonkeyKong::sprite_x(him)) + 8.0f, y = float(DonkeyKong::sprite_y(him)) + 15.5f;
+        for (int i = 0; i < 12; ++i) {
+            const float side = i % 2 ? 1.0f : -1.0f;
+            puffs_.push_back({x + side * random(2.0f, 6.0f), y - random(0.0f, 1.0f), side * random(0.25f, 0.95f), random(-0.22f, -0.03f),
+                              random(1.8f, 3.4f), random(18.0f, 32.0f), born});
+        }
+    }
     auto gone = [&](const auto& e, double life) { return double(f) - e.born > life; };
     std::erase_if(sparks_, [&](const Spark& e) { return gone(e, e.life); });
     std::erase_if(planks_, [&](const Plank& e) { return gone(e, kPlankFrames); });
     std::erase_if(blasts_, [&](const Blast& e) { return gone(e, kRingFrames); });
     std::erase_if(dust_, [&](const Dust& e) { return gone(e, e.life); });
+    std::erase_if(puffs_, [&](const Dust& e) { return gone(e, e.life); });
+    std::erase_if(motes_, [&](const Spark& e) { return gone(e, e.life); });
     list_ = now;
     frame_ = f;
     valid_ = true;
 }
 
-void DonkeyKongFx::draw(double t, int k, std::vector<uint32_t>& out) const {
+void DonkeyKongFx::draw_heart(double t, int k, std::vector<uint32_t>& out) const {
+    if (!heart_) return;
+    Canvas c{out, kW * k, kH * k};
+    const float z = float(k), age = float(std::max(0.0, t - heart_born_)), cx = heart_x_ + 8.0f, cy = heart_y_ + 8.0f;
+    const Rgb pink{240.0f, 87.0f, 232.0f};
+    if (heart_ == 0x76) {
+        // Little ones going up.
+        constexpr int kEvery = 13;
+        constexpr float kLife = 58.0f;
+        for (int n = std::max(0, int((age - kLife) / kEvery)); float(n * kEvery) + 10.0f <= age; ++n) {
+            const float a = age - float(n * kEvery) - 10.0f, u = a / kLife;
+            if (u >= 1.0f) continue;
+            const float side = n % 2 ? 1.0f : -1.0f, r = (1.7f + 0.5f * float(n * 7 % 3)) * std::min(1.0f, a / 8.0f);
+            const float x = cx + side * (5.0f + float(n * 5 % 4)) + 1.8f * std::sin(a * 0.11f + float(n)), y = cy - 2.0f - 22.0f * u;
+            c.around(x * z, y * z, r * z * 1.3f, [&](int px, int py, float dx, float dy) {
+                if (in_heart(dx / (r * z), dy / (r * z))) c.cover(px, py, mix({255.0f, 170.0f, 245.0f}, pink, u), 1.0f - u * u);
+            });
+        }
+        // It springs up, then beats, twice each time.
+        const float grown = age < 16.0f ? 1.0f - std::exp(-age * 0.32f) * std::cos(age * 0.42f) : 1.0f;
+        const float beat = float(std::fmod(double(age), kBeat));
+        auto knock = [&](float from) { return beat < from ? 0.0f : std::exp(-(beat - from) * 0.28f) * std::min(1.0f, (beat - from) / 2.0f); };
+        const float pulse = age < 16.0f ? 0.0f : knock(0.0f) + 0.7f * knock(11.0f), scale = std::max(0.05f, grown * (1.0f + 0.26f * pulse));
+        c.glow(cx * z, cy * z, (17.0f + 5.0f * pulse) * z, pink, 0.30f + 0.35f * pulse);
+        c.around(cx * z, cy * z, kHeartSide * 0.75f * scale * z, [&](int px, int py, float dx, float dy) {
+            const int x = int(std::floor(8.0f + dx / (scale * z))), y = int(std::floor(8.0f + dy / (scale * z)));
+            if (x < 0 || x > 15 || y < 0 || y > 15) return;
+            const uint32_t v = heart_picture_[size_t(y * 16 + x)];
+            if (v != kClear) c.cover(px, py, rgb(v), 1.0f);
+        });
+        return;
+    }
+    // Broken: the pieces lean apart about its point, with a last shiver.
+    const float since = float(std::max(0.0, t - heart_broken_)), u = std::min(1.0f, since / kBreakFrames);
+    const float open = 1.0f - (1.0f - u) * (1.0f - u), shiver = std::exp(-since * 0.09f) * std::sin(since * 0.5f) * 0.10f;
+    if (since < 10.0f) c.glow(cx * z, cy * z, 20.0f * z, {255.0f, 200.0f, 250.0f}, 0.8f * (1.0f - since / 10.0f));
+    for (int half = 1; half <= 2; ++half) {
+        const float side = half == 1 ? -1.0f : 1.0f, a = side * (0.20f * open + shiver), ca = std::cos(a), sa = std::sin(a);
+        const float ox = side * 0.8f * open, oy = 1.2f * open, pivot = 14.5f;
+        c.around(cx * z, cy * z, kHeartSide * z, [&](int px, int py, float dx, float dy) {
+            const float rx = dx / z - ox, ry = dy / z + 8.0f - pivot - oy;
+            const int x = int(std::floor(8.0f + rx * ca + ry * sa)), y = int(std::floor(pivot + ry * ca - rx * sa));
+            if (x < 0 || x > 15 || y < 0 || y > 15 || heart_half_[size_t(y * 16 + x)] != half) return;
+            c.cover(px, py, mix(rgb(heart_picture_[size_t(y * 16 + x)]), {120.0f, 60.0f, 130.0f}, 0.35f * open), 1.0f);
+        });
+    }
+}
+
+void DonkeyKongFx::draw(const DonkeyKongMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     Canvas c{out, kW * k, kH * k};
     if (out.size() != size_t(c.w) * size_t(c.h)) return;
     const float z = float(k);
-    for (const Dust& d : dust_) {
+    auto cloud = [&](const Dust& d, float thick, Rgb tint) {
         const float age = float(t - d.born);
-        if (age < 0.0f || age >= d.life) continue;
+        if (age < 0.0f || age >= d.life) return;
         const float u = age / d.life, far = thrown(age, 0.05f);
         const float r = d.size * (0.6f + 1.3f * std::sqrt(u)) * z;
-        const float strength = 0.42f * (1.0f - u) * std::min(1.0f, age / 3.0f);
+        const float strength = thick * (1.0f - u) * std::min(1.0f, age / 3.0f);
         c.around((d.x + d.vx * far) * z, (d.y + d.vy * far) * z, r, [&](int x, int y, float dx, float dy) {
             const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
-            if (q > 0.0f) c.cover(x, y, {190.0f, 170.0f, 150.0f}, q * strength);
+            if (q > 0.0f) c.cover(x, y, {tint.r, tint.g, tint.b}, q * strength);
         });
+    };
+    auto spark = [&](const Spark& s) {
+        const float age = float(t - s.born);
+        if (age < 0.0f || age >= s.life) return;
+        const float u = age / s.life, far = thrown(age, kSparkDrag);
+        const Rgb own = rgb(s.colour), hot{255.0f, 250.0f, 230.0f};
+        const Rgb now = mix(hot, own, std::min(1.0f, u * 4.0f)); // white-hot, then its colour
+        c.glow((s.x + s.vx * far) * z, (s.y + s.vy * far + s.fall * age * age / 2.0f) * z,
+               s.size * z * (1.25f - 0.5f * u), now, 1.3f * (1.0f - u * u));
+    };
+    if (lights) {
+        for (const Lamp& l : lamps_) {
+            DonkeyKongMotion::Place at = motion.place(l.slot, t);
+            float x = l.x, y = l.y, s = l.strength * flicker(t, l.slot);
+            if (l.held) {
+                double hx = 0.0, hy = 0.0;
+                if (motion.mario().hammer_head(t, hx, hy)) {
+                    at = motion.place(DonkeyKongMario::kSlot, t);
+                    x = float(hx);
+                    y = float(hy);
+                }
+                // Its last two seconds: it goes on and off.
+                s = l.strength * (hammer_left_ < 0.24f ? 0.55f + 0.45f * float(std::sin(t * 0.45)) : 0.9f + 0.1f * float(std::sin(t * 0.2)));
+            } else if (l.radius < 20.0f) { // waiting to be taken
+                s = l.strength * (0.65f + 0.35f * float(std::sin(t * 0.07 + l.slot)));
+            }
+            shine(c, (float(at.x) + x) * z, (float(at.y) + y) * z, l.radius * z, rgb(l.colour), s);
+        }
+        for (const Dust& d : puffs_) cloud(d, 0.46f, {205.0f, 196.0f, 188.0f});
+        draw_heart(t, k, out);
+        for (const Spark& s : motes_) spark(s);
     }
+    if (!explosions) return;
+    for (const Dust& d : dust_) cloud(d, 0.42f, {190.0f, 170.0f, 150.0f});
     for (const Plank& p : planks_) {
         const float age = float(t - p.born);
         if (age < 0.0f || age >= float(kPlankFrames)) continue;
@@ -203,15 +405,7 @@ void DonkeyKongFx::draw(double t, int k, std::vector<uint32_t>& out) const {
             c.cover(x, y, {wood.r * shade, wood.g * shade, wood.b * shade}, fade);
         });
     }
-    for (const Spark& s : sparks_) {
-        const float age = float(t - s.born);
-        if (age < 0.0f || age >= s.life) continue;
-        const float u = age / s.life, far = thrown(age, kSparkDrag);
-        const Rgb own = rgb(s.colour), hot{255.0f, 250.0f, 230.0f};
-        const Rgb now = mix(hot, own, std::min(1.0f, u * 4.0f)); // white-hot, then its colour
-        c.glow((s.x + s.vx * far) * z, (s.y + s.vy * far + s.fall * age * age / 2.0f) * z,
-               s.size * z * (1.25f - 0.5f * u), now, 1.3f * (1.0f - u * u));
-    }
+    for (const Spark& s : sparks_) spark(s);
     for (const Blast& b : blasts_) {
         const float age = float(t - b.born);
         if (age < 0.0f) continue;

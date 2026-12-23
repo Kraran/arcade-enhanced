@@ -133,6 +133,12 @@ public:
     void render_tiles(uint32_t* out);
     // The ring drawn where the hammer smashes something (6A2C, codes 60-63).
     static constexpr int kImpactSlot = 75;
+    // The heart over Mario and Pauline (6A20), whole then broken.
+    static constexpr int kHeartSlot = 72;
+    static bool heart(const uint8_t* s) { return s[0] && ((s[1] & 0x7F) == 0x76 || (s[1] & 0x7F) == 0x77); }
+    // The hammer's time left, 1 to 0; 0 without it.
+    double hammer_left() const;
+    static constexpr int kHammerFrames = 512; // the game's count, stopped while something is smashed
     static bool impact(const uint8_t* s) { return s[0] && (s[1] & 0x7C) == 0x60; }
     // 16 x 16, upright, `clear` where nothing is drawn.
     void sprite_upright(const uint8_t* s, uint32_t* out, uint32_t clear) const;

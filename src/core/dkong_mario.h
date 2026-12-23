@@ -44,6 +44,8 @@ public:
     bool between(double t) const { return valid_ && (part(pose_, t) < 1.0 || part(swing_, t) < 1.0); }
     // The hammer: 0 up, 1 in front.
     double swing(double t) const;
+    // The middle of its head, from his top left corner. False: none in his hands.
+    bool hammer_head(double t, double& x, double& y) const;
 
 private:
     struct Track { // from one state to another, over some frames

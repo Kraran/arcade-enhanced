@@ -6350,6 +6350,7 @@ void test_dkong_rom(const std::string& path) {
         ae::Launcher launcher;
         ae::DonkeyKongMotion motion;
         ae::DonkeyKongFx fx;
+        fx.lights = false;
         motion.hide_impact = true;
         std::vector<uint32_t> plain, drawn;
         int started = -1, held = -1, smashes = 0, burst_at = -1, after = -1;
@@ -6386,7 +6387,7 @@ void test_dkong_rom(const std::string& path) {
             if (burst_at >= 0 && (f == burst_at + 4 || f == burst_at + 99)) {
                 motion.compose(d, double(d.frame_count()), 0, plain);
                 drawn = plain;
-                fx.draw(double(d.frame_count()), ae::DonkeyKongMotion::kFactor, drawn);
+                fx.draw(motion, double(d.frame_count()), ae::DonkeyKongMotion::kFactor, drawn);
                 if (f == burst_at + 4) lit = drawn != plain && fx.active();
                 else quiet = drawn == plain && !fx.active();
                 after = f;
@@ -6496,6 +6497,82 @@ void test_dkong_rom(const std::string& path) {
             std::printf("  screen %d: %d in-between pictures of the rest of the cast\n", screen, between);
             check(between > 50 && drawn > between / 2 && wrong == 0, "dkong: the rest of the cast has in-between pictures");
         }
+    }
+    {
+        // The hammer's time, 512 frames without those of a smash; the lights
+        // on the fires and the hammers; the dust of a landing; the heart over
+        // Pauline, whole then broken, in the game's place.
+        D d;
+        d.load_roms(path);
+        ae::Launcher launcher;
+        ae::DonkeyKongMotion motion;
+        ae::DonkeyKongFx fx;
+        fx.explosions = false;
+        motion.hide_heart = true;
+        std::vector<uint32_t> plain, drawn;
+        int started = -1, held = 0, stuck = 0, landed = 0, unlit = 0, hearts = 0, unseen = 0, same = 0;
+        double before = 0.0;
+        bool falls = true, ended = false, won = false;
+        uint8_t last = 0;
+        for (int f = 0; f < 6000 && fx.hearts_broken() == 0; ++f) {
+            if (f == 150) launcher.request(1);
+            if (d.game_running() && started < 0) started = f;
+            ae::Inputs in;
+            launcher.drive(d, in);
+            const bool playing = started >= 0 && d.peek(0x600A) == 0x0C;
+            if (playing && d.hammer_left() <= 0.0) in.p1_fire = f % 60 < 4;
+            d.inputs = in;
+            if (playing && !ended && d.peek(0x6216) == 1 && !d.peek(0x6217)) {
+                d.poke(0x6203, d.peek(0x6693));
+                d.poke(0x6205, d.peek(0x6695));
+            }
+            if (playing && ended && fx.landings() > 0 && !won) {
+                d.poke(0x6205, 0x28);
+                won = true;
+            }
+            d.run_frame();
+            motion.update(d);
+            fx.update(d);
+            const auto sprites = d.sprite_list();
+            const double left = d.hammer_left();
+            if (left > 0.0 && before > 0.0) {
+                ++held;
+                stuck += left == before;
+                falls = falls && (left == before || std::abs(before - left - 1.0 / D::kHammerFrames) < 1e-9);
+            }
+            if (before > 0.0 && left <= 0.0) ended = true;
+            before = left;
+            int fires = 0;
+            for (int i = 0; i < D::kSlots; ++i) {
+                const int code = sprites[size_t(i) * 4 + 1] & 0x7F;
+                fires += sprites[size_t(i) * 4] && ((code >= 0x40 && code <= 0x43) || code == 0x1E || code == 0x1F || code == 0x3D ||
+                                                    code == 0x3E || code == 0x4D || code == 0x4E);
+            }
+            unlit += fires != fx.lit();
+            const uint8_t code = sprites[19 * 4 + 1] & 0x7F;
+            landed += code == 0x0F && last == 0x0E && d.peek(0x6200);
+            last = code;
+            if (D::heart(&sprites[D::kHeartSlot * 4]) && f % 10 == 0) {
+                ++hearts;
+                const double now = double(d.frame_count());
+                motion.compose(d, now, 0, plain);
+                drawn = plain;
+                fx.draw(motion, now, ae::DonkeyKongMotion::kFactor, drawn);
+                const size_t at = size_t((D::sprite_y(&sprites[D::kHeartSlot * 4]) + 7) * 4 * D::kScreenWidth * 4 +
+                                         (D::sprite_x(&sprites[D::kHeartSlot * 4]) + 8) * 4);
+                unseen += drawn[at] == plain[at];
+                fx.lights = false;
+                drawn = plain;
+                fx.draw(motion, now, ae::DonkeyKongMotion::kFactor, drawn);
+                same += drawn == plain;
+                fx.lights = true;
+            }
+        }
+        std::printf("  hammer held %d frames, %d stopped; %d landings; %d hearts seen\n", held, stuck, fx.landings(), hearts);
+        check(held > 100 && falls, "dkong: the hammer's time goes down one frame at a time");
+        check(unlit == 0, "dkong: every fire and hammer has its light");
+        check(landed > 0 && fx.landings() == landed, "dkong: dust each time he lands");
+        check(hearts > 3 && unseen == 0 && same == hearts && fx.hearts_broken() == 1, "dkong: the heart beats over Pauline, then breaks");
     }
     {
         // The belts go with the pies on them, half a pixel a frame.

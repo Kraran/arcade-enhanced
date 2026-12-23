@@ -46,6 +46,7 @@ void App::draw_game_area() {
         draw_shield_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         draw_robot_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         draw_stage_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
+        draw_hammer_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         bool preview = in_menu && !stack.empty() && stack.back() == Page::Crt;
         if ((in_menu || paused) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
         if (paused && !in_menu)
@@ -116,6 +117,7 @@ void App::draw_artwork() {
     draw_shield_gauge(shown, region);
     draw_robot_counter(shown, region);
     draw_stage_counter(shown, region);
+    draw_hammer_gauge(shown, region);
     bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
     if ((in_menu || paused) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
     if (paused && !in_menu)
@@ -356,6 +358,60 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     }
     y += gap * 0.2f;
     ui.text(ae::Font::Heading, cx, y, std::to_string(docked) + " / 3", ae::Color{255, 214, 72, 255}.alpha(k), ae::Align::Center);
+}
+
+void App::draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
+    if (!dkong() || !settings.dk_gauge) return;
+    auto& dk = static_cast<ae::DonkeyKong&>(*board);
+    const float left = board->game_running() ? float(dk.hammer_left()) : 0.0f;
+    if (left > 0.0f) hammer_level = left;
+    const float seen = left > 0.0f ? 1.0f : 0.0f;
+    hammer_shown += (seen - hammer_shown) * 0.18f;
+    if (std::fabs(seen - hammer_shown) < 0.01f) hammer_shown = seen;
+    if (hammer_shown <= 0.0f) return;
+    const float right = std::min(bounds.x + bounds.w, g.x + g.w / 2 + g.h * 8.0f / 9.0f);
+    const float band = right - (g.x + g.w);
+    if (band < ui.px(40)) return;
+    const float k = hammer_shown, cx = g.x + g.w + band / 2;
+    const float panel_w = std::min(band * 0.62f, ui.px(130)), gap = panel_w * 0.12f;
+    // The hammer's own picture (12 x 8 dots of it), the bar, the seconds.
+    const float cell = std::max(1.0f, std::floor((panel_w - 2 * gap) / 12.0f));
+    const float label_h = ui.line_height(ae::Font::Small), count_h = ui.line_height(ae::Font::Heading);
+    const float bar_h = g.h * 0.30f, bar_w = panel_w * 0.34f, picture_h = 9.0f * cell;
+    const float panel_h = gap + label_h + gap * 0.6f + picture_h + gap + bar_h + gap * 0.6f + count_h + gap * 0.6f;
+    const float top = g.y + (g.h - panel_h) / 2;
+    const ae::Theme& th = ui.th();
+    const double seconds_left = double(hammer_level) * ae::DonkeyKong::kHammerFrames / ae::DonkeyKong::kRefreshHz;
+    const bool low = seconds_left < 2.0 && left > 0.0f;
+    const float blink = low ? 0.5f + 0.5f * float(std::cos(seconds_left * 4.0 * 6.2831853)) : 1.0f;
+    // Yellow, then orange, then red.
+    const float warm = std::clamp((hammer_level - 0.25f) / 0.45f, 0.0f, 1.0f);
+    const ae::Color colour{255, uint8_t(60 + 154 * warm), uint8_t(40 + 32 * warm), 255};
+    ui.fill({cx - panel_w / 2, top, panel_w, panel_h}, ae::Color{0, 0, 0, 255}.alpha(k));
+    ui.outline({cx - panel_w / 2, top, panel_w, panel_h}, (low ? colour.alpha(0.35f + 0.65f * blink) : ae::Color{0x20, 0x30, 0xA0, 255}).alpha(k * (low ? 0.35f + 0.65f * blink : 1.0f)),
+               std::max(1.0f, ui.px(2)));
+    float y = top + gap;
+    ui.text(ae::Font::Small, cx, y, ui.label(T("Marteau", "Hammer")), th.text.alpha(k), ae::Align::Center);
+    y += label_h + gap * 0.6f;
+    constexpr uint32_t kNone = 0x01000000u;
+    const uint8_t sprite[4] = {100, 0x1E, 0x07, 100};
+    std::array<uint32_t, 256> picture;
+    dk.sprite_upright(sprite, picture.data(), kNone);
+    for (int py = 6; py < 15; ++py)
+        for (int px = 2; px < 14; ++px) {
+            const uint32_t v = picture[size_t(py * 16 + px)];
+            if (v == kNone) continue;
+            ui.fill({cx + (float(px) - 8.5f) * cell, y + float(py - 6) * cell, cell, cell},
+                    ae::Color{uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v), 255}.alpha(k));
+        }
+    y += picture_h + gap;
+    const float line = std::max(1.0f, ui.px(2));
+    ui.outline({cx - bar_w / 2 - 2 * line, y - 2 * line, bar_w + 4 * line, bar_h + 4 * line}, th.text.alpha(k * 0.8f), line);
+    ui.fill({cx - bar_w / 2, y, bar_w, bar_h}, ae::Color{40, 26, 14, 255}.alpha(k));
+    const float full = bar_h * hammer_level;
+    ui.fill({cx - bar_w / 2, y + bar_h - full, bar_w, full}, colour.alpha(k * (0.4f + 0.6f * blink)));
+    y += bar_h + gap * 0.6f;
+    ui.text(ae::Font::Heading, cx, y, std::to_string(int(std::ceil(seconds_left))) + " s", colour.alpha(k), ae::Align::Center);
 }
 
 float App::bezel_corner() const { return ui.px(ui.th().shape.panel_corner * 1.5f); }

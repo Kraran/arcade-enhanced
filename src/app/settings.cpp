@@ -63,7 +63,7 @@ bool Settings::profile_matches() const {
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
            ((active_game != "galaxian" && active_game != "mouncrst" && active_game != "galaga" && active_game != "phoenix") || ref.gal_stars == gal_stars) &&
-           ((active_game != "galaga" && active_game != "berzerkf" && active_game != "mouncrst" && active_game != "phoenix") || ref.gal_fx == gal_fx) && ref.vector_glow == vector_glow &&
+           ((active_game != "galaga" && active_game != "berzerkf" && active_game != "mouncrst" && active_game != "phoenix" && active_game != "dkong") || ref.gal_fx == gal_fx) && ref.vector_glow == vector_glow &&
            (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
            ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors)) &&
            (active_game != "llander" || (ref.ll_stars == ll_stars && ref.ll_pads == ll_pads)) &&
@@ -108,12 +108,12 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 40> Settings::kGameKeys = {
+const std::array<const char*, 41> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert", "bz_voice", "bz_counter", "mc_clunk", "mc_flame", "mc_counter", "mc_bonus",
-    "ll_fuel_bonus", "dk_lives", "dk_bonus",
+    "ll_fuel_bonus", "dk_lives", "dk_bonus", "dk_gauge",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
     "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads", "bz_rooms",
@@ -137,6 +137,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"gal_bonus", std::to_string(gal_bonus)},
         {"dk_lives", std::to_string(dk_lives)},
         {"dk_bonus", std::to_string(dk_bonus)},
+        {"dk_gauge", dk_gauge ? "1" : "0"},
         {"profile", profile_name(profile)},
         {"smoothing", std::to_string(smoothing)},
         {"smooth_motion", smooth_motion ? "1" : "0"},
@@ -181,6 +182,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "gal_lives") gal_lives = n == 2 || n == 3 ? n : 3;
     else if (k == "gal_bonus") gal_bonus = n == 7000 || n == 10000 || n == 12000 || n == 20000 ? n : 7000;
     else if (k == "dk_lives") dk_lives = n >= 3 && n <= 6 ? n : 3;
+    else if (k == "dk_gauge") dk_gauge = to_bool(v);
     else if (k == "dk_bonus") dk_bonus = n == 7000 || n == 10000 || n == 15000 || n == 20000 ? n : 7000;
     else if (k == "profile") profile = v == "original" ? ProfileOriginal : v == "enhanced" ? ProfileEnhanced : ProfileManual;
     else if (k == "smoothing") smoothing = std::clamp(n, 0, 3);
