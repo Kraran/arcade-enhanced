@@ -16,6 +16,9 @@ namespace ae {
 
 class VectorRenderer {
 public:
+    // `threads`: workers besides the caller, -1 for the CPU's cores (parallel.h).
+    explicit VectorRenderer(int threads = -1) : pool_(threads) {}
+
     struct Style {
         float width = 0.0f;     // line width in output pixels; 0: from the picture height
         float glow = 0.35f;     // halo around the lines, 0 (none) to 1

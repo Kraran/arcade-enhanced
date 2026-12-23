@@ -10,6 +10,7 @@
 
 #include "../src/core/score_format.h"
 #include "core/game_text.h"
+#include "core/attract_demo.h"
 #include "core/games.h"
 #include "core/pacman.h"
 #include "core/astdelux.h"
@@ -57,7 +58,9 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -1626,6 +1629,52 @@ void test_rewind_rom(const std::string& path) {
 
 // The game catalogue: every game has a set name and a picture size, the
 // first one is Space Invaders' board, ROM names lead to their game.
+// The selection screen's demos: a bad ROM is reported, a good one gives moving
+// pictures, and dropping a demo at any moment never blocks the caller.
+void test_attract_demo(const std::string& id = "invaders", const std::string& rom = "") {
+    std::printf("attract demo\n");
+    ae::AttractDemo demo;
+    ae::AttractDemo::Frame f;
+    ae::AttractDemo::Request r;
+    r.game = ae::find_game(id);
+    r.rom = "no such set.zip";
+    auto wait = [&](auto done) { // 20 s at most: a busy test machine
+        for (int i = 0; i < 20000; ++i) {
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    check(!demo.take(f) && !demo.failed(), "no demo asked for: no picture");
+    demo.start(r);
+    check(wait([&] { return demo.failed(); }) && !demo.take(f), "a ROM that does not load is reported");
+    demo.stop();
+    check(!demo.failed(), "a stopped demo has not failed");
+    if (rom.empty()) return;
+    r.rom = rom;
+    demo.start(r);
+    check(wait([&] { return demo.take(f); }), "the demo gives pictures");
+    const std::vector<uint32_t> first = f.pixels;
+    check(f.w > 0 && f.h > 0 && first.size() == size_t(f.w) * size_t(f.h), "of the announced size");
+    check(std::any_of(first.begin(), first.end(), [](uint32_t c) { return (c & 0xFFFFFF) != 0; }), "not black");
+    int pictures = 0, changes = 0;
+    std::vector<uint32_t> last = first;
+    for (; pictures < 300; ++pictures) {
+        if (!wait([&] { return demo.take(f); })) break;
+        changes += f.pixels != last;
+        last = f.pixels;
+    }
+    check(pictures == 300 && changes > 20, "that move");
+    for (int i = 0; i < 40; ++i) { // while it loads, boots, looks ahead, runs
+        demo.start(r);
+        std::this_thread::sleep_for(std::chrono::milliseconds(i % 8));
+        if (i % 3 == 0) demo.stop();
+        demo.take(f);
+    }
+    demo.stop();
+    check(!demo.take(f), "nothing left once stopped");
+}
+
 void test_games() {
     std::printf("games\n");
     const auto& games = ae::game_catalogue();
@@ -6813,35 +6862,46 @@ int main(int argc, char** argv) {
     test_berzerk_state();
     test_phoenix_synthetic();
     test_dkong_synthetic();
+    test_attract_demo();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
+        test_attract_demo("pacman", args[1].substr(9));
         test_pacman_rom(args[1].substr(9));
         test_tile_texts_rom("pacman", args[1].substr(9), 700);
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
+        test_attract_demo("astdelux", args[1].substr(11));
         test_astdelux_rom(args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
         test_astdelux_colors(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--llander=", 0) == 0) {
+        test_attract_demo("llander", args[1].substr(10));
         test_llander_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
+        test_attract_demo("galaga", args[1].substr(9));
         test_galaga_rom(args[1].substr(9));
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
+        test_attract_demo("berzerkf", args[1].substr(10));
         test_berzerk_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
+        test_attract_demo("phoenix", args[1].substr(10));
         test_phoenix_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--dkong=", 0) == 0) {
+        test_attract_demo("dkong", args[1].substr(8));
         test_dkong_rom(args[1].substr(8));
         test_tile_texts_rom("dkong", args[1].substr(8), 150);
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
+        test_attract_demo("mouncrst", args[1].substr(11));
         test_mooncrst_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
+        test_attract_demo("galaxian", args[1].substr(11));
         test_galaxian_rom(args[1].substr(11));
         test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
     } else if (args.size() > 1) {
         test_rom(args[1]);
+        test_attract_demo("invaders", args[1]);
         test_launcher_rom(args[1]);
         test_motion_rom(args[1]);
         test_motion_few_invaders(args[1]);

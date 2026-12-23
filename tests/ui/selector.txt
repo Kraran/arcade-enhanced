@@ -11,6 +11,8 @@
 # reject NOTIFY Mets invaders.zip
 # expect SCREEN selecting=1 sel=11 game=invaders rom=0 lang=fr
 # expect SCREEN selecting=1 sel=8 game=invaders rom=0 lang=fr
+# No ROM, no live demo.
+# reject DEMO
 # reject test input: unknown command
 # file selector.png
 1.0 state

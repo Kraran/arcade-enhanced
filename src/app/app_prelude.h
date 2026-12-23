@@ -5,6 +5,7 @@
 // another file.
 #pragma once
 
+#include "../core/attract_demo.h"
 #include "../core/machine.h"
 #include "../core/sound.h"
 #include "ui.h"

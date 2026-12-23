@@ -837,6 +837,7 @@ void App::draw() {
         draw_selector();
     } else {
         release_emblems(); // several megabytes, only used by the selector
+        if (demo_card >= 0) release_demo();
         // With an artwork, the bezel is the backdrop: the rest stays black.
         if (!(game_started && artwork_active())) ui.backdrop(layout.w, layout.h, seconds(), flash);
         draw_game_area();
