@@ -424,9 +424,9 @@ struct App {
     // At the end of a game, each player whose score enters the table types
     // three initials, player 1 first; then the table is shown.
     // Vibration of the gamepad or joystick, scaled by the Vibration setting.
-    enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing, FuelLow, Stomp };
+    enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing, FuelLow, Stomp, Hurry };
     double rumble_busy_until = 0.0, shield_rumble_next = 0.0;
-    // amount: Thrust only, the lever's push (0..1).
+    // amount (0..1): the lever's push for Thrust, how near the end for Hurry.
     void rumble(Rumble kind, float amount = 1.0f);
 
     // Light bar (DualShock 4, DualSense): the theme accent, red while the

@@ -30,9 +30,10 @@ struct DonkeyKongEvents {
     bool smash = false;      // the hammer hits a barrel or a fireball
     bool kong_falls = false; // the last rivet pulled: Kong hits the ground
     bool kong_lands = false; // from each of his jumps before the game, the girders bending
+    bool hurry = false;      // time nearly up: a beat of the alarm, as the bonus blinks back
     bool stage_won = false;  // Mario reaches Pauline, or pulls the last rivet
     bool extra_life = false; // a bonus Mario
-    bool any() const { return death || smash || kong_falls || kong_lands || stage_won || extra_life; }
+    bool any() const { return death || smash || kong_falls || kong_lands || hurry || stage_won || extra_life; }
 };
 
 class DonkeyKong : public Board {
@@ -94,6 +95,11 @@ public:
     // The coins: the launcher inserts them. "CREDIT 00" is hidden, and in the
     // attract mode "INSERT COIN" and its prices become how to start a game.
     bool hide_credit_text = true;
+    // Under 1000 points of bonus, where the game's own hurried tune starts: its
+    // digits blink, faster under 400 and at 0. The events' beats, in any case.
+    bool time_alert = false;
+    // How near the end is: 0 not yet, 1 under 1000, 2 under 400, 3 at 0, Mario about to die.
+    int time_alarm() const;
     // The attract mode asks for a coin now (the keys below are shown).
     bool start_prompt() const;
     // The names of the keys or buttons that start a game (capitals, digits).
@@ -170,6 +176,7 @@ private:
     void place_sound(int line);
     void watch();
     void forget_watch();
+    void blink_bonus(int alarm);
     void draw_tiles(int y, uint32_t* dst);
     uint8_t tune_byte(uint8_t addr) const;
     uint8_t sound_p2() const;
@@ -227,9 +234,11 @@ private:
     std::vector<float> sides_;
     std::array<float, 2> last_sides_{};
     DonkeyKongEvents events_;
+    int beat_ = 0; // frames since the alarm's last beat
+    bool bonus_out_ = false; // the bonus blinked out
     struct Seen {
         bool valid = false;
-        uint8_t alive = 0, step = 0, smash = 0, lives = 0, stomp = 0;
+        uint8_t alive = 0, step = 0, smash = 0, lives = 0, stomp = 0, bonus = 0;
     } seen_;
 };
 
