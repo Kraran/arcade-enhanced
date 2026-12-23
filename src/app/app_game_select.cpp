@@ -147,17 +147,6 @@ void App::copy_into_roms(const std::string& path) {
 
 int App::sel_card_count() const { return int(ae::game_catalogue().size()); }
 
-// Two rows on a wide screen; three cards per row on a vertical one.
-int App::sel_columns() const {
-    const int n = sel_card_count();
-    if (!layout.side) return std::min(n, 3);
-    return n > 4 ? (n + 1) / 2 : n;
-}
-
-int App::sel_count() const { return sel_card_count() + 3; }
-
-bool App::sel_on_card() const { return sel_cursor < sel_card_count(); }
-
 void App::scan_games() {
     sel_roms.clear();
     for (const ae::GameEntry& g : ae::game_catalogue()) sel_roms.push_back(find_rom(g));
@@ -181,7 +170,10 @@ void App::open_selector() {
     paused = false;
     audio.pause(true);
     const ae::GameEntry* last = ae::find_game(settings.last_game);
-    sel_cursor = catalogue_index(last ? last : game);
+    sel_cursor = last_card = sel_target = catalogue_index(last ? last : game);
+    sel_pos = float(sel_target);
+    sel_speed = sel_zoom = sel_zoom_speed = sel_wheel = 0.0f;
+    sel_step_at = 0;
     pad_dir_prev = controller_direction();
     pad_dir_latched = pad_dir_prev != 0;
 }
@@ -222,22 +214,46 @@ void App::selector_move(int vertical, int horizontal) {
         return;
     }
     const int cards = sel_card_count();
-    const int cols = sel_columns();
-    int c = sel_cursor;
-    if (vertical > 0) {
-        if (c < cards) // the row below, or the buttons under the last one
-            c = c / cols < (cards - 1) / cols ? std::min(cards - 1, c + cols) : cards;
+    if (sel_cursor < cards) {
+        if (horizontal) {
+            selector_aim(((last_card + horizontal) % cards + cards) % cards, horizontal);
+            return;
+        }
+        if (vertical <= 0) return;
+        sel_cursor = cards; // the buttons, under the row
     } else if (vertical < 0) {
-        if (c >= cards) c = std::min(cards - 1, std::max(0, last_card)); // back up
-        else if (c >= cols) c -= cols;
-    } else if (horizontal != 0) {
-        if (c < cards) c = std::clamp(c + horizontal, 0, cards - 1);
-        else c = std::clamp(c + horizontal, cards, cards + 2);
+        sel_cursor = last_card;
+    } else {
+        const int c = std::clamp(sel_cursor + horizontal, cards, cards + 2);
+        if (c == sel_cursor) return;
+        sel_cursor = c;
     }
-    if (c < cards) last_card = c;
-    if (c == sel_cursor) return;
-    sel_cursor = c;
     beep(UiSound::Move);
+}
+
+void App::selector_aim(int card, int dir) {
+    const int n = sel_card_count();
+    if (sel_cursor == card && card == last_card) return;
+    int step = dir;
+    if (!step) {
+        step = ((card - last_card) % n + n) % n;
+        if (step > n / 2) step -= n;
+    }
+    sel_target += step;
+    sel_cursor = last_card = card;
+    beep(UiSound::Move);
+}
+
+void App::selector_wheel(float dy) {
+    if (confirm) return;
+    // Fine wheels and touchpads send fractions of a notch.
+    if (sel_wheel * dy < 0.0f) sel_wheel = 0.0f;
+    sel_wheel += dy;
+    const int notches = int(sel_wheel);
+    if (!notches) return;
+    sel_wheel -= float(notches);
+    const int n = sel_card_count(), dir = notches > 0 ? -1 : 1;
+    selector_aim(((last_card + dir) % n + n) % n, dir);
 }
 
 void App::selector_activate() {

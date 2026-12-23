@@ -1,7 +1,7 @@
 #include "app.h"
 
-// Drawing (full screens and entry point): game emblems, game selector
-// screen, About dialog and draw().
+// Drawing (full screens and entry point): game emblems, About dialog and
+// draw(). The game selector is in app_draw_selector.cpp.
 
 namespace ae::app {
 
@@ -237,7 +237,7 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         stars(18, 0.10f, th.muted);
         const ae::Color moon_c = ae::Color{255, 226, 120, 255}.alpha(vis);
         ui.circle(r.x + r.w * 0.80f, r.y + u * 1.9f, u * 1.25f, moon_c);
-        ui.circle(r.x + r.w * 0.80f + u * 0.55f, r.y + u * 1.6f, u * 1.1f, ae::Color{0, 0, 0, 255}.alpha(vis));
+        ui.circle(r.x + r.w * 0.80f + u * 0.55f, r.y + u * 1.6f, u * 1.1f, ae::Color{6, 10, 18, 255}.alpha(vis));
         // Cold Eyes: round bodies with a big eye, swaying.
         const ae::Color eye_body = ae::Color{86, 210, 255, 255}.alpha(vis);
         const ae::Color pupil = ae::Color{255, 70, 90, 255}.alpha(vis);
@@ -665,109 +665,6 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
 
     ui.ring(cx, cy, u * 2.5f, std::max(2.0f, u * 0.2f), c);
 }
-void App::draw_selector() {
-    const ae::Theme& th = ui.th();
-    const double t = seconds();
-    const float W_ = layout.w, H_ = layout.h;
-    const float m = ui.px(56);
-    ui.logo(m, m * 0.7f, ui.px(600), t);
-    float y = m * 0.7f + ui.line_height(ae::Font::Title) + ui.line_height(ae::Font::Heading) + ui.px(30);
-    ui.text_shadowed(ae::Font::Heading, m, y, ui.label(T("Choisis un jeu", "Pick a game")), th.title,
-                     th.title_shadow, ui.px(th.shape.shadow_offset * 0.5f));
-    y += ui.line_height(ae::Font::Heading) + ui.px(24);
-
-    const auto& games = ae::game_catalogue();
-    const int n = int(games.size());
-    const float hint_h = ui.px(58), bh = std::max(ui.px(56), ui.line_height(ae::Font::Body) + ui.px(10));
-    const float bottom = H_ - m * 0.5f - hint_h - ui.px(20) - bh - ui.px(30);
-    const float avail_w = W_ - 2 * m;
-    const int cols = sel_columns();
-    const int rows = (n + cols - 1) / cols;
-    const float gap = ui.px(rows > 1 ? 24.0f : 36.0f);
-    const float row_gap = ui.px(22);
-    const float avail_h = std::max(ui.px(200), bottom - y);
-    float cw = std::min(ui.px(420), (avail_w - gap * float(cols - 1)) / float(cols));
-    float ch = std::min((avail_h - row_gap * float(rows - 1)) / float(rows), cw * (rows > 1 ? 0.90f : 1.20f));
-    if (rows == 1) cw = std::min(cw, ch / 1.15f);
-    const float grid_h = float(rows) * ch + float(rows - 1) * row_gap;
-    const float y0 = y + std::max(0.0f, (avail_h - grid_h) * 0.35f);
-    for (int i = 0; i < n; ++i) {
-        const int row = i / cols, col = i % cols;
-        const int rc = std::min(cols, n - row * cols); // cards on this row
-        const float row_total = float(rc) * cw + float(rc - 1) * gap;
-        const float cx = (W_ - row_total) / 2 + float(col) * (cw + gap);
-        const float cy = y0 + float(row) * (ch + row_gap);
-        const ae::GameEntry& g = games[size_t(i)];
-        const SDL_FRect r{cx, cy, cw, ch};
-        const bool focus = sel_cursor == i && !confirm, hover = hover_item == kHitCard - i;
-        const bool ready = g.available() && i < int(sel_roms.size()) && !sel_roms[size_t(i)].empty();
-        const float cut = ui.px(th.shape.panel_corner);
-        if (focus) {
-            if (th.decor.focus == ae::FocusMark::Glow && th.shape.glow > 0.0f) {
-                const float glow = ui.px(th.shape.glow) * (0.8f + 0.2f * float(std::sin(t * 4.0)));
-                ui.shape_outline({r.x - glow, r.y - glow, r.w + 2 * glow, r.h + 2 * glow}, th.focus_glow, glow, 0.0f,
-                                 cut > 0.0f ? cut + glow * 0.41f : 0.0f);
-            }
-            ui.shape_fill(r, th.focus_top.alpha(0.55f), th.focus_bottom.alpha(0.55f), 0.0f, cut);
-            ui.box(r, ae::Color{0, 0, 0, 0}, th.focus_border, std::max(2.0f, ui.px(3)));
-        } else {
-            ui.box(r, th.panel, hover ? th.hover_border : th.panel_border, std::max(1.0f, ui.px(th.shape.border)));
-        }
-        const float inset = ui.px(20);
-        const float text_w = std::max(ui.px(60), r.w - 2 * inset);
-        const ae::Color tc = focus ? th.focus_text : th.title;
-        const std::string title = ui.label(g.info->title);
-        const ae::Font tf = (rows == 1 && ui.measure(ae::Font::Title, title).x <= text_w) ? ae::Font::Title
-                                                                                          : ae::Font::Heading;
-        const float title_h = ui.line_height(tf);
-        const float meta_h = ui.line_height(ae::Font::Small);
-        const float status_h = ui.line_height(ae::Font::Small);
-        const float text_block = title_h + ui.px(4) + meta_h + ui.px(6) + status_h;
-        const float em_h = std::max(ui.px(56), r.h - 2 * inset - text_block - ui.px(14));
-        const SDL_FRect em{r.x + inset, r.y + inset, text_w, em_h};
-        ui.fill(em, focus ? ae::Color{6, 10, 18, 228} : ae::Color{6, 10, 18, 185});
-        draw_game_emblem(*g.info, em, focus || hover, t);
-        ui.outline(em, focus ? th.accent.alpha(0.65f) : th.muted.alpha(0.22f), std::max(1.0f, ui.px(1.2f)));
-        float ty = em.y + em.h + ui.px(14);
-        ui.text_fit(tf, r.x + r.w / 2, ty, text_w, title, tc, ae::Align::Center, title_h);
-        ty += title_h + ui.px(4);
-        ui.text_fit(ae::Font::Small, r.x + r.w / 2, ty, text_w,
-                    std::string(g.info->maker) + " · " + std::to_string(g.info->year),
-                    focus ? th.focus_text.alpha(0.8f) : th.muted, ae::Align::Center, meta_h);
-        ty += meta_h + ui.px(6);
-        std::string status;
-        ae::Color sc = focus ? th.focus_text.alpha(0.8f) : th.muted;
-        if (!g.available()) status = T("Bientôt", "Coming soon");
-        else if (ready) { status = T("Prêt à jouer", "Ready to play"); sc = th.success; }
-        else { status = std::string(T("ROM manquante : ", "Missing ROM: ")) + g.rom_names.front() + ".zip"; sc = th.danger; }
-        ui.text_fit(ae::Font::Small, r.x + r.w / 2, ty, text_w, ui.label(status), sc, ae::Align::Center, status_h);
-        hits.push_back({r, kHitCard - i});
-    }
-
-    // The buttons, under the cards.
-    const char* labels[3] = {T("Ouvrir une ROM", "Open a ROM"), T("Dossier roms", "roms folder"), T("Quitter", "Quit")};
-    const float bw = std::min(ui.px(340), (avail_w - 2 * ui.px(20)) / 3);
-    float bx = (W_ - 3 * bw - 2 * ui.px(20)) / 2;
-    const float by = y0 + grid_h + ui.px(26);
-    for (int k = 0; k < 3; ++k, bx += bw + ui.px(20)) {
-        const SDL_FRect br{bx, by, bw, bh};
-        ae::Ui::ButtonState st;
-        st.focused = sel_cursor == n + k && !confirm;
-        st.hovered = hover_item == kHitSelButton - k;
-        ui.button(br, labels[k], "", ae::Glyph{}, st, t);
-        hits.push_back({br, kHitSelButton - k});
-    }
-
-    const float hx = m, hw = W_ - 2 * m, hy = H_ - m * 0.5f - hint_h;
-    if (confirm) {
-        const float dw = std::min(ui.px(700), W_ - 2 * m);
-        ui.fill({0, 0, W_, H_}, th.backdrop_edge.with_alpha(160));
-        draw_confirm((W_ - dw) / 2, H_ * 0.35f, dw);
-    }
-    draw_toast((W_ - std::min(ui.px(760), hw)) / 2, hy - ui.px(10), std::min(ui.px(760), hw));
-    draw_hint_bar(hx, hy, hw, hint_h);
-}
-
 void App::draw_about() {
     const ae::Theme& th = ui.th();
     const double t = seconds();
@@ -939,6 +836,7 @@ void App::draw() {
         ui.backdrop(layout.w, layout.h, seconds(), 0.0f);
         draw_selector();
     } else {
+        release_emblems(); // several megabytes, only used by the selector
         // With an artwork, the bezel is the backdrop: the rest stays black.
         if (!(game_started && artwork_active())) ui.backdrop(layout.w, layout.h, seconds(), flash);
         draw_game_area();

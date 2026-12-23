@@ -656,9 +656,17 @@ void Ui::box(const SDL_FRect& r, Color fill_c, Color border, float t) {
 }
 
 void Ui::pixels(const char* const* rows, int n, float x, float y, float cell, Color c) {
-    for (int j = 0; j < n; ++j)
-        for (int i = 0; rows[j][i]; ++i)
-            if (rows[j][i] == 'X') fill({x + float(i) * cell, y + float(j) * cell, cell, cell}, c);
+    // Whole pixels and one box per run of dots: no seam between the dots.
+    for (int j = 0; j < n; ++j) {
+        const float y0 = std::round(y + float(j) * cell), y1 = std::round(y + float(j + 1) * cell);
+        for (int i = 0; rows[j][i]; ++i) {
+            if (rows[j][i] != 'X') continue;
+            const int from = i;
+            while (rows[j][i + 1] == 'X') ++i;
+            const float x0 = std::round(x + float(from) * cell), x1 = std::round(x + float(i + 1) * cell);
+            fill({x0, y0, x1 - x0, y1 - y0}, c);
+        }
+    }
 }
 
 void Ui::hgradient(const SDL_FRect& r, Color left, Color right) {

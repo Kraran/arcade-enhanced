@@ -4,6 +4,13 @@
 # expect SCREEN selecting=1 sel=1 game=invaders rom=0 lang=fr
 # expect NOTIFY Mets pacman.zip dans le dossier roms
 # expect SCREEN selecting=1 sel=0 game=invaders rom=0 lang=fr
+# The row is a loop, a click on a side card only brings it to the middle, and
+# Down goes to the buttons, Up back to the same card.
+# expect SCREEN selecting=1 sel=9 game=invaders rom=0 lang=fr
+# expect NOTIFY Mets llander.zip dans le dossier roms
+# reject NOTIFY Mets invaders.zip
+# expect SCREEN selecting=1 sel=11 game=invaders rom=0 lang=fr
+# expect SCREEN selecting=1 sel=8 game=invaders rom=0 lang=fr
 # reject test input: unknown command
 # file selector.png
 1.0 state
@@ -13,4 +20,13 @@
 2.2 key Left
 2.5 state
 2.8 shot selector.png
-3.4 quit
+3.4 click -209
+4.4 state
+4.5 click -209
+4.8 key Down
+5.0 key Right
+5.2 state
+5.4 key Up
+5.6 key Left
+6.6 state
+6.8 quit
