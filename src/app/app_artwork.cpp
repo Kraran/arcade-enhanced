@@ -51,6 +51,7 @@ void App::select_artwork_view(const std::string& name) {
 }
 
 std::string App::default_artwork_view() const {
+    if (mooncrst() && artwork.view("Moon_Cresta_21:9")) return "Moon_Cresta_21:9";
     if (phoenix() && artwork.view("Phoenix_21:9")) return "Phoenix_21:9";
     const std::vector<std::string> names = artwork.view_names();
     for (const auto& n : names) {
@@ -98,6 +99,11 @@ bool App::load_artwork(const std::string& path) {
         const auto name = default_artwork_view();
         // The Phoenix 21:9 opening already follows the entire game screen.
         if (phoenix() && name == "Phoenix_21:9") settings.artwork_screen_size = 100;
+        // Moon Cresta 21:9: the whole view, the game filling its opening.
+        if (mooncrst() && name == "Moon_Cresta_21:9") {
+            settings.artwork_zoom = 0;
+            settings.artwork_screen_size = 100;
+        }
         select_artwork_view(name);
     }
     artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
