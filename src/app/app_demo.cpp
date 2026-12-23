@@ -123,18 +123,18 @@ bool App::compose_demo(int w, int h, bool upload) {
         SDL_UpdateTexture(demo_glow, nullptr, f.glow.data(), kGlow * int(sizeof(uint32_t)));
     }
     SDL_Texture* before = SDL_GetRenderTarget(renderer); // the canvas of a vertical screen
-    SDL_Texture* game = demo_native;
+    SDL_Texture* sheet = demo_native;
     if (k > 1) {
         SDL_SetRenderTarget(renderer, demo_sharp);
         SDL_RenderTexture(renderer, demo_native, nullptr, nullptr);
-        game = demo_sharp;
+        sheet = demo_sharp;
     }
     SDL_SetRenderTarget(renderer, demo_picture);
     SDL_SetTextureColorMod(demo_glow, 150, 150, 150);
     SDL_RenderTexture(renderer, demo_glow, nullptr, nullptr);
     const float gw = std::round(float(f.w) * scale), gh = std::round(float(f.h) * scale);
     const SDL_FRect dst{std::floor((float(w) - gw) / 2), std::floor((float(h) - gh) / 2), gw, gh};
-    SDL_RenderTexture(renderer, game, nullptr, &dst);
+    SDL_RenderTexture(renderer, sheet, nullptr, &dst);
     SDL_SetRenderTarget(renderer, before);
     return true;
 }
