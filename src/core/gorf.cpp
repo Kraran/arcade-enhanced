@@ -366,6 +366,31 @@ void Gorf::note_dots(uint16_t offset, uint8_t old, uint8_t now) {
     }
 }
 
+bool Gorf::force_field(std::array<int, kFieldWidth>& tops, int& left) const {
+    tops.fill(-1);
+    if (!peek(kFieldOn) || peek(kFlipped)) return false;
+    const int place = peek(kFieldPlace) | peek(kFieldPlace + 1) << 8;
+    left = place / 80 + kUprightX;
+    if (left < 0 || left + kFieldWidth > kScreenWidth || place / 80 + kFieldWidth > kBitmapRows) return false;
+    int whole = 0, lit = 0;
+    for (int i = 0; i < kFieldWidth; ++i) {
+        const int up = peek(uint16_t(kFieldColumns + i));
+        if (!up) continue;
+        const int bx = place % 80 * 4 + up, top = kUprightY - bx - (kFieldHeight - 1);
+        if (bx + kFieldHeight > kBitmapPixels || top < 0) return false;
+        ++whole;
+        int on = 0; // what passes through turns some of its pixels off
+        for (int k = bx; k < bx + kFieldHeight; ++k) on += (video_[size_t((place / 80 + i) * 80 + k / 4)] >> (6 - 2 * (k % 4)) & 3) != 0;
+        if (on * 2 < kFieldHeight) continue;
+        ++lit;
+        tops[size_t(i)] = top;
+    }
+    // The records outlive the mission: they must be what the bitmap shows.
+    if (lit * 2 > whole) return true;
+    tops.fill(-1);
+    return false;
+}
+
 // The pattern mover copies a rectangle, holding the CPU.
 void Gorf::move_pattern() {
     const bool back = pm_mode_ & 0x01; // from the bitmap to the memory

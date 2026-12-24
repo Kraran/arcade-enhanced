@@ -7175,6 +7175,9 @@ void test_gorf_rom(const std::string& path) {
         bool sky_even = true;
         ae::GorfMotion motion;
         ae::GorfFx fx;
+        int over_ship = 0, under_flagship = 0, warp_field = 0; // frames with a force field; in the Space Warp, which has none
+        int field_lit = 0, dark = 0;
+        float stray_light = 0.0f;
         std::vector<uint32_t> fine;
         int posed = 0, turns = 0;
         double turn_off = 0.0;
@@ -7237,6 +7240,20 @@ void test_gorf_rom(const std::string& path) {
             if (players == 1) {
                 motion.update(g);
                 fx.update(g, motion);
+                {
+                    std::array<int, G::kFieldWidth> tops;
+                    int left = 0;
+                    const bool field = g.force_field(tops, left);
+                    if (field) { // over the ship, or under the flagship
+                        const int middle = *std::max_element(tops.begin() + 64, tops.begin() + 128);
+                        const int ends = std::max(*std::max_element(tops.begin(), tops.begin() + 32), *std::max_element(tops.end() - 32, tops.end()));
+                        if (middle >= 0 && ends >= 0) ++(middle < ends ? over_ship : under_flagship);
+                        warp_field += std::any_of(g.dots().begin(), g.dots().end(), [](const G::Dot& d) { return d.kind == G::Dot::Ray; });
+                    }
+                    if (fx.field_light() > 0.8f) ++field_lit;
+                    dark = field ? 0 : dark + 1;
+                    if (dark > 6) stray_light = std::max(stray_light, fx.field_light());
+                }
                 aliens = std::max(aliens, motion.aliens());
                 // The sky leaving the first mission: down at one speed, the
                 // picture with it, close to the game's own steps.
@@ -7423,6 +7440,10 @@ void test_gorf_rom(const std::string& path) {
             std::printf("  %d in-between pictures; the flagship turned %d times, at most %.1f %% of it off when it is done\n", posed, turns, turn_off * 100.0);
             check(posed > 1000 && turns >= 4 && turn_off < 0.12, "gorf: the enemies' in-between pictures, the flagship's half turn");
             std::printf("  the CPU's pixels: %d of rays, %d of the force field\n", swept[1], swept[2]);
+            std::printf("  force field: %d frames over the ship, %d under the flagship, %d in the Space Warp, %d with its whole halo\n", over_ship, under_flagship,
+                        warp_field, field_lit);
+            check(over_ship > 500 && under_flagship > 500 && warp_field == 0, "gorf: the force field is known in missions 1 and 5");
+            check(field_lit > 500 && stray_light == 0.0f, "gorf: the force field's halo comes and goes with it");
             check(sweeps_ok && swept[1] > 1000 && swept[2] > 1000, "gorf: the rays and the force field come and go smoothly");
             std::printf("  the sky fell for %d frames, at most %.1f pixels from the game's\n", sky_falls, sky_off);
             check(sky_falls > 80 && sky_even && sky_off < 64.0, "gorf: the first mission's sky goes down evenly");
