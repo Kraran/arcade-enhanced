@@ -207,6 +207,7 @@ void Gorf::reset() {
     std::fill(picture_.begin(), picture_.end(), uint16_t(0));
     t_ = 0;
     frames_ = 0;
+    next_pass_ = 0;
     booted_ = false;
     events_ = {};
     seen_ = {};
@@ -618,6 +619,17 @@ void Gorf::start_line(int v) {
     }
 }
 
+// The game's main loop, one word after another: may it go on? A pass that
+// comes before its time waits, the interrupts go on moving things.
+bool Gorf::pass_due(int kind) {
+    if (cpu_.pc != kNextWord || (cpu_.b << 8 | cpu_.c) != kPassWord) return true;
+    const int64_t period = kind == 2 ? kPassMission2 : kPassMission3;
+    const int64_t now = int64_t(frames_) * kPixelsPerFrame + t_;
+    if (next_pass_ > now && next_pass_ <= now + period) return false;
+    next_pass_ = std::clamp(next_pass_, now - period, now) + period;
+    return true;
+}
+
 void Gorf::run_frame() {
     const int kind = peek(kMissionKind);
     hurry_ = quick && game_running() && (kind == 2 || kind == 3) ? kHurry : 1;
@@ -634,6 +646,10 @@ void Gorf::run_frame() {
             if (irq_) {
                 used = cpu_.interrupt(irq_vector_now_);
                 if (used || irq_once_) irq_ = irq_once_ = false;
+            }
+            if (!used && hurry_ > 1 && !pass_due(kind)) {
+                t_ += 4;
+                continue;
             }
             if (!used) used = cpu_.step();
             t_ += used * 4 / hurry_;
@@ -941,6 +957,8 @@ std::vector<uint8_t> Gorf::save_state() const {
     uint32_t magic = kStateMagic;
     s.number(magic);
     const_cast<Gorf*>(this)->visit(s); // reads only
+    int64_t next_pass = next_pass_;
+    s.number(next_pass);
     return out;
 }
 
@@ -948,15 +966,18 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
     // A state holds every field: the board now is kept, and put back when the
     // one given turns out to be damaged.
     const std::vector<uint8_t> before = save_state();
+    const size_t old_size = before.size() - sizeof next_pass_; // the states made before it was there
     auto take = [&](const std::vector<uint8_t>& from) {
         Loader l{from.data(), from.data() + from.size()};
         uint32_t magic = 0;
         l.number(magic);
-        if (!l.ok || magic != kStateMagic || from.size() != before.size()) return false;
+        if (!l.ok || magic != kStateMagic ) return false;
         visit(l);
+        next_pass_ = 0;
+        if (from.size() != old_size) l.number(next_pass_);
         return l.ok && l.p == l.end && possible() && voice_.restored();
     };
-    if (data.size() != before.size()) return false;
+    if (data.size() != before.size() && data.size() != old_size) return false;
     if (!take(data)) {
         take(before);
         return false;
