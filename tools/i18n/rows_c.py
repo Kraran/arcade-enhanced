@@ -315,6 +315,7 @@ ROWS = [
 ["Langue du jeu", "Game language", "Idioma del juego", "Idioma do jogo", "Spielsprache", "Lingua del gioco", "Spillets sprog", "Taal van het spel", "Spillets språk", "Język gry", "Язык игры", "Spelets språk", "Oyun dili"],
 ["Voix", "Voice", "Voz", "Voz", "Stimme", "Voce", "Stemme", "Stem", "Stemme", "Głos", "Голос", "Röst", "Ses"],
 ["Plus claire", "Clearer", "Más clara", "Mais clara", "Klarer", "Più chiara", "Klarere", "Helderder", "Klarere", "Wyraźniejszy", "Чётче", "Klarare", "Daha net"],
+["Cadence, missions 2 et 3", "Pace, missions 2 and 3", "Ritmo, misiones 2 y 3", "Ritmo, missões 2 e 3", "Tempo, Missionen 2 und 3", "Ritmo, missioni 2 e 3", "Tempo, mission 2 og 3", "Tempo, missies 2 en 3", "Tempo, oppdrag 2 og 3", "Tempo, misje 2 i 3", "Темп, миссии 2 и 3", "Tempo, uppdrag 2 och 3", "Tempo, görev 2 ve 3"],
 ["Changement de salle", "Room change", "Cambio de sala", "Mudança de sala", "Raumwechsel", "Cambio di stanza", "Rumskift", "Kamerwissel", "Romskifte", "Zmiana pokoju", "Смена комнаты", "Rumsbyte", "Oda geçişi"],
 ["Fluide", "Smooth", "Fluido", "Suave", "Fließend", "Fluido", "Glidende", "Vloeiend", "Glidende", "Płynna", "Плавная", "Mjuk", "Akıcı"],
 ["Compteur de robots", "Robot counter", "Contador de robots", "Contador de robôs", "Roboterzähler", "Contatore di robot", "Robottæller", "Robotteller", "Robotteller", "Licznik robotów", "Счётчик роботов", "Roboträknare", "Robot sayacı"],
