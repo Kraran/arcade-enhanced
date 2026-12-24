@@ -61,6 +61,18 @@ struct Canvas {
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) f(x, y, float(x) + 0.5f - cx, float(y) + 0.5f - cy);
     }
+    // One game pixel, s fine ones wide.
+    void dot(int gx, int gy, int s, uint32_t c) {
+        const int x0 = std::max(left, gx * s), x1 = std::min(left + w, (gx + 1) * s);
+        const int y0 = std::max(top, gy * s), y1 = std::min(top + h, (gy + 1) * s);
+        if (x0 >= x1 || y0 >= y1) return;
+        if (reach) {
+            if (x0 < 0 || y0 < 0 || x1 > w + 2 * left || y1 > h + 2 * top) reach->add(x0, y0, x1, y1);
+            return;
+        }
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x) at(x, y) = (layer ? 0xFF000000u : 0u) | (c & 0xFFFFFFu);
+    }
     void glow(float cx, float cy, float r, Rgb c, float s) {
         if (r <= 0.0f || s <= 0.0f) return;
         around(cx, cy, r, [&](int x, int y, float dx, float dy) {
@@ -99,6 +111,10 @@ void GorfFx::reset() {
     sparks_.clear();
     pieces_.clear();
     blasts_.clear();
+    rays_.clear();
+    lit_.clear();
+    dots_.clear();
+    most_near_ = 0;
     ship_born_ = -kShipFrames;
     valid_ = false;
 }
@@ -122,12 +138,58 @@ void GorfFx::burst(const Gorf& g, float x, float y, float scale, int sparks, dou
     blasts_.push_back({x, y, scale, clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b), born});
 }
 
+// The rest of each ray, at the pace of the game's own part.
+void GorfFx::follow_rays(const Gorf& g) {
+    constexpr int wide = kW + 2 * kMargin, high = kH + 2 * kMargin;
+    for (Ray& r : rays_) ++r.step;
+    for (const Gorf::Ray& r : g.rays()) {
+        rays_x_ = r.x;
+        rays_y_ = r.y;
+        if (r.shown < r.steps) rays_.push_back({r, 0});
+    }
+    if (rays_.empty() && dots_.empty() && lit_.empty()) return;
+    // The game clears its bitmap: the rest goes with it.
+    int near = 0;
+    for (int y = int(rays_y_) - 6; y <= int(rays_y_) + 6; ++y)
+        for (int x = int(rays_x_) - 6; x <= int(rays_x_) + 6; ++x) {
+            const int row = x - Gorf::kUprightX, bx = Gorf::kUprightY - y;
+            if (row >= 0 && row < Gorf::kBitmapRows && bx >= 0 && bx < Gorf::kBitmapPixels)
+                near += (g.bitmap()[size_t(row * 80 + bx / 4)] >> (6 - 2 * (bx & 3)) & 3) == 3;
+        }
+    most_near_ = std::max(most_near_, near);
+    dots_.clear();
+    if (most_near_ >= 8 && near < most_near_ / 4) {
+        rays_.clear();
+        lit_.clear();
+        most_near_ = 0;
+        return;
+    }
+    if (lit_.empty()) lit_.assign(size_t(wide) * size_t(high), 0);
+    for (const Ray& r : rays_) {
+        if (r.step < r.way.shown) continue;
+        const float n = float(r.step + 1);
+        const int x = int(std::floor(r.way.x + r.way.vx * n)) + kMargin, y = int(std::floor(r.way.y + r.way.vy * n)) + kMargin;
+        if (x >= 0 && x < wide && y >= 0 && y < high) lit_[size_t(y) * size_t(wide) + size_t(x)] ^= 1;
+    }
+    std::erase_if(rays_, [](const Ray& r) { return r.step + 1 >= r.way.steps; });
+    for (int y = 0; y < high; ++y)
+        for (int x = 0; x < wide; ++x)
+            if (lit_[size_t(y) * size_t(wide) + size_t(x)]) {
+                // Black between two sparkles, or once the game has put out its
+                // colours: that would only stain what is around the picture.
+                const uint32_t c = g.shade(x - kMargin, std::clamp(y - kMargin, 0, kH - 1), 3) & 0xFFFFFFu;
+                const bool inside = x >= kMargin && x < kMargin + kW && y >= kMargin && y < kMargin + kH;
+                if (c || inside) dots_.push_back({x - kMargin, y - kMargin, c});
+            }
+}
+
 void GorfFx::update(const Gorf& g, const GorfMotion& motion) {
     const uint64_t f = g.frame_count();
     if (valid_ && f != frame_ + 1) reset(); // a state, a rewind
     valid_ = true;
     frame_ = f;
     const double now = double(f);
+    follow_rays(g);
     std::erase_if(sparks_, [&](const Spark& s) { return now - s.born > s.life + 1.0; });
     std::erase_if(pieces_, [&](const Piece& p) { return now - p.born > p.life + 1.0; });
     std::erase_if(blasts_, [&](const Blast& b) { return now - b.born > (kRingFrames + 4.0) * std::max(1.0f, b.scale); });
@@ -206,6 +268,8 @@ bool GorfFx::spill(double t, int k, std::vector<uint32_t>& out, Box& box) const 
 }
 
 template <class C> void GorfFx::draw_explosions(C& c, double t, float s) const {
+    if (explosions)
+        for (const Dot& d : dots_) c.dot(d.x, d.y, int(s), d.colour);
     for (const Blast& b : blasts_) {
         const float age = float(t - b.born) + 1.0f;
         if (age < 0.0f) continue;

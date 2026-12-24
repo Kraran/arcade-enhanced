@@ -3,7 +3,8 @@
 // and a shock wave, in place of the game's little cloud; the ship goes up in a
 // fireball that throws burning pieces. The flagship sheds sparks with each
 // piece shot off it, and its own long explosion (kept: the game's finest)
-// starts with a blast. The shots light what they pass.
+// starts with a blast. The rays the last ship goes up in, which the game cuts
+// at the edges of its bitmap, are drawn on past them. The shots light what they pass.
 #pragma once
 
 #include "gorf.h"
@@ -47,11 +48,17 @@ public:
     // part of the box within the picture is what draw() already shows.
     bool spill(double t, int k, std::vector<uint32_t>& out, Box& box) const;
 
-    bool active() const { return !sparks_.empty() || !pieces_.empty() || !blasts_.empty(); }
+    bool active() const { return !dots_.empty() || !sparks_.empty() || !pieces_.empty() || !blasts_.empty(); }
     int enemies() const { return enemies_; } // blown up since the start, for the tests
     int ships() const { return ships_; }
     int flagships() const { return flagships_; }
     int chips() const { return chips_; }
+    // The game's rays past the edges of its bitmap: the pixels lit now.
+    struct Dot {
+        int x, y; // upright, in game pixels; out of the picture too
+        uint32_t colour;
+    };
+    const std::vector<Dot>& dots() const { return dots_; }
 
 private:
     struct Spark {
@@ -71,6 +78,11 @@ private:
         uint32_t colour;
         double born;
     };
+    struct Ray {
+        Gorf::Ray way;
+        int step = 0;
+    };
+    void follow_rays(const Gorf& g);
     void burst(const Gorf& g, float x, float y, float scale, int sparks, double born);
     template <class C> void draw_explosions(C& c, double t, float s) const;
     float random(float from, float to);
@@ -78,6 +90,11 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Piece> pieces_;
     std::vector<Blast> blasts_;
+    std::vector<Ray> rays_;     // still going
+    std::vector<uint8_t> lit_;  // by the rays, the picture and its margins; drawn by exclusive or, as the game does
+    std::vector<Dot> dots_;
+    float rays_x_ = 0.0f, rays_y_ = 0.0f; // where the last one began
+    int most_near_ = 0;         // of the game's own pixels there, the most seen
     float flagship_x_ = Gorf::kScreenWidth / 2.0f, flagship_y_ = 90.0f;
     double ship_born_ = -1000.0; // the ship's last explosion
     uint64_t frame_ = 0;

@@ -7131,6 +7131,8 @@ void test_gorf_rom(const std::string& path) {
         std::map<int, Track> tracks;
         double rough = 0.0, own_rough = 0.0;
         int spills = 0, spill_off = 0;
+        int rays = 0, cut_rays = 0, rays_lost = 0, dots_out = 0;
+        double ray_off = 0.0;
         bool spill_ok = true;
         std::vector<uint32_t> spilt;
         int sky_falls = 0;
@@ -7227,6 +7229,22 @@ void test_gorf_rom(const std::string& path) {
                     now[th.id] = n;
                 }
                 tracks = std::move(now);
+                // The rays: each agrees with the record the game draws it from.
+                for (const G::Ray& r : g.rays()) {
+                    ++rays;
+                    cut_rays += r.shown < r.steps;
+                    double best = 1e9;
+                    for (int i = 0; i < G::kRayCount; ++i) {
+                        const uint16_t at = uint16_t(G::kRays + i * G::kRayBytes);
+                        auto word = [&](int o) { return int(g.peek(uint16_t(at + o)) | g.peek(uint16_t(at + o + 1)) << 8); };
+                        const double x = g.peek(uint16_t(at + 11)) + G::kUprightX + int16_t(word(5)) / 256.0 * r.shown;
+                        const double y = G::kUprightY - (word(9) + double(int16_t(word(1))) * r.shown) / 64.0;
+                        best = std::min(best, std::hypot(x + 0.5 - (r.x + r.vx * float(r.shown)), y + 0.5 - (r.y + r.vy * float(r.shown))));
+                    }
+                    if (best > 4.0) ++rays_lost;
+                    else ray_off = std::max(ray_off, best);
+                }
+                for (const auto& d : fx.dots()) dots_out += d.x < 0 || d.x >= G::kScreenWidth || d.y < 0 || d.y >= G::kScreenHeight;
                 // What leaves the picture, laid over it, is what it shows already.
                 ae::GorfFx::Box box;
                 if (const double at = double(g.frame_count()); f % 5 == 0 && fx.spill(at, 2, spilt, box)) {
@@ -7330,6 +7348,8 @@ void test_gorf_rom(const std::string& path) {
             check(exact && still > 100, "gorf: without the gliding, exactly the game's bitmap");
             std::printf("  explosions out of the picture %d times, at most %d levels off at its edge\n", spills, spill_off);
             check(spills > 10 && spill_ok && spill_off < 8, "gorf: the explosions go on out of the picture");
+            std::printf("  %d rays, %d cut by the game, at most %.1f pixels from its own (%d lost), %d pixels out of the picture\n", rays, cut_rays, ray_off, rays_lost, dots_out);
+            check(rays > 100 && cut_rays > 0 && rays_lost == 0 && dots_out > 0 && fx.dots().empty(), "gorf: the last ship's rays go on past the edges, then go");
             std::printf("  the sky fell for %d frames, at most %.1f pixels from the game's\n", sky_falls, sky_off);
             check(sky_falls > 80 && sky_even && sky_off < 64.0, "gorf: the first mission's sky goes down evenly");
             check(glides > 20000 && rough < own_rough * 0.6 && aliens > 10, "gorf: things glide, the formation is followed");
