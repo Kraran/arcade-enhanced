@@ -217,6 +217,7 @@ void Gorf::reset() {
     blits_.clear();
     blit_bytes_.clear();
     rays_.clear();
+    dots_.clear();
     slots_ = {};
     ship_ = shot_ = blast_ = enemy_ = {};
     blasts_.clear();
@@ -316,8 +317,8 @@ void Gorf::generate(uint16_t offset, uint8_t v) {
     }
     if (control & 0x40) v = uint8_t(v >> 6 | (v >> 2 & 0x0C) | (v << 2 & 0x30) | v << 6); // mirrored
     if (copying_ && (control & 0x30) == 0x20) blit_bytes_.push_back({offset, v, video_[offset]});
+    const uint8_t old = video_[offset];
     if (control & 0x30) {
-        const uint8_t old = video_[offset];
         // Pixels lit on lit ones: now, and since the last read.
         fg_hits_ &= 0x0F;
         for (int k = 0; k < 4; ++k)
@@ -325,6 +326,44 @@ void Gorf::generate(uint16_t offset, uint8_t v) {
         v = (control & 0x10) ? v | old : v ^ old;
     }
     video_[offset] = v;
+    if (!copying_ && v != old) note_dots(offset, old, v);
+}
+
+// What draws, by the address after its instruction.
+void Gorf::note_dots(uint16_t offset, uint8_t old, uint8_t now) {
+    Dot d;
+    switch (cpu_.pc) {
+    case 0x8FF1: d.vy = 1.0f; break;
+    case 0x8FF9: d.vy = -1.0f; break;
+    case 0x2B8F: { // its record: steps of 64ths of a pixel along the line, 256ths of a row
+        auto step = [&](int at) { return float(int16_t(peek(uint16_t(cpu_.ix + at)) | peek(uint16_t(cpu_.ix + at + 1)) << 8)); };
+        d.kind = Dot::Ray;
+        d.vx = step(5) / 256.0f;
+        d.vy = -step(1) / 64.0f;
+        break;
+    }
+    case 0x37A6:
+    case 0x37A9: d.kind = Dot::Field; break;
+    case 0x9689:
+    case 0x9691:
+    case 0x96BE:
+    case 0x9758: {
+        Blit b;
+        b.source = kSparkPicture;
+        b.first = uint32_t(blit_bytes_.size());
+        blit_bytes_.push_back({offset, uint8_t(old ^ now), old});
+        note_blit(b);
+        return;
+    }
+    default: return;
+    }
+    for (int i = 0; i < 4; ++i) {
+        const int k = d.vy > 0.0f ? 3 - i : i; // the first one on its way first
+        d.delta = uint8_t((old ^ now) >> (6 - 2 * k) & 3);
+        d.x = offset / 80 + kUprightX;
+        d.y = kUprightY - (offset % 80 * 4 + k);
+        if (d.delta && offset / 80 < kBitmapRows) dots_.push_back(d);
+    }
 }
 
 // The pattern mover copies a rectangle, holding the CPU.
@@ -370,6 +409,11 @@ void Gorf::copy_picture() {
     copying_ = true;
     move_pattern();
     copying_ = false;
+    note_blit(b);
+}
+
+// What a copy lit, from its first byte to the last one noted.
+void Gorf::note_blit(Blit& b) {
     b.count = uint32_t(blit_bytes_.size()) - b.first;
     int bx0 = kBitmapPixels, bx1 = -1, by0 = kBitmapRows, by1 = -1;
     for (uint32_t k = 0; k < b.count; ++k) {
@@ -407,6 +451,7 @@ Gorf::Picture Gorf::picture_of(uint16_t source) {
         {0x25F1, 0x2653, Picture::EnemyBlast}, {0x808F, 0x80B5, Picture::Saucer},     {0x80D7, 0x810F, Picture::Bomb},
         {0x8431, 0x8431, Picture::Splash},     {0x8AD9, 0x8B74, Picture::Laser},      {0x9201, 0x94B8, Picture::Diver},
         {0x9E3A, 0x9EDC, Picture::Warp},       {0x9EE8, 0x9F0D, Picture::WarpShot},   {0xA843, 0xA843, Picture::Splash},
+        {kSparkPicture, kSparkPicture, Picture::Spark},
         {0xA84F, 0xA89F, Picture::FlagshipShot}, {0xD040, 0xDFFF, Picture::Built},
     };
     for (const Range& r : ranges)
@@ -553,6 +598,7 @@ void Gorf::run_frame() {
     blits_.clear();
     blit_bytes_.clear();
     rays_.clear();
+    dots_.clear();
     for (int i = 0; i < kLines; ++i) {
         const int64_t end = int64_t(i + 1) * kPixelsPerLine;
         start_line((kBeamHeight + i) % kLines);
@@ -892,6 +938,7 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
     blits_.clear();
     blit_bytes_.clear();
     rays_.clear();
+    dots_.clear();
     slots_ = {};
     ship_ = shot_ = blast_ = enemy_ = {};
     blasts_.clear();
