@@ -22,7 +22,7 @@
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # Gorf: its smooth motion, in-between poses, explosions, mission 1 sky and light effects, no translation of its texts, and the stereo.
 # expect GAME gorf
-# expect ITEMS page=3 title=Jeu n=12: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Ciel de la mission 1 | Effets lumineux | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=3 title=Jeu n=13: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Ciel de la mission 1 | Effets lumineux | Voix | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman

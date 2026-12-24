@@ -65,6 +65,9 @@ public:
     void load_image(const std::vector<uint8_t>& image, bool voice_rom);
     // The voice chip's own ROM was found (else the project's phonemes).
     bool voice_rom() const { return voice_.own_rom(); }
+    // A voice easier to follow: whole consonants, evened out, the other sounds
+    // a little lower while it speaks. False: the cabinet's.
+    bool clear_voice = false;
     void reset() override;
     void run_frame() override;
     uint64_t frame_count() const override { return frames_; }
@@ -189,6 +192,9 @@ public:
     // The sound of the last frame at kPixelHz / 64 (111.9 kHz): the upper
     // speaker's chip, the lower one's, the voice.
     static constexpr float kToneGain = 0.35f, kVoiceGain = 0.45f;
+    // The clear voice: its gain, the level above which it is held back (half
+    // the decibels), and what is left of the chips' sound under it.
+    static constexpr float kClearGain = 0.55f, kClearKnee = 0.10f, kUnderVoice = 0.6f;
     struct Sample {
         float upper = 0, lower = 0, voice = 0;
     };
@@ -280,6 +286,7 @@ private:
     // Sound.
     AstrocadeSound upper_, lower_;
     Sc01 voice_;
+    float voice_level_ = 0.0f, under_ = 1.0f; // the clear voice's, as heard; the other sounds' gain
     int64_t sound_t_ = 0; // the sound chips' clock (4 pixels) reached in this frame
     int part_ = 0;        // clocks in the sample being made
     int upper_sum_ = 0, lower_sum_ = 0;

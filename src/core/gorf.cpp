@@ -658,11 +658,12 @@ void Gorf::sound_to(int64_t t) {
         sound_t_ += clocks * 4;
         part_ += clocks;
         if (part_ < 16) break;
+        voice_.clear = clear_voice;
         voice_.run(sound_t_ << Sc01::kTimeShift);
         // One switch sends either the voice or the first chip to the upper
         // speaker.
         Sample s;
-        if (latch_[6]) s.voice = voice_.output();
+        if (latch_[6]) s.voice = clear_voice ? voice_.clear_output() : voice_.output();
         else s.upper = float(upper_sum_) / (16.0f * 60.0f);
         s.lower = float(lower_sum_) / (16.0f * 60.0f);
         samples_.push_back(s);
@@ -724,11 +725,17 @@ void Gorf::place_sounds() {
     else if (low == kDiveNotes || low == kLaserNotes || low == kWarpNotes || low == kNearNotes) place_[1] = across(enemy_);
 }
 
-void Gorf::mix_sound(float* out, int frames, int) {
+void Gorf::mix_sound(float* out, int frames, int rate) {
     const size_t n = samples_.size();
     if (!n || frames <= 0) return;
     const double step = double(n) / frames;
     const bool stereo = stereo_ > 0.0f;
+    // The clear voice: its level followed fast up and slowly down, the other
+    // sounds lowered in 30 ms and back in 250.
+    const bool clear = clear_voice && rate > 0;
+    auto pace = [&](float ms) { return 1.0f - std::exp(-1000.0f / (ms * float(std::max(rate, 1)))); };
+    const float rise = pace(3.0f), fall = pace(120.0f), lower = pace(30.0f), back = pace(250.0f);
+    if (!clear) under_ = 1.0f;
     const int slide = std::max(1, frames / 4); // the places move without a click
     for (int j = 0; j < frames; ++j) {
         const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
@@ -740,9 +747,18 @@ void Gorf::mix_sound(float* out, int frames, int) {
             voice += samples_[k].voice;
         }
         const float part = 1.0f / float(b - a);
-        const float middle = voice * part * kVoiceGain;
+        float middle = voice * part * kVoiceGain, tone = kToneGain;
+        if (clear) {
+            middle = voice * part * kClearGain;
+            const float size = std::abs(middle);
+            voice_level_ += (size - voice_level_) * (size > voice_level_ ? rise : fall);
+            if (voice_level_ > kClearKnee) middle *= std::sqrt(kClearKnee / voice_level_);
+            const float to = voice_level_ > 0.01f ? kUnderVoice : 1.0f;
+            under_ += (to - under_) * (to < under_ ? lower : back);
+            tone *= under_;
+        }
         if (!stereo) {
-            const float v = (chip[0] + chip[1]) * part * kToneGain + middle;
+            const float v = (chip[0] + chip[1]) * part * tone + middle;
             out[2 * j] += v;
             out[2 * j + 1] += v;
             continue;
@@ -753,8 +769,8 @@ void Gorf::mix_sound(float* out, int frames, int) {
         for (size_t c = 0; c < 2; ++c) {
             float g[2];
             pan_gains((heard_[c] + (place_[c] - heard_[c]) * way) * stereo_, g);
-            out[2 * j] += chip[c] * part * kToneGain * g[0];
-            out[2 * j + 1] += chip[c] * part * kToneGain * g[1];
+            out[2 * j] += chip[c] * part * tone * g[0];
+            out[2 * j + 1] += chip[c] * part * tone * g[1];
         }
     }
     heard_ = place_;

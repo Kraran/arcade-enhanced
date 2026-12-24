@@ -359,6 +359,14 @@ void App::build_menus() {
         // Moon Cresta: the rocket's stages beside the game.
         mooncrst_only({fixed(T("Compteur d'étages", "Stage counter")), [this] { return on_off(settings.mc_counter); }, nullptr,
          [this](int) { settings.mc_counter = !settings.mc_counter; }, nullptr, nullptr}),
+        // Gorf: the speech chip as it is, or easier to follow.
+        gorf_only({fixed(T("Voix", "Voice")),
+         [this] { return std::string(settings.gorf_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); }, nullptr,
+         [this](int) {
+             settings.gorf_voice = !settings.gorf_voice;
+             apply_settings_to_machine();
+         },
+         nullptr, nullptr}),
         // Berzerk: the speech chip as it is, or filtered to a clearer voice.
         berzerk_only({fixed(T("Voix", "Voice")),
          [this] { return std::string(settings.bz_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); },

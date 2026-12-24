@@ -6981,6 +6981,37 @@ void test_gorf_synthetic() {
         check(t0 > 0.01 && t0 < 0.5 && t1 > 0.05 && t1 < 0.5, "gorf: a phoneme lasts, then the chip is ready");
         check(pause < 1e-3 && vowel > 0.03 && after < vowel / 20, "gorf: a vowel is heard, a pause is not");
         check(!v.own_rom() && ae::Sc01::builtin_rom().size() == ae::Sc01::kRomSize, "gorf: the project's phonemes by default");
+        // The clearer voice: the chip itself runs the same; its consonants
+        // stand out more against the vowels.
+        auto levels = [&](uint8_t phoneme) {
+            ae::Sc01 plain(kHz), clear(kHz);
+            plain.reset();
+            clear.reset();
+            clear.clear = true;
+            plain.write(phoneme);
+            clear.write(phoneme);
+            double a = 0.0, b = 0.0;
+            bool same = true;
+            int64_t t = 0;
+            for (int n = 0; n < 200000 && !plain.request(); ++n) {
+                t += int64_t(64) << ae::Sc01::kTimeShift;
+                plain.run(t);
+                clear.run(t);
+                same = same && plain.output() == clear.output() && plain.request() == clear.request();
+                a += double(plain.output()) * plain.output();
+                b += double(clear.clear_output()) * clear.clear_output();
+            }
+            return std::pair{same && std::isfinite(b), std::sqrt(b / std::max(a, 1e-12))};
+        };
+        const auto [same_ah, ah] = levels(0x24);
+        bool same = same_ah, out = true;
+        for (const uint8_t p : {0x1F, 0x11, 0x2A, 0x19, 0x1D}) { // S, SH, T, K, F
+            const auto [s, gain] = levels(p);
+            same = same && s;
+            out = out && gain > 1.2 * ah;
+        }
+        check(same && ah > 0.5 && ah < 4.0, "gorf: the clearer voice leaves the chip alone");
+        check(out, "gorf: its consonants stand out");
     }
     {
         // A program written by hand: a byte in the bitmap, another one in

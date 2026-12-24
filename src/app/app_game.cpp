@@ -86,6 +86,7 @@ void App::apply_settings_to_machine() {
         if (!replaying()) dk.repair_level_22(settings.dk_level22);
         dk.time_alert = settings.dk_time_alert;
     }
+    if (gorf()) static_cast<ae::Gorf&>(*board).clear_voice = settings.gorf_voice;
     if (berzerk()) {
         auto& bz = static_cast<ae::Berzerk&>(*board);
         bz.clear_voice = settings.bz_voice;
