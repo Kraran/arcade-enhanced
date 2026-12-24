@@ -479,6 +479,13 @@ void test_galaxian_stars() {
     inv.profile = ae::ProfileOriginal;
     inv.apply_profile();
     check(inv.profile_matches(), "Space Invaders' profile ignores the Galaxian sky");
+    ae::Settings g;
+    g.select_game("gorf");
+    g.profile = ae::ProfileEnhanced;
+    g.apply_profile();
+    check(g.gal_stars && g.profile_matches(), "Gorf, Enhanced: the matte sky");
+    g.gal_stars = false;
+    check(!g.profile_matches(), "Gorf: its bright sky by hand: no longer Enhanced");
 }
 
 

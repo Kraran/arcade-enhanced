@@ -72,6 +72,9 @@ public:
     bool load_state(const std::vector<uint8_t>& data) override;
 
     void render_rgb(uint32_t* out) const override;
+    // The first mission's blue sky darker and duller, for what flies before
+    // it to stand out (off: the cabinet's).
+    void set_matte_sky(bool on);
     void mix_sound(float* out, int frames, int rate) override;
 
     bool game_running() const override;
@@ -222,6 +225,8 @@ private:
     std::array<uint8_t, 8> latch_{}, lamps_{}; // the two output latches
     std::vector<uint16_t> picture_;            // colour x 16 + brightness, as the beam goes
     std::array<uint32_t, 512> palette_{};
+    bool matte_sky_ = false;
+    void build_palette();
     std::vector<uint8_t> stars_;
 
     int64_t t_ = 0; // pixel of the frame the CPU is at (0: the vertical blank starts)

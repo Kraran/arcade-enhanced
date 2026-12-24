@@ -100,6 +100,18 @@ template <class Ar> void chip(Ar& ar, AstrocadeSound::State& s) {
     fields(ar, s.reg, s.master, s.noise_clock, s.a, s.b, s.c, s.a_on, s.b_on, s.c_on, s.vibrato, s.noise);
 }
 
+// The first mission's sky, a bright blue behind everything: only it uses this
+// colour, at the brightness 6 (0 to 4 as it fades in).
+constexpr int kSkyColour = 0x1B;
+constexpr float kMatteSaturation = 0.55f, kMatteBrightness = 0.5f;
+
+// The same hue, half as bright and with half of its saturation.
+uint32_t matte(int r, int g, int b) {
+    const float grey = 0.299f * float(r) + 0.587f * float(g) + 0.114f * float(b);
+    auto dim = [grey](int v) { return uint32_t((grey + (float(v) - grey) * kMatteSaturation) * kMatteBrightness); };
+    return dim(r) << 16 | dim(g) << 8 | dim(b);
+}
+
 } // namespace
 
 const GameInfo Gorf::kInfo = {
@@ -114,6 +126,19 @@ Gorf::Gorf()
           [this](uint16_t port, uint8_t v) { out(port, v); },
       }),
       rom_(kProgramSize, 0), picture_(size_t(kBeamWidth) * kBeamHeight, 0), voice_(kPixelHz) {
+    build_palette();
+    // The 17 bit shift registers behind the stars and the sparkle: bits 0-3
+    // a brightness, bit 4 a star.
+    stars_.resize(size_t(kStarPeriod));
+    uint32_t s = 0;
+    for (uint8_t& v : stars_) {
+        s = s >> 1 | (((s >> 12 ^ ~s) & 1) << 16);
+        v = uint8_t((s >> 4 & 1) << 3 | (s >> 12 & 1) << 2 | (s >> 16 & 1) << 1 | (s >> 8 & 1) | ((s & 0xFF) == 0xFE ? 0x10 : 0));
+    }
+    reset();
+}
+
+void Gorf::build_palette() {
     // 32 colours round the circle (the first one grey), 16 brightnesses.
     for (int c = 0; c < 32; ++c) {
         const double angle = c / 32.0 * 2.0 * 3.14159265358979323846;
@@ -124,17 +149,9 @@ Gorf::Gorf()
             const int g = std::clamp(int(((y - 0.299f * (ry + y) - 0.114f * (by + y)) / 0.587f) * 255), 0, 255);
             const int b = std::clamp(int((by + y) * 255), 0, 255);
             palette_[size_t(c * 16 + l)] = uint32_t(r << 16 | g << 8 | b);
+            if (matte_sky_ && c == kSkyColour) palette_[size_t(c * 16 + l)] = matte(r, g, b);
         }
     }
-    // The 17 bit shift registers behind the stars and the sparkle: bits 0-3
-    // a brightness, bit 4 a star.
-    stars_.resize(size_t(kStarPeriod));
-    uint32_t s = 0;
-    for (uint8_t& v : stars_) {
-        s = s >> 1 | (((s >> 12 ^ ~s) & 1) << 16);
-        v = uint8_t((s >> 4 & 1) << 3 | (s >> 12 & 1) << 2 | (s >> 16 & 1) << 1 | (s >> 8 & 1) | ((s & 0xFF) == 0xFE ? 0x10 : 0));
-    }
-    reset();
 }
 
 RomLoadResult Gorf::load_roms(const std::string& path) {
@@ -557,6 +574,12 @@ void Gorf::draw_line(int y, uint64_t frame) {
             for (int w = 0; w < wide && x < kBeamWidth; ++w) dst[x++] = uint16_t((colour & 0x1F0) | light);
         }
     }
+}
+
+void Gorf::set_matte_sky(bool on) {
+    if (on == matte_sky_) return;
+    matte_sky_ = on;
+    build_palette();
 }
 
 uint32_t Gorf::shade(int x, int y, int value) const {

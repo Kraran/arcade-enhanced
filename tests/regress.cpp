@@ -7163,6 +7163,22 @@ void test_gorf_rom(const std::string& path) {
             const bool helped = players == 1 && g.game_running() && !flagships && g.lives() > 0 && g.lives() < 3;
             if (helped) g.poke(G::kLives, 3);
             g.run_frame();
+            if (players == 1 && started >= 0 && f == started + 170) {
+                // The first mission's sky, matte on request, and nothing else changed.
+                std::vector<uint32_t> bright(size_t(G::kScreenWidth) * G::kScreenHeight), dull(bright.size());
+                g.render_rgb(bright.data());
+                g.set_matte_sky(true);
+                g.render_rgb(dull.data());
+                g.set_matte_sky(false);
+                size_t sky = 0, wrong = 0;
+                for (size_t i = 0; i < bright.size(); ++i) {
+                    if (bright[i] == 0x0097FF) {
+                        ++sky;
+                        wrong += (dull[i] & 0xFF) > 0x70 || (dull[i] >> 8 & 0xFF) > 0x50;
+                    } else wrong += dull[i] != bright[i];
+                }
+                check(sky > bright.size() / 2 && wrong == 0, "gorf: the first mission's sky can be matte, the rest unchanged");
+            }
             const auto& ev = g.events();
             deaths += ev.death;
             last_deaths += ev.last_life;

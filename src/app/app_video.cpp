@@ -189,6 +189,7 @@ void App::upload_colour_frame() {
         return;
     }
     const uint64_t t_img = SDL_GetTicksNS();
+    if (gorf()) static_cast<ae::Gorf&>(*board).set_matte_sky(settings.gal_stars);
     if (phoenix()) {
         auto& p = static_cast<ae::Phoenix&>(*board);
         if (p.start_prompt()) {

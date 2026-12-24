@@ -43,6 +43,10 @@ void App::build_menus() {
         m.dkong_only = true;
         return m;
     };
+    auto gorf_only = [](MenuItem m) {
+        m.gorf_only = true;
+        return m;
+    };
     auto mooncrst_only = [](MenuItem m) {
         m.mooncrst_only = true;
         return m;
@@ -304,6 +308,15 @@ void App::build_menus() {
              profile_touched();
          },
          nullptr, nullptr}),
+        // Gorf: the first mission's bright blue sky, or a dark and dull one (profile).
+        gorf_only({fixed(T("Ciel de la mission 1", "Mission 1 sky")),
+         [this] { return std::string(settings.gal_stars ? T("Mat", "Matte") : T("Original", "Original")); }, nullptr,
+         [this](int) {
+             settings.gal_stars = !settings.gal_stars;
+             profile_touched();
+             upload_frame();
+         },
+         nullptr, nullptr}),
         // Galaga: the beam's glow, the shots' trails, the rising scores, the
         // docking flash, the texts fading in and out (profile).
         galaga_only({fixed(T("Effets lumineux", "Light effects")), [this] { return on_off(settings.gal_fx); }, nullptr,
@@ -494,7 +507,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.translated_only && gorf()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.translated_only && gorf()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst() && !dkong()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !dkong() && !gorf());
     });
     if (!invaders()) {

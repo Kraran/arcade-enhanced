@@ -68,7 +68,7 @@ struct Settings {
     bool dk_gauge = true;    // Donkey Kong: the hammer's time left shown beside the game
     int dk_bonus = 7000;     // extra life at 7000, 10000, 15000 or 20000
     bool gal_fx = true;      // Galaga: light effects (beam glow, shot trails, scores, fades); set by the profile
-    bool gal_stars = true;   // Galaxian, Galaga: parallax star field (false: the board's own); Phoenix: the painted sky; set by the profile
+    bool gal_stars = true;   // Galaxian, Galaga: parallax star field (false: the board's own); Phoenix: the painted sky; Gorf: mission 1's matte sky; set by the profile
     bool ast_halo = true;    // Asteroids Deluxe: pulsing halo around the shield; set by the profile
     bool ast_colors = true;  // Asteroids Deluxe: coloured ship, shots, saucer, mines, explosions; set by the profile
     bool ast_flame = true;   // Asteroids Deluxe: a livelier thrust flame; set by the profile
