@@ -55,7 +55,7 @@ constexpr float kMasterGain = 0.8f; // the loudest explosion over the POKEY stay
 } // namespace
 
 const GameInfo AsteroidsDeluxe::kInfo = {
-    "astdelux", "Asteroids Deluxe", "Atari", 1980, kScreenWidth, kScreenHeight, kRefreshHz, false, 3, 999990,
+    "astdelux", "Asteroids Deluxe", "Atari", 1981, 4, kScreenWidth, kScreenHeight, kRefreshHz, false, 3, 999990,
 };
 
 AsteroidsDeluxe::AsteroidsDeluxe()

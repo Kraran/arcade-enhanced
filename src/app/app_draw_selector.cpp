@@ -144,8 +144,9 @@ void App::draw_selector() {
     const float by = H_ - m * 0.5f - hint_h - ui.px(20) - bh;
     const float avail_w = W_ - 2 * m;
     const float title_h = ui.line_height(ae::Font::Title), small_h = ui.line_height(ae::Font::Small);
+    const float body_h = ui.line_height(ae::Font::Body);
     const float dots_h = ui.px(34);
-    const float info_h = ui.px(16) + title_h + ui.px(2) + 2 * small_h + dots_h;
+    const float info_h = ui.px(16) + title_h + ui.px(2) + body_h + small_h + dots_h;
 
     // The middle card, picture and frame, as large as the screen allows.
     const float corner = ui.px(th.shape.panel_corner);
@@ -221,13 +222,17 @@ void App::draw_selector() {
         else { status = std::string(T("ROM manquante : ", "Missing ROM: ")) + g.rom_names.front() + ".zip"; sc = th.danger; }
         if (const auto rec = records.find(g.info->id); ready && rec != records.end() && rec->second.games > 0)
             status += " · " + done_text(rec->second.done_count(g.info->id), int(ae::achievements_of(g.info->id).size()));
-        // Beside the middle, the name alone, and what is missing if anything.
+        const std::string released = ae::month_text(settings.language, g.info->year, g.info->month);
+        // Beside the middle, the name and the date, and what is missing if anything.
         const float side = smooth(2.0f * away - 1.0f);
         if (side > 0.02f) {
             float ty = r.y + r.h + ui.px(10);
             ui.text_fit(ae::Font::Body, cx, ty, r.w, ui.label(g.info->title), (hover ? th.title : th.muted).alpha(side),
                         ae::Align::Center);
-            ty += ui.line_height(ae::Font::Body);
+            ty += body_h;
+            ui.text_fit(ae::Font::Small, cx, ty, r.w, ui.label(released), (hover ? th.title : th.muted).alpha(side),
+                        ae::Align::Center);
+            ty += small_h;
             if (!ready)
                 ui.text_fit(ae::Font::Small, cx, ty, r.w, ui.label(status), sc.alpha(side * 0.8f), ae::Align::Center);
         }
@@ -240,9 +245,9 @@ void App::draw_selector() {
             ui.text_fit_shadowed(ae::Font::Title, tx, ty, text_w, ui.label(g.info->title), th.title.alpha(shown),
                                  th.title_shadow.alpha(shown), ui.px(th.shape.shadow_offset), ae::Align::Center, title_h);
             ty += title_h + ui.px(2);
-            ui.text_fit(ae::Font::Small, tx, ty, text_w, std::string(g.info->maker) + " · " + std::to_string(g.info->year),
-                        th.muted.alpha(shown), ae::Align::Center, small_h);
-            ty += small_h;
+            ui.text_fit(ae::Font::Body, tx, ty, text_w, ui.label(std::string(g.info->maker) + " · " + released),
+                        th.text.alpha(shown), ae::Align::Center, body_h);
+            ty += body_h;
             ui.text_fit(ae::Font::Small, tx, ty, text_w, ui.label(status), sc.alpha(shown), ae::Align::Center, small_h);
         }
     }

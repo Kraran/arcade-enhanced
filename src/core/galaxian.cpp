@@ -175,11 +175,11 @@ constexpr float kClunkGain = 0.32f;
 } // namespace
 
 const GameInfo Galaxian::kInfo = {
-    "galaxian", "Galaxian", "Namco", 1979, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
+    "galaxian", "Galaxian", "Namco", 1979, 9, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
 };
 
 const GameInfo Galaxian::kMoonCrestaInfo = {
-    "mouncrst", "Moon Cresta", "Nichibutsu", 1980, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
+    "mouncrst", "Moon Cresta", "Nichibutsu", 1980, 6, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 999990,
 };
 
 const Galaxian::Facts Galaxian::kMoonCrestaFacts = {

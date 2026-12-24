@@ -48,7 +48,9 @@ struct GameInfo {
     const char* id;      // MAME set name: roms/<id>.zip, save/<id>/, artwork/<id>.zip
     const char* title;   // shown on the game selection screen
     const char* maker;   // the company that made the original
-    int year;
+    // When the original first came out in arcades, wherever that was, and not
+    // the copyright year of its ROMs (Asteroids Deluxe: 1980, out in 1981).
+    int year, month;     // month: 1 to 12
     int width, height;   // the picture, upright, in game pixels
     double refresh_hz;   // frames per second of the original board
     bool four_way;       // joystick in four directions (up and down used), else left / right only

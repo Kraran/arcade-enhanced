@@ -69,7 +69,7 @@ int gun_level(int bits, std::initializer_list<double> resistors, double pull_up,
 } // namespace
 
 const GameInfo DonkeyKong::kInfo = {
-    "dkong", "Donkey Kong", "Nintendo", 1981, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999999,
+    "dkong", "Donkey Kong", "Nintendo", 1981, 7, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999999,
 };
 
 DonkeyKong::DonkeyKong()

@@ -29,7 +29,7 @@ namespace {
 // rule and every later picture differs.
 class FakeBoard : public ae::Board {
 public:
-    static constexpr ae::GameInfo kInfo{"fake", "Fake", "Nobody", 1980, 16, 16, 60.0, false, 1, 9999};
+    static constexpr ae::GameInfo kInfo{"fake", "Fake", "Nobody", 1980, 1, 16, 16, 60.0, false, 1, 9999};
     uint64_t frames = 0, mix = 1;
     std::vector<uint8_t> ram = std::vector<uint8_t>(256, 0);
     uint64_t version = 0; // another emulation: the same inputs give something else
