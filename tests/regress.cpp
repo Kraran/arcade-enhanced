@@ -7130,6 +7130,9 @@ void test_gorf_rom(const std::string& path) {
         };
         std::map<int, Track> tracks;
         double rough = 0.0, own_rough = 0.0;
+        int sky_falls = 0;
+        double sky_at = 0.0, sky_off = 0.0;
+        bool sky_even = true;
         ae::GorfMotion motion;
         ae::GorfFx fx;
         std::vector<uint32_t> fine;
@@ -7191,6 +7194,17 @@ void test_gorf_rom(const std::string& path) {
                 motion.update(g);
                 fx.update(g, motion);
                 aliens = std::max(aliens, motion.aliens());
+                // The sky leaving the first mission: down at one speed, the
+                // picture with it, close to the game's own steps.
+                if (const auto edge = motion.sky_edge(double(g.frame_count()))) {
+                    constexpr int k = ae::GorfMotion::kFactor;
+                    if (sky_falls++) sky_even = sky_even && (std::abs(*edge - sky_at - ae::GorfMotion::kSkySpeed) < 1e-9 || *edge == G::kScreenHeight);
+                    sky_at = *edge;
+                    sky_off = std::max(sky_off, std::abs(sky_at - std::max(0, g.falling_sky().value_or(0))));
+                    motion.compose(g, double(g.frame_count()), 0, fine);
+                    const auto border = fine.begin() + std::lround(sky_at * k) * G::kScreenWidth * k;
+                    sky_even = sky_even && std::find(fine.begin(), border, g.sky_colour()) == border && std::find(border, fine.end(), 0u) == fine.end();
+                }
                 // The steps change less from frame to frame than the game's.
                 std::map<int, Track> now;
                 for (const auto& th : motion.things()) {
@@ -7292,6 +7306,8 @@ void test_gorf_rom(const std::string& path) {
             std::printf("  %d shots, %d hits, %d ships, flagship blown %d; drawn: %d, %d, %d; %d chips, %d aliens followed, steps %.0f (the game's %.0f) in %d\n",
                         shots, hits, deaths, blown, fx.enemies(), fx.ships(), fx.flagships(), fx.chips(), aliens, rough, own_rough, glides);
             check(exact && still > 100, "gorf: without the gliding, exactly the game's bitmap");
+            std::printf("  the sky fell for %d frames, at most %.1f pixels from the game's\n", sky_falls, sky_off);
+            check(sky_falls > 80 && sky_even && sky_off < 64.0, "gorf: the first mission's sky goes down evenly");
             check(glides > 20000 && rough < own_rough * 0.6 && aliens > 10, "gorf: things glide, the formation is followed");
             check(shots > 50 && hits > 20 && fx.enemies() >= hits * 9 / 10 && fx.enemies() <= hits, "gorf: every enemy hit bursts once");
             check(std::abs(fx.ships() - deaths) <= 2 && blown == flagships && fx.flagships() == blown && fx.chips() > 0,

@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,12 @@ public:
     // The first mission's blue sky darker and duller, for what flies before
     // it to stand out (off: the cabinet's).
     void set_matte_sky(bool on);
+    // The sky goes down as the first mission ends (over about 105 frames, by
+    // 8 pixels every 2 to 4 frames, moving the border between the two halves
+    // of the colours). Where it began in the last frame, upright; nothing
+    // when it is still, or gone.
+    std::optional<int> falling_sky() const;
+    uint32_t sky_colour() const;
     void mix_sound(float* out, int frames, int rate) override;
 
     bool game_running() const override;

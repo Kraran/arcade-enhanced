@@ -103,6 +103,7 @@ template <class Ar> void chip(Ar& ar, AstrocadeSound::State& s) {
 // The first mission's sky, a bright blue behind everything: only it uses this
 // colour, at the brightness 6 (0 to 4 as it fades in).
 constexpr int kSkyColour = 0x1B;
+constexpr uint8_t kSkyByte = kSkyColour << 3 | 3; // in the colour registers
 constexpr float kMatteSaturation = 0.55f, kMatteBrightness = 0.5f;
 
 // The same hue, half as bright and with half of its saturation.
@@ -581,6 +582,14 @@ void Gorf::set_matte_sky(bool on) {
     matte_sky_ = on;
     build_palette();
 }
+
+std::optional<int> Gorf::falling_sky() const {
+    const LineRegs& r = line_regs_[size_t(kBeamHeight / 2)];
+    if (r.colours[0] != 0 || r.colours[4] != kSkyByte) return std::nullopt;
+    return kBeamWidth - kBitmapX - 8 * (r.split & 0x3F);
+}
+
+uint32_t Gorf::sky_colour() const { return palette_[size_t(kSkyByte << 1)]; }
 
 uint32_t Gorf::shade(int x, int y, int value) const {
     const int px = kBeamWidth - 1 - y; // along the beam's line x

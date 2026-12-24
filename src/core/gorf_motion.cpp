@@ -32,6 +32,7 @@ void GorfMotion::reset() {
     things_.clear();
     lost_.clear();
     aliens_.clear();
+    sky_start_.reset();
     valid_ = false;
     back_frame_ = ~uint64_t(0);
 }
@@ -59,6 +60,12 @@ void GorfMotion::update(const Gorf& g) {
         if (th.gone) lost_.push_back(std::move(th)); // drawn again first thing in this frame
     std::erase_if(things_, [](const Thing& th) { return th.gone; });
     for (Thing& th : things_) th.fresh = false;
+
+    // The sky: from the frame it sets off, or, in a state loaded meanwhile,
+    // from where the game has it.
+    const std::optional<int> sky = g.falling_sky();
+    if (!sky) sky_start_.reset();
+    else if (!sky_start_) sky_start_ = double(f) - std::max(0, *sky) / kSkySpeed;
 
     std::vector<Drawing> steps;
     int last = -1; // what the frame's last copy rubbed out
@@ -257,6 +264,11 @@ GorfMotion::Place GorfMotion::place(const Thing& th, double t) const {
     return {th.x.mean(age) / 2.0, th.y.mean(age) / 2.0};
 }
 
+std::optional<double> GorfMotion::sky_edge(double t) const {
+    if (!glide || !sky_start_) return std::nullopt;
+    return std::clamp((t - *sky_start_) * kSkySpeed, 0.0, double(kH));
+}
+
 void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_t>& out) {
     if (!valid_ || frame_ != g.frame_count()) { // never seen, a state just loaded: the game's own picture
         reset();
@@ -313,6 +325,17 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
         show(th.now, p.x - (th.now.left + th.now.w / 2.0), p.y - (th.now.top + th.now.h / 2.0));
     }
 
+    // The sky's edge at its own place: above it black, below it the sky (the
+    // colours in front of it are neither).
+    auto move_sky = [&] {
+        const std::optional<double> edge = sky_edge(t);
+        if (!edge) return;
+        const uint32_t sky = g.sky_colour();
+        const auto at = out.begin() + std::ptrdiff_t(std::lround(*edge * f)) * ow;
+        std::replace(out.begin(), at, sky, 0u);
+        std::replace(at, out.end(), 0u, sky);
+    };
+
     if (level > 0) { // each one smoothed on its own
         for (const Shown& s : shown) {
             const Drawing& d = *s.d;
@@ -327,6 +350,7 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
                     if (const uint32_t c = big_[size_t(y) * size_t(d.w * f) + size_t(x)]; c != kClear)
                         out[size_t(s.y0 + y) * size_t(ow) + size_t(s.x0 + x)] = c;
         }
+        move_sky();
         return;
     }
 
@@ -355,6 +379,7 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
                     }
             }
     }
+    move_sky();
 }
 
 } // namespace ae

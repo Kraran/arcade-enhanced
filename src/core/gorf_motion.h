@@ -15,6 +15,7 @@
 #include "paced_axis.h"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ae {
@@ -57,6 +58,10 @@ public:
     };
     // The middle of a thing at time t, in pixels.
     Place place(const Thing& th, double t) const;
+    // Where the sky begins at time t, in pixels, while it leaves the first
+    // mission: at one speed all along, whatever the game's own steps.
+    static constexpr double kSkySpeed = 3.5; // pixels a frame, about the game's
+    std::optional<double> sky_edge(double t) const;
     int aliens() const { return int(aliens_.size()); } // followed in the formations, for the tests
 
 private:
@@ -79,6 +84,7 @@ private:
     std::vector<uint8_t> under_; // the bitmap without the things, upright
     uint64_t frame_ = 0;
     bool valid_ = false;
+    std::optional<double> sky_start_; // the frame the sky began to fall
     int next_id_ = 1;
 
     // What does not move, enlarged, once per emulated frame.
