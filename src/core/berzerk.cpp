@@ -264,7 +264,7 @@ bool get_speech(Reader& r, S14001A::State& s) {
 } // namespace
 
 const GameInfo Berzerk::kInfo = {
-    "berzerkf", "Berzerk", "Stern", 1980, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999990,
+    "berzerkf", "Berzerk", "Stern", 1980, 11, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999990,
 };
 
 Berzerk::Berzerk()

@@ -928,6 +928,10 @@ void test_languages() {
     check(ae::language_index("xx") == ae::kFrench && ae::language_index("tr") == ae::kTurkish, "language ids");
     check(ae::place_text(ae::kEnglish, 1) == "2nd place" && ae::place_text(ae::kFrench, 0) == "1re place" &&
           ae::place_text(ae::language_index("sv"), 2) == "3:e plats", "places in the top 10");
+    check(ae::month_text(ae::kEnglish, 1978, 4) == "April 1978" && ae::month_text(ae::kFrench, 1980, 12) == "décembre 1980" &&
+              ae::month_text(ae::language_index("es"), 1981, 7) == "julio de 1981" &&
+              ae::month_text(ae::kTurkish, 1979, 8) == "Ağustos 1979" && ae::month_text(ae::kFrench, 1980, 0) == "1980",
+          "a month and its year");
 }
 
 // The games' own texts: the tables, the matching of a row of cells.
@@ -1691,6 +1695,16 @@ void test_games() {
     bool sizes = true;
     for (const auto& g : games) sizes = sizes && g.info->width > 0 && g.info->height > 0 && g.info->refresh_hz > 0;
     check(sizes, "every game has a picture size and a frame rate");
+    bool dated = true, sorted = true;
+    for (size_t i = 0; i < games.size(); ++i) {
+        const ae::GameInfo& a = *games[i].info;
+        dated = dated && a.month >= 1 && a.month <= 12;
+        if (i == 0) continue;
+        const ae::GameInfo& b = *games[i - 1].info;
+        sorted = sorted && b.year * 12 + b.month <= a.year * 12 + a.month;
+    }
+    check(dated, "every game has a release month");
+    check(sorted, "the games go from the oldest to the newest");
     check(ae::game_for_rom_name("roms/PACMAN.ZIP") == ae::find_game("pacman"), "pacman.zip is Pac-Man's set");
     check(ae::game_for_rom_name("puckman.zip") == ae::find_game("pacman"), "puckman.zip too");
     check(ae::game_for_rom_name("galaxian.zip") == ae::find_game("galaxian") && ae::find_game("galaxian")->available(),

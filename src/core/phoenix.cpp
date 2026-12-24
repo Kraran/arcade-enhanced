@@ -103,7 +103,7 @@ private:
 } // namespace
 
 const GameInfo Phoenix::kInfo = [] {
-    GameInfo g{"phoenix", "Phoenix", "Amstar", 1980, kScreenWidth, kScreenHeight, kRefreshHz, false, 3, 999999};
+    GameInfo g{"phoenix", "Phoenix", "Amstar", 1980, 12, kScreenWidth, kScreenHeight, kRefreshHz, false, 3, 999999};
     g.skip_thrust = true; // fire and shield
     return g;
 }();

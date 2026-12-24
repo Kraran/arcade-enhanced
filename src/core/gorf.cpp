@@ -103,7 +103,7 @@ template <class Ar> void chip(Ar& ar, AstrocadeSound::State& s) {
 } // namespace
 
 const GameInfo Gorf::kInfo = {
-    "gorf", "Gorf", "Midway", 1981, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999990,
+    "gorf", "Gorf", "Midway", 1981, 2, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999990,
 };
 
 Gorf::Gorf()

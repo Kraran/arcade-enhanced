@@ -34,7 +34,7 @@ constexpr float kMasterGain = 0.8f;
 } // namespace
 
 const GameInfo LunarLander::kInfo = {
-    "llander", "Lunar Lander", "Atari", 1979, kScreenWidth, kScreenHeight, kRefreshHz, false, 3, 9999, 1, true, true,
+    "llander", "Lunar Lander", "Atari", 1979, 8, kScreenWidth, kScreenHeight, kRefreshHz, false, 3, 9999, 1, true, true,
 };
 
 LunarLander::LunarLander()

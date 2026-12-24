@@ -77,7 +77,7 @@ uint32_t prom_colour(uint8_t v) {
 } // namespace
 
 const GameInfo PacMan::kInfo = {
-    "pacman", "Pac-Man", "Namco", 1980, kScreenWidth, kScreenHeight, kRefreshHz, true, 0, 999990,
+    "pacman", "Pac-Man", "Namco", 1980, 5, kScreenWidth, kScreenHeight, kRefreshHz, true, 0, 999990,
 };
 
 uint8_t PacManDips::value() const {

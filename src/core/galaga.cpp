@@ -182,7 +182,7 @@ struct Galaga::Filters {
 };
 
 const GameInfo Galaga::kInfo = {
-    "galaga", "Galaga", "Namco", 1981, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 9999990,
+    "galaga", "Galaga", "Namco", 1981, 9, kScreenWidth, kScreenHeight, kRefreshHz, false, 1, 9999990,
 };
 
 uint8_t GalagaDips::dswa() const {

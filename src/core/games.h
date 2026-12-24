@@ -1,4 +1,5 @@
-// The games Arcade Enhanced knows, in the order of the selection screen.
+// The games Arcade Enhanced knows, from the oldest to the newest: the
+// order of the selection screen.
 // Only the biggest arcade hits are added, one driver each (core/board.h).
 #pragma once
 

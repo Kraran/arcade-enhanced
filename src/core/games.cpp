@@ -43,17 +43,19 @@ std::string lower(std::string s) {
 
 const std::vector<GameEntry>& game_catalogue() {
     static const std::vector<GameEntry> games = {
+        // By release date (GameInfo::year and month); Pac-Man, 22 May 1980,
+        // came just before Moon Cresta, June 1980.
         {&Machine::kInfo, {"invaders"}, &make_invaders},
-        {&PacMan::kInfo, {"pacman", "puckman"}, &make_pacman},
+        {&LunarLander::kInfo, {"llander"}, &make_llander},
         {&Galaxian::kInfo, {"galaxian", "galaxianm"}, &make_galaxian},
+        {&PacMan::kInfo, {"pacman", "puckman"}, &make_pacman},
         {&Galaxian::kMoonCrestaInfo, {"mouncrst", "mooncrst"}, &make_moon_cresta},
-        {&DonkeyKong::kInfo, {"dkong"}, &make_dkong},
-        {&Galaga::kInfo, {"galaga"}, &make_galaga},
+        {&Berzerk::kInfo, {"berzerkf", "berzerk"}, &make_berzerk},
         {&Phoenix::kInfo, {"phoenix"}, &make_phoenix},
         {&Gorf::kInfo, {"gorf"}, &make_gorf},
-        {&Berzerk::kInfo, {"berzerkf", "berzerk"}, &make_berzerk},
         {&AsteroidsDeluxe::kInfo, {"astdelux"}, &make_astdelux},
-        {&LunarLander::kInfo, {"llander"}, &make_llander},
+        {&DonkeyKong::kInfo, {"dkong"}, &make_dkong},
+        {&Galaga::kInfo, {"galaga"}, &make_galaga},
     };
     return games;
 }

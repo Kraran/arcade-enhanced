@@ -27,6 +27,9 @@ const char* translate(int lang, const char* fr, const char* en);
 // "1re place", "2nd place", "3. Platz"...: a rank (0 = first) in the top 10.
 std::string place_text(int lang, int rank);
 
+// "avril 1978", "April 1978", "abril de 1978"...: month is 1 to 12.
+std::string month_text(int lang, int year, int month);
+
 // Lines of the table with an empty or missing translation (for the tests).
 int translation_gaps();
 // Number of lines in the table.
