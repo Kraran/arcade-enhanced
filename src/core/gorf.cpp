@@ -213,6 +213,7 @@ void Gorf::reset() {
     upper_.state() = {};
     lower_.state() = {};
     voice_.reset();
+    speech_.reset();
     blits_.clear();
     blit_bytes_.clear();
     rays_.clear();
@@ -658,18 +659,19 @@ void Gorf::sound_to(int64_t t) {
         sound_t_ += clocks * 4;
         part_ += clocks;
         if (part_ < 16) break;
-        voice_.clear = clear_voice;
         voice_.run(sound_t_ << Sc01::kTimeShift);
         // One switch sends either the voice or the first chip to the upper
         // speaker.
         Sample s;
-        if (latch_[6]) s.voice = clear_voice ? voice_.clear_output() : voice_.output();
+        if (latch_[6]) s.voice = voice_.output();
         else s.upper = float(upper_sum_) / (16.0f * 60.0f);
         s.lower = float(lower_sum_) / (16.0f * 60.0f);
         samples_.push_back(s);
         part_ = upper_sum_ = lower_sum_ = 0;
     }
     if (t > 0) voice_.run(t << Sc01::kTimeShift);
+    for (const Sc01::Said& said : voice_.take_said())
+        if (clear_voice && latch_[6]) speech_.say(said.phoneme, said.ms);
 }
 
 // Where each chip's sound comes from. The upper one plays the effects, the
@@ -735,7 +737,10 @@ void Gorf::mix_sound(float* out, int frames, int rate) {
     const bool clear = clear_voice && rate > 0;
     auto pace = [&](float ms) { return 1.0f - std::exp(-1000.0f / (ms * float(std::max(rate, 1)))); };
     const float rise = pace(0.7f), fall = pace(120.0f), lower = pace(30.0f), back = pace(250.0f);
-    if (!clear) under_ = 1.0f;
+    if (!clear) {
+        under_ = 1.0f;
+        speech_.reset();
+    }
     const int slide = std::max(1, frames / 4); // the places move without a click
     for (int j = 0; j < frames; ++j) {
         const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
@@ -749,7 +754,7 @@ void Gorf::mix_sound(float* out, int frames, int rate) {
         const float part = 1.0f / float(b - a);
         float middle = voice * part * kVoiceGain, tone = kToneGain;
         if (clear) {
-            middle = voice * part * kClearGain;
+            middle = speech_.sample(rate) * kClearGain;
             const float size = std::abs(middle);
             voice_level_ += (size - voice_level_) * (size > voice_level_ ? rise : fall);
             if (voice_level_ > kClearKnee) middle *= std::sqrt(kClearKnee / voice_level_);
@@ -893,6 +898,7 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
     place_ = {};
     events_ = {};
     seen_ = {};
+    speech_.reset();
     // The picture again, from each line's registers and the bitmap now.
     for (int y = 0; y < kBeamHeight; ++y) draw_line(y, frames_ ? frames_ - 1 : 0);
     return true;

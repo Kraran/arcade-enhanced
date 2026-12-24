@@ -73,6 +73,7 @@ add_library(ae_core STATIC
     src/core/dkong_things.cpp
     src/core/pose_morph.cpp
     src/core/astrocade.cpp
+    src/core/clear_speech.cpp
     src/core/sc01.cpp
     src/core/gorf.cpp
     src/core/gorf_motion.cpp

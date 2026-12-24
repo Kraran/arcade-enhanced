@@ -9,6 +9,7 @@
 // restore and save state round trips.
 
 #include "../src/core/score_format.h"
+#include "core/clear_speech.h"
 #include "core/achievements.h"
 #include "core/game_text.h"
 #include "core/attract_demo.h"
@@ -6981,57 +6982,40 @@ void test_gorf_synthetic() {
         check(t0 > 0.01 && t0 < 0.5 && t1 > 0.05 && t1 < 0.5, "gorf: a phoneme lasts, then the chip is ready");
         check(pause < 1e-3 && vowel > 0.03 && after < vowel / 20, "gorf: a vowel is heard, a pause is not");
         check(!v.own_rom() && ae::Sc01::builtin_rom().size() == ae::Sc01::kRomSize, "gorf: the project's phonemes by default");
-        // The clearer voice: the chip itself runs the same; its consonants
-        // stand out more against the vowels.
-        auto levels = [&](uint8_t phoneme) {
-            ae::Sc01 plain(kHz), clear(kHz);
-            plain.reset();
-            clear.reset();
-            clear.clear = true;
-            plain.write(phoneme);
-            clear.write(phoneme);
-            double a = 0.0, b = 0.0;
-            bool same = true;
-            int64_t t = 0;
-            for (int n = 0; n < 200000 && !plain.request(); ++n) {
-                t += int64_t(64) << ae::Sc01::kTimeShift;
-                plain.run(t);
-                clear.run(t);
-                same = same && plain.output() == clear.output() && plain.request() == clear.request();
-                a += double(plain.output()) * plain.output();
-                b += double(clear.clear_output()) * clear.clear_output();
-            }
-            return std::pair{same && std::isfinite(b), std::sqrt(b / std::max(a, 1e-12))};
-        };
-        const auto [same_ah, ah] = levels(0x24);
-        bool same = same_ah, out = true;
-        for (const uint8_t p : {0x11, 0x1D, 0x39, 0x1B}) { // SH, F, TH, H: the faint ones
-            const auto [s, gain] = levels(p);
-            same = same && s;
-            out = out && gain > 1.2 * ah;
-        }
-        check(same && ah > 0.5 && ah < 4.0, "gorf: the clearer voice leaves the chip alone");
-        check(out, "gorf: its consonants stand out");
-        // A stop let go is heard before the next sound, here a pause.
-        auto puff = [&](uint8_t phoneme) {
-            ae::Sc01 c(kHz);
-            c.reset();
-            c.clear = true;
-            int64_t t = 0;
-            double e = 0.0;
-            for (const uint8_t p : {phoneme, uint8_t(0x3F)}) {
-                c.write(p);
-                e = 0.0;
-                for (int n = 0; n < 200000 && !c.request(); ++n) {
-                    t += int64_t(64) << ae::Sc01::kTimeShift;
-                    c.run(t);
-                    e += double(c.clear_output()) * c.clear_output();
+        // Each phoneme begun is told once, with the time it lasts.
+        const auto said = v.take_said();
+        check(said.size() == 5 && said[1].phoneme == 0x24 && std::abs(said[1].ms / 1000.0 - t1) < 0.002 && v.take_said().empty(),
+              "gorf: the phonemes said are told");
+    }
+    {
+        // The clearer voice: a phrase of any phonemes, given as the chip
+        // would, is said whole, a little after it, and it falls quiet.
+        ae::ClearSpeech voice;
+        auto listen = [&](const std::vector<uint8_t>& phonemes, double& peak) {
+            size_t next = 0;
+            double due = 0.0, last = 0.0;
+            bool sound = true;
+            for (int n = 0; n < 48000 * 12; ++n) {
+                const double ms = n / 48.0;
+                if (next < phonemes.size() && ms >= due) {
+                    voice.say(phonemes[next++], 80.0);
+                    due += 80.0;
                 }
+                const double x = voice.sample(48000);
+                sound = sound && std::isfinite(x);
+                peak = std::max(peak, std::abs(x));
+                if (std::abs(x) > 0.02) last = ms;
             }
-            return e;
+            return sound && !voice.speaking() ? last : -1.0;
         };
-        const double quiet = puff(0x3F);
-        check(puff(0x2A) > quiet + 1.0 && puff(0x19) > quiet + 1.0 && puff(0x25) > quiet + 1.0, "gorf: T, K and P let go");
+        std::vector<uint8_t> all, vowel = {0x24, 0x3F};
+        for (int p = 0; p < 64; ++p) all.push_back(uint8_t(p));
+        double peak = 0.0, one = 0.0, none = 0.0;
+        const double end = listen(all, peak);
+        check(end > 64 * 80.0 && end < 64 * 80.0 * 1.5 && peak > 0.1 && peak < 2.0, "gorf: the clearer voice says every phoneme");
+        const double brief = listen(vowel, one);
+        check(brief > 200.0 && brief < 700.0 && one > 0.1, "gorf: it says a vowel, then stops");
+        check(listen({0x3F, 0x3E, 0x03}, none) == 0.0 && none < 1e-3, "gorf: it says nothing in a pause");
     }
     {
         // A program written by hand: a byte in the bitmap, another one in

@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace ae {
@@ -44,10 +45,12 @@ public:
     // Runs up to `time` (excluded for the samples).
     void run(int64_t time);
     float output() const { return state_.out; }
-    // The same words, easier to follow: the same voice and pitch, with the
-    // breath of the consonants whole (see clear_sample). Only when asked for.
-    bool clear = false;
-    float clear_output() const { return clear_out_; }
+    // The phonemes begun since the last call, for another voice to say them.
+    struct Said {
+        uint8_t phoneme;
+        double ms;
+    };
+    std::vector<Said> take_said() { return std::exchange(said_, {}); }
     // The time origin moves on by one frame.
     void rebase(int64_t by);
 
@@ -87,7 +90,6 @@ private:
     void commit();
     void tick();
     double analog();
-    float clear_sample(double voice, double raw_noise);
     void update_filters(); // takes the interpolated settings
     void build_filters(bool f1, bool f2, bool f3, bool fixed);
     int64_t ticks_time(int ticks) const; // clock ticks as a time
@@ -98,22 +100,9 @@ private:
     int64_t now_ = 0; // where run() went to
     bool own_rom_ = false;
     std::array<Line, 64> lines_{};
+    std::vector<Said> said_;
     State state_;
     Filter f1_, f2_, f3_, f4_, fx_, fn_;
-
-    // The clearer voice's own path. Not part of a saved state: it only
-    // follows the chip, and settles in a few milliseconds.
-    struct Biquad {
-        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
-        enum Kind { LowPass, HighPass, BandPass, Peak };
-        void set(Kind kind, double hz, double q, double db, double rate); // keeps the past
-        double run(double x);
-    };
-    std::array<std::array<double, 4>, 4> clear_h_{};
-    Biquad hiss_, burst_, release_, low_cut_, presence_, top_;
-    uint8_t said_ = 0x3F;                     // the phoneme before
-    double released_ = 0.0, fading_ = 0.0;    // a stop let go: its breath, what is left of it each sample
-    float clear_out_ = 0.0f;
 };
 
 } // namespace ae

@@ -13,6 +13,7 @@
 
 #include "astrocade.h"
 #include "board.h"
+#include "clear_speech.h"
 #include "sc01.h"
 #include "z80.h"
 
@@ -65,8 +66,8 @@ public:
     void load_image(const std::vector<uint8_t>& image, bool voice_rom);
     // The voice chip's own ROM was found (else the project's phonemes).
     bool voice_rom() const { return voice_.own_rom(); }
-    // A voice easier to follow: whole consonants, evened out, the other sounds
-    // a little lower while it speaks. False: the cabinet's.
+    // Another voice says the same phonemes, far easier to follow, the other
+    // sounds a little lower while it speaks. False: the cabinet's.
     bool clear_voice = false;
     void reset() override;
     void run_frame() override;
@@ -286,7 +287,8 @@ private:
     // Sound.
     AstrocadeSound upper_, lower_;
     Sc01 voice_;
-    float voice_level_ = 0.0f, under_ = 1.0f; // the clear voice's, as heard; the other sounds' gain
+    ClearSpeech speech_; // the clear voice; not part of a saved state
+    float voice_level_ = 0.0f, under_ = 1.0f; // its level, as heard; the other sounds' gain
     int64_t sound_t_ = 0; // the sound chips' clock (4 pixels) reached in this frame
     int part_ = 0;        // clocks in the sample being made
     int upper_sum_ = 0, lower_sum_ = 0;
