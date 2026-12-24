@@ -7472,7 +7472,7 @@ void test_gorf_rom(const std::string& path) {
             int pause = 0, pauses = 0, cut = 0; // mission 2: 256 frames once its laser ships are gone
             bool same = true;
             G twin;
-            int twin_at = 0;
+            int twin_at = 0, first_moves = 0, first_late = 0;
             for (int f = 0; f < 30000 && (lasers < 400 || sparks < 400); ++f) {
                 if (f == 1500) launcher.request(1);
                 ae::Inputs in;
@@ -7518,9 +7518,12 @@ void test_gorf_rom(const std::string& path) {
                     if (f == twin_at + 60) same = same && twin.save_state() == g.save_state();
                 }
                 for (const auto& th : motion.things()) {
-                    if (th.kind != G::Picture::Ship || th.gone || (mission != 2 && mission != 3)) continue;
+                    if (th.kind != G::Picture::Ship || th.gone) continue;
                     const int x = th.now.left;
-                    if (th.id == ship && x != ship_x && f - moved <= 6) {
+                    if (th.id == ship && x != ship_x && f - moved <= 6 && mission == 1) {
+                        ++first_moves;
+                        first_late += f - moved > 1;
+                    } else if (th.id == ship && x != ship_x && f - moved <= 6) {
                         ++moves;
                         late += f - moved > 1;
                         way += std::abs(x - ship_x) / double(f - moved);
@@ -7534,6 +7537,8 @@ void test_gorf_rom(const std::string& path) {
             check(lasers >= 400 && fastest < 9.0, "gorf: the lasers grow and go smoothly");
             check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
             std::printf("  mission 2's long pauses: %d, %d cut short\n", pauses, cut);
+            std::printf("  mission 1: %d of %d moves of the ship late\n", first_late, first_moves);
+            check(!quick || (first_moves > 200 && first_late * 10 < first_moves), "gorf: mission 1 goes on at every frame");
             check(!quick || cut == 0, "gorf: mission 2 keeps its pauses"); // the cabinet itself skips some, with few enemies left
             check(same && twin_at, "gorf: missions 2 and 3 go on alike from a state, old ones too");
             pace[quick] = way / std::max(1, moves);
