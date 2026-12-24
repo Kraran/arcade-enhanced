@@ -59,6 +59,14 @@ public:
 
     Gorf();
 
+    // Missions 2 and 3 have more to move than the board's processor can in a
+    // frame: everything then goes on every two to four frames, unevenly, by as
+    // much as the time gone by. On: the processor is four times faster there,
+    // and things move at every frame, at the same speed as before but for
+    // mission 2's enemies, which the overload held back (20 to 40 % faster).
+    bool quick = false;
+    static constexpr int kHurry = 4;
+
     static const GameInfo kInfo;
     const GameInfo& info() const override { return kInfo; }
 
@@ -310,6 +318,7 @@ private:
     // Sound.
     AstrocadeSound upper_, lower_;
     Sc01 voice_;
+    int hurry_ = 1; // how many times faster the processor is in this frame
     ClearSpeech speech_; // the clear voice; not part of a saved state
     float voice_level_ = 0.0f, under_ = 1.0f; // its level, as heard; the other sounds' gain
     int64_t sound_t_ = 0; // the sound chips' clock (4 pixels) reached in this frame

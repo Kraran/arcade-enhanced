@@ -422,6 +422,12 @@ void test_galaxian_rules() {
     dk.profile = ae::ProfileOriginal;
     dk.apply_profile();
     check(!dk.dk_level22 && dk.profile_matches(), "Donkey Kong gets its level 22 back as it was");
+    // Gorf's missions 2 and 3: at an even pace unless told otherwise.
+    check(d.gorf_quick, "Gorf default: missions 2 and 3 at an even pace");
+    dk = load_text("gorf.gorf_quick=0\n");
+    check(dk.gorf_quick, "Gorf's pace is its own");
+    dk.select_game("gorf");
+    check(!dk.gorf_quick, "Gorf gets its original pace back");
     check(d.dk_time_alert, "Donkey Kong default: the time alert");
     dk = load_text("dkong.dk_time_alert=0\n");
     check(dk.dk_time_alert, "Donkey Kong's time alert is its own");

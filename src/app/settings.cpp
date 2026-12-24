@@ -108,11 +108,11 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 44> Settings::kGameKeys = {
+const std::array<const char*, 45> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
-    "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert", "bz_voice", "gorf_voice", "bz_counter", "mc_clunk", "mc_flame", "mc_counter", "mc_bonus",
+    "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert", "bz_voice", "gorf_voice", "gorf_quick", "bz_counter", "mc_clunk", "mc_flame", "mc_counter", "mc_bonus",
     "ll_fuel_bonus", "dk_lives", "dk_bonus", "dk_gauge", "dk_level22", "dk_time_alert",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
@@ -158,6 +158,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"ll_fuel_alert", ll_fuel_alert ? "1" : "0"},
         {"bz_voice", bz_voice ? "1" : "0"},
         {"gorf_voice", gorf_voice ? "1" : "0"},
+        {"gorf_quick", gorf_quick ? "1" : "0"},
         {"mc_clunk", mc_clunk ? "1" : "0"},
         {"mc_flame", mc_flame ? "1" : "0"},
         {"mc_counter", mc_counter ? "1" : "0"},
@@ -207,6 +208,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "ll_fuel_alert") ll_fuel_alert = to_bool(v);
     else if (k == "bz_voice") bz_voice = to_bool(v);
     else if (k == "gorf_voice") gorf_voice = to_bool(v);
+    else if (k == "gorf_quick") gorf_quick = to_bool(v);
     else if (k == "mc_clunk") mc_clunk = to_bool(v);
     else if (k == "mc_flame") mc_flame = to_bool(v);
     else if (k == "mc_counter") mc_counter = to_bool(v);

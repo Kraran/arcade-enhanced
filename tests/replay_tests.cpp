@@ -103,10 +103,12 @@ void test_rules() {
     r.best = 12340;
     r.scored = false;
     r.dk_level22 = false;
+    r.gorf_quick = true;
     r.pac_alt_names = true;
     r.scores = {{"ABC", 12340}, {"---", 50}};
     CHECK(ae::ReplayRules::parse(r.text()) == r);
     CHECK(!(ae::ReplayRules::parse(r.text()) == ae::ReplayRules{}));
+    CHECK(!ae::ReplayRules::parse("language=1\n").gorf_quick); // recorded before it was there
 }
 
 void test_fake() {

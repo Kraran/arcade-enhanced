@@ -359,6 +359,14 @@ void App::build_menus() {
         // Moon Cresta: the rocket's stages beside the game.
         mooncrst_only({fixed(T("Compteur d'étages", "Stage counter")), [this] { return on_off(settings.mc_counter); }, nullptr,
          [this](int) { settings.mc_counter = !settings.mc_counter; }, nullptr, nullptr}),
+        // Gorf: missions 2 and 3 as the cabinet's processor keeps up with them, or at every frame.
+        gorf_only({fixed(T("Cadence, missions 2 et 3", "Pace, missions 2 and 3")),
+         [this] { return std::string(settings.gorf_quick ? T("Fluide", "Smooth") : T("Originale", "Original")); }, nullptr,
+         [this](int) {
+             settings.gorf_quick = !settings.gorf_quick;
+             apply_settings_to_machine();
+         },
+         nullptr, nullptr}),
         // Gorf: the speech chip as it is, or easier to follow.
         gorf_only({fixed(T("Voix", "Voice")),
          [this] { return std::string(settings.gorf_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); }, nullptr,

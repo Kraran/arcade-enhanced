@@ -416,7 +416,7 @@ void Gorf::move_pattern() {
                 write(pm_dest_, v);
                 dest_on();
             }
-            t_ += 4 * 4;
+            t_ += 4 * 4 / hurry_;
         } while (width-- != 0);
         // To the next row: the low byte, and the high one by its carry.
         const int low = (pm_dest_ & 0xFF) + pm_skip_;
@@ -619,6 +619,8 @@ void Gorf::start_line(int v) {
 }
 
 void Gorf::run_frame() {
+    const int kind = peek(kMissionKind);
+    hurry_ = quick && game_running() && (kind == 2 || kind == 3) ? kHurry : 1;
     samples_.clear();
     blits_.clear();
     blit_bytes_.clear();
@@ -634,7 +636,7 @@ void Gorf::run_frame() {
                 if (used || irq_once_) irq_ = irq_once_ = false;
             }
             if (!used) used = cpu_.step();
-            t_ += used * 4;
+            t_ += used * 4 / hurry_;
         }
     }
     latch_line(kBeamHeight - 1);
