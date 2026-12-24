@@ -58,6 +58,11 @@ uint16_t next_size(uint16_t source) {
     return 0;
 }
 
+// In-between pictures: at least one for each refresh of a fast screen.
+constexpr int kSteps = 64, kGrowthSteps = 256;
+// The frames a change may take: a diver may turn longer than legs may move.
+constexpr double kQuickest = 2.0, kLongestChange = 8.0, kLongestTurn = 14.0;
+
 constexpr size_t kFarthest = 5; // drawings gone through; more, a jump
 
 PosePicture mirrored(PosePicture p) {
@@ -248,7 +253,7 @@ void GorfPoses::follow(Track& track, Node to, double now) {
         std::vector<double> upto{0.0};
         for (size_t i = 1; i < way.size(); ++i) upto.push_back(upto.back() + (turns_about(way[i].source) && way[i].source == way[i - 1].source ? kTurnAbout : 1.0));
         const double done = way.size() > 1 ? u * upto[1] : 0.0, steps = upto.back() - done;
-        const double frames = std::clamp(held, 2.0, 8.0), each = steps > 0.0 ? frames / steps : 1.0;
+        const double frames = std::clamp(held, kQuickest, facing(to.source) >= 0.0 ? kLongestTurn : kLongestChange), each = steps > 0.0 ? frames / steps : 1.0;
         track.way = std::move(way);
         track.at.clear();
         for (const double step : upto) track.at.push_back(now + (step - done) * each);
@@ -271,9 +276,10 @@ const GorfPoses::Cel* GorfPoses::draw(const Track& track, double t, int k) const
 // A whole formation walks in step: each picture is made once.
 const GorfPoses::Cel* GorfPoses::draw(Node from, Node to, double u, int k) const {
     if (!from.source || !to.source) return nullptr;
-    const int step = int(std::lround(std::clamp(u, 0.0, 1.0) * kSteps));
+    const int steps = next_size(from.source) == to.source ? kGrowthSteps : kSteps;
+    const int step = int(std::lround(std::clamp(u, 0.0, 1.0) * steps));
     const auto [it, fresh] = cels_.try_emplace({from, to, step, k});
-    if (fresh && !make(from, to, double(step) / kSteps, k, it->second)) it->second = {};
+    if (fresh && !make(from, to, double(step) / steps, k, it->second)) it->second = {};
     return it->second.v.empty() ? nullptr : &it->second;
 }
 

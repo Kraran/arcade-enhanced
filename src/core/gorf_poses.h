@@ -66,7 +66,6 @@ public:
     static void turn(int w, int h, const std::vector<uint8_t>& v, double angle, int k, Cel& out);
 
 private:
-    static constexpr int kSteps = 32; // pictures from one drawing to the next
     bool make(Node from, Node to, double u, int k, Cel& out) const;
     using Pair = std::pair<Node, Node>;
     using Ways = std::map<Pair, PoseWays>;
