@@ -11,6 +11,7 @@
 #include "core/berzerk.h"
 #include "core/phoenix.h"
 #include "core/dkong.h"
+#include "core/gorf.h"
 
 #include <algorithm>
 #include <cctype>
@@ -31,6 +32,7 @@ std::unique_ptr<Board> make_galaga() { return std::make_unique<Galaga>(); }
 std::unique_ptr<Board> make_berzerk() { return std::make_unique<Berzerk>(); }
 std::unique_ptr<Board> make_phoenix() { return std::make_unique<Phoenix>(); }
 std::unique_ptr<Board> make_dkong() { return std::make_unique<DonkeyKong>(); }
+std::unique_ptr<Board> make_gorf() { return std::make_unique<Gorf>(); }
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -48,6 +50,7 @@ const std::vector<GameEntry>& game_catalogue() {
         {&DonkeyKong::kInfo, {"dkong"}, &make_dkong},
         {&Galaga::kInfo, {"galaga"}, &make_galaga},
         {&Phoenix::kInfo, {"phoenix"}, &make_phoenix},
+        {&Gorf::kInfo, {"gorf"}, &make_gorf},
         {&Berzerk::kInfo, {"berzerkf", "berzerk"}, &make_berzerk},
         {&AsteroidsDeluxe::kInfo, {"astdelux"}, &make_astdelux},
         {&LunarLander::kInfo, {"llander"}, &make_llander},

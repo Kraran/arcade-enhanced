@@ -3,6 +3,7 @@
 #include "core/atomic_file.h"
 #include "core/berzerk.h"
 #include "core/dkong.h"
+#include "core/gorf.h"
 #include "core/machine.h"
 #include "core/phoenix.h"
 
@@ -108,6 +109,19 @@ const std::vector<Achievement>& achievements() {
         {"phx_total", "phoenix", M::Kills, kTotal, 1000, "Terreur des volières", "Aviary terror",
          "Abats 1 000 oiseaux au total", "Shoot down 1,000 birds in all"},
 
+        {"gorf_mission", "gorf", M::Levels, kRun, 3, "Mission accomplie", "Mission accomplished",
+         "Réussis 3 missions en une partie", "Complete 3 missions in one game"},
+        {"gorf_flagship", "gorf", M::Special, kRun, 1, "Promotion", "Promotion",
+         "Détruis le vaisseau amiral et monte en grade", "Destroy the flagship and rise in rank"},
+        {"gorf_score", "gorf", M::Score, kRun, 10000, "Défense spatiale", "Space defence",
+         "Marque 10 000 points en une partie", "Score 10,000 points in one game"},
+        {"gorf_flawless", "gorf", M::Flawless, kRun, 4, "Pilote d'exception", "Exceptional pilot",
+         "Réussis 4 missions de suite sans perdre de vaisseau", "Complete 4 missions in a row without losing a ship"},
+        {"gorf_flagship2", "gorf", M::Special, kRun, 2, "Haut gradé", "High ranking",
+         "Détruis 2 vaisseaux amiraux en une partie", "Destroy 2 flagships in one game"},
+        {"gorf_total", "gorf", M::Levels, kTotal, 100, "Longue carrière", "Long career",
+         "Réussis 100 missions au total", "Complete 100 missions in all"},
+
         {"bz_rooms", "berzerkf", M::Levels, kRun, 5, "Évasion", "Escape",
          "Traverse 5 salles en une partie", "Get through 5 rooms in one game"},
         {"bz_robots", "berzerkf", M::Kills, kRun, 40, "Tas de ferraille", "Scrap heap",
@@ -180,6 +194,8 @@ bool metric_label(std::string_view game, Metric m, const char*& fr, const char*&
         {"galaga", Metric::Special, "Chasseurs délivrés", "Fighters freed"},
         {"phoenix", Metric::Kills, "Oiseaux abattus", "Birds shot down"},
         {"phoenix", Metric::Special, "Vaisseaux mères détruits", "Motherships destroyed"},
+        {"gorf", Metric::Levels, "Missions accomplies", "Missions completed"},
+        {"gorf", Metric::Special, "Vaisseaux amiraux détruits", "Flagships destroyed"},
         {"berzerkf", Metric::Kills, "Robots détruits", "Robots destroyed"},
         {"berzerkf", Metric::Levels, "Salles traversées", "Rooms crossed"},
         {"astdelux", Metric::Kills, "Astéroïdes détruits", "Asteroids destroyed"},
@@ -386,6 +402,12 @@ PlayTracker::Events PlayTracker::watch(const Board& b) {
         ev.death = e.death;
         if (e.bird_hit) add(Metric::Kills);
         if (e.mothership) add(Metric::Special);
+        if (e.extra_life) add(Metric::Extra);
+    } else if (id == "gorf") {
+        const auto& e = static_cast<const Gorf&>(b).events();
+        ev.death = e.death;
+        if (e.mission_won) add(Metric::Levels);
+        if (e.flagship) add(Metric::Special);
         if (e.extra_life) add(Metric::Extra);
     } else if (id == "berzerkf") {
         const auto& z = static_cast<const Berzerk&>(b);

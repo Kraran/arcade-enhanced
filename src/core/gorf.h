@@ -1,0 +1,193 @@
+// Emulation of the 1981 Midway "Gorf" board (Dave Nutting Associates, the
+// arcade version of the Bally Astrocade's chips): Z80 at 1.79 MHz, a bitmap
+// of 320 x 204 pixels in four colours with a function generator (shift, flip,
+// expand, OR / XOR with collision) and a pattern mover, a colour split and
+// interrupts on chosen lines, a star and sparkle generator, two sound chips
+// and the SC-01 voice.
+// Original implementation for Arcade Enhanced, following MAME's documented
+// behaviour (astrocde.cpp, astrocde_v.cpp by Nicola Salmoria, Mike Coates,
+// Frank Palazzolo and Aaron Giles: BSD-3-Clause, see THIRD-PARTY.txt).
+// No ROM data is embedded here: the player supplies the ROM set, only its
+// checksums are listed.
+#pragma once
+
+#include "astrocade.h"
+#include "board.h"
+#include "sc01.h"
+#include "z80.h"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ae {
+
+// What happened in the last frame of a game, read from the work RAM.
+struct GorfEvents {
+    bool death = false;     // a ship lost
+    bool last_life = false; // ... and it was the last one of the game
+    bool extra_life = false;
+    bool mission_won = false;
+    bool flagship = false;  // ... the fifth one: a rank up
+};
+
+class Gorf : public Board {
+public:
+    // Times are in pixels (7.16 MHz, 4 to a CPU cycle).
+    static constexpr double kPixelHz = 7159090.0;
+    static constexpr int kPixelsPerLine = 455, kLines = 262;
+    static constexpr int kPixelsPerFrame = kPixelsPerLine * kLines; // 119210
+    static constexpr double kRefreshHz = kPixelHz / kPixelsPerFrame; // ~60.05
+    // As the beam draws it, then upright (the monitor is turned).
+    static constexpr int kBeamWidth = 352, kBeamHeight = 240;
+    static constexpr int kScreenWidth = kBeamHeight, kScreenHeight = kBeamWidth;
+    // The bitmap in the picture: under it and beside it, the background.
+    static constexpr int kBitmapLine = 22, kBitmapX = 16;
+
+    // Loaded image layout: the program as the CPU sees it (the holes for the
+    // RAM left empty), then the voice chip's ROM.
+    static constexpr uint32_t kProgramSize = 0xD000, kVoice = 0xD000;
+    static constexpr uint32_t kImageSize = kVoice + uint32_t(Sc01::kRomSize);
+
+    Gorf();
+
+    static const GameInfo kInfo;
+    const GameInfo& info() const override { return kInfo; }
+
+    RomLoadResult load_roms(const std::string& path) override;
+    void load_image(const std::vector<uint8_t>& image, bool voice_rom);
+    // The voice chip's own ROM was found (else the project's phonemes).
+    bool voice_rom() const { return voice_.own_rom(); }
+    void reset() override;
+    void run_frame() override;
+    uint64_t frame_count() const override { return frames_; }
+
+    std::vector<uint8_t> save_state() const override;
+    bool load_state(const std::vector<uint8_t>& data) override;
+
+    void render_rgb(uint32_t* out) const override;
+    void mix_sound(float* out, int frames, int rate) override;
+
+    bool game_running() const override;
+    int credits() const override;
+    int players() const override;
+    int current_player() const override;
+    int score(int player) const override;
+    int lives() const override;
+    int high_score() const override;
+    void set_high_score(int score) override;
+    bool booting() const override { return !booted_; }
+    // The game keeps scores without initials: the application's best five go
+    // in its table of three ship games, the one a single coin plays for.
+    void set_score_list(const std::vector<ScoreEntry>& list) override;
+
+    // Work RAM facts, found on the ROM (all in the protected bytes). Scores
+    // are three bytes BCD, low first.
+    static constexpr uint16_t kAttract = 0xD001;    // 1 out of a game, 0 in one (0 at power on too)
+    static constexpr uint16_t kCredits = 0xD003;
+    static constexpr uint16_t kScore1 = 0xD00C, kScore2 = 0xD01F;
+    static constexpr uint16_t kTable = 0xD010;      // the best of the three ship games; six ship ones at D023
+    static constexpr int kTableEntries = 5;
+    static constexpr uint16_t kLives = 0xD032;      // player 1, player 2, the ship in play included
+    static constexpr uint16_t kPlayerUp = 0xD034;   // 0 or 1
+    static constexpr uint16_t kMissionKind = 0xD035; // of the player up: 1 to 5, then again
+    static constexpr uint16_t kMission = 0xD036;    // the same, as shown: it goes on counting (BCD)
+    static constexpr uint16_t kRank = 0xD037;       // 0 cadet to 5: one more each time the flagship is destroyed
+    static constexpr uint16_t kTwoPlayers = 0xD039; // 1 in a two player game
+
+    // The cabinet's lamps, by their MAME names.
+    int output(const std::string& name) const override;
+
+    // Operator switches (MAME's P4HANDLE): bit 0 and 1-2 coins, 3 English,
+    // 4 two lives a credit (else 3), 5 bonus life at mission 5, 6 no free play,
+    // 7 demo sounds.
+    uint8_t dips = 0xEF;
+
+    // What the last frame brought (nothing out of a game).
+    const GorfEvents& events() const { return events_; }
+    int mission_number() const; // of the player up, from 1; 0 out of a game
+
+    uint8_t peek(uint16_t addr) const;
+    void poke(uint16_t addr, uint8_t v);
+
+    // The sound of the last frame at kPixelHz / 64 (111.9 kHz): the upper
+    // speaker's chip, the lower one's, the voice.
+    static constexpr float kToneGain = 0.35f, kVoiceGain = 0.45f;
+    struct Sample {
+        float upper = 0, lower = 0, voice = 0;
+    };
+    const std::vector<Sample>& samples() const { return samples_; }
+
+private:
+    uint8_t read(uint16_t addr);
+    void write(uint16_t addr, uint8_t v);
+    uint8_t in(uint16_t port);
+    void out(uint16_t port, uint8_t v);
+    void generate(uint16_t offset, uint8_t v); // the function generator
+    void move_pattern();
+    void start_line(int v);
+    void draw_line(int y, uint64_t frame);
+    void sound_to(int64_t t);
+    void latch_line(int y);
+    void watch();
+    int score_at(uint16_t addr) const;
+    void put_score(uint16_t addr, int score);
+    template <class Ar> void visit(Ar& ar); // every field of a state
+    bool possible() const;                   // the fields just loaded make sense
+
+    Z80 cpu_;
+    std::vector<uint8_t> rom_;
+    std::array<uint8_t, 0x4000> video_{}; // 4000-7FFF
+    std::array<uint8_t, 0x1000> ram_{};   // D000-DFFF, the first 64 bytes protected
+    bool ram_unlocked_ = false;
+
+    // Interrupts: a line held until taken, dropped at a given line, or only
+    // offered to one instruction.
+    bool irq_ = false, irq_once_ = false;
+    uint8_t irq_vector_now_ = 0;
+    int irq_off_line_ = -1;
+    uint8_t irq_vector_ = 0, irq_enable_ = 0, irq_line_ = 0xFF;
+    uint8_t feedback_v_ = 0, feedback_h_ = 0;
+
+    // The function generator.
+    uint8_t fg_control_ = 0, fg_expand_ = 0, fg_half_ = 0, fg_count_ = 0, fg_last_ = 0, fg_hits_ = 0;
+    std::array<uint8_t, 4> fg_turn_{};
+    // The pattern mover.
+    uint16_t pm_source_ = 0, pm_dest_ = 0;
+    uint8_t pm_mode_ = 0, pm_skip_ = 0, pm_width_ = 0, pm_height_ = 0;
+
+    // What a line of the picture depends on besides the bitmap; kept for each
+    // one, so that a loaded state shows its picture.
+    struct LineRegs {
+        std::array<uint8_t, 8> colours{};
+        uint8_t mode = 0, split = 0, blank = 0, sparkle = 0; // sparkle: bits 0-3, 0 on
+    };
+    LineRegs regs_;
+    std::array<LineRegs, kBeamHeight> line_regs_{};
+    std::array<uint8_t, 8> latch_{}, lamps_{}; // the two output latches
+    std::vector<uint16_t> picture_;            // colour x 16 + brightness, as the beam goes
+    std::array<uint32_t, 512> palette_{};
+    std::vector<uint8_t> stars_;
+
+    int64_t t_ = 0; // pixel of the frame the CPU is at (0: the vertical blank starts)
+    uint64_t frames_ = 0;
+    bool booted_ = false;
+
+    // Not saved: after a load, one frame primes them.
+    GorfEvents events_;
+    struct Seen {
+        bool valid = false;
+        int player = 0, lives = 0, mission = 0, rank = 0;
+    } seen_;
+
+    // Sound.
+    AstrocadeSound upper_, lower_;
+    Sc01 voice_;
+    int64_t sound_t_ = 0; // the sound chips' clock (4 pixels) reached in this frame
+    int part_ = 0;        // clocks in the sample being made
+    int upper_sum_ = 0, lower_sum_ = 0;
+    std::vector<Sample> samples_;
+};
+
+} // namespace ae

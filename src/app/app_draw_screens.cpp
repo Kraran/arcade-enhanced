@@ -320,6 +320,47 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "gorf") {
+        // A space warp: rings of light opening out from a far point, a small
+        // dart of a ship below, five lamps lit one mission after the other.
+        stars(22, 0.12f, th.muted);
+        const ae::Color violet = ae::Color{168, 96, 255, 255}.alpha(vis);
+        const ae::Color cyan = ae::Color{80, 220, 255, 255}.alpha(vis);
+        const ae::Color amber = ae::Color{255, 190, 64, 255}.alpha(vis);
+        const ae::Color red = ae::Color{255, 84, 84, 255}.alpha(vis);
+        const float wx = cx, wy = r.y + r.h * 0.36f;
+        constexpr int kRings = 5, kDots = 14;
+        const float flow = lit ? float(std::fmod(t * 0.35, 1.0)) : 0.5f;
+        for (int k = 0; k < kRings; ++k) {
+            const float p = (float(k) + flow) / float(kRings); // 0 at the centre, 1 at the edge
+            const float reach = p * p * u * 4.2f + u * 0.25f;
+            const float turn = (lit ? float(t) * 0.5f : 0.0f) + p * 2.4f;
+            const float glow = std::min(1.0f, 3.0f * p) * std::min(1.0f, 5.0f * (1.0f - p));
+            for (int i = 0; i < kDots; ++i) {
+                const float a = turn + 6.28318f * float(i) / float(kDots);
+                ui.circle(wx + std::cos(a) * reach * 1.35f, wy + std::sin(a) * reach * 0.8f, u * (0.06f + 0.16f * p),
+                          (i % 2 ? violet : cyan).alpha(glow));
+            }
+        }
+        ui.circle(wx, wy, u * 0.2f, hi);
+        // The ship, drifting from side to side, and its shot flying to the warp.
+        const float sx = cx + (lit ? float(std::sin(t * 1.2)) * r.w * 0.16f : 0.0f);
+        const float base = r.y + r.h - u * 1.75f;
+        ui.triangle({sx - u * 0.75f, base}, {sx, base - u * 0.35f}, {sx, base - u * 1.5f}, cyan);
+        ui.triangle({sx + u * 0.75f, base}, {sx, base - u * 0.35f}, {sx, base - u * 1.5f}, hi);
+        if (lit) {
+            const float f = float(std::fmod(t * 1.8, 1.0)), from = base - u * 1.7f;
+            ui.circle(sx + (wx - sx) * f * 0.5f, from + (wy + u * 0.5f - from) * f, u * 0.14f, amber);
+        }
+        // The missions: five lamps, the last one the flagship's.
+        const int done = lit ? int(std::fmod(t * 0.8, 6.0)) : 3;
+        for (int i = 0; i < 5; ++i) {
+            const float lx = cx + (float(i) - 2.0f) * u * 1.05f, ly = r.y + r.h - u * 0.75f;
+            ui.circle(lx, ly, u * 0.3f, (i == 4 ? red : amber).alpha(i < done ? 1.0f : 0.25f));
+        }
+        return;
+    }
+
     if (id == "dkong") {
         // A building site: slanting girders and their ladders, barrels
         // rolling down, a burning oil drum at the foot.

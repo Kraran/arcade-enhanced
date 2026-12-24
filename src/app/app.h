@@ -130,6 +130,7 @@ struct App {
     bool berzerk() const { return !invaders() && std::string_view(board->info().id) == "berzerkf"; }
     bool phoenix() const { return !invaders() && std::string_view(board->info().id) == "phoenix"; }
     bool dkong() const { return !invaders() && std::string_view(board->info().id) == "dkong"; }
+    bool gorf() const { return !invaders() && std::string_view(board->info().id) == "gorf"; }
     const ae::GameInfo& info() const { return board->info(); }
     int pic_w() const { return info().width; }  // the picture, upright, in game pixels
     int pic_h() const { return info().height; }

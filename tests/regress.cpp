@@ -22,6 +22,7 @@
 #include "core/dkong.h"
 #include "core/dkong_fx.h"
 #include "core/dkong_motion.h"
+#include "core/gorf.h"
 #include "core/mcs48.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
@@ -68,6 +69,9 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <random>
+#include <numeric>
+#include <functional>
 #include <set>
 #include <vector>
 
@@ -6903,6 +6907,238 @@ void test_achievements() {
           "a saved state without counters");
 }
 
+// Gorf without its ROM: the sound chip, the voice, the board on a small
+// program of ours, the save states.
+void test_gorf_synthetic() {
+    std::printf("gorf (synthetic)\n");
+    {
+        // A tone: the clock divided by the master's period, by the tone's,
+        // and by two; at the volume asked for.
+        ae::AstrocadeSound s;
+        s.write(0, 9);
+        s.write(1, 49);
+        s.write(6, 0x0C);
+        s.run(5000); // the counters' first turn
+        int turns = 0, last = -1, highest = 0;
+        for (int k = 0; k < 100000; ++k) {
+            const int v = s.run(1);
+            turns += last >= 0 && v != last;
+            highest = std::max(highest, v);
+            last = v;
+        }
+        check(std::abs(turns - 100000 / (10 * 50)) <= 1 && highest == 12, "gorf: a tone at its pitch and its volume");
+        ae::AstrocadeSound a = s, b = s;
+        for (auto* c : {&a, &b}) {
+            c->write(5, 0x37);
+            c->write(7, 0xF5);
+            c->write(4, 0x90);
+        }
+        int one = 0;
+        for (int k = 0; k < 5000; ++k) one += a.run(1);
+        check(one > 0 && one == b.run(5000), "gorf: the sound chip gives the same by steps or at once");
+    }
+    {
+        // The voice: ready, busy while it speaks, ready again; a vowel is
+        // heard, the pause is not.
+        constexpr double kHz = 7159090.0;
+        auto speak = [&](ae::Sc01& v, uint8_t phoneme, double& level) {
+            int64_t t = 0;
+            v.write(phoneme);
+            const bool busy = !v.request();
+            double e = 0.0;
+            int n = 0;
+            for (; n < 200000 && !v.request(); ++n) {
+                t += int64_t(64) << ae::Sc01::kTimeShift;
+                v.run(t);
+                e += double(v.output()) * v.output();
+            }
+            v.rebase(t);
+            level = std::sqrt(e / std::max(n, 1));
+            return busy && v.request() ? n * 64.0 / kHz : 0.0;
+        };
+        ae::Sc01 v(kHz);
+        v.reset();
+        double pause = 0.0, vowel = 0.0, after = 0.0;
+        const double t0 = speak(v, 0x3F, pause), t1 = speak(v, 0x24, vowel); // STOP, AH
+        for (int k = 0; k < 3; ++k) speak(v, 0x3F, after);
+        check(t0 > 0.01 && t0 < 0.5 && t1 > 0.05 && t1 < 0.5, "gorf: a phoneme lasts, then the chip is ready");
+        check(pause < 1e-3 && vowel > 0.03 && after < vowel / 20, "gorf: a vowel is heard, a pause is not");
+        check(!v.own_rom() && ae::Sc01::builtin_rom().size() == ae::Sc01::kRomSize, "gorf: the project's phonemes by default");
+    }
+    {
+        // A program written by hand: a byte in the bitmap, another one in
+        // the protected memory with and without its key, then a loop.
+        const std::vector<uint8_t> program = {
+            0x31, 0x00, 0xE0,             // LD SP,E000
+            0x3E, 0xE4, 0x32, 0x00, 0x40, // LD A,E4; LD (4000),A
+            0x32, 0x20, 0xD0,             // LD (D020),A: refused
+            0x01, 0x5B, 0xA5, 0xED, 0x78, // LD BC,A55B; IN A,(C)
+            0x3E, 0x99, 0x32, 0x21, 0xD0, // LD A,99; LD (D021),A
+            0xC3, 0x15, 0x00,             // JP 0015
+        };
+        std::vector<uint8_t> image(ae::Gorf::kImageSize, 0);
+        std::copy(program.begin(), program.end(), image.begin());
+        ae::Gorf g;
+        g.load_image(image, false);
+        g.reset();
+        for (int f = 0; f < 3; ++f) g.run_frame();
+        check(g.peek(0x4000) == 0xE4 && g.peek(0xD020) == 0, "gorf: the bitmap written, the protected memory not");
+        check(g.booting() && !g.game_running() && g.mission_number() == 0, "gorf: nothing taken for a game");
+        const auto st = g.save_state();
+        ae::Gorf h;
+        h.load_image(image, false);
+        check(h.load_state(st) && h.save_state() == st, "gorf: board state round trip");
+        std::vector<uint32_t> a(size_t(ae::Gorf::kScreenWidth) * ae::Gorf::kScreenHeight), b(a.size());
+        g.run_frame();
+        h.run_frame();
+        g.render_rgb(a.data());
+        h.render_rgb(b.data());
+        check(a == b && g.save_state() == h.save_state(), "gorf: the same frame after it");
+        const auto kept = h.save_state();
+        auto cut = st;
+        cut.pop_back();
+        // Any byte damaged: refused, or a state that still runs.
+        std::mt19937 rng(5);
+        bool safe = !h.load_state(cut) && !h.load_state({}) && h.save_state() == kept;
+        check(safe, "gorf: short states refused, nothing changed");
+        int refused = 0;
+        for (int k = 0; k < 400; ++k) {
+            auto bad = st;
+            // The registers and the chips more often than the memories.
+            const size_t at = k % 2 ? bad.size() - 1 - rng() % 400 : rng() % bad.size();
+            bad[at] = uint8_t(rng());
+            if (!h.load_state(bad)) {
+                ++refused;
+                continue;
+            }
+            h.run_frame();
+        }
+        check(refused > 0 && h.load_state(st) && h.save_state() == st, "gorf: damaged states never stop the board");
+    }
+}
+
+// Gorf with the player's ROM (gorf.zip): one and two player games through
+// the launcher to their end, the RAM facts, the missions and the flagship,
+// the scores, the lamps, the sound and the save states.
+void test_gorf_rom(const std::string& path) {
+    std::printf("gorf (ROM)\n");
+    using G = ae::Gorf;
+    check(ae::game_for_rom_name("gorf.zip") == ae::find_game("gorf") && ae::find_game("gorf")->available(),
+          "gorf.zip is Gorf's set");
+    const std::vector<ae::ScoreEntry> list = {{"FRK", 12340}, {"ABC", 7000}, {"---", 900}};
+    for (int players = 1; players <= 2; ++players) {
+        G g;
+        const auto loaded = g.load_roms(path);
+        check(loaded.ok, "gorf: the ROM loads");
+        if (!loaded.ok) return;
+        g.reset();
+        ae::Launcher launcher;
+        ae::GameOverWatch watch;
+        uint32_t rnd = 1;
+        int move = 0, booted = -1, started = -1, over = -1, swaps = 0, last_player = 0, deaths = 0, last_deaths = 0;
+        int missions = 0, flagships = 0, best = 0, reached = 0;
+        bool lives_ok = false, leftover = false, false_over = false, state_ok = false, table_ok = false, lamps_ok = true;
+        double tones = 0.0, voice = 0.0, peak = 0.0;
+        std::vector<float> mix(800 * 2);
+        // One player: ships as long as it takes to see the flagship fall.
+        for (int f = 0; f < 45000 && (over < 0 || f < over + 60); ++f) {
+            if (!g.booting() && booted < 0) booted = f;
+            g.set_score_list(list);
+            if (f == 1500) {
+                table_ok = g.high_score() == 12340 && g.peek(0xD013) == 0x00 && g.peek(0xD014) == 0x70 && g.peek(0xD016) == 0x00 &&
+                           g.peek(0xD017) == 0x09 && g.peek(G::kAttract) == 1;
+                launcher.request(players);
+            }
+            ae::Inputs in;
+            if (g.game_running()) {
+                if (f % 20 == 0) {
+                    rnd = rnd * 1103515245u + 12345u;
+                    move = int(rnd >> 16 & 7);
+                }
+                in.p1_left = move < 3;
+                in.p1_right = move >= 3 && move < 6;
+                in.p1_up = move == 6;
+                in.p1_down = move == 7;
+                // Firing again takes the shot back: patience for the far flagship.
+                in.p1_fire = f % (g.mission_number() == 5 ? 60 : 8) < 4;
+            }
+            launcher.drive(g, in);
+            g.inputs = in;
+            // Straight to the fourth mission (counted as one won), then the flagship's.
+            if (players == 1 && started >= 0 && f == started + 180)
+                for (uint16_t at : {G::kMissionKind, G::kMission}) g.poke(at, 4);
+            const bool helped = players == 1 && g.game_running() && !flagships && g.lives() > 0 && g.lives() < 3;
+            if (helped) g.poke(G::kLives, 3);
+            g.run_frame();
+            const auto& ev = g.events();
+            deaths += ev.death;
+            last_deaths += ev.last_life;
+            missions += ev.mission_won;
+            flagships += ev.flagship;
+            if (f == 3000) { // the same frames again from a saved state
+                const auto st = g.save_state();
+                G a, b;
+                state_ok = a.load_roms(path).ok && b.load_roms(path).ok && a.load_state(st) && b.load_state(st);
+                std::vector<uint32_t> pa(size_t(G::kScreenWidth) * G::kScreenHeight), pb(pa.size()), now(pa.size());
+                a.render_rgb(pa.data());
+                g.render_rgb(now.data());
+                // Drawn again from the end of the frame: what moved while the beam went by may differ.
+                state_ok = state_ok && std::inner_product(pa.begin(), pa.end(), now.begin(), size_t(0), std::plus<>(),
+                                                          std::not_equal_to<>()) < pa.size() / 20;
+                for (int k = 0; k < 120; ++k) {
+                    a.inputs = b.inputs = in;
+                    a.run_frame();
+                    b.run_frame();
+                }
+                a.render_rgb(pa.data());
+                b.render_rgb(pb.data());
+                state_ok = state_ok && pa == pb && a.save_state() == b.save_state();
+            }
+            for (const G::Sample& s : g.samples()) {
+                tones += double(s.upper + s.lower) * (s.upper + s.lower);
+                voice += double(s.voice) * s.voice;
+            }
+            std::fill(mix.begin(), mix.end(), 0.0f);
+            g.mix_sound(mix.data(), 799, 48000);
+            for (float v : mix) peak = std::max(peak, double(std::abs(v)));
+            if (g.game_running()) {
+                if (started < 0) started = f;
+                if (f == started + 60) lives_ok = g.lives() == 3 && g.players() == players && g.mission_number() == 1;
+                if (f > started + 2 && g.credits()) leftover = true;
+                swaps += g.current_player() != last_player;
+                last_player = g.current_player();
+                best = std::max({best, g.score(0), g.score(1)});
+                reached = std::max(reached, g.mission_number());
+                // The lamp of the rank, alone, once the game has begun.
+                if (f > started + 120 && f % 50 == 0 && players == 1) {
+                    int lit = 0;
+                    for (int k = 0; k < 6; ++k) lit += g.output("lamp" + std::to_string(k)) != 0;
+                    lamps_ok = lamps_ok && lit <= 1;
+                }
+            }
+            if (watch.update(g)) {
+                if (started < 0) false_over = true;
+                else over = f;
+            }
+        }
+        std::printf("  %d players: %d missions won, mission %d, %d flagships, score %d, over at %d, peak %.2f\n", players, missions,
+                    reached, flagships, best, over, peak);
+        check(booted >= 0 && booted < 600, "gorf: boots");
+        check(table_ok, "gorf: the application's scores in the game's table, still in the attract mode");
+        check(started > 0 && lives_ok && !leftover, "gorf: the launcher starts a game, 3 ships, first mission, no credit left");
+        check(over > 0 && !false_over && g.peek(G::kAttract) == 1, "gorf: the game ends, back to the attract mode");
+        // (As on the cabinet: the second player's game follows the whole of the first's.)
+        check(swaps == players - 1, "gorf: two players, one after the other");
+        check(deaths >= 3 * players && last_deaths == 1, "gorf: every ship lost seen, the last one known");
+        if (players == 1)
+            check(missions >= 3 && flagships >= 1 && reached == missions + 3 && lamps_ok,
+                  "gorf: the missions counted, the flagship's as well, one rank lamp lit");
+        check(best > (players == 1 ? 2000 : 0), "gorf: the score goes up");
+        check(tones > 100.0 && voice > 1.0 && peak > 0.1 && peak <= 1.0, "gorf: the game sounds and speaks");
+        check(state_ok, "gorf: a state gives the same picture and game again");
+    }
+}
+
 // A game played at random to its end with the player's ROM: what the
 // statistics count agrees with the game.
 void test_play_tracking(const char* id, const std::string& rom) {
@@ -7014,6 +7250,7 @@ int main(int argc, char** argv) {
     test_berzerk_state();
     test_phoenix_synthetic();
     test_dkong_synthetic();
+    test_gorf_synthetic();
     test_attract_demo();
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
@@ -7051,6 +7288,10 @@ int main(int argc, char** argv) {
         test_play_tracking("dkong", args[1].substr(8));
         test_dkong_rom(args[1].substr(8));
         test_tile_texts_rom("dkong", args[1].substr(8), 150);
+    } else if (args.size() > 1 && args[1].rfind("--gorf=", 0) == 0) {
+        test_attract_demo("gorf", args[1].substr(7));
+        test_play_tracking("gorf", args[1].substr(7));
+        test_gorf_rom(args[1].substr(7));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
         test_play_tracking("mouncrst", args[1].substr(11));
