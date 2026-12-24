@@ -308,6 +308,7 @@ void App::upload_colour_frame() {
         const int kg = ae::GorfMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         gorf_motion.glide = settings.smooth_motion;
+        gorf_motion.poses = settings.invader_poses;
         gorf_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
         gorf_motion.compose(static_cast<const ae::Gorf&>(*board), tg, level, frame_rgb);

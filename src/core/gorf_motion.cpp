@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <cstdlib>
+#include <numbers>
 
 namespace ae {
 
@@ -56,6 +58,7 @@ void GorfMotion::update(const Gorf& g) {
     if (valid_ && f != frame_ + 1) reset(); // not the next frame: a state, a rewind
     frame_ = f;
     valid_ = true;
+    poses_.prepare(g);
     for (Thing& th : things_)
         if (th.gone) lost_.push_back(std::move(th)); // drawn again first thing in this frame
     std::erase_if(things_, [](const Thing& th) { return th.gone; });
@@ -115,7 +118,8 @@ void GorfMotion::update(const Gorf& g) {
             best = k;
         }
         Thing th;
-        if (best < lost_.size()) {
+        const bool known = best < lost_.size();
+        if (known) {
             th = std::move(lost_[best]);
             lost_.erase(lost_.begin() + std::ptrdiff_t(best));
         } else {
@@ -127,6 +131,7 @@ void GorfMotion::update(const Gorf& g) {
         th.kind = kind;
         th.gone = false;
         th.now = std::move(d);
+        pose(th, known);
         things_.push_back(std::move(th));
     }
     // Rubbed out as the frame ended: it comes back in the next one.
@@ -185,6 +190,30 @@ void GorfMotion::update(const Gorf& g) {
     });
 }
 
+// What its new drawing is, and how it gets there from the last one.
+void GorfMotion::pose(Thing& th, bool known) {
+    const double now = double(frame_) - 1.0;
+    if (th.source == Gorf::kFlagshipPicture) {
+        const bool right = GorfPoses::faces_right(th.now.w, th.now.h, th.now.v);
+        if (known && right != th.right) {
+            th.turn_from = angle(th, now);
+            th.turn_start = now;
+        }
+        th.right = right;
+        return;
+    }
+    const GorfPoses::Node node = poses_.find(th.source, th.now.w, th.now.h, th.now.v);
+    if (known && node == th.drawn) return;
+    poses_.follow(th.track, node, now);
+    th.drawn = node;
+}
+
+double GorfMotion::angle(const Thing& th, double t) {
+    const double to = th.right ? 0.0 : std::numbers::pi;
+    const double u = std::clamp((t - th.turn_start) / GorfPoses::kTurnFrames, 0.0, 1.0);
+    return th.turn_start < 0.0 ? to : th.turn_from + (to - th.turn_from) * u * u * (3.0 - 2.0 * u);
+}
+
 // An alien of a formation, one step on: `change` holds its old and new
 // pictures together, the bitmap the new one.
 void GorfMotion::step(const Drawing& change) {
@@ -225,12 +254,23 @@ void GorfMotion::step(const Drawing& change) {
     }
     if (fit * 10 < std::min(is.lit, was.lit) * 6) return; // something else in the way
     Alien a;
+    // Its drawing alone, without what the change took of its neighbours.
+    int left = 0, top = 0;
+    if (const GorfPoses::Node n = poses_.walker(now_at, left, top, is.left, is.top, is.right, is.bottom); n.source) {
+        a.drawing = n.source;
+        const PosePicture& p = *poses_.picture(n.source);
+        is.left = left;
+        is.top = top;
+        is.right = left + p.w - 1;
+        is.bottom = top + p.h - 1;
+    }
     a.now.left = c.left + is.left;
     a.now.top = c.top + is.top;
     a.now.w = is.right - is.left + 1;
     a.now.h = is.bottom - is.top + 1;
     for (int y = is.top; y <= is.bottom; ++y)
-        for (int x = is.left; x <= is.right; ++x) a.now.v.push_back(now_at(x, y));
+        for (int x = is.left; x <= is.right; ++x)
+            a.now.v.push_back(a.drawing && !poses_.picture(a.drawing)->at(x - is.left, y - is.top) ? uint8_t(0) : now_at(x, y));
     a.stepped = frame_;
     a.length = kFirstStep;
     a.from_x = -dx;
@@ -242,9 +282,9 @@ void GorfMotion::step(const Drawing& change) {
             std::abs((2 * b.now.top + b.now.h) - (2 * (a.now.top - dy) + a.now.h)) > 6)
             continue;
         a.length = std::clamp(double(frame_ - b.stepped), 1.0, kLongestStep);
-        const Place left = offset(b, double(frame_));
-        a.from_x += left.x;
-        a.from_y += left.y;
+        const Place rest = offset(b, double(frame_));
+        a.from_x += rest.x;
+        a.from_y += rest.y;
         aliens_.erase(aliens_.begin() + std::ptrdiff_t(k));
         break;
     }
@@ -308,20 +348,44 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
 
     struct Shown {
         const Drawing* d;
-        int x0, y0; // on the fine grid
+        const uint8_t* v;
+        int w, h, unit; // the values' own size, how many fine pixels each takes
+        int x0, y0;     // on the fine grid
     };
     std::vector<Shown> shown;
     auto show = [&](const Drawing& d, double dx, double dy) {
-        shown.push_back({&d, int(std::lround((d.left + dx) * f)), int(std::lround((d.top + dy) * f))});
+        shown.push_back({&d, d.v.data(), d.w, d.h, f, int(std::lround((d.left + dx) * f)), int(std::lround((d.top + dy) * f))});
+    };
+    // The in-between pictures, their middle at x, y.
+    std::deque<GorfPoses::Cel> turned;
+    posed_ = 0;
+    const bool posing = poses && glide && level == 0;
+    auto show_cel = [&](const GorfPoses::Cel& c, double x, double y) {
+        shown.push_back({nullptr, c.v.data(), c.w, c.h, 1, int(std::lround(x * f - c.x)), int(std::lround(y * f - c.y))});
+        ++posed_;
     };
     for (const Alien& a : aliens_)
         if (moving(a)) {
             const Place o = offset(a, t);
-            show(a.now, o.x, o.y);
+            const uint16_t before = posing ? GorfPoses::other_step(a.drawing) : uint16_t(0);
+            const double u = std::clamp((t + 1.0 - double(a.stepped)) / a.length, 0.0, 1.0);
+            if (const GorfPoses::Cel* c = before ? poses_.draw({before, false}, {a.drawing, false}, u, f) : nullptr)
+                show_cel(*c, a.now.left + a.now.w / 2.0 + o.x, a.now.top + a.now.h / 2.0 + o.y);
+            else show(a.now, o.x, o.y);
         }
     for (const Thing& th : things_) {
         if ((th.gone && !glide) || (hide_blasts && blast(th.kind))) continue;
         const Place p = place(th, t);
+        if (posing && th.source == Gorf::kFlagshipPicture) {
+            if (t < th.turn_start + GorfPoses::kTurnFrames) {
+                GorfPoses::turn(th.now.w, th.now.h, th.now.v, angle(th, t), f, turned.emplace_back());
+                show_cel(turned.back(), p.x, p.y);
+                continue;
+            }
+        } else if (const GorfPoses::Cel* c = posing ? poses_.draw(th.track, t, f) : nullptr) {
+            show_cel(*c, p.x, p.y);
+            continue;
+        }
         show(th.now, p.x - (th.now.left + th.now.w / 2.0), p.y - (th.now.top + th.now.h / 2.0));
     }
 
@@ -357,11 +421,11 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
     // The values on the fine grid, by exclusive or as on the board, then their colours.
     fine_.assign(size_t(ow) * size_t(oh), 0);
     for (const Shown& s : shown)
-        for (int y = std::max(0, -s.y0); y < s.d->h * f && s.y0 + y < oh; ++y)
-            for (int x = std::max(0, -s.x0); x < s.d->w * f && s.x0 + x < ow; ++x)
-                fine_[size_t(s.y0 + y) * size_t(ow) + size_t(s.x0 + x)] ^= s.d->v[size_t(y / f) * size_t(s.d->w) + size_t(x / f)];
+        for (int y = std::max(0, -s.y0); y < s.h * s.unit && s.y0 + y < oh; ++y)
+            for (int x = std::max(0, -s.x0); x < s.w * s.unit && s.x0 + x < ow; ++x)
+                fine_[size_t(s.y0 + y) * size_t(ow) + size_t(s.x0 + x)] ^= s.v[size_t(y / s.unit) * size_t(s.w) + size_t(x / s.unit)];
     for (const Shown& s : shown) {
-        const int x1 = (s.x0 + s.d->w * f - 1) / f, y1 = (s.y0 + s.d->h * f - 1) / f;
+        const int x1 = (s.x0 + s.w * s.unit - 1) / f, y1 = (s.y0 + s.h * s.unit - 1) / f;
         for (int y = std::max(0, s.y0 / f); y <= std::min(kH - 1, y1); ++y)
             for (int x = std::max(0, s.x0 / f); x <= std::min(kW - 1, x1); ++x) {
                 if (!on_bitmap(x, y)) continue;
