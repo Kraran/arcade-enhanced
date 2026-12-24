@@ -27,22 +27,37 @@ constexpr float kHaloPower = 0.34f;
 struct Canvas {
     std::vector<uint32_t>& out;
     int w, h;
+    int left = 0, top = 0; // where it is, in fine pixels from the picture's corner
+    // Its top byte is how much it hides what it will be laid on (the colours
+    // are already multiplied by it; light alone hides nothing).
+    bool layer = false;
+    GorfFx::Box* reach = nullptr; // nothing drawn: only where it would be, out of the picture
+
+    uint32_t& at(int x, int y) { return out[size_t(y - top) * size_t(w) + size_t(x - left)]; }
     // Adds light.
     void light(int x, int y, Rgb c, float s) {
-        uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
+        uint32_t& p = at(x, y);
         const Rgb q = rgb(p);
-        p = clip(q.r + c.r * s) << 16 | clip(q.g + c.g * s) << 8 | clip(q.b + c.b * s);
+        p = (p & 0xFF000000u) | clip(q.r + c.r * s) << 16 | clip(q.g + c.g * s) << 8 | clip(q.b + c.b * s);
     }
     // Covers: s 1 hides what is under.
     void cover(int x, int y, Rgb c, float s) {
-        uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
-        const Rgb q = mix(rgb(p), c, std::clamp(s, 0.0f, 1.0f));
-        p = clip(q.r) << 16 | clip(q.g) << 8 | clip(q.b);
+        uint32_t& p = at(x, y);
+        s = std::clamp(s, 0.0f, 1.0f);
+        const Rgb q = mix(rgb(p), c, s);
+        const float hides = float(p >> 24);
+        p = (layer ? clip(hides + (255.0f - hides) * s) << 24 : 0u) | clip(q.r) << 16 | clip(q.g) << 8 | clip(q.b);
     }
     // Calls f(x, y, dx, dy) for each fine pixel of the square around a point.
     template <class F> void around(float cx, float cy, float r, F&& f) {
-        const int x0 = std::max(0, int(std::floor(cx - r))), x1 = std::min(w - 1, int(std::ceil(cx + r)));
-        const int y0 = std::max(0, int(std::floor(cy - r))), y1 = std::min(h - 1, int(std::ceil(cy + r)));
+        const int x0 = std::max(left, int(std::floor(cx - r))), x1 = std::min(left + w - 1, int(std::ceil(cx + r)));
+        const int y0 = std::max(top, int(std::floor(cy - r))), y1 = std::min(top + h - 1, int(std::ceil(cy + r)));
+        if (reach) {
+            // (the margins are the same all round)
+            const bool outside = x0 < 0 || y0 < 0 || x1 >= w + 2 * left || y1 >= h + 2 * top;
+            if (outside && x0 <= x1 && y0 <= y1) reach->add(x0, y0, x1 + 1, y1 + 1);
+            return;
+        }
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) f(x, y, float(x) + 0.5f - cx, float(y) + 0.5f - cy);
     }
@@ -59,7 +74,7 @@ struct Canvas {
         around(cx, cy, r, [&](int x, int y, float dx, float dy) {
             const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
             if (q <= 0.0f) return;
-            const Rgb own = rgb(out[size_t(y) * size_t(w) + size_t(x)]);
+            const Rgb own = rgb(at(x, y));
             // What is already bright (the shot itself) keeps its colour.
             const float free = 1.0f - std::max(own.r - 60.0f, 0.0f) / 195.0f;
             cover(x, y, c, q * q * s * free);
@@ -173,6 +188,24 @@ void GorfFx::draw(const GorfMotion& motion, double t, int k, std::vector<uint32_
             const GorfMotion::Place p = motion.place(th, t);
             c.haze(float(p.x) * s, float(p.y) * s, radius * s, kHalo, kHaloPower);
         }
+    draw_explosions(c, t, s);
+}
+
+bool GorfFx::spill(double t, int k, std::vector<uint32_t>& out, Box& box) const {
+    box = {};
+    const int m = kMargin * k - 1;
+    Canvas c{out, kW * k + 2 * m, kH * k + 2 * m, -m, -m, true, &box};
+    draw_explosions(c, t, float(k));
+    if (box.empty()) return false;
+    // One clear pixel all round, for the filtering when it is enlarged.
+    box = {box.x0 - 1, box.y0 - 1, box.x1 + 1, box.y1 + 1};
+    out.assign(size_t(box.width()) * size_t(box.height()), 0);
+    Canvas part{out, box.width(), box.height(), box.x0, box.y0, true};
+    draw_explosions(part, t, float(k));
+    return true;
+}
+
+template <class C> void GorfFx::draw_explosions(C& c, double t, float s) const {
     for (const Blast& b : blasts_) {
         const float age = float(t - b.born) + 1.0f;
         if (age < 0.0f) continue;

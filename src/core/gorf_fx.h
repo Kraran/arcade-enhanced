@@ -9,6 +9,7 @@
 #include "gorf.h"
 #include "gorf_motion.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -27,6 +28,24 @@ public:
     // Adds the effects at display time t (in emulated frames) to `out`, the
     // upright picture k times larger.
     void draw(const GorfMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
+
+    // The explosions go on out of the picture, up to kMargin game pixels away.
+    static constexpr int kMargin = 96;
+    struct Box { // in fine pixels from the picture's top left corner
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0; // x1, y1 excluded
+        bool empty() const { return x1 <= x0 || y1 <= y0; }
+        int width() const { return x1 - x0; }
+        int height() const { return y1 - y0; }
+        void add(int ax0, int ay0, int ax1, int ay1) {
+            if (empty()) *this = {ax0, ay0, ax1, ay1};
+            else *this = {std::min(x0, ax0), std::min(y0, ay0), std::max(x1, ax1), std::max(y1, ay1)};
+        }
+    };
+    // What of them leaves the picture at time t: false when nothing does. Else
+    // `out` is the part `box`, to be laid over what is around the picture:
+    // premultiplied colours, the top byte tells how much they hide. The
+    // part of the box within the picture is what draw() already shows.
+    bool spill(double t, int k, std::vector<uint32_t>& out, Box& box) const;
 
     bool active() const { return !sparks_.empty() || !pieces_.empty() || !blasts_.empty(); }
     int enemies() const { return enemies_; } // blown up since the start, for the tests
@@ -53,6 +72,7 @@ private:
         double born;
     };
     void burst(const Gorf& g, float x, float y, float scale, int sparks, double born);
+    template <class C> void draw_explosions(C& c, double t, float s) const;
     float random(float from, float to);
 
     std::vector<Spark> sparks_;

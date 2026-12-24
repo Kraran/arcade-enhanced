@@ -43,6 +43,7 @@ void App::draw_game_area() {
     ui.fill(g, ae::Color{0, 0, 0, 255});
     if (game_started) {
         draw_game_texture();
+        draw_spill(g, {0, 0, layout.w, layout.h}, (in_menu || (paused && !replaying())) ? 145 : 255);
         draw_shield_gauge({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         draw_robot_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
         draw_stage_counter({f.x - ui.px(6), g.y, f.w + ui.px(12), g.h}, {0, 0, layout.w, layout.h});
@@ -124,6 +125,7 @@ void App::draw_artwork() {
         draw_game_texture();
         artwork_screen = false;
     });
+    draw_spill(shown, region);
     draw_shield_gauge(shown, region);
     draw_robot_counter(shown, region);
     draw_stage_counter(shown, region);
@@ -558,6 +560,36 @@ void App::draw_game_texture() {
     SDL_SetTextureScaleMode(texture, texture_linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     SDL_SetTextureBlendMode(upscaled, over);
     SDL_RenderTexture(renderer, upscaled, nullptr, &g);
+}
+
+// The explosions going on around the game's picture g, over its frame, within
+// bounds. The picture has its own part already.
+void App::draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright) {
+    if (spill_box.empty() || !spill_texture || !gorf()) return;
+    const float k = float(spill_factor), m = float(ae::GorfFx::kMargin) * k;
+    const float w = float(pic_w()) * k, h = float(pic_h()) * k, sx = g.w / w, sy = g.h / h;
+    SDL_SetTextureColorMod(spill_texture, bright, bright, bright);
+    SDL_Rect clip_before{};
+    const bool clipped = SDL_RenderClipEnabled(renderer);
+    if (clipped) SDL_GetRenderClipRect(renderer, &clip_before);
+    const SDL_Rect clip{int(bounds.x), int(bounds.y), int(std::ceil(bounds.w)), int(std::ceil(bounds.h))};
+    SDL_SetRenderClipRect(renderer, &clip);
+    const auto& b = spill_box;
+    auto part = [&](float x0, float y0, float x1, float y1) {
+        x0 = std::max(x0, float(b.x0) + 0.5f);
+        y0 = std::max(y0, float(b.y0) + 0.5f);
+        x1 = std::min(x1, float(b.x1) - 0.5f);
+        y1 = std::min(y1, float(b.y1) - 0.5f);
+        if (x1 <= x0 || y1 <= y0) return;
+        const SDL_FRect from{x0 + m, y0 + m, x1 - x0, y1 - y0};
+        const SDL_FRect to{g.x + x0 * sx, g.y + y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy};
+        SDL_RenderTexture(renderer, spill_texture, &from, &to);
+    };
+    part(-m, -m, 0, h + m); // left, right, above, below
+    part(w, -m, w + m, h + m);
+    part(0, -m, w, 0);
+    part(0, h, w, h + m);
+    SDL_SetRenderClipRect(renderer, clipped ? &clip_before : nullptr);
 }
 
 void App::draw_stats() {
