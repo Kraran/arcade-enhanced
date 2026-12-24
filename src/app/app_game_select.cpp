@@ -169,6 +169,7 @@ void App::open_selector() {
     scan_games();
     selecting = true;
     in_menu = false;
+    last_words = 0;
     stack.clear();
     confirm.reset();
     about.reset();

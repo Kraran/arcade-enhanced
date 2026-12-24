@@ -19,12 +19,14 @@ void App::open_menu(Page p) {
     auto& page = pages[size_t(stack.back())];
     page.cursor = first_enabled(page, 0, 1);
     page.scroll = 0;
+    last_words = 0;
     audio.pause(true);
 }
 
 void App::close_menu() {
     if (!game_started) return; // nothing to go back to
     in_menu = false;
+    last_words = 0;
     stack.clear();
     confirm.reset();
     about.reset();

@@ -7494,6 +7494,31 @@ void test_gorf_rom(const std::string& path) {
         check(lasers >= 400 && fastest < 9.0, "gorf: the lasers grow and go smoothly");
         check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
     }
+    // The game over's phrase: the application lets it end behind the initials.
+    for (const bool clear : {false, true}) {
+        G g;
+        if (!g.load_roms(path).ok) return;
+        g.clear_voice = clear;
+        g.reset();
+        ae::Launcher launcher;
+        std::vector<float> sound(1600);
+        int over = -1, end = -1, silence = 0;
+        for (int f = 0; f < 12000 && end < 0; ++f) {
+            if (f == 1500) launcher.request(1);
+            ae::Inputs in;
+            launcher.drive(g, in);
+            if (g.game_running()) in.p1_fire = f % 40 < 4;
+            g.inputs = in;
+            g.run_frame();
+            g.mix_sound(sound.data(), 800, 48000);
+            if (f > 1700 && over < 0 && !g.game_running()) over = f;
+            if (over < 0) continue;
+            silence = g.speaking() ? 0 : silence + 1;
+            if (silence == 30) end = f - 30;
+        }
+        std::printf("  the %s voice speaks for %d frames after the game over\n", clear ? "clear" : "chip's", end - over);
+        check(over > 0 && end > over + 60 && end < over + 850, "gorf: the last phrase goes on after the game over, then ends");
+    }
 }
 
 // A game played at random to its end with the player's ROM: what the

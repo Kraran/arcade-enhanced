@@ -64,6 +64,7 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
+    bool speaking() const override { return speech_busy(); }
     void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
     void set_text_language(int lang) override;
 

@@ -348,7 +348,9 @@ bool App::next_entry() {
         pad_dir_latched = pad_dir_prev != 0; // a direction already held waits for its release
         if (!in_menu) {
             in_menu = true;
-            audio.pause(true);
+            last_words = gorf() || berzerk() ? kLastWordsFrames : 0;
+            last_words_silence = 0;
+            if (!last_words) audio.pause(true);
         }
         confirm.reset();
         capture_key_for.reset();
@@ -363,6 +365,18 @@ bool App::next_entry() {
 
 bool App::initials_active() const {
     return in_menu && initials && !confirm && !stack.empty() && stack.back() == Page::Initials;
+}
+
+bool App::finishing_words() const {
+    return last_words > 0 && in_menu && !stack.empty() && (stack.back() == Page::Initials || stack.back() == Page::Scores);
+}
+
+void App::follow_last_words() {
+    last_words_silence = board->speaking() ? 0 : last_words_silence + 1;
+    if (--last_words > 0 && last_words_silence < kLastWordsPause) return;
+    if (!test_lines.empty()) SDL_Log("LASTWORDS end f=%llu", (unsigned long long)board->frame_count());
+    last_words = 0;
+    audio.pause(true); // back to a menu's stillness
 }
 
 bool App::initials_ready() const { return SDL_GetTicksNS() - initials_opened_at > 400'000'000ull; }
