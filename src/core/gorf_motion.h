@@ -15,6 +15,7 @@
 #include "gorf_poses.h"
 #include "paced_axis.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -71,6 +72,15 @@ public:
     std::optional<double> sky_edge(double t) const;
     // The flagship's angle at time t: 0 facing right, pi left.
     static double angle(const Thing& th, double t);
+    // Pixels the CPU turns over one by one (Gorf::dots()): each one is swept
+    // along its way instead, the force field fades.
+    struct Sweep {
+        Gorf::Dot dot;
+        uint8_t to = 0;                   // the value there, once done
+        double start = 0.0, length = 1.0; // frames
+        double done(double t) const { return std::clamp((t - start) / length, 0.0, 1.0); }
+    };
+    const std::vector<Sweep>& sweeps() const { return sweeps_; }
     int posed() const { return posed_; } // in-between pictures in the last composition, for the tests
     int aliens() const { return int(aliens_.size()); } // followed in the formations, for the tests
 
@@ -82,10 +92,14 @@ private:
         double length = 0.0; // of the glide, in frames
         uint16_t drawing = 0; // of the ROM, when it is known
     };
+    // Frames: a laser goes on by twelve pixels every three or four, a ray of the
+    // Space Warp by one every two or so; the force field comes and goes at once.
+    static constexpr double kBeamStep = 3.4, kRayStep = 2.2, kFieldFade = 6.0;
     static constexpr double kFirstStep = 24.0, kLongestStep = 40.0, kDropFrames = 10.0;
 
     void cut(const Gorf& g, const Gorf::Blit& b, Drawing& d) const;
     void step(const Drawing& change);
+    void sweep(const Gorf& g);
     void pose(Thing& th, bool known);
     Place offset(const Alien& a, double t) const;
     uint8_t& under(int x, int y) { return under_[size_t(y) * Gorf::kScreenWidth + size_t(x)]; }
@@ -93,6 +107,13 @@ private:
 
     std::vector<Thing> things_, lost_; // on the bitmap; rubbed out in this frame
     std::vector<Alien> aliens_;
+    std::vector<Sweep> sweeps_;
+    struct Beam {
+        int x = 0;
+        float way = 0.0f;
+        double end = 0.0;
+    };
+    std::vector<Beam> beams_; // the lasers' heads and tails under way
     std::vector<uint8_t> under_; // the bitmap without the things, upright
     uint64_t frame_ = 0;
     bool valid_ = false;

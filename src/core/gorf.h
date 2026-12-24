@@ -158,10 +158,11 @@ public:
         Diver,    // mission 3
         Warp, WarpShot, // mission 4: growing as they come nearer
         FlagshipShot,
+        Spark,    // mission 3: the divers' small bombs, two pixels drawn by the CPU
         Built,    // in the work RAM: the formations' steps, the flagship, its pieces
     };
     static Picture picture_of(uint16_t source);
-    static constexpr uint16_t kFlagshipPicture = 0xDDB2, kFirstBlast = 0x25F1, kFirstShipBlast = 0x2397;
+    static constexpr uint16_t kFlagshipPicture = 0xDDB2, kSparkPicture = 0x9689, kFirstBlast = 0x25F1, kFirstShipBlast = 0x2397;
     // The last ship (and the flagship) goes up in rays, drawn pixel by pixel by
     // the CPU, that stay. The game cuts them at the edges of the bitmap: these
     // are whole, those begun in the last frame, from the values it drew them with.
@@ -174,6 +175,16 @@ public:
     const std::vector<Ray>& rays() const { return rays_; }
     static constexpr uint16_t kRays = 0xDAE7; // 32 records of 14 bytes
     static constexpr int kRayCount = 32, kRayBytes = 14;
+    // The other pixels the CPU turns over one by one in the last frame, in
+    // their order: the lasers of mission 2, which grow by their head then go by
+    // their tail, the rays of the Space Warp, the force field.
+    struct Dot {
+        enum Kind : uint8_t { Laser, Ray, Field } kind = Laser;
+        int x = 0, y = 0;     // upright
+        uint8_t delta = 0;    // the value changed, by exclusive or
+        float vx = 0, vy = 0; // the way it goes
+    };
+    const std::vector<Dot>& dots() const { return dots_; }
     // The bitmap's pixel at (bx, by) is upright at (by + kUprightX, kUprightY - bx).
     static constexpr int kUprightX = kBitmapLine, kUprightY = kBeamWidth - 1 - kBitmapX;
     static constexpr int kBitmapPixels = 320, kBitmapRows = 204;
@@ -210,6 +221,8 @@ private:
     void move_pattern();
     void note_ray(uint16_t addr); // a write to the rays' records
     void copy_picture(); // move_pattern(), noted in blits_
+    void note_blit(Blit& b);
+    void note_dots(uint16_t offset, uint8_t old, uint8_t now); // a write of the CPU to the bitmap
     void start_line(int v);
     void draw_line(int y, uint64_t frame);
     void sound_to(int64_t t);
@@ -271,6 +284,7 @@ private:
     std::vector<Blit> blits_;
     std::vector<BlitByte> blit_bytes_;
     std::vector<Ray> rays_;
+    std::vector<Dot> dots_;
     std::array<Ray, kRayCount> slots_{}; // the last one of each record
     bool copying_ = false; // the pattern mover writes
     // The last shot and explosion drawn, the ship (upright), to tell new ones.

@@ -7178,6 +7178,8 @@ void test_gorf_rom(const std::string& path) {
         std::vector<uint32_t> fine;
         int posed = 0, turns = 0;
         double turn_off = 0.0;
+        std::array<int, 3> swept{}; // lasers, rays, force field
+        bool sweeps_ok = true;
         // One player: ships as long as it takes to see the flagship fall.
         for (int f = 0; f < 45000 && (over < 0 || f < over + 60); ++f) {
             if (!g.booting() && booted < 0) booted = f;
@@ -7266,6 +7268,14 @@ void test_gorf_rom(const std::string& path) {
                     now[th.id] = n;
                 }
                 tracks = std::move(now);
+                // The CPU's own pixels: each one in the bitmap, and soon done.
+                const double t = double(g.frame_count());
+                for (const ae::GorfMotion::Sweep& s : motion.sweeps()) {
+                    const int bx = G::kUprightY - s.dot.y, row = s.dot.x - G::kUprightX;
+                    sweeps_ok = sweeps_ok && bx >= 0 && bx < G::kBitmapPixels && row >= 0 && row < G::kBitmapRows && s.dot.delta &&
+                                s.start >= t - 7.0 && s.start + s.length > t - 1.0 && s.start + s.length < t + 6.0;
+                    swept[size_t(s.dot.kind)] += s.start == t - 1.0;
+                }
                 // The rays: each agrees with the record the game draws it from.
                 for (const G::Ray& r : g.rays()) {
                     ++rays;
@@ -7412,6 +7422,8 @@ void test_gorf_rom(const std::string& path) {
             check(rays > 100 && cut_rays > 0 && rays_lost == 0 && dots_out > 0 && fx.dots().empty(), "gorf: the last ship's rays go on past the edges, then go");
             std::printf("  %d in-between pictures; the flagship turned %d times, at most %.1f %% of it off when it is done\n", posed, turns, turn_off * 100.0);
             check(posed > 1000 && turns >= 4 && turn_off < 0.12, "gorf: the enemies' in-between pictures, the flagship's half turn");
+            std::printf("  the CPU's pixels: %d of rays, %d of the force field\n", swept[1], swept[2]);
+            check(sweeps_ok && swept[1] > 1000 && swept[2] > 1000, "gorf: the rays and the force field come and go smoothly");
             std::printf("  the sky fell for %d frames, at most %.1f pixels from the game's\n", sky_falls, sky_off);
             check(sky_falls > 80 && sky_even && sky_off < 64.0, "gorf: the first mission's sky goes down evenly");
             check(glides > 20000 && rough < own_rough * 0.6 && aliens > 10, "gorf: things glide, the formation is followed");
@@ -7420,6 +7432,46 @@ void test_gorf_rom(const std::string& path) {
                   "gorf: every ship lost and the flagship burst");
         }
         check(state_ok, "gorf: a state gives the same picture and game again");
+    }
+    {
+        // Missions 2 and 3: the lasers and the divers' small bombs.
+        G g;
+        if (!g.load_roms(path).ok) return;
+        g.reset();
+        ae::Launcher launcher;
+        ae::GorfMotion motion;
+        int lasers = 0, sparks = 0;
+        double fastest = 0.0, off = 0.0;
+        for (int f = 0; f < 30000 && (lasers < 400 || sparks < 400); ++f) {
+            if (f == 1500) launcher.request(1);
+            ae::Inputs in;
+            if (g.game_running()) {
+                in.p1_left = f % 160 < 80;
+                in.p1_right = !in.p1_left;
+                in.p1_fire = f % 8 < 4;
+                if (g.lives() > 0 && g.lives() < 3) g.poke(G::kLives, 3);
+            }
+            launcher.drive(g, in);
+            g.inputs = in;
+            g.run_frame();
+            motion.update(g);
+            const double t = double(g.frame_count());
+            std::map<int, double> beams;
+            for (const ae::GorfMotion::Sweep& s : motion.sweeps())
+                if (s.dot.kind == G::Dot::Laser) beams[s.dot.x * 2 + (s.dot.vy > 0)] += s.done(t) - s.done(t - 1.0);
+            for (const auto& [x, step] : beams) {
+                ++lasers;
+                fastest = std::max(fastest, step);
+            }
+            for (const auto& th : motion.things())
+                if (th.kind == G::Picture::Spark && !th.gone) {
+                    ++sparks;
+                    off = std::max(off, std::abs(motion.place(th, t).y - th.y.at[0] / 2.0));
+                }
+        }
+        std::printf("  lasers in %d frames, at most %.1f pixels at a time; small bombs in %d, at most %.1f from the game's place\n", lasers, fastest, sparks, off);
+        check(lasers >= 400 && fastest < 9.0, "gorf: the lasers grow and go smoothly");
+        check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
     }
 }
 

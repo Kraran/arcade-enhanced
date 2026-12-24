@@ -3,6 +3,7 @@
 #include "core/scale.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <deque>
 #include <cstdlib>
@@ -34,6 +35,8 @@ void GorfMotion::reset() {
     things_.clear();
     lost_.clear();
     aliens_.clear();
+    sweeps_.clear();
+    beams_.clear();
     sky_start_.reset();
     valid_ = false;
     back_frame_ = ~uint64_t(0);
@@ -168,6 +171,7 @@ void GorfMotion::update(const Gorf& g) {
         toggle(th.now);
         return true;
     });
+    sweep(g);
     for (Thing& th : things_) {
         const int dx = 2 * th.now.left + th.now.w - th.x.at[0], dy = 2 * th.now.top + th.now.h - th.y.at[0];
         const bool joined = std::max(std::abs(dx), std::abs(dy)) <= 2 * kMaxStep;
@@ -188,6 +192,49 @@ void GorfMotion::update(const Gorf& g) {
                 }
         return there * 10 < lit * 8;
     });
+}
+
+void GorfMotion::sweep(const Gorf& g) {
+    const double now = double(frame_) - 1.0;
+    const std::vector<Gorf::Dot>& dots = g.dots();
+    std::vector<Sweep> fresh;
+    std::erase_if(beams_, [&](const Beam& b) { return b.end <= now; });
+    for (size_t i = 0; i < dots.size();) {
+        const Gorf::Dot& d = dots[i];
+        size_t end = i + 1;
+        double start = now, length = d.kind == Gorf::Dot::Ray ? kRayStep : kFieldFade;
+        if (d.kind == Gorf::Dot::Laser) { // all of its step, one pixel after the other
+            while (end < dots.size() && dots[end].kind == d.kind && dots[end].x == d.x) ++end;
+            auto beam = std::find_if(beams_.begin(), beams_.end(), [&](const Beam& b) { return b.x == d.x && b.way == d.vy; });
+            if (beam == beams_.end()) beam = beams_.insert(beams_.end(), Beam{d.x, d.vy, now});
+            start = std::min(beam->end, now + kBeamStep - 1.0);
+            beam->end = now + kBeamStep;
+            length = (beam->end - start) / double(end - i);
+        }
+        for (; i < end; ++i, start += length) fresh.push_back({dots[i], under(dots[i].x, dots[i].y), start, length});
+    }
+    // Turned over twice in the frame: both changes together.
+    std::stable_sort(fresh.begin(), fresh.end(), [](const Sweep& a, const Sweep& b) {
+        return a.dot.y != b.dot.y ? a.dot.y < b.dot.y : a.dot.x < b.dot.x;
+    });
+    std::vector<uint8_t> turned(size_t(kW) * size_t(kH), 0);
+    size_t kept = 0;
+    for (size_t i = 0; i < fresh.size();) {
+        Sweep s = fresh[i];
+        for (++i; i < fresh.size() && fresh[i].dot.x == s.dot.x && fresh[i].dot.y == s.dot.y; ++i) {
+            const uint8_t delta = uint8_t(s.dot.delta ^ fresh[i].dot.delta);
+            s = fresh[i];
+            s.dot.delta = delta;
+        }
+        turned[size_t(s.dot.y) * kW + size_t(s.dot.x)] = 1;
+        if (s.dot.delta) fresh[kept++] = s;
+    }
+    fresh.resize(kept);
+    // Done, turned over again, or wiped meanwhile.
+    std::erase_if(sweeps_, [&](const Sweep& s) {
+        return s.start + s.length <= now || turned[size_t(s.dot.y) * kW + size_t(s.dot.x)] || under(s.dot.x, s.dot.y) != s.to;
+    });
+    sweeps_.insert(sweeps_.end(), fresh.begin(), fresh.end());
 }
 
 // What its new drawing is, and how it gets there from the last one.
@@ -389,6 +436,21 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
         show(th.now, p.x - (th.now.left + th.now.w / 2.0), p.y - (th.now.top + th.now.h / 2.0));
     }
 
+    // The CPU's pixels not turned over yet: what is there, taken back.
+    std::deque<std::array<uint8_t, kFactor * kFactor>> cells;
+    if (glide && level == 0)
+        for (const Sweep& s : sweeps_) {
+            const double u = s.done(t);
+            if (s.dot.kind == Gorf::Dot::Field || u >= 1.0) continue;
+            const double wide = std::max(1e-6, std::abs(double(s.dot.vx)) + std::abs(double(s.dot.vy)));
+            auto& cell = cells.emplace_back();
+            for (int k = 0; k < kFactor * kFactor; ++k) {
+                const double x = (k % kFactor + 0.5) / kFactor - 0.5, y = (k / kFactor + 0.5) / kFactor - 0.5;
+                cell[size_t(k)] = (x * s.dot.vx + y * s.dot.vy) / wide + 0.5 < u ? uint8_t(0) : s.dot.delta;
+            }
+            shown.push_back({nullptr, cell.data(), kFactor, kFactor, 1, s.dot.x * f, s.dot.y * f});
+        }
+
     // The sky's edge at its own place: above it black, below it the sky (the
     // colours in front of it are neither).
     auto move_sky = [&] {
@@ -443,6 +505,23 @@ void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_
                     }
             }
     }
+    // The force field, between its two colours.
+    if (glide)
+        for (const Sweep& s : sweeps_) {
+            const double u = s.done(t);
+            if (s.dot.kind != Gorf::Dot::Field || u >= 1.0 || !on_bitmap(s.dot.x, s.dot.y)) continue;
+            const uint32_t from = g.shade(s.dot.x, s.dot.y, s.to ^ s.dot.delta), to = g.shade(s.dot.x, s.dot.y, s.to);
+            uint32_t mixed = 0;
+            for (int shift = 0; shift < 24; shift += 8) {
+                const double a = double(from >> shift & 0xFF), b = double(to >> shift & 0xFF);
+                mixed |= uint32_t(std::lround(a + (b - a) * u)) << shift;
+            }
+            for (int r = 0; r < f; ++r)
+                for (int c = 0; c < f; ++c) {
+                    const size_t at = size_t(s.dot.y * f + r) * size_t(ow) + size_t(s.dot.x * f + c);
+                    if (!fine_[at]) out[at] = mixed;
+                }
+        }
     move_sky();
 }
 
