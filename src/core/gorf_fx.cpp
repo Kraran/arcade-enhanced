@@ -20,6 +20,10 @@ Rgb rgb(uint32_t c) { return {float(c >> 16 & 255), float(c >> 8 & 255), float(c
 Rgb mix(Rgb a, Rgb b, float u) { return {a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u, a.b + (b.b - a.b) * u}; }
 uint32_t clip(float v) { return uint32_t(std::clamp(v, 0.0f, 255.0f)); }
 
+// The shots' halo, the same in every mission: pale, a little blue.
+constexpr Rgb kHalo{130.0f, 220.0f, 255.0f};
+constexpr float kHaloPower = 0.34f;
+
 struct Canvas {
     std::vector<uint32_t>& out;
     int w, h;
@@ -47,6 +51,18 @@ struct Canvas {
         around(cx, cy, r, [&](int x, int y, float dx, float dy) {
             const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
             if (q > 0.0f) light(x, y, c, q * q * s);
+        });
+    }
+    // A thin mist: as light on the blue sky of the first mission as on the black
+    // of the others (light added to the sky would turn it nearly white).
+    void haze(float cx, float cy, float r, Rgb c, float s) {
+        around(cx, cy, r, [&](int x, int y, float dx, float dy) {
+            const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
+            if (q <= 0.0f) return;
+            const Rgb own = rgb(out[size_t(y) * size_t(w) + size_t(x)]);
+            // What is already bright (the shot itself) keeps its colour.
+            const float free = 1.0f - std::max(own.r - 60.0f, 0.0f) / 195.0f;
+            cover(x, y, c, q * q * s * free);
         });
     }
     // A soft ball that hides what is behind: seen on the blue sky too.
@@ -146,21 +162,16 @@ void GorfFx::draw(const GorfMotion& motion, double t, int k, std::vector<uint32_
     const float s = float(k);
     if (lights)
         for (const GorfMotion::Thing& th : motion.things()) {
-            Rgb tint{};
-            float radius = 0.0f, power = 0.0f;
+            float radius = 0.0f;
             switch (th.kind) {
-            case Gorf::Picture::Shot: tint = {255.0f, 190.0f, 80.0f}, radius = 9.0f, power = 0.42f; break;
-            case Gorf::Picture::Bomb: tint = {255.0f, 120.0f, 50.0f}, radius = 7.0f, power = 0.40f; break;
+            case Gorf::Picture::Shot: radius = 8.0f; break;
+            case Gorf::Picture::Bomb: radius = 6.5f; break;
             case Gorf::Picture::WarpShot:
-            case Gorf::Picture::FlagshipShot:
-                tint = {255.0f, 130.0f, 50.0f};
-                radius = 7.0f + float(std::max(th.now.w, th.now.h));
-                power = 0.38f;
-                break;
+            case Gorf::Picture::FlagshipShot: radius = 6.0f + 0.8f * float(std::max(th.now.w, th.now.h)); break;
             default: continue;
             }
             const GorfMotion::Place p = motion.place(th, t);
-            c.glow(float(p.x) * s, float(p.y) * s, radius * s, tint, power);
+            c.haze(float(p.x) * s, float(p.y) * s, radius * s, kHalo, kHaloPower);
         }
     for (const Blast& b : blasts_) {
         const float age = float(t - b.born) + 1.0f;
