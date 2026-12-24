@@ -734,7 +734,7 @@ void Gorf::mix_sound(float* out, int frames, int rate) {
     // sounds lowered in 30 ms and back in 250.
     const bool clear = clear_voice && rate > 0;
     auto pace = [&](float ms) { return 1.0f - std::exp(-1000.0f / (ms * float(std::max(rate, 1)))); };
-    const float rise = pace(3.0f), fall = pace(120.0f), lower = pace(30.0f), back = pace(250.0f);
+    const float rise = pace(0.7f), fall = pace(120.0f), lower = pace(30.0f), back = pace(250.0f);
     if (!clear) under_ = 1.0f;
     const int slide = std::max(1, frames / 4); // the places move without a click
     for (int j = 0; j < frames; ++j) {

@@ -7005,13 +7005,33 @@ void test_gorf_synthetic() {
         };
         const auto [same_ah, ah] = levels(0x24);
         bool same = same_ah, out = true;
-        for (const uint8_t p : {0x1F, 0x11, 0x2A, 0x19, 0x1D}) { // S, SH, T, K, F
+        for (const uint8_t p : {0x11, 0x1D, 0x39, 0x1B}) { // SH, F, TH, H: the faint ones
             const auto [s, gain] = levels(p);
             same = same && s;
             out = out && gain > 1.2 * ah;
         }
         check(same && ah > 0.5 && ah < 4.0, "gorf: the clearer voice leaves the chip alone");
         check(out, "gorf: its consonants stand out");
+        // A stop let go is heard before the next sound, here a pause.
+        auto puff = [&](uint8_t phoneme) {
+            ae::Sc01 c(kHz);
+            c.reset();
+            c.clear = true;
+            int64_t t = 0;
+            double e = 0.0;
+            for (const uint8_t p : {phoneme, uint8_t(0x3F)}) {
+                c.write(p);
+                e = 0.0;
+                for (int n = 0; n < 200000 && !c.request(); ++n) {
+                    t += int64_t(64) << ae::Sc01::kTimeShift;
+                    c.run(t);
+                    e += double(c.clear_output()) * c.clear_output();
+                }
+            }
+            return e;
+        };
+        const double quiet = puff(0x3F);
+        check(puff(0x2A) > quiet + 1.0 && puff(0x19) > quiet + 1.0 && puff(0x25) > quiet + 1.0, "gorf: T, K and P let go");
     }
     {
         // A program written by hand: a byte in the bitmap, another one in

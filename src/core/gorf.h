@@ -194,7 +194,7 @@ public:
     static constexpr float kToneGain = 0.35f, kVoiceGain = 0.45f;
     // The clear voice: its gain, the level above which it is held back (half
     // the decibels), and what is left of the chips' sound under it.
-    static constexpr float kClearGain = 0.55f, kClearKnee = 0.10f, kUnderVoice = 0.6f;
+    static constexpr float kClearGain = 0.55f, kClearKnee = 0.08f, kUnderVoice = 0.6f;
     struct Sample {
         float upper = 0, lower = 0, voice = 0;
     };

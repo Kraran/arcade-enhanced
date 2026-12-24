@@ -151,7 +151,17 @@ double peak_hz(double c1b, double c2b, double c3, double c4) {
 
 // The clearer voice: how much of the breath, high (S, T, F) and around the
 // second formant (K, G, H, SH), and the lift where consonants are told apart.
-constexpr double kHissGain = 1.2, kBurstGain = 1.4, kPresenceDb = 5.0;
+constexpr double kHissGain = 0.8, kBurstGain = 1.2, kPresenceDb = 5.0;
+// The stops: as the chip has it, all is quiet until the next sound's own
+// voice, and T, K and P are the same. Let go, each has its puff of breath.
+struct Release {
+    uint8_t phoneme;
+    double hz, q, gain, ms;
+};
+constexpr Release kReleases[] = {
+    {0x2A, 4200, 0.9, 0.50, 14}, {0x19, 1900, 1.8, 0.80, 16}, {0x25, 950, 0.8, 0.45, 9}, // T, K, P
+    {0x1E, 3600, 0.9, 0.28, 6},  {0x1C, 1800, 1.8, 0.45, 8},  {0x0E, 800, 0.8, 0.28, 5}, // D, G, B
+};
 
 } // namespace
 
@@ -211,8 +221,10 @@ void Sc01::reset() {
     now_ = 0;
     sample_period_ = 0;
     clear_h_ = {};
-    for (Biquad* f : {&hiss_, &burst_, &low_cut_, &presence_, &top_}) f->z1 = f->z2 = 0.0;
+    for (Biquad* f : {&hiss_, &burst_, &release_, &low_cut_, &presence_, &top_}) f->z1 = f->z2 = 0.0;
     clear_out_ = 0.0f;
+    said_ = 0x3F;
+    released_ = 0.0;
     set_clock(state_.clock);
     commit();
 }
@@ -246,6 +258,15 @@ void Sc01::write(uint8_t phoneme) {
 }
 
 void Sc01::commit() {
+    if (state_.phone != said_)
+        for (const Release& r : kReleases)
+            if (r.phoneme == said_) {
+                const double fs = state_.clock / 18.0;
+                release_.set(Biquad::BandPass, r.hz, r.q, 0.0, fs);
+                released_ = r.gain;
+                fading_ = std::exp(-1000.0 / (r.ms * fs));
+            }
+    said_ = state_.phone;
     state_.phone_tick = 0;
     state_.ticks = 0;
     for (size_t i = 0; i < 64; ++i)
@@ -400,13 +421,15 @@ double Sc01::analog() {
 float Sc01::clear_sample(double voice, double raw_noise) {
     const State& s = state_;
     const double chop = s.filt[Va] == 0 || (s.pitch & 0x40) ? 1.0 : 0.25; // whole when nothing is voiced
-    const double breath = raw_noise / 1e4 * chop * s.filt[Fa] / 15.0;
+    const double breath = raw_noise / 1e4 * chop * std::pow(s.filt[Fa] / 15.0, 0.6); // F, TH and H are too faint
     push(clear_h_[0], voice);
     const double v = apply(clear_h_[0], clear_h_[1], f4_.a, f4_.b);
     push(clear_h_[1], v);
     const double hiss = hiss_.run(breath) * (5 + (15 ^ s.filt[Fc])) / 20.0 * kHissGain;
     const double burst = burst_.run(breath * s.filt[Fc] / 15.0) * kBurstGain;
-    const double out = (v + hiss + burst) * (7 ^ (s.closure >> 2)) / 7.0;
+    const double puff = release_.run(raw_noise / 1e4 * released_);
+    released_ = released_ > 1e-4 ? released_ * fading_ : 0.0;
+    const double out = (v + hiss + burst) * (7 ^ (s.closure >> 2)) / 7.0 + puff;
     return float(top_.run(presence_.run(low_cut_.run(out))) * 0.35);
 }
 

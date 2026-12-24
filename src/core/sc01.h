@@ -110,7 +110,9 @@ private:
         double run(double x);
     };
     std::array<std::array<double, 4>, 4> clear_h_{};
-    Biquad hiss_, burst_, low_cut_, presence_, top_;
+    Biquad hiss_, burst_, release_, low_cut_, presence_, top_;
+    uint8_t said_ = 0x3F;                     // the phoneme before
+    double released_ = 0.0, fading_ = 0.0;    // a stop let go: its breath, what is left of it each sample
     float clear_out_ = 0.0f;
 };
 
