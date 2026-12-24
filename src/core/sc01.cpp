@@ -149,6 +149,10 @@ double peak_hz(double c1b, double c2b, double c3, double c4) {
     return 720000.0 / 36.0 / (2 * kPi) * std::sqrt(c1b * c3 / (c4 * c2b));
 }
 
+// The clearer voice: how much of the breath, high (S, T, F) and around the
+// second formant (K, G, H, SH), and the lift where consonants are told apart.
+constexpr double kHissGain = 1.2, kBurstGain = 1.4, kPresenceDb = 5.0;
+
 } // namespace
 
 std::vector<uint8_t> Sc01::builtin_rom() {
@@ -206,6 +210,9 @@ void Sc01::reset() {
     state_ = State{};
     now_ = 0;
     sample_period_ = 0;
+    clear_h_ = {};
+    for (Biquad* f : {&hiss_, &burst_, &low_cut_, &presence_, &top_}) f->z1 = f->z2 = 0.0;
+    clear_out_ = 0.0f;
     set_clock(state_.clock);
     commit();
 }
@@ -337,10 +344,15 @@ void Sc01::build_filters(bool f1, bool f2, bool f3, bool fixed) {
     if (f1) f1_ = standard(11247, 11797, 949, 52067, 2280 + caps(s.filt[F1], kF1Caps), 166272);
     if (f2)
         f2_ = standard(24840, 29154, 829 + caps(s.filt[F2q], kF2qCaps), 38180, 2352 + caps(s.filt[F2], kF2Caps), 34270);
+    if (f2) burst_.set(Biquad::BandPass, peak_hz(29154, 38180, 2352 + caps(s.filt[F2], kF2Caps), 34270) * s.clock / 720000.0, 2.5, 0.0, s.clock / 18.0);
     if (f3) f3_ = standard(0, 17594, 868, 18828, 8480 + caps(s.filt[F3], kF3Caps), 50019);
     if (!fixed) return;
     f4_ = standard(0, 28810, 1165, 21457, 8558, 7289);
     const double fc = s.clock / 36.0, fs = s.clock / 18.0;
+    hiss_.set(Biquad::HighPass, 2500.0, 0.8, 0.0, fs);
+    low_cut_.set(Biquad::HighPass, 140.0, 0.707, 0.0, fs);
+    presence_.set(Biquad::Peak, 2300.0, 0.8, kPresenceDb, fs);
+    top_.set(Biquad::LowPass, 7000.0, 0.707, 0.0, fs);
     { // the output's low pass, put at 4 kHz as on recordings
         const double k = 23131 / (fc * 1122) * (150.0 / 4000.0);
         const double f = 1 / (2 * kPi * k), m = 2 * kPi * f / std::tan(kPi * f / fs) * k;
@@ -375,10 +387,47 @@ double Sc01::analog() {
     // Together through the third and fourth, more breath in between.
     push(h[5], v);
     v = stage(5, 6, f3_);
+    if (clear) clear_out_ = clear_sample(v, s.cur_noise ? 1e4 : -1e4);
     push(h[7], v + n * (5 + (15 ^ s.filt[Fc])) / 20.0);
     v = stage(7, 8, f4_);
     push(h[9], v * (7 ^ (s.closure >> 2)) / 7.0);
     return stage(9, 10, fx_) * 0.35;
+}
+
+// `voice`: past the third formant, as on the chip. The chip's breath is weak,
+// chopped by the voice even when there is none, and cut above 4 kHz; its share
+// in the second formant, which tells a K from a T, is missing altogether.
+float Sc01::clear_sample(double voice, double raw_noise) {
+    const State& s = state_;
+    const double chop = s.filt[Va] == 0 || (s.pitch & 0x40) ? 1.0 : 0.25; // whole when nothing is voiced
+    const double breath = raw_noise / 1e4 * chop * s.filt[Fa] / 15.0;
+    push(clear_h_[0], voice);
+    const double v = apply(clear_h_[0], clear_h_[1], f4_.a, f4_.b);
+    push(clear_h_[1], v);
+    const double hiss = hiss_.run(breath) * (5 + (15 ^ s.filt[Fc])) / 20.0 * kHissGain;
+    const double burst = burst_.run(breath * s.filt[Fc] / 15.0) * kBurstGain;
+    const double out = (v + hiss + burst) * (7 ^ (s.closure >> 2)) / 7.0;
+    return float(top_.run(presence_.run(low_cut_.run(out))) * 0.35);
+}
+
+void Sc01::Biquad::set(Kind kind, double hz, double q, double db, double rate) {
+    const double w = 2 * kPi * hz / rate, c = std::cos(w), al = std::sin(w) / (2 * q), g = std::pow(10.0, db / 40.0);
+    const double a0 = kind == Peak ? 1 + al / g : 1 + al;
+    a1 = -2 * c / a0;
+    a2 = (kind == Peak ? 1 - al / g : 1 - al) / a0;
+    switch (kind) {
+    case LowPass: b1 = (1 - c) / a0; b0 = b2 = b1 / 2; break;
+    case HighPass: b1 = -(1 + c) / a0; b0 = b2 = -b1 / 2; break;
+    case BandPass: b0 = al / a0; b1 = 0; b2 = -b0; break;
+    case Peak: b0 = (1 + al * g) / a0; b1 = a1; b2 = (1 - al * g) / a0; break;
+    }
+}
+
+double Sc01::Biquad::run(double x) {
+    const double y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
 }
 
 bool Sc01::restored() {
