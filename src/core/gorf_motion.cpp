@@ -282,9 +282,9 @@ void GorfMotion::step(const Drawing& change) {
             std::abs((2 * b.now.top + b.now.h) - (2 * (a.now.top - dy) + a.now.h)) > 6)
             continue;
         a.length = std::clamp(double(frame_ - b.stepped), 1.0, kLongestStep);
-        const Place left = offset(b, double(frame_));
-        a.from_x += left.x;
-        a.from_y += left.y;
+        const Place rest = offset(b, double(frame_));
+        a.from_x += rest.x;
+        a.from_y += rest.y;
         aliens_.erase(aliens_.begin() + std::ptrdiff_t(k));
         break;
     }
