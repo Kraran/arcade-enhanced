@@ -9,6 +9,7 @@ Mets ici tes ROM, au format MAME, sous leur nom MAME :
   mouncrst.zip  (Moon Cresta, version Jeutel, ou mooncrst.zip)
   phoenix.zip   (Phoenix, Amstar)
   dkong.zip     (Donkey Kong, version américaine)
+  gorf.zip      (Gorf, Midway ; voix exacte avec votrsc01.zip à côté)
 Les jeux présents sont « Prêts à jouer » sur l'écran de choix.
 
 Put your ROMs here, in MAME format, under their MAME names (see above).

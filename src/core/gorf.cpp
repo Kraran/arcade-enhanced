@@ -1,0 +1,666 @@
+#include "core/gorf.h"
+
+#include "core/path_utf8.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <type_traits>
+
+namespace ae {
+
+namespace {
+
+// Known dumps, as catalogued by MAME. Checksums only, never contents.
+const std::vector<RomSet>& rom_sets() {
+    static const std::vector<RomSet> sets = {
+        {"gorf",
+         {
+             {"gorf-a.bin", 0x0000, 0x1000, "76e2e3ad1a66755f1a369167fdb157690fd44a52"},
+             {"gorf-b.bin", 0x1000, 0x1000, "2601faf12d0ab4972c5535ffd722b03ecd8c097c"},
+             {"gorf-c.bin", 0x2000, 0x1000, "0b363a71d7585a4828e08668ebb2999c55e02721"},
+             {"gorf-d.bin", 0x3000, 0x1000, "392214cc6ed4155bfe022d36f0f86c2594a5ab57"},
+             {"gorf-e.bin", 0x8000, 0x1000, "720fb8b48e20c1fc281d8804259016c3c5364a07"},
+             {"gorf-f.bin", 0x9000, 0x1000, "9c9d6d3bfee6556dc7a01de81d6148dd02f04fc9"},
+             {"gorf-g.bin", 0xA000, 0x1000, "9edccceea5af015275582553ed238c40c73d8f4f"},
+             {"gorf-h.bin", 0xB000, 0x1000, "5aa8d824814ee1c30eaf0044da78d3aa8220dcaa"},
+         }},
+    };
+    return sets;
+}
+
+// The voice chip's ROM: inside the game's set, or beside it (votrsc01.zip).
+const std::vector<RomSet>& voice_sets() {
+    static const std::vector<RomSet> sets = {
+        {"votrsc01", {{"sc01.bin", 0, uint32_t(Sc01::kRomSize), "268b5884dce04e49e2376df3e2dc82e852b708c1"}}},
+    };
+    return sets;
+}
+
+constexpr uint32_t kStateMagic = 0x31524F47; // "GOR1"
+constexpr int kStarPeriod = (1 << 17) - 1;
+
+// The beam's line, counted from the first of the bitmap.
+constexpr int bitmap_line(int v) { return (v - Gorf::kBitmapLine + Gorf::kLines) % Gorf::kLines; }
+
+// Saves or loads a state field by field, little endian.
+struct Saver {
+    std::vector<uint8_t>& out;
+    static constexpr bool loading = false;
+    template <class T> void number(T& v) {
+        const uint64_t x = uint64_t(v);
+        for (size_t k = 0; k < sizeof(T); ++k) out.push_back(uint8_t(x >> (8 * k)));
+    }
+    void cpu(Z80& z) { z.save(out); }
+};
+struct Loader {
+    const uint8_t* p;
+    const uint8_t* end;
+    bool ok = true;
+    static constexpr bool loading = true;
+    template <class T> void number(T& v) {
+        if (size_t(end - p) < sizeof(T)) ok = false;
+        if (!ok) return;
+        uint64_t x = 0;
+        for (size_t k = 0; k < sizeof(T); ++k) x |= uint64_t(*p++) << (8 * k);
+        v = T(x);
+    }
+    void cpu(Z80& z) {
+        if (size_t(end - p) < Z80::kStateSize || !z.load(p, Z80::kStateSize)) ok = false;
+        else p += Z80::kStateSize;
+    }
+};
+template <class Ar, class T> void field(Ar& ar, T& v) {
+    if constexpr (std::is_same_v<T, double>) {
+        uint64_t bits = 0;
+        std::memcpy(&bits, &v, 8);
+        ar.number(bits);
+        std::memcpy(&v, &bits, 8);
+    } else if constexpr (std::is_same_v<T, float>) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, 4);
+        ar.number(bits);
+        std::memcpy(&v, &bits, 4);
+    } else if constexpr (std::is_same_v<T, bool>) {
+        uint8_t b = v ? 1 : 0;
+        ar.number(b);
+        v = b != 0;
+    } else {
+        ar.number(v);
+    }
+}
+template <class Ar, class T, size_t N> void field(Ar& ar, std::array<T, N>& a) {
+    for (T& v : a) field(ar, v);
+}
+template <class Ar, class... T> void fields(Ar& ar, T&... v) { (field(ar, v), ...); }
+
+template <class Ar> void chip(Ar& ar, AstrocadeSound::State& s) {
+    fields(ar, s.reg, s.master, s.noise_clock, s.a, s.b, s.c, s.a_on, s.b_on, s.c_on, s.vibrato, s.noise);
+}
+
+} // namespace
+
+const GameInfo Gorf::kInfo = {
+    "gorf", "Gorf", "Midway", 1981, kScreenWidth, kScreenHeight, kRefreshHz, true, 1, 999990,
+};
+
+Gorf::Gorf()
+    : cpu_(Z80::Bus{
+          [this](uint16_t a) { return read(a); },
+          [this](uint16_t a, uint8_t v) { write(a, v); },
+          [this](uint16_t port) { return in(port); },
+          [this](uint16_t port, uint8_t v) { out(port, v); },
+      }),
+      rom_(kProgramSize, 0), picture_(size_t(kBeamWidth) * kBeamHeight, 0), voice_(kPixelHz) {
+    // 32 colours round the circle (the first one grey), 16 brightnesses.
+    for (int c = 0; c < 32; ++c) {
+        const double angle = c / 32.0 * 2.0 * 3.14159265358979323846;
+        const float ry = c ? float(0.75 * std::sin(angle)) : 0.0f, by = c ? float(1.15 * std::cos(angle)) : 0.0f;
+        for (int l = 0; l < 16; ++l) {
+            const float y = float(l / 15.0);
+            const int r = std::clamp(int((ry + y) * 255), 0, 255);
+            const int g = std::clamp(int(((y - 0.299f * (ry + y) - 0.114f * (by + y)) / 0.587f) * 255), 0, 255);
+            const int b = std::clamp(int((by + y) * 255), 0, 255);
+            palette_[size_t(c * 16 + l)] = uint32_t(r << 16 | g << 8 | b);
+        }
+    }
+    // The 17 bit shift registers behind the stars and the sparkle: bits 0-3
+    // a brightness, bit 4 a star.
+    stars_.resize(size_t(kStarPeriod));
+    uint32_t s = 0;
+    for (uint8_t& v : stars_) {
+        s = s >> 1 | (((s >> 12 ^ ~s) & 1) << 16);
+        v = uint8_t((s >> 4 & 1) << 3 | (s >> 12 & 1) << 2 | (s >> 16 & 1) << 1 | (s >> 8 & 1) | ((s & 0xFF) == 0xFE ? 0x10 : 0));
+    }
+    reset();
+}
+
+RomLoadResult Gorf::load_roms(const std::string& path) {
+    RomLoadResult r = load_rom_set(path, rom_sets(), kImageSize);
+    if (!r.ok) return r;
+    // The voice's ROM is optional.
+    namespace fs = std::filesystem;
+    const fs::path folder = path_from_utf8(path).parent_path();
+    bool found = false;
+    for (const fs::path& p : {path_from_utf8(path), folder / "votrsc01.zip", folder / "votrsc01"}) {
+        std::error_code ec;
+        if (!fs::exists(p, ec)) continue;
+        const RomLoadResult v = load_rom_set(path_to_utf8(p), voice_sets(), Sc01::kRomSize);
+        if (!v.ok || !v.verified) continue;
+        std::copy(v.program.begin(), v.program.end(), r.program.begin() + kVoice);
+        found = true;
+        break;
+    }
+    r.messages.push_back(found ? "voice ROM verified (votrsc01)" : "no voice ROM (votrsc01.zip): approximate voice");
+    load_image(r.program, found);
+    return r;
+}
+
+void Gorf::load_image(const std::vector<uint8_t>& image, bool voice_rom) {
+    std::vector<uint8_t> all = image;
+    all.resize(kImageSize, 0);
+    rom_.assign(all.begin(), all.begin() + kProgramSize);
+    if (voice_rom) voice_.set_rom(all.data() + kVoice);
+    else voice_.set_builtin_rom();
+    reset();
+}
+
+void Gorf::reset() {
+    cpu_.reset();
+    video_.fill(0);
+    ram_.fill(0);
+    ram_unlocked_ = false;
+    irq_ = irq_once_ = false;
+    irq_vector_now_ = 0;
+    irq_off_line_ = -1;
+    irq_vector_ = irq_enable_ = 0;
+    irq_line_ = 0xFF;
+    feedback_v_ = feedback_h_ = 0;
+    fg_control_ = fg_expand_ = fg_half_ = fg_count_ = fg_last_ = fg_hits_ = 0;
+    fg_turn_.fill(0);
+    pm_source_ = pm_dest_ = 0;
+    pm_mode_ = pm_skip_ = pm_width_ = 0;
+    regs_ = {};
+    line_regs_.fill({});
+    latch_.fill(0);
+    lamps_.fill(0);
+    std::fill(picture_.begin(), picture_.end(), uint16_t(0));
+    t_ = 0;
+    frames_ = 0;
+    booted_ = false;
+    events_ = {};
+    seen_ = {};
+    upper_.state() = {};
+    lower_.state() = {};
+    voice_.reset();
+    sound_t_ = 0;
+    part_ = upper_sum_ = lower_sum_ = 0;
+    samples_.clear();
+}
+
+// ---------------------------------------------------------------- memory
+
+uint8_t Gorf::peek(uint16_t addr) const {
+    if (addr >= 0x4000 && addr < 0x8000) return video_[addr - 0x4000];
+    if (addr < kProgramSize) return rom_[addr];
+    if (addr < 0xE000) return ram_[addr - 0xD000];
+    return 0;
+}
+
+void Gorf::poke(uint16_t addr, uint8_t v) {
+    if (addr >= 0x4000 && addr < 0x8000) video_[addr - 0x4000] = v;
+    else if (addr >= 0xD000 && addr < 0xE000) ram_[addr - 0xD000] = v;
+}
+
+uint8_t Gorf::read(uint16_t addr) {
+    if (addr >= 0xD000 && addr < 0xD040) ram_unlocked_ = false;
+    return peek(addr);
+}
+
+void Gorf::write(uint16_t addr, uint8_t v) {
+    if (addr < 0x4000) {
+        generate(addr, v);
+    } else if (addr >= 0xD000 && addr < 0xD040) {
+        if (ram_unlocked_) poke(addr, v);
+        ram_unlocked_ = false;
+    } else {
+        poke(addr, v);
+    }
+}
+
+// A byte written over the ROM goes to the bitmap, worked on along the way:
+// four pixels of two bits.
+void Gorf::generate(uint16_t offset, uint8_t v) {
+    const uint8_t control = fg_control_;
+    if (control & 0x08) { // expand: four bits to four pixels, the high half first
+        fg_half_ ^= 1;
+        const int bits = v >> (4 * fg_half_);
+        v = 0;
+        for (int k = 3; k >= 0; --k) v = uint8_t(v << 2 | ((fg_expand_ >> ((bits >> k & 1) * 2)) & 3));
+    }
+    const uint8_t last = fg_last_;
+    fg_last_ = v;
+    if (control & 0x04) { // a quarter turn: four bytes in, then four out
+        const int n = fg_count_++;
+        if (!(n & 4)) {
+            fg_turn_[size_t(n & 3)] = v;
+            return;
+        }
+        const int shift = 2 * (~n & 3);
+        v = 0;
+        for (int k = 3; k >= 0; --k) v = uint8_t(v << 2 | (fg_turn_[size_t(k)] >> shift & 3));
+    } else {
+        const int shift = 2 * (control & 3);
+        v = uint8_t(v >> shift | last << (8 - shift));
+    }
+    if (control & 0x40) v = uint8_t(v >> 6 | (v >> 2 & 0x0C) | (v << 2 & 0x30) | v << 6); // mirrored
+    if (control & 0x30) {
+        const uint8_t old = video_[offset];
+        // Pixels lit on lit ones: now, and since the last read.
+        fg_hits_ &= 0x0F;
+        for (int k = 0; k < 4; ++k)
+            if ((old >> (6 - 2 * k) & 3) && (v >> (6 - 2 * k) & 3)) fg_hits_ = uint8_t(fg_hits_ | 0x11 << k);
+        v = (control & 0x10) ? v | old : v ^ old;
+    }
+    video_[offset] = v;
+}
+
+// The pattern mover copies a rectangle, holding the CPU.
+void Gorf::move_pattern() {
+    const bool back = pm_mode_ & 0x01; // from the bitmap to the memory
+    bool step = !(pm_mode_ & 0x02);    // the source moves on (every other time to expand)
+    do {
+        int width = pm_width_;
+        do {
+            uint8_t v = read(back ? pm_dest_ : pm_source_);
+            if (width == 0 && (pm_mode_ & 0x08)) v = 0; // a row's last byte flushes the shifter
+            auto source_on = [&] {
+                if (step && (pm_mode_ & 0x04) && (width != 0 || !(pm_mode_ & 0x08))) ++pm_source_;
+                if (pm_mode_ & 0x02) step = !step;
+            };
+            auto dest_on = [&] {
+                if (width != 0) pm_dest_ = uint16_t(pm_dest_ + ((pm_mode_ & 0x20) ? 1 : -1));
+            };
+            if (back) {
+                dest_on();
+                write(pm_source_, v);
+                source_on();
+            } else {
+                source_on();
+                write(pm_dest_, v);
+                dest_on();
+            }
+            t_ += 4 * 4;
+        } while (width-- != 0);
+        // To the next row: the low byte, and the high one by its carry.
+        const int low = (pm_dest_ & 0xFF) + pm_skip_;
+        const bool carry = low & 0x100;
+        pm_dest_ = uint16_t((pm_dest_ & 0xFF00) | (low & 0xFF));
+        if (!(pm_mode_ & 0x10)) pm_dest_ = uint16_t(pm_dest_ + (carry ? 0x100 : 0));
+        else pm_dest_ = uint16_t(pm_dest_ - (carry ? 0 : 0x100));
+    } while (pm_height_-- != 0);
+}
+
+// ---------------------------------------------------------------- ports
+
+uint8_t Gorf::in(uint16_t port) {
+    const int low = port & 0xFF, high = port >> 8;
+    switch (low) {
+    case 0x08: {
+        const uint8_t v = fg_hits_;
+        fg_hits_ = 0;
+        return v;
+    }
+    case 0x0E: return feedback_v_;
+    case 0x0F: return feedback_h_;
+    default: break;
+    }
+    if (low < 0x10) return 0xFF;
+    if (low >= 0x20) return 0;
+    if (low >= 0x1C) return 0;    // no analog controls
+    if (low >= 0x18) return 0xFF;
+    // Reading an input also puts the port's high half on the outputs.
+    switch (low & 7) {
+    case 5: latch_[size_t(high >> 1 & 7)] = high & 1; break;
+    case 6: lamps_[size_t(high >> 1 & 7)] = high & 1; break;
+    case 7:
+        sound_to(t_);
+        voice_.set_clock(high & 0x40 ? 782000.0 : 756000.0);
+        voice_.set_inflection(high & 0x80 ? 0 : 2);
+        voice_.write(uint8_t(high & 0x3F));
+        break;
+    default: break; // 0: the watchdog
+    }
+    const Inputs& i = inputs;
+    auto stick = [](bool up, bool down, bool left, bool right, bool fire) {
+        return (up ? 0x01 : 0) | (down ? 0x02 : 0) | (left ? 0x04 : 0) | (right ? 0x08 : 0) | (fire ? 0x10 : 0);
+    };
+    switch (low & 3) {
+    // Bit 3, the slam switch, ends the game at once: left open.
+    case 0: return uint8_t(~((i.coin ? 0x01 : 0) | (i.start1 ? 0x10 : 0) | (i.start2 ? 0x20 : 0)));
+    case 1: return 0xFF; // the second player's, on a table cabinet
+    case 2: {
+        sound_to(t_);
+        const int held = stick(i.p1_up || i.p2_up, i.p1_down || i.p2_down, i.p1_left || i.p2_left,
+                               i.p1_right || i.p2_right, i.p1_fire || i.p2_fire);
+        return uint8_t((~held & 0x7F) | (voice_.request() ? 0x80 : 0));
+    }
+    default: return dips;
+    }
+}
+
+void Gorf::out(uint16_t port, uint8_t v) {
+    const int low = port & 0xFF, high = port >> 8;
+    if (port == 0xA55B) {
+        ram_unlocked_ = true;
+        return;
+    }
+    if (low < 0x08) {
+        regs_.colours[size_t(low)] = v;
+        return;
+    }
+    if ((low >= 0x10 && low <= 0x18) || (low >= 0x50 && low <= 0x58)) {
+        sound_to(t_);
+        (low < 0x20 ? upper_ : lower_).write(low & 8 ? high & 7 : low & 7, v);
+        return;
+    }
+    switch (low) {
+    case 0x08: regs_.mode = v & 1; break;
+    case 0x09: regs_.split = v; break;
+    case 0x0A: regs_.blank = v; break;
+    case 0x0B: regs_.colours[size_t(high & 7)] = v; break;
+    case 0x0C:
+        fg_control_ = v;
+        fg_half_ = fg_count_ = fg_last_ = 0;
+        break;
+    case 0x0D:
+        irq_vector_ = v;
+        irq_ = false;
+        break;
+    case 0x0E:
+        irq_enable_ = v;
+        irq_ = false;
+        break;
+    case 0x0F:
+        irq_line_ = v;
+        irq_ = false;
+        break;
+    case 0x19: fg_expand_ = v & 0x0F; break;
+    case 0x78: pm_source_ = uint16_t((pm_source_ & 0xFF00) | v); break;
+    case 0x79: pm_source_ = uint16_t((pm_source_ & 0x00FF) | v << 8); break;
+    case 0x7A:
+        pm_mode_ = v & 0x3F;
+        pm_dest_ &= 0xFF00;
+        break;
+    case 0x7B: pm_skip_ = v; break;
+    case 0x7C: pm_dest_ = uint16_t(((pm_dest_ + pm_skip_) & 0xFF) | v << 8); break;
+    case 0x7D: pm_width_ = v; break;
+    case 0x7E:
+        pm_height_ = v;
+        move_pattern();
+        break;
+    default: break;
+    }
+}
+
+int Gorf::output(const std::string& name) const {
+    if (name.size() != 5 || name.compare(0, 4, "lamp") != 0) return -1;
+    const int n = name[4] - '0';
+    if (n == 6) return latch_[7]; // the space base's light
+    return n >= 0 && n <= 7 ? lamps_[size_t(n)] : -1;
+}
+
+// ---------------------------------------------------------------- frame
+
+// The beam starts line v: the line before is drawn, the interrupts come.
+void Gorf::start_line(int v) {
+    if (v == irq_off_line_) {
+        irq_ = false;
+        irq_off_line_ = -1;
+    }
+    if (v > 0 && v <= kBeamHeight) latch_line(v - 1);
+    const int line = bitmap_line(v);
+    auto raise = [&](uint8_t vector, bool once, int off) {
+        irq_ = true;
+        irq_once_ = once;
+        irq_vector_now_ = vector;
+        irq_off_line_ = once ? -1 : off;
+    };
+    if (line == irq_line_ && (irq_enable_ & 0x08)) {
+        raise(irq_vector_, irq_enable_ & 0x04, 0);
+    } else if (irq_enable_ & 0x12) { // the light pen's input is wired to the line's start
+        raise(irq_vector_ & 0xF0, irq_enable_ & 0x01, line);
+        feedback_v_ = uint8_t(line);
+        feedback_h_ = 8;
+    }
+}
+
+void Gorf::run_frame() {
+    samples_.clear();
+    for (int i = 0; i < kLines; ++i) {
+        const int64_t end = int64_t(i + 1) * kPixelsPerLine;
+        start_line((kBeamHeight + i) % kLines);
+        while (t_ < end) {
+            int used = 0;
+            if (irq_) {
+                used = cpu_.interrupt(irq_vector_now_);
+                if (used || irq_once_) irq_ = irq_once_ = false;
+            }
+            if (!used) used = cpu_.step();
+            t_ += used * 4;
+        }
+    }
+    latch_line(kBeamHeight - 1);
+    sound_to(kPixelsPerFrame);
+    t_ -= kPixelsPerFrame;
+    sound_t_ -= kPixelsPerFrame;
+    voice_.rebase(int64_t(kPixelsPerFrame) << Sc01::kTimeShift);
+    ++frames_;
+    watch();
+}
+
+void Gorf::latch_line(int y) {
+    regs_.sparkle = 0;
+    for (int k = 0; k < 4; ++k)
+        if (!latch_[size_t(2 + k)]) regs_.sparkle = uint8_t(regs_.sparkle | 1 << k);
+    line_regs_[size_t(y)] = regs_;
+    draw_line(y, frames_);
+}
+
+void Gorf::draw_line(int y, uint64_t frame) {
+    const LineRegs& r = line_regs_[size_t(y)];
+    uint16_t* dst = &picture_[size_t(y) * kBeamWidth];
+    const int line = bitmap_line(y), wide = r.mode ? 1 : 2; // the home console's pixels are twice as big
+    const int split = 2 * (r.split & 0x3F);
+    const uint8_t background = uint8_t((r.split >> 6) * 0x55);
+    size_t offset = size_t(line / wide * (80 / wide)) & 0x3FFF;
+    // The stars start again with each picture, the sparkle never does.
+    size_t star = size_t(line) * kPixelsPerLine;
+    size_t sparkle = size_t((frame * kPixelsPerFrame + uint64_t(y) * kPixelsPerLine) % kStarPeriod);
+    int x = 0;
+    for (int col = 0; x < kBeamWidth; col += wide) {
+        const int c = col - kBitmapX / 4;
+        const uint8_t* colours = &r.colours[c < split ? 4 : 0];
+        uint8_t data = background;
+        if (c >= 0 && c < 80 && line < r.blank) data = video_[offset++ & 0x3FFF];
+        for (int k = 0; k < 4; ++k, data = uint8_t(data << 2)) {
+            const int p = data >> 6;
+            int colour = colours[p] << 1, light = colour & 0x0F;
+            if (r.sparkle >> p & 1) {
+                if (p || (stars_[star] & 0x10)) light = stars_[sparkle] & 0x0F;
+                else colour = light = 0;
+            }
+            ++star;
+            if (++sparkle == size_t(kStarPeriod)) sparkle = 0;
+            for (int w = 0; w < wide && x < kBeamWidth; ++w) dst[x++] = uint16_t((colour & 0x1F0) | light);
+        }
+    }
+}
+
+void Gorf::render_rgb(uint32_t* out) const {
+    for (int y = 0; y < kScreenHeight; ++y)
+        for (int x = 0; x < kScreenWidth; ++x)
+            *out++ = palette_[picture_[size_t(x) * kBeamWidth + size_t(kBeamWidth - 1 - y)]];
+}
+
+// ---------------------------------------------------------------- sound
+
+void Gorf::sound_to(int64_t t) {
+    // Samples of 64 pixels: 16 clocks of the sound chips.
+    t = std::min<int64_t>(t, kPixelsPerFrame);
+    while (sound_t_ + 4 <= t) {
+        const int clocks = int(std::min<int64_t>((t - sound_t_) / 4, 16 - part_));
+        upper_sum_ += upper_.run(clocks);
+        lower_sum_ += lower_.run(clocks);
+        sound_t_ += clocks * 4;
+        part_ += clocks;
+        if (part_ < 16) break;
+        voice_.run(sound_t_ << Sc01::kTimeShift);
+        // One switch sends either the voice or the first chip to the upper
+        // speaker.
+        Sample s;
+        if (latch_[6]) s.voice = voice_.output();
+        else s.upper = float(upper_sum_) / (16.0f * 60.0f);
+        s.lower = float(lower_sum_) / (16.0f * 60.0f);
+        samples_.push_back(s);
+        part_ = upper_sum_ = lower_sum_ = 0;
+    }
+    if (t > 0) voice_.run(t << Sc01::kTimeShift);
+}
+
+void Gorf::mix_sound(float* out, int frames, int) {
+    const size_t n = samples_.size();
+    if (!n || frames <= 0) return;
+    const double step = double(n) / frames;
+    for (int j = 0; j < frames; ++j) {
+        const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
+        float v = 0.0f;
+        for (size_t k = a; k < b && k < n; ++k)
+            v += (samples_[k].upper + samples_[k].lower) * kToneGain + samples_[k].voice * kVoiceGain;
+        v /= float(b - a);
+        out[2 * j] += v;
+        out[2 * j + 1] += v;
+    }
+}
+
+// ---------------------------------------------------------------- the game's memory
+
+namespace {
+int bcd(uint8_t v) { return std::min(9, v >> 4) * 10 + std::min(9, v & 0x0F); }
+uint8_t to_bcd(int v) { return uint8_t((v / 10 % 10) << 4 | (v % 10)); }
+} // namespace
+
+bool Gorf::game_running() const { return booted_ && peek(kAttract) == 0; }
+int Gorf::credits() const { return booted_ ? peek(kCredits) : 0; }
+int Gorf::players() const { return game_running() && peek(kTwoPlayers) ? 2 : 1; }
+int Gorf::current_player() const { return players() == 2 && peek(kPlayerUp) ? 1 : 0; }
+int Gorf::lives() const { return game_running() ? peek(uint16_t(kLives + current_player())) : 0; }
+int Gorf::mission_number() const { return game_running() ? bcd(peek(kMission)) : 0; }
+
+int Gorf::score_at(uint16_t addr) const {
+    return bcd(peek(addr)) + bcd(peek(uint16_t(addr + 1))) * 100 + bcd(peek(uint16_t(addr + 2))) * 10000;
+}
+void Gorf::put_score(uint16_t addr, int score) {
+    score = std::clamp(score, 0, 999990);
+    poke(addr, to_bcd(score % 100));
+    poke(uint16_t(addr + 1), to_bcd(score / 100 % 100));
+    poke(uint16_t(addr + 2), to_bcd(score / 10000));
+}
+
+int Gorf::score(int player) const { return booted_ ? score_at(player ? kScore2 : kScore1) : 0; }
+int Gorf::high_score() const { return booted_ ? score_at(kTable) : 0; }
+
+void Gorf::set_high_score(int score) {
+    if (booted_ && score > high_score()) put_score(kTable, score);
+}
+
+void Gorf::set_score_list(const std::vector<ScoreEntry>& list) {
+    // Shown in the attract mode; a game under way keeps the table it began with.
+    if (!booted_ || game_running()) return;
+    for (int k = 0; k < kTableEntries; ++k) {
+        const int v = size_t(k) < list.size() ? std::clamp(list[size_t(k)].score, 0, 999990) : 0;
+        const uint16_t at = uint16_t(kTable + 3 * k);
+        if (score_at(at) != v) put_score(at, v);
+    }
+}
+
+void Gorf::watch() {
+    if (!booted_ && peek(kAttract) == 1) booted_ = true;
+    events_ = {};
+    if (!game_running()) {
+        seen_ = {};
+        return;
+    }
+    const Seen now{true, current_player(), lives(), mission_number(), peek(kRank)};
+    if (seen_.valid && now.player == seen_.player) {
+        events_.death = now.lives < seen_.lives;
+        events_.last_life = events_.death && now.lives == 0 &&
+                            (players() == 1 || peek(uint16_t(kLives + 1 - now.player)) == 0);
+        events_.extra_life = now.lives > seen_.lives;
+        events_.mission_won = now.mission > seen_.mission;
+        events_.flagship = events_.mission_won && now.rank > seen_.rank;
+    }
+    seen_ = now;
+}
+
+// ---------------------------------------------------------------- state
+
+template <class Ar> void Gorf::visit(Ar& ar) {
+    ar.cpu(cpu_);
+    fields(ar, video_, ram_, ram_unlocked_, irq_, irq_once_, irq_vector_now_, irq_off_line_, irq_vector_, irq_enable_,
+           irq_line_, feedback_v_, feedback_h_, fg_control_, fg_expand_, fg_half_, fg_count_, fg_last_, fg_hits_, fg_turn_,
+           pm_source_, pm_dest_, pm_mode_, pm_skip_, pm_width_, pm_height_);
+    auto line = [&](LineRegs& r) { fields(ar, r.colours, r.mode, r.split, r.blank, r.sparkle); };
+    line(regs_);
+    for (LineRegs& r : line_regs_) line(r);
+    fields(ar, latch_, lamps_, t_, frames_, booted_, sound_t_, part_, upper_sum_, lower_sum_);
+    chip(ar, upper_.state());
+    chip(ar, lower_.state());
+    Sc01::State& v = voice_.state();
+    fields(ar, v.clock, v.next_sample, v.timer, v.timer_kind, v.request, v.phone, v.inflection, v.half, v.line, v.cur,
+           v.filt, v.phone_tick, v.ticks, v.pitch, v.closure, v.update, v.cur_closure, v.cur_noise, v.noise, v.h, v.out);
+}
+
+std::vector<uint8_t> Gorf::save_state() const {
+    std::vector<uint8_t> out;
+    out.reserve(0x6000);
+    Saver s{out};
+    uint32_t magic = kStateMagic;
+    s.number(magic);
+    const_cast<Gorf*>(this)->visit(s); // reads only
+    return out;
+}
+
+bool Gorf::load_state(const std::vector<uint8_t>& data) {
+    // A state holds every field: the board now is kept, and put back when the
+    // one given turns out to be damaged.
+    const std::vector<uint8_t> before = save_state();
+    auto take = [&](const std::vector<uint8_t>& from) {
+        Loader l{from.data(), from.data() + from.size()};
+        uint32_t magic = 0;
+        l.number(magic);
+        if (!l.ok || magic != kStateMagic || from.size() != before.size()) return false;
+        visit(l);
+        return l.ok && l.p == l.end && possible() && voice_.restored();
+    };
+    if (data.size() != before.size()) return false;
+    if (!take(data)) {
+        take(before);
+        return false;
+    }
+    samples_.clear();
+    events_ = {};
+    seen_ = {};
+    // The picture again, from each line's registers and the bitmap now.
+    for (int y = 0; y < kBeamHeight; ++y) draw_line(y, frames_ ? frames_ - 1 : 0);
+    return true;
+}
+
+bool Gorf::possible() const {
+    return t_ >= 0 && t_ <= kPixelsPerFrame * 4 && sound_t_ > -64 && sound_t_ <= 64 && part_ >= 0 && part_ < 16 &&
+           upper_sum_ >= 0 && upper_sum_ <= 960 && lower_sum_ >= 0 && lower_sum_ <= 960 && irq_off_line_ >= -1 &&
+           irq_off_line_ < kLines && upper_.state().noise_clock < 64 && lower_.state().noise_clock < 64;
+}
+
+} // namespace ae

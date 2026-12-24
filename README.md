@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -189,6 +189,18 @@ Pilote `src/core/dkong.cpp`, d'après MAME (`dkong.cpp`, `dkong_v.cpp`, `dkong_a
 
 **Jauge du marteau** (`App::draw_hammer_gauge`, Options > Jeu) : tant que Mario tient le marteau (`6217`), le temps qui lui reste s'affiche à droite du jeu. Le jeu le compte en `6394` sur 512 images (8,4 s) et arrête ce compte pendant qu'un objet éclate.
 
+### Gorf
+
+Pilote `src/core/gorf.cpp`, d'après MAME (`astrocde.cpp`, `astrocde_v.cpp`), carte Dave Nutting Associates (les puces de la console Bally Astrocade, en version arcade) : Z80 à 1,79 MHz, 60,05 images/s. Pas de tuiles ni de sprites : tout est dessiné par le programme dans une image de 320 × 204 points à quatre couleurs, à travers un circuit qui décale, retourne, superpose et signale les collisions, et un autre qui recopie des blocs entiers. Les huit couleurs, la frontière entre deux palettes et les interruptions changent en cours d'image : elle est donc calculée ligne par ligne pendant que le programme tourne, avec les étoiles et le scintillement ajoutés par la carte, puis tournée à la verticale (240 × 352).
+
+**Son** : deux puces Astrocade (`src/core/astrocade.cpp`, trois notes et un bruit chacune) et la voix, une puce Votrax SC-01 (`src/core/sc01.cpp`, d'après `votrax.cpp`), qui dit des phonèmes l'un après l'autre à travers une chaîne de filtres. **La voix exacte de la borne demande la ROM interne de cette puce**, absente de `gorf.zip` : mets `votrsc01.zip` (le nom MAME, avec `sc01.bin`) à côté de `gorf.zip` dans `roms`, ou `sc01.bin` dans `gorf.zip`. Sans elle, le jeu parle avec une table de phonèmes écrite pour le projet, d'après la phonétique de l'anglais : une voix approchée, au même rythme que le programme, mais pas celle de la borne. La borne envoie ses deux puces sur deux haut-parleurs, l'un au-dessus de l'autre : ils sont mélangés ici en mono.
+
+**Comparé à MAME** avec les mêmes commandes, la même table de phonèmes des deux côtés : image identique au pixel près partout où la mémoire vidéo est la même, c'est-à-dire pendant toute la démo et les premières secondes d'une partie ; ensuite un écart de quelques cycles sur les interruptions suffit à faire tirer au jeu d'autres nombres, et les deux parties divergent. Sur 40 secondes, le son est au même niveau (2 %), à 1,2 dB près par bande. La voix avec la vraie `sc01.bin` n'a pas été vérifiée.
+
+**Commandes** : le manche à 4 directions et le tir (un nouveau tir rappelle le précédent, comme sur la borne). À deux, le deuxième joueur joue sa partie entière après celle du premier : c'est le jeu d'origine. **Mémoire du jeu** (vérifiée sur la vraie ROM, dans les 64 octets protégés) : démo `D001` = 1, crédits `D003`, scores `D00C` et `D01F` (BCD sur 3 octets, poids faible d'abord), les cinq meilleurs scores des parties à 3 vaisseaux `D010` et à 6 vaisseaux `D023`, vaisseaux des deux joueurs `D032` et `D033` (avec celui en jeu), joueur `D034`, mission de 1 à 5 `D035`, mission affichée `D036` (BCD), grade `D037` (un de plus à chaque vaisseau amiral détruit), deux joueurs `D039`.
+
+Les meilleurs scores de l'appli s'affichent dans le tableau du jeu, qui ne demande pas de nom. Les textes restent ceux de la ROM, en anglais. Avec l'artwork MAME (`artwork/gorf.zip`), les six lampes de grade à droite de l'écran s'allument avec le jeu (`lamp0` à `lamp5`). Pas encore de stéréo, de vibrations, de mouvements fluides ni d'effets. Avec la ROM, `cmake -DAE_GORF_ROM=<chemin>` ajoute `regress_gorf` à ctest.
+
 ### Phoenix
 
 Pilote `src/core/phoenix.cpp`, d'après MAME (`phoenix.cpp`, `phoenix_v.cpp`) : un 8085 à 2,75 MHz (le cœur 8080 du projet avec les cycles du 8085 et ses instructions en plus), sans interruption : le programme attend le retour de trame en lisant le bit 7 des DIP (lignes 208 à 255), 61,04 images/s. Image de 256 × 208 tournée à la verticale : deux plans de tuiles 8 × 8 à 4 couleurs, le décor qui défile de côté sous le premier plan, deux pages de mémoire vidéo (une par joueur) et deux bancs de couleurs, palette des deux PROM à travers les résistances de la carte. **Son** : les deux générateurs d'effets discrets, le bruit et le MM6221AA des mélodies (« Lettre à Élise » et « Jeux interdits »), d'après `phoenix_a.cpp` et `tms36xx.cpp`, mélangés comme MAME. Image identique pixel par pixel à celle de MAME, mêmes numéros d'image ; son au même niveau (0,1 %), bandes à 0,1 dB près. Jeu accepté : `phoenix.zip` (MAME `phoenix`, Amstar).
@@ -319,7 +331,7 @@ Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'or
 
 ### Statistiques et succès
 
-L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
+L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante-six en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
 
 Comme pour les records, une partie où le retour arrière a servi, ou jouée avec des règles autres que celles d'usine, ne compte que pour le temps de jeu ; l'avance rapide ne change rien. À la première utilisation, les succès de score déjà mérités par le tableau des meilleurs scores sont donnés, sans annonce ni date. Les compteurs de la partie en cours sont gardés dans les sauvegardes d'état : une partie reprise continue là où elle en était. « Effacer les statistiques… » ne touche pas aux meilleurs scores.
 

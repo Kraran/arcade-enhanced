@@ -32,7 +32,11 @@ Juergen Buchmueller and Derrick Renaud,
 and tms36xx.cpp by Juergen Buchmueller), and the Donkey Kong board
 (src/core/dkong.cpp and dkong_sound.cpp, after MAME's dkong.cpp, dkong_v.cpp
 and dkong_a.cpp by Couriersud; src/core/mcs48.cpp, after mcs48.cpp by Dan
-Boris, Mirko Buffoni, Aaron Giles and Couriersud), same licence:
+Boris, Mirko Buffoni, Aaron Giles and Couriersud), and the Gorf board
+(src/core/gorf.cpp and astrocade.cpp, after MAME's astrocde.cpp,
+astrocde_v.cpp and astrocde_a.cpp by Nicola Salmoria, Mike Coates, Frank
+Palazzolo and Aaron Giles; src/core/sc01.cpp, after votrax.cpp by Olivier
+Galibert), same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,

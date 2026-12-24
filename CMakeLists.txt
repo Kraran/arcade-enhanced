@@ -71,6 +71,9 @@ add_library(ae_core STATIC
     src/core/dkong_mario.cpp
     src/core/dkong_things.cpp
     src/core/pose_morph.cpp
+    src/core/astrocade.cpp
+    src/core/sc01.cpp
+    src/core/gorf.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
     src/core/phoenix_fx.cpp
@@ -170,6 +173,10 @@ if(AE_BUILD_TOOLS)
     if(AE_DKONG_ROM)
         add_test(NAME regress_dkong COMMAND ae_regress --dkong=${AE_DKONG_ROM})
     endif()
+    set(AE_GORF_ROM "" CACHE FILEPATH "The user's gorf.zip, for the Gorf tests (never committed)")
+    if(AE_GORF_ROM)
+        add_test(NAME regress_gorf COMMAND ae_regress --gorf=${AE_GORF_ROM})
+    endif()
     set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
     if(AE_LLANDER_ROM)
         add_test(NAME regress_llander COMMAND ae_regress --llander=${AE_LLANDER_ROM})
@@ -177,7 +184,7 @@ if(AE_BUILD_TOOLS)
     # Replays: an invented board always, then every game whose ROM is given.
     add_test(NAME replay COMMAND ae_replay_tests)
     foreach(game ROM=invaders PACMAN_ROM=pacman GALAXIAN_ROM=galaxian GALAGA_ROM=galaga ASTDELUX_ROM=astdelux
-                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong LLANDER_ROM=llander)
+                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong GORF_ROM=gorf LLANDER_ROM=llander)
         string(REPLACE "=" ";" game ${game})
         list(GET game 0 var)
         list(GET game 1 id)
