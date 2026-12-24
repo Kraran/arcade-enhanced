@@ -1,0 +1,210 @@
+#include "core/gorf_fx.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ae {
+
+namespace {
+
+constexpr float kTurn = 6.2831853f;
+constexpr int kW = Gorf::kScreenWidth, kH = Gorf::kScreenHeight;
+constexpr float kSparkDrag = 0.06f, kPieceDrag = 0.025f;
+constexpr double kShipFlash = 26.0, kShipFrames = 60.0;
+constexpr uint16_t kFirstChip = 0xD3F4, kLastChip = 0xD6B4; // the flagship's pieces
+
+struct Rgb {
+    float r, g, b;
+};
+Rgb rgb(uint32_t c) { return {float(c >> 16 & 255), float(c >> 8 & 255), float(c & 255)}; }
+Rgb mix(Rgb a, Rgb b, float u) { return {a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u, a.b + (b.b - a.b) * u}; }
+uint32_t clip(float v) { return uint32_t(std::clamp(v, 0.0f, 255.0f)); }
+
+struct Canvas {
+    std::vector<uint32_t>& out;
+    int w, h;
+    // Adds light.
+    void light(int x, int y, Rgb c, float s) {
+        uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
+        const Rgb q = rgb(p);
+        p = clip(q.r + c.r * s) << 16 | clip(q.g + c.g * s) << 8 | clip(q.b + c.b * s);
+    }
+    // Covers: s 1 hides what is under.
+    void cover(int x, int y, Rgb c, float s) {
+        uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
+        const Rgb q = mix(rgb(p), c, std::clamp(s, 0.0f, 1.0f));
+        p = clip(q.r) << 16 | clip(q.g) << 8 | clip(q.b);
+    }
+    // Calls f(x, y, dx, dy) for each fine pixel of the square around a point.
+    template <class F> void around(float cx, float cy, float r, F&& f) {
+        const int x0 = std::max(0, int(std::floor(cx - r))), x1 = std::min(w - 1, int(std::ceil(cx + r)));
+        const int y0 = std::max(0, int(std::floor(cy - r))), y1 = std::min(h - 1, int(std::ceil(cy + r)));
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) f(x, y, float(x) + 0.5f - cx, float(y) + 0.5f - cy);
+    }
+    void glow(float cx, float cy, float r, Rgb c, float s) {
+        if (r <= 0.0f || s <= 0.0f) return;
+        around(cx, cy, r, [&](int x, int y, float dx, float dy) {
+            const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
+            if (q > 0.0f) light(x, y, c, q * q * s);
+        });
+    }
+    // A soft ball that hides what is behind: seen on the blue sky too.
+    void ball(float cx, float cy, float r, Rgb c, float s) {
+        if (r <= 0.0f || s <= 0.0f) return;
+        around(cx, cy, r, [&](int x, int y, float dx, float dy) {
+            const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
+            if (q > 0.0f) cover(x, y, c, std::min(1.0f, 1.6f * q) * s);
+        });
+    }
+};
+
+// How far something thrown at speed 1 has gone after `age` frames, the air slowing it down.
+float thrown(float age, float drag) { return (1.0f - std::exp(-drag * age)) / drag; }
+
+} // namespace
+
+void GorfFx::reset() {
+    sparks_.clear();
+    pieces_.clear();
+    blasts_.clear();
+    ship_born_ = -kShipFrames;
+    valid_ = false;
+}
+
+float GorfFx::random(float from, float to) {
+    seed_ = seed_ * 1664525u + 1013904223u;
+    return from + (to - from) * float(seed_ >> 8) / float(1 << 24);
+}
+
+// The sparks take the colours the board has at that place.
+void GorfFx::burst(const Gorf& g, float x, float y, float scale, int sparks, double born) {
+    const int px = std::clamp(int(x), 0, kW - 1), py = std::clamp(int(y), 0, kH - 1);
+    uint32_t colours[4] = {0xFFE080u, 0, 0, 0};
+    for (int v = 1; v < 4; ++v) colours[v] = g.shade(px, py, v);
+    for (int i = 0; i < sparks; ++i) {
+        const float a = random(0.0f, kTurn), speed = random(0.25f, 2.0f) * std::sqrt(scale);
+        sparks_.push_back({x + std::cos(a) * random(0.0f, 4.0f), y + std::sin(a) * random(0.0f, 4.0f), std::cos(a) * speed, std::sin(a) * speed,
+                           colours[i % 4], born, random(16.0f, 34.0f) * std::sqrt(scale), random(0.7f, 1.4f)});
+    }
+    const Rgb own = mix(rgb(colours[1]), {255.0f, 200.0f, 110.0f}, 0.5f);
+    blasts_.push_back({x, y, scale, clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b), born});
+}
+
+void GorfFx::update(const Gorf& g, const GorfMotion& motion) {
+    const uint64_t f = g.frame_count();
+    if (valid_ && f != frame_ + 1) reset(); // a state, a rewind
+    valid_ = true;
+    frame_ = f;
+    const double now = double(f);
+    std::erase_if(sparks_, [&](const Spark& s) { return now - s.born > s.life + 1.0; });
+    std::erase_if(pieces_, [&](const Piece& p) { return now - p.born > p.life + 1.0; });
+    std::erase_if(blasts_, [&](const Blast& b) { return now - b.born > (kRingFrames + 4.0) * std::max(1.0f, b.scale); });
+
+    auto already = [&](float x, float y) { // the same one, drawn again
+        return std::any_of(blasts_.begin(), blasts_.end(), [&](const Blast& b) { return now - b.born < 20.0 && std::hypot(b.x - x, b.y - y) < 3.0f; });
+    };
+    for (const GorfMotion::Thing& th : motion.things()) {
+        const float x = float(th.now.left) + float(th.now.w) / 2.0f, y = float(th.now.top) + float(th.now.h) / 2.0f;
+        if (th.source == Gorf::kFlagshipPicture) {
+            flagship_x_ = x;
+            flagship_y_ = y;
+        }
+        if (!th.fresh || !explosions) continue;
+        if (th.source == Gorf::kFirstBlast && !already(x, y)) {
+            ++enemies_;
+            burst(g, x, y, 1.0f, 64, now);
+        } else if (th.source == Gorf::kFirstShipBlast && std::abs(now - ship_born_) > kShipFrames) {
+            ++ships_; // (the game shows two clouds, one after the other)
+            ship_born_ = now;
+            burst(g, x, y, 2.4f, 170, now);
+            for (int i = 0; i < 12; ++i) {
+                const float a = kTurn * (float(i) + random(-0.3f, 0.3f)) / 12.0f, speed = random(0.6f, 1.9f);
+                pieces_.push_back({x, y, std::cos(a) * speed, std::sin(a) * speed, i % 2 ? 0xFFB040u : 0xFFE8A0u, now, random(34.0f, 60.0f)});
+            }
+        } else if (th.source >= kFirstChip && th.source <= kLastChip) {
+            ++chips_;
+            for (int i = 0; i < 16; ++i) {
+                const float a = random(0.0f, kTurn), speed = random(0.3f, 1.5f);
+                sparks_.push_back({x, y, std::cos(a) * speed, std::sin(a) * speed, i % 2 ? 0xFFF4C0u : 0xFFA040u, now, random(9.0f, 20.0f), random(0.6f, 1.0f)});
+            }
+        }
+    }
+    if (g.events().blown && explosions) {
+        ++flagships_;
+        burst(g, flagship_x_, flagship_y_, 4.0f, 260, now);
+        for (int i = 0; i < 22; ++i) {
+            const float a = random(0.0f, kTurn), speed = random(0.8f, 2.8f);
+            pieces_.push_back({flagship_x_ + random(-20.0f, 20.0f), flagship_y_, std::cos(a) * speed, std::sin(a) * speed,
+                               i % 2 ? 0xFFB040u : 0xFFE8A0u, now, random(50.0f, 90.0f)});
+        }
+    }
+}
+
+void GorfFx::draw(const GorfMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
+    Canvas c{out, kW * k, kH * k};
+    const float s = float(k);
+    if (lights)
+        for (const GorfMotion::Thing& th : motion.things()) {
+            Rgb tint{};
+            float radius = 0.0f, power = 0.0f;
+            switch (th.kind) {
+            case Gorf::Picture::Shot: tint = {255.0f, 190.0f, 80.0f}, radius = 9.0f, power = 0.42f; break;
+            case Gorf::Picture::Bomb: tint = {255.0f, 120.0f, 50.0f}, radius = 7.0f, power = 0.40f; break;
+            case Gorf::Picture::WarpShot:
+            case Gorf::Picture::FlagshipShot:
+                tint = {255.0f, 130.0f, 50.0f};
+                radius = 7.0f + float(std::max(th.now.w, th.now.h));
+                power = 0.38f;
+                break;
+            default: continue;
+            }
+            const GorfMotion::Place p = motion.place(th, t);
+            c.glow(float(p.x) * s, float(p.y) * s, radius * s, tint, power);
+        }
+    for (const Blast& b : blasts_) {
+        const float age = float(t - b.born) + 1.0f;
+        if (age < 0.0f) continue;
+        const float x = b.x * s, y = b.y * s, size = std::sqrt(b.scale);
+        const Rgb own = rgb(b.colour);
+        const float flash = 1.0f - age / float((b.scale > 1.0f ? kShipFlash : kFlashFrames) * size / (b.scale > 1.0f ? 1.6 : 1.0));
+        if (flash > 0.0f) {
+            const float r = (6.0f + 5.0f * (1.0f - flash)) * size * s;
+            c.glow(x, y, r * 3.2f, own, 0.55f * flash);
+            c.ball(x, y, r * (0.5f + 0.5f * flash), mix(own, {255.0f, 252.0f, 235.0f}, flash), flash);
+        }
+        // The shock wave.
+        const float u = age / (float(kRingFrames) * size);
+        if (u < 1.0f) {
+            const float r = 26.0f * size * s * (1.0f - (1.0f - u) * (1.0f - u)), wide = (1.0f + 1.6f * (1.0f - u)) * s;
+            const float fade = (1.0f - u) * (1.0f - u) * 0.8f;
+            c.around(x, y, r + wide, [&](int px, int py, float dx, float dy) {
+                const float d2 = dx * dx + dy * dy, in = std::max(0.0f, r - wide);
+                if (d2 < in * in) return;
+                const float d = std::abs(std::sqrt(d2) - r) / wide;
+                if (d < 1.0f) c.cover(px, py, mix(own, {255.0f, 245.0f, 220.0f}, 0.5f), (1.0f - d) * fade);
+            });
+        }
+    }
+    for (const Piece& p : pieces_) {
+        const float age = float(t - p.born) + 1.0f;
+        if (age < 0.0f || age > p.life) continue;
+        for (int i = 5; i >= 0; --i) { // the trail, then the piece
+            const float a = age - 1.6f * float(i);
+            if (a < 0.0f) continue;
+            const float gone = thrown(a, kPieceDrag), left = 1.0f - age / p.life;
+            const float x = (p.x + p.vx * gone) * s, y = (p.y + p.vy * gone) * s;
+            const Rgb fire = i ? mix({255.0f, 170.0f, 60.0f}, {190.0f, 40.0f, 20.0f}, float(i) / 5.0f) : rgb(p.colour);
+            c.ball(x, y, (1.9f - 0.2f * float(i)) * s * (0.4f + 0.6f * left), fire, (i ? 0.55f : 1.0f) * std::min(1.0f, 2.0f * left));
+        }
+    }
+    for (const Spark& p : sparks_) {
+        const float age = float(t - p.born) + 1.0f;
+        if (age < 0.0f || age > p.life) continue;
+        const float left = 1.0f - age / p.life, gone = thrown(age, kSparkDrag);
+        c.ball((p.x + p.vx * gone) * s, (p.y + p.vy * gone) * s, p.size * s * (0.35f + 0.65f * left), mix(rgb(p.colour), {255.0f, 250.0f, 230.0f}, left * left * 0.7f),
+               std::min(1.0f, 1.8f * left));
+    }
+}
+
+} // namespace ae

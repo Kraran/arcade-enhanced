@@ -1,0 +1,92 @@
+// Smooth motion for Gorf. The game has no sprites, only a bitmap: it copies a
+// picture there by exclusive or, copies it again to rub it out, then draws it
+// at its next place, by whole pixels and at each thing's own pace. Those
+// copies (Gorf::blits()) tell what is on the screen and where it goes: each
+// thing is taken off the bitmap and drawn back, by exclusive or again, at the
+// mean of its places over its pace (paced_axis.h), on a finer grid. Standing
+// still, the picture is exactly the game's.
+//
+// The formations are drawn otherwise: one alien at a time, by a single copy
+// that turns its old picture into the new one, two pixels away. Each alien
+// glides from one to the other until its next step.
+#pragma once
+
+#include "gorf.h"
+#include "paced_axis.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class GorfMotion {
+public:
+    static constexpr int kFactor = 4;    // sub-steps per pixel, without the pixel smoothing
+    static constexpr float kMaxLink = 14.0f; // pixels: farther, another thing of the same kind
+    static constexpr int kMaxStep = 8;   // pixels in one frame: farther, a jump cut
+    static int factor(int level);
+
+    bool glide = true;         // off: everything at the game's own places
+    bool hide_blasts = false;  // the explosions are drawn by the effects (gorf_fx.h)
+
+    void reset();
+    // After every emulated frame.
+    void update(const Gorf& g);
+    // The picture, factor(level) times larger, upright, at display time t (in
+    // emulated frames, between frame_count() - 1 and frame_count()). Level:
+    // the pixel smoothing (scale.h), 0 for none.
+    void compose(const Gorf& g, double t, int level, std::vector<uint32_t>& out);
+
+    struct Drawing { // values 0-3, upright
+        int left = 0, top = 0, w = 0, h = 0;
+        std::vector<uint8_t> v;
+        bool operator==(const Drawing&) const = default;
+    };
+    struct Thing {
+        int id = 0;
+        uint16_t source = 0;
+        Gorf::Picture kind = Gorf::Picture::Other;
+        Drawing now;
+        PacedAxis x, y;     // twice its middle
+        bool fresh = true;  // drawn for the first time in the last frame
+        bool gone = false;  // rubbed out as the frame ended, about to be drawn again
+    };
+    const std::vector<Thing>& things() const { return things_; }
+    struct Place {
+        double x = 0.0, y = 0.0;
+    };
+    // The middle of a thing at time t, in pixels.
+    Place place(const Thing& th, double t) const;
+    int aliens() const { return int(aliens_.size()); } // followed in the formations, for the tests
+
+private:
+    struct Alien {
+        Drawing now;
+        double from_x = 0.0, from_y = 0.0; // where it glides from, against its place now
+        uint64_t stepped = 0;
+        double length = 0.0; // of the glide, in frames
+    };
+    static constexpr double kFirstStep = 24.0, kLongestStep = 40.0, kDropFrames = 10.0;
+
+    void cut(const Gorf& g, const Gorf::Blit& b, Drawing& d) const;
+    void step(const Drawing& change);
+    Place offset(const Alien& a, double t) const;
+    uint8_t& under(int x, int y) { return under_[size_t(y) * Gorf::kScreenWidth + size_t(x)]; }
+    uint8_t under(int x, int y) const { return under_[size_t(y) * Gorf::kScreenWidth + size_t(x)]; }
+
+    std::vector<Thing> things_, lost_; // on the bitmap; rubbed out in this frame
+    std::vector<Alien> aliens_;
+    std::vector<uint8_t> under_; // the bitmap without the things, upright
+    uint64_t frame_ = 0;
+    bool valid_ = false;
+    int next_id_ = 1;
+
+    // What does not move, enlarged, once per emulated frame.
+    std::vector<uint8_t> still_, fine_;
+    std::vector<uint32_t> small_, back_, patch_, big_;
+    uint64_t back_frame_ = ~uint64_t(0);
+    int back_level_ = -1;
+    bool back_glide_ = false;
+};
+
+} // namespace ae

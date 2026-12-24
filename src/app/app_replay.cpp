@@ -86,6 +86,8 @@ void App::reset_effects() {
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();
+    gorf_motion.reset();
+    gorf_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     last_port3 = machine.sound_port3();

@@ -12,7 +12,7 @@ bool App::interpolating() const {
     // 61.04 Hz). Compose only once, after all due emulation steps.
     if (phoenix() && settings.smoothing == 0 && vsync)
         return !pacer.locked || (pacer.refreshes_per_frame > 1 && settings.smooth_motion);
-    return (invaders() || pacman() || gal_board() || galaga() || dkong() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+    return (invaders() || pacman() || gal_board() || galaga() || dkong() || gorf() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
 }
 
 double App::display_time() const {
@@ -295,6 +295,29 @@ void App::upload_colour_frame() {
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kd * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
+    // Gorf's: what the game draws again and again, gliding, also at 60 Hz
+    // (locked), and the explosions and lights, with or without the motion.
+    if (gorf() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx) && !(capture_pending || !test_shot.empty())) {
+        const int kg = ae::GorfMotion::factor(level);
+        if (!ensure_game_texture(kg, sf > 1)) return;
+        gorf_motion.glide = settings.smooth_motion;
+        gorf_motion.hide_blasts = settings.invader_explosions;
+        const double tg = display_time();
+        gorf_motion.compose(static_cast<const ae::Gorf&>(*board), tg, level, frame_rgb);
+        gorf_fx.explosions = settings.invader_explosions;
+        gorf_fx.lights = settings.gal_fx;
+        gorf_fx.draw(gorf_motion, tg, kg, frame_rgb);
+        const size_t ng = frame_rgb.size();
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
         upload_all = false;
         const uint64_t t_end = SDL_GetTicksNS();
         perf.img_upload += t_end - t_up;

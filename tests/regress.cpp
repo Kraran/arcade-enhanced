@@ -23,6 +23,8 @@
 #include "core/dkong_fx.h"
 #include "core/dkong_motion.h"
 #include "core/gorf.h"
+#include "core/gorf_fx.h"
+#include "core/gorf_motion.h"
 #include "core/mcs48.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
@@ -61,6 +63,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <thread>
 #include <cmath>
@@ -7015,6 +7018,69 @@ void test_gorf_synthetic() {
         }
         check(refused > 0 && h.load_state(st) && h.save_state() == st, "gorf: damaged states never stop the board");
     }
+    {
+        // The ship's place in the ROM holds four bytes, copied by exclusive or
+        // to the bitmap: rubbed out, then drawn four pixels higher, every
+        // other frame or so.
+        const std::vector<uint8_t> program = {
+            0x31, 0x00, 0xE0,             // 0000 LD SP,E000
+            0x3E, 0x20, 0xD3, 0x0C,       // 0003 LD A,20; OUT (0C),A: exclusive or
+            0x1E, 0x80,                   // 0007 LD E,80
+            0xCD, 0x30, 0x00,             // 0009 CALL 0030: drawn
+            0x01, 0x00, 0x08,             // 000C LD BC,0800: waits
+            0x0B, 0x78, 0xB1, 0x20, 0xFB, // 000F DEC BC; LD A,B; OR C; JR NZ,000F
+            0xCD, 0x30, 0x00,             // 0014 CALL 0030: rubbed out
+            0x1C,                         // 0017 INC E
+            0xC3, 0x09, 0x00,             // 0018 JP 0009
+        };
+        const std::vector<uint8_t> draw = {
+            0x3E, 0x2A, 0xD3, 0x78, 0x3E, 0x22, 0xD3, 0x79, // from 222A
+            0x3E, 0x24, 0xD3, 0x7A,                         // bytes one after the other
+            0x7B, 0xD3, 0x7B, 0x3E, 0x0C, 0xD3, 0x7C,       // to 0C00 + E: line 40
+            0x3E, 0x50, 0xD3, 0x7B,                         // 80 bytes to the next line
+            0xAF, 0xD3, 0x7D, 0x3E, 0x03, 0xD3, 0x7E, 0xC9, // one byte wide, 4 high; RET
+        };
+        std::vector<uint8_t> image(ae::Gorf::kImageSize, 0);
+        std::copy(program.begin(), program.end(), image.begin());
+        std::copy(draw.begin(), draw.end(), image.begin() + 0x30);
+        for (int k = 0; k < 4; ++k) image[size_t(0x222A + k)] = 0xFF;
+        ae::Gorf g;
+        g.load_image(image, false);
+        g.reset();
+        ae::GorfMotion m;
+        int one = 0, id = 0, jumps = 0;
+        double last = -1.0, late = 0.0, way = 0.0, step = 0.0, rough = 0.0, own = 0.0, own_step = 0.0, own_rough = 0.0;
+        for (int f = 0; f < 90; ++f) {
+            g.run_frame();
+            m.update(g);
+            if (f < 20) continue;
+            const auto& things = m.things();
+            if (things.size() != 1) continue;
+            ++one;
+            const auto& th = things[0];
+            jumps += id && th.id != id;
+            id = th.id;
+            const double y = m.place(th, double(g.frame_count())).y;
+            late = std::max(late, std::abs(y - th.y.at[0] / 2.0));
+            const double at = th.y.at[0] / 2.0;
+            if (last >= 0.0) {
+                way += last - y;
+                rough += std::abs(last - y - step);
+                own_rough += std::abs(own - at - own_step);
+                step = last - y;
+                own_step = own - at;
+            }
+            last = y;
+            own = at;
+        }
+        check(one == 70 && jumps == 0 && m.things()[0].kind == ae::Gorf::Picture::Ship && m.things()[0].now.w == 4 && m.things()[0].now.h == 4,
+              "gorf: what is rubbed out and drawn again is one thing");
+        check(way > 100.0 && rough < own_rough / 4 && late <= 4.0, "gorf: it glides instead of jumping, close to its place");
+        m.reset();
+        std::vector<uint32_t> out;
+        m.compose(g, double(g.frame_count()), 0, out);
+        check(out.size() == size_t(ae::Gorf::kScreenWidth) * ae::Gorf::kScreenHeight * 16, "gorf: a picture right after a loaded state");
+    }
 }
 
 // Gorf with the player's ROM (gorf.zip): one and two player games through
@@ -7040,6 +7106,19 @@ void test_gorf_rom(const std::string& path) {
         bool lives_ok = false, leftover = false, false_over = false, state_ok = false, table_ok = false, lamps_ok = true;
         double tones = 0.0, voice = 0.0, peak = 0.0;
         std::vector<float> mix(800 * 2);
+        // The second game in mono; the first one with everything else on.
+        g.set_stereo(players == 1 ? 1.0f : 0.0f);
+        bool sides = false, exact = true;
+        int shots = 0, hits = 0, blown = 0, still = 0, aliens = 0, glides = 0;
+        struct Track {
+            double y = 0.0, own = 0.0, step = 0.0, own_step = 0.0;
+            int age = 0;
+        };
+        std::map<int, Track> tracks;
+        double rough = 0.0, own_rough = 0.0;
+        ae::GorfMotion motion;
+        ae::GorfFx fx;
+        std::vector<uint32_t> fine;
         // One player: ships as long as it takes to see the flagship fall.
         for (int f = 0; f < 45000 && (over < 0 || f < over + 60); ++f) {
             if (!g.booting() && booted < 0) booted = f;
@@ -7075,6 +7154,48 @@ void test_gorf_rom(const std::string& path) {
             last_deaths += ev.last_life;
             missions += ev.mission_won;
             flagships += ev.flagship;
+            shots += ev.shot;
+            hits += ev.hit;
+            blown += ev.blown;
+            if (players == 1) {
+                motion.update(g);
+                fx.update(g, motion);
+                aliens = std::max(aliens, motion.aliens());
+                // The steps change less from frame to frame than the game's.
+                std::map<int, Track> now;
+                for (const auto& th : motion.things()) {
+                    Track n;
+                    n.y = motion.place(th, double(g.frame_count())).y;
+                    n.own = th.y.at[0] / 2.0;
+                    if (const auto b = tracks.find(th.id); b != tracks.end()) {
+                        n.age = b->second.age + 1;
+                        n.step = n.y - b->second.y;
+                        n.own_step = n.own - b->second.own;
+                        if (n.age > 3) {
+                            ++glides;
+                            rough += std::abs(n.step - b->second.step);
+                            own_rough += std::abs(n.own_step - b->second.own_step);
+                        }
+                    }
+                    now[th.id] = n;
+                }
+                tracks = std::move(now);
+                if (f % 40 == 0) { // without the gliding, the bitmap's own colours everywhere
+                    motion.glide = false;
+                    motion.compose(g, double(g.frame_count()), 0, fine);
+                    motion.glide = true;
+                    constexpr int k = ae::GorfMotion::kFactor;
+                    for (int row = 0; row < G::kBitmapRows; ++row)
+                        for (int bx = 0; bx < G::kBitmapPixels; ++bx) {
+                            const int x = row + G::kUprightX, y = G::kUprightY - bx;
+                            if (!g.shows_bitmap(x)) continue;
+                            const int v = g.bitmap()[size_t(row * 80 + bx / 4)] >> (6 - 2 * (bx & 3)) & 3;
+                            exact = exact && fine[size_t(y * k + 1) * size_t(G::kScreenWidth * k) + size_t(x * k + 2)] == g.shade(x, y, v);
+                        }
+                    ++still;
+                    fx.draw(motion, double(g.frame_count()) - 0.5, k, fine);
+                }
+            }
             if (f == 3000) { // the same frames again from a saved state
                 const auto st = g.save_state();
                 G a, b;
@@ -7101,6 +7222,7 @@ void test_gorf_rom(const std::string& path) {
             std::fill(mix.begin(), mix.end(), 0.0f);
             g.mix_sound(mix.data(), 799, 48000);
             for (float v : mix) peak = std::max(peak, double(std::abs(v)));
+            for (size_t k = 0; k < mix.size(); k += 2) sides = sides || std::abs(mix[k] - mix[k + 1]) > 1e-6f;
             if (g.game_running()) {
                 if (started < 0) started = f;
                 if (f == started + 60) lives_ok = g.lives() == 3 && g.players() == players && g.mission_number() == 1;
@@ -7135,6 +7257,16 @@ void test_gorf_rom(const std::string& path) {
                   "gorf: the missions counted, the flagship's as well, one rank lamp lit");
         check(best > (players == 1 ? 2000 : 0), "gorf: the score goes up");
         check(tones > 100.0 && voice > 1.0 && peak > 0.1 && peak <= 1.0, "gorf: the game sounds and speaks");
+        check(sides == (players == 1), "gorf: the sounds placed in stereo, the cabinet's mono without it");
+        if (players == 1) {
+            std::printf("  %d shots, %d hits, %d ships, flagship blown %d; drawn: %d, %d, %d; %d chips, %d aliens followed, steps %.0f (the game's %.0f) in %d\n",
+                        shots, hits, deaths, blown, fx.enemies(), fx.ships(), fx.flagships(), fx.chips(), aliens, rough, own_rough, glides);
+            check(exact && still > 100, "gorf: without the gliding, exactly the game's bitmap");
+            check(glides > 20000 && rough < own_rough * 0.6 && aliens > 10, "gorf: things glide, the formation is followed");
+            check(shots > 50 && hits > 20 && fx.enemies() >= hits * 9 / 10 && fx.enemies() <= hits, "gorf: every enemy hit bursts once");
+            check(std::abs(fx.ships() - deaths) <= 2 && blown == flagships && fx.flagships() == blown && fx.chips() > 0,
+                  "gorf: every ship lost and the flagship burst");
+        }
         check(state_ok, "gorf: a state gives the same picture and game again");
     }
 }

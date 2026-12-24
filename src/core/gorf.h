@@ -16,6 +16,7 @@
 #include "sc01.h"
 #include "z80.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -30,6 +31,10 @@ struct GorfEvents {
     bool extra_life = false;
     bool mission_won = false;
     bool flagship = false;  // ... the fifth one: a rank up
+    bool shot = false;      // the player's (also the one called back by a new one)
+    bool hit = false;       // an enemy blown up
+    bool blown = false;     // the flagship, its reactor hit: its long explosion starts
+    bool any() const { return death || extra_life || mission_won || shot || hit || blown; }
 };
 
 class Gorf : public Board {
@@ -111,6 +116,53 @@ public:
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 
+    // The game has no sprites: it copies each picture to the bitmap by
+    // exclusive or, and copies it again at the same place to rub it out. The
+    // copies of the last frame, in their order (not those of plain writes).
+    struct BlitByte {
+        uint16_t offset;    // in the bitmap, 80 bytes a line
+        uint8_t value, old; // four pixels, the first one in the high bits; what was there
+    };
+    struct Blit {
+        uint16_t source = 0;     // where the picture comes from (see Picture)
+        uint32_t first = 0, count = 0; // its bytes in blit_bytes()
+        int pixels = 0;          // lit ones
+        int left = 0, top = 0, right = -1, bottom = -1; // round them, upright, inclusive
+        float x() const { return float(left + right + 1) / 2.0f; }
+        float y() const { return float(top + bottom + 1) / 2.0f; }
+    };
+    const std::vector<Blit>& blits() const { return blits_; }
+    const std::vector<BlitByte>& blit_bytes() const { return blit_bytes_; }
+    // What a picture shows, by its address (found on the ROM).
+    enum class Picture {
+        Other,    // letters, small markers
+        Ship, Shot,
+        ShipBlast, EnemyBlast, // the game's explosions
+        Robot,    // Gorf
+        Saucer, Bomb, Splash,
+        Laser,    // mission 2: the laser ships and their divers
+        Diver,    // mission 3
+        Warp, WarpShot, // mission 4: growing as they come nearer
+        FlagshipShot,
+        Built,    // in the work RAM: the formations' steps, the flagship, its pieces
+    };
+    static Picture picture_of(uint16_t source);
+    static constexpr uint16_t kFlagshipPicture = 0xDDB2, kFirstBlast = 0x25F1, kFirstShipBlast = 0x2397;
+    // The bitmap's pixel at (bx, by) is upright at (by + kUprightX, kUprightY - bx).
+    static constexpr int kUprightX = kBitmapLine, kUprightY = kBeamWidth - 1 - kBitmapX;
+    static constexpr int kBitmapPixels = 320, kBitmapRows = 204;
+    // The colour of a value (0-3) at an upright place, in the last frame.
+    uint32_t shade(int x, int y, int value) const;
+    const std::array<uint8_t, 0x4000>& bitmap() const { return video_; }
+    // Whether the beam showed the bitmap, rather than a plain colour, at upright x.
+    bool shows_bitmap(int x) const { return x - kUprightX < line_regs_[size_t(x)].blank; }
+
+    // Stereo: the cabinet is mono (two loudspeakers, one above the other);
+    // 0 keeps that. The effects then come from where what makes them is:
+    // where each chip is now, -1 left to 1 right.
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
+    const std::array<float, 2>& sound_places() const { return place_; }
+
     // The sound of the last frame at kPixelHz / 64 (111.9 kHz): the upper
     // speaker's chip, the lower one's, the voice.
     static constexpr float kToneGain = 0.35f, kVoiceGain = 0.45f;
@@ -126,11 +178,13 @@ private:
     void out(uint16_t port, uint8_t v);
     void generate(uint16_t offset, uint8_t v); // the function generator
     void move_pattern();
+    void copy_picture(); // move_pattern(), noted in blits_
     void start_line(int v);
     void draw_line(int y, uint64_t frame);
     void sound_to(int64_t t);
     void latch_line(int y);
     void watch();
+    void place_sounds();
     int score_at(uint16_t addr) const;
     void put_score(uint16_t addr, int score);
     template <class Ar> void visit(Ar& ar); // every field of a state
@@ -178,8 +232,22 @@ private:
     GorfEvents events_;
     struct Seen {
         bool valid = false;
-        int player = 0, lives = 0, mission = 0, rank = 0;
+        int player = 0, lives = 0, mission = 0, rank = 0, score = 0;
     } seen_;
+
+    std::vector<Blit> blits_;
+    std::vector<BlitByte> blit_bytes_;
+    bool copying_ = false; // the pattern mover writes
+    // The last shot and explosion drawn, the ship (upright), to tell new ones.
+    struct Last {
+        uint64_t frame = 0;
+        float x = kScreenWidth / 2.0f, y = 0.0f;
+        bool seen = false;
+    };
+    Last ship_, shot_, blast_, enemy_;
+    std::vector<Last> blasts_; // the explosions just begun
+    float stereo_ = 1.0f;
+    std::array<float, 2> place_{}, heard_{}; // upper and lower chip: now, and in the last sample mixed
 
     // Sound.
     AstrocadeSound upper_, lower_;

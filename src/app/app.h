@@ -20,6 +20,8 @@
 #include "../core/dkong.h"
 #include "../core/dkong_fx.h"
 #include "../core/dkong_motion.h"
+#include "../core/gorf_fx.h"
+#include "../core/gorf_motion.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -265,6 +267,8 @@ struct App {
     ae::PacManMotion pac_motion;    // smooth motion of Pac-Man's sprites
     ae::DonkeyKongMotion dk_motion; // and of Donkey Kong's sprites
     ae::DonkeyKongFx dk_fx;         // and its explosions
+    ae::GorfMotion gorf_motion;     // and of what Gorf draws
+    ae::GorfFx gorf_fx;             // and its explosions
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
@@ -613,6 +617,7 @@ struct App {
     // the force field (a hum while it is up), the bonus ship.
     void on_phoenix_events();
     void on_dkong_events();
+    void on_gorf_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();
