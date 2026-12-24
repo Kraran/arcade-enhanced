@@ -4,13 +4,15 @@
 // fireball that throws burning pieces. The flagship sheds sparks with each
 // piece shot off it, and its own long explosion (kept: the game's finest)
 // starts with a blast. The rays the last ship goes up in, which the game cuts
-// at the edges of its bitmap, are drawn on past them. The shots light what they pass.
+// at the edges of its bitmap, are drawn on past them. The shots light what they pass,
+// and the force fields (missions 1 and 5) have a faint halo of their colour.
 #pragma once
 
 #include "gorf.h"
 #include "gorf_motion.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -59,6 +61,8 @@ public:
         uint32_t colour;
     };
     const std::vector<Dot>& dots() const { return dots_; }
+    // How much of the force field's halo there is, 0 to 1, for the tests.
+    float field_light() const;
 
 private:
     struct Spark {
@@ -82,7 +86,13 @@ private:
         Gorf::Ray way;
         int step = 0;
     };
+    struct Column { // of the force field
+        int top = 0;
+        float before = 0.0f, now = 0.0f; // its light, a frame ago and now
+    };
     void follow_rays(const Gorf& g);
+    void follow_field(const Gorf& g);
+    void draw_field(double t, int k, std::vector<uint32_t>& out) const;
     void burst(const Gorf& g, float x, float y, float scale, int sparks, double born);
     template <class C> void draw_explosions(C& c, double t, float s) const;
     float random(float from, float to);
@@ -93,6 +103,9 @@ private:
     std::vector<Ray> rays_;     // still going
     std::vector<uint8_t> lit_;  // by the rays, the picture and its margins; drawn by exclusive or, as the game does
     std::vector<Dot> dots_;
+    std::array<Column, size_t(Gorf::kFieldWidth)> field_{};
+    int field_left_ = 0;
+    uint32_t field_colour_ = 0;
     float rays_x_ = 0.0f, rays_y_ = 0.0f; // where the last one began
     int most_near_ = 0;         // of the game's own pixels there, the most seen
     float flagship_x_ = Gorf::kScreenWidth / 2.0f, flagship_y_ = 90.0f;

@@ -185,6 +185,12 @@ public:
         float vx = 0, vy = 0; // the way it goes
     };
     const std::vector<Dot>& dots() const { return dots_; }
+    // The force field (missions 1 and 5), as the game keeps it: each column is
+    // four pixels high and goes for good where something hits it. Gives the
+    // top of each one lit now, upright, -1 elsewhere; false without a field.
+    static constexpr uint16_t kFieldColumns = 0xDCD9, kFieldPlace = 0xDD9A, kFieldOn = 0xDD9C, kFlipped = 0xD03B;
+    static constexpr int kFieldWidth = 192, kFieldHeight = 4;
+    bool force_field(std::array<int, kFieldWidth>& tops, int& left) const;
     // The bitmap's pixel at (bx, by) is upright at (by + kUprightX, kUprightY - bx).
     static constexpr int kUprightX = kBitmapLine, kUprightY = kBeamWidth - 1 - kBitmapX;
     static constexpr int kBitmapPixels = 320, kBitmapRows = 204;

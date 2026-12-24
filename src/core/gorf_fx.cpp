@@ -23,6 +23,9 @@ uint32_t clip(float v) { return uint32_t(std::clamp(v, 0.0f, 255.0f)); }
 // The shots' halo, the same in every mission: pale, a little blue.
 constexpr Rgb kHalo{130.0f, 220.0f, 255.0f};
 constexpr float kHaloPower = 0.34f;
+// The force field's: how far it spreads, in pixels, and how strong in its middle.
+constexpr float kFieldSpread = 3.2f, kFieldPower = 0.46f, kFieldFrames = 6.0f;
+constexpr int kFieldReach = 9;
 
 struct Canvas {
     std::vector<uint32_t>& out;
@@ -114,6 +117,7 @@ void GorfFx::reset() {
     rays_.clear();
     lit_.clear();
     dots_.clear();
+    field_.fill({});
     most_near_ = 0;
     ship_born_ = -kShipFrames;
     valid_ = false;
@@ -186,6 +190,7 @@ void GorfFx::follow_rays(const Gorf& g) {
 void GorfFx::update(const Gorf& g, const GorfMotion& motion) {
     const uint64_t f = g.frame_count();
     if (valid_ && f != frame_ + 1) reset(); // a state, a rewind
+    follow_field(g);
     valid_ = true;
     frame_ = f;
     const double now = double(f);
@@ -234,10 +239,91 @@ void GorfFx::update(const Gorf& g, const GorfMotion& motion) {
     }
 }
 
+// Its light comes and goes in the time the motion fades the field.
+void GorfFx::follow_field(const Gorf& g) {
+    std::array<int, Gorf::kFieldWidth> tops;
+    int left = 0;
+    const bool there = g.force_field(tops, left);
+    if (there) field_left_ = left;
+    Rgb sum{0.0f, 0.0f, 0.0f};
+    for (size_t i = 0; i < field_.size(); ++i) {
+        Column& c = field_[i];
+        const bool lit = tops[i] >= 0;
+        if (lit) {
+            if (tops[i] != c.top) c.now = 0.0f; // another mission's
+            c.top = tops[i];
+            for (int y = 0; y < Gorf::kFieldHeight; ++y) {
+                const Rgb own = rgb(g.shade(left + int(i), c.top + y, 3));
+                sum = {sum.r + own.r, sum.g + own.g, sum.b + own.b};
+            }
+        }
+        c.before = c.now;
+        c.now = std::clamp(c.now + (lit ? 1.0f : -1.0f) / kFieldFrames, 0.0f, 1.0f);
+        if (!valid_) c.before = c.now = lit ? 1.0f : 0.0f;
+    }
+    // Its sparkle's colour, at full strength.
+    if (const float most = std::max({sum.r, sum.g, sum.b}); most > 0.0f)
+        field_colour_ = clip(sum.r / most * 255.0f) << 16 | clip(sum.g / most * 255.0f) << 8 | clip(sum.b / most * 255.0f);
+}
+
+float GorfFx::field_light() const {
+    float sum = 0.0f;
+    for (const Column& c : field_) sum += c.now;
+    return sum / float(field_.size());
+}
+
+// A mist around the field: each of its columns blurred, so that it thins out
+// at the holes. The field keeps its own pixels.
+void GorfFx::draw_field(double t, int k, std::vector<uint32_t>& out) const {
+    const float u = float(std::clamp(t - double(frame_) + 1.0, 0.0, 1.0));
+    std::array<float, size_t(Gorf::kFieldWidth)> power;
+    bool any = false;
+    for (size_t i = 0; i < field_.size(); ++i) {
+        power[i] = field_[i].before + (field_[i].now - field_[i].before) * u;
+        any = any || power[i] > 0.0f;
+    }
+    if (!any) return;
+    // A column's light by the distance to its middle, in fine pixels.
+    const int high = (kFieldReach * 2 + Gorf::kFieldHeight) * k, wide = (kFieldReach * 2 + 1) * k;
+    std::vector<float> down(static_cast<size_t>(high)), across(static_cast<size_t>(wide));
+    auto fill = [&](std::vector<float>& v) {
+        for (size_t i = 0; i < v.size(); ++i) {
+            const float d = (float(i) + 0.5f - float(v.size()) / 2.0f) / float(k) / kFieldSpread;
+            v[i] = std::max(0.0f, std::exp(-0.5f * d * d) - 0.01f);
+        }
+    };
+    fill(down);
+    fill(across);
+    float whole = 0.0f; // of all the columns, in the middle of a flat field
+    for (const float a : across) whole += a / float(k);
+    Canvas c{out, kW * k, kH * k};
+    const Rgb own = rgb(field_colour_);
+    std::vector<float> line(size_t(kH * k)); // one column of the picture
+    for (int px = std::max(0, (field_left_ - kFieldReach) * k); px < std::min(kW, field_left_ + Gorf::kFieldWidth + kFieldReach) * k; ++px) {
+        const int over = px / k - field_left_; // the field's column there
+        int from = kH * k, to = 0;
+        for (int i = std::max(0, over - kFieldReach); i <= std::min(Gorf::kFieldWidth - 1, over + kFieldReach); ++i) {
+            if (power[size_t(i)] <= 0.0f) continue;
+            const int top = (field_[size_t(i)].top - kFieldReach) * k, y0 = std::max(0, top), y1 = std::min(kH * k, top + high);
+            const float light = power[size_t(i)] * across[size_t(px - (field_left_ + i - kFieldReach) * k)] / whole * kFieldPower;
+            for (int y = y0; y < y1; ++y) line[size_t(y)] += light * down[size_t(y - top)];
+            from = std::min(from, y0);
+            to = std::max(to, y1);
+        }
+        if (over >= 0 && over < Gorf::kFieldWidth)
+            for (int y = 0; y < Gorf::kFieldHeight * k; ++y) line[size_t(field_[size_t(over)].top * k + y)] *= 1.0f - power[size_t(over)];
+        for (int y = from; y < to; ++y) {
+            if (line[size_t(y)] > 0.0f) c.cover(px, y, own, line[size_t(y)]);
+            line[size_t(y)] = 0.0f;
+        }
+    }
+}
+
 void GorfFx::draw(const GorfMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     Canvas c{out, kW * k, kH * k};
     const float s = float(k);
-    if (lights)
+    if (lights) {
+        draw_field(t, k, out);
         for (const GorfMotion::Thing& th : motion.things()) {
             float radius = 0.0f;
             switch (th.kind) {
@@ -250,6 +336,7 @@ void GorfFx::draw(const GorfMotion& motion, double t, int k, std::vector<uint32_
             const GorfMotion::Place p = motion.place(th, t);
             c.haze(float(p.x) * s, float(p.y) * s, radius * s, kHalo, kHaloPower);
         }
+    }
     draw_explosions(c, t, s);
 }
 
