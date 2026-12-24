@@ -1,0 +1,360 @@
+#include "core/gorf_motion.h"
+
+#include "core/scale.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+namespace ae {
+
+namespace {
+
+constexpr int kW = Gorf::kScreenWidth, kH = Gorf::kScreenHeight;
+// The bitmap's place on the screen, upright, inclusive.
+constexpr int kLeft = Gorf::kUprightX, kRight = kLeft + Gorf::kBitmapRows - 1;
+constexpr int kBottom = Gorf::kUprightY, kTop = kBottom - Gorf::kBitmapPixels + 1;
+constexpr uint32_t kClear = 0x01000000u; // the board's colours never use the top byte
+
+using Picture = Gorf::Picture;
+
+bool blast(Picture p) { return p == Picture::EnemyBlast || p == Picture::ShipBlast; }
+
+// The aliens of missions 1 and 3 going one step: old and new picture together,
+// made in the work RAM.
+bool alien_step(uint16_t source) { return source >= 0xDD00 && source < 0xDF00 && source != Gorf::kFlagshipPicture; }
+
+} // namespace
+
+int GorfMotion::factor(int level) { return level > 0 ? smooth_factor(level) : kFactor; }
+
+void GorfMotion::reset() {
+    things_.clear();
+    lost_.clear();
+    aliens_.clear();
+    valid_ = false;
+    back_frame_ = ~uint64_t(0);
+}
+
+void GorfMotion::cut(const Gorf& g, const Gorf::Blit& b, Drawing& d) const {
+    d.left = b.left;
+    d.top = b.top;
+    d.w = b.right - b.left + 1;
+    d.h = b.bottom - b.top + 1;
+    d.v.assign(size_t(d.w) * size_t(d.h), 0);
+    for (uint32_t k = b.first; k < b.first + b.count; ++k) {
+        const Gorf::BlitByte& byte = g.blit_bytes()[k];
+        const int x = byte.offset / 80 + kLeft - d.left, y = kBottom - byte.offset % 80 * 4 - d.top;
+        for (int i = 0; i < 4; ++i)
+            if (const int v = byte.value >> (6 - 2 * i) & 3) d.v[size_t(y - i) * size_t(d.w) + size_t(x)] ^= uint8_t(v);
+    }
+}
+
+void GorfMotion::update(const Gorf& g) {
+    const uint64_t f = g.frame_count();
+    if (valid_ && f != frame_ + 1) reset(); // not the next frame: a state, a rewind
+    frame_ = f;
+    valid_ = true;
+    for (Thing& th : things_)
+        if (th.gone) lost_.push_back(std::move(th)); // drawn again first thing in this frame
+    std::erase_if(things_, [](const Thing& th) { return th.gone; });
+    for (Thing& th : things_) th.fresh = false;
+
+    std::vector<Drawing> steps;
+    int last = -1; // what the frame's last copy rubbed out
+    Drawing d;
+    for (const Gorf::Blit& b : g.blits()) {
+        last = -1;
+        const Picture kind = Gorf::picture_of(b.source);
+        if (kind == Picture::Other) continue; // texts: they stay in place
+        cut(g, b, d);
+        if (alien_step(b.source)) {
+            // Drawn alone when the formation came, or back from a dive: from
+            // now on it is part of the bitmap.
+            std::erase_if(things_, [&](const Thing& th) {
+                return th.kind == Picture::Diver && th.now.left >= d.left && th.now.top >= d.top && th.now.left + th.now.w <= d.left + d.w &&
+                       th.now.top + th.now.h <= d.top + d.h;
+            });
+            steps.push_back(d);
+            continue;
+        }
+        const auto same = std::find_if(things_.begin(), things_.end(), [&](const Thing& th) { return th.source == b.source && th.now == d; });
+        if (same != things_.end()) {
+            last = same->id;
+            lost_.push_back(std::move(*same));
+            things_.erase(same);
+            continue;
+        }
+        // Rubs out something never seen drawn (a state just loaded, an alien
+        // leaving its formation).
+        int found = 0;
+        for (uint32_t k = b.first; k < b.first + b.count; ++k) {
+            const Gorf::BlitByte& byte = g.blit_bytes()[k];
+            for (int i = 0; i < 8; i += 2) {
+                const int v = byte.value >> i & 3;
+                found += v && v == (byte.old >> i & 3);
+            }
+        }
+        if (found * 10 >= b.pixels * 7) continue;
+        // The next picture of what was just rubbed out near there?
+        size_t best = lost_.size();
+        float closest = kMaxLink;
+        for (size_t k = lost_.size(); k-- > 0;) {
+            const Thing& th = lost_[k];
+            if (th.kind != kind || (kind == Picture::Built && th.source != b.source)) continue;
+            const float distance = std::hypot(b.x() - (float(th.now.left) + float(th.now.w) / 2.0f), b.y() - (float(th.now.top) + float(th.now.h) / 2.0f));
+            if (distance >= closest) continue;
+            closest = distance;
+            best = k;
+        }
+        Thing th;
+        if (best < lost_.size()) {
+            th = std::move(lost_[best]);
+            lost_.erase(lost_.begin() + std::ptrdiff_t(best));
+        } else {
+            th.id = next_id_++;
+            th.x.start(b.left + b.right + 1);
+            th.y.start(b.top + b.bottom + 1);
+        }
+        th.source = b.source;
+        th.kind = kind;
+        th.gone = false;
+        th.now = std::move(d);
+        things_.push_back(std::move(th));
+    }
+    // Rubbed out as the frame ended: it comes back in the next one.
+    for (Thing& th : lost_)
+        if (th.id == last) {
+            th.gone = true;
+            things_.push_back(std::move(th));
+        }
+    lost_.clear();
+
+    // The bitmap without them.
+    under_.assign(size_t(kW) * size_t(kH), 0);
+    const auto& video = g.bitmap();
+    for (int row = 0; row < Gorf::kBitmapRows; ++row)
+        for (int x = 0; x < Gorf::kBitmapPixels; ++x)
+            under(kLeft + row, kBottom - x) = video[size_t(row * 80 + x / 4)] >> (6 - 2 * (x & 3)) & 3;
+    auto toggle = [&](const Drawing& p) {
+        for (int y = 0; y < p.h; ++y)
+            for (int x = 0; x < p.w; ++x) under(p.left + x, p.top + y) ^= p.v[size_t(y * p.w + x)];
+    };
+    for (const Thing& th : things_)
+        if (!th.gone) toggle(th.now);
+    // Wiped with the whole screen: taking it off has left its own drawing.
+    std::erase_if(things_, [&](const Thing& th) {
+        if (th.gone) return false;
+        int lit = 0, left = 0;
+        for (int y = 0; y < th.now.h; ++y)
+            for (int x = 0; x < th.now.w; ++x)
+                if (const int v = th.now.v[size_t(y * th.now.w + x)]) {
+                    ++lit;
+                    left += under(th.now.left + x, th.now.top + y) == v;
+                }
+        if (left * 10 < lit * 7) return false;
+        toggle(th.now);
+        return true;
+    });
+    for (Thing& th : things_) {
+        const int dx = 2 * th.now.left + th.now.w - th.x.at[0], dy = 2 * th.now.top + th.now.h - th.y.at[0];
+        const bool joined = std::max(std::abs(dx), std::abs(dy)) <= 2 * kMaxStep;
+        th.x.move(dx, joined);
+        th.y.move(dy, joined);
+    }
+
+    std::erase_if(aliens_, [&](const Alien& a) { return double(f - a.stepped) > 2.0 * kLongestStep; });
+    for (const Drawing& change : steps) step(change);
+    // Hit, or off to dive.
+    std::erase_if(aliens_, [&](const Alien& a) {
+        int lit = 0, there = 0;
+        for (int y = 0; y < a.now.h; ++y)
+            for (int x = 0; x < a.now.w; ++x)
+                if (const int v = a.now.v[size_t(y * a.now.w + x)]) {
+                    ++lit;
+                    there += under(a.now.left + x, a.now.top + y) == v;
+                }
+        return there * 10 < lit * 8;
+    });
+}
+
+// An alien of a formation, one step on: `change` holds its old and new
+// pictures together, the bitmap the new one.
+void GorfMotion::step(const Drawing& change) {
+    struct Box {
+        int left = kW, top = kH, right = -1, bottom = -1, lit = 0;
+        void add(int x, int y) {
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+            ++lit;
+        }
+    } was, is;
+    const Drawing& c = change;
+    auto now_at = [&](int x, int y) { return under(c.left + x, c.top + y); };
+    auto then_at = [&](int x, int y) { return uint8_t(now_at(x, y) ^ c.v[size_t(y * c.w + x)]); };
+    for (int y = 0; y < c.h; ++y)
+        for (int x = 0; x < c.w; ++x) {
+            if (now_at(x, y)) is.add(x, y);
+            if (then_at(x, y)) was.add(x, y);
+        }
+    if (is.lit < 12 || was.lit < 12) return; // it appears, or goes
+    // How far: the steps the game makes, and which one fits its old picture best.
+    static constexpr int kSteps[4][2] = {{2, 0}, {-2, 0}, {2, 16}, {-2, 16}};
+    int dx = 0, dy = 0, fit = 0;
+    for (const auto& [u, v] : kSteps) {
+        int n = 0;
+        for (int y = std::max(is.top, v); y <= is.bottom; ++y)
+            for (int x = std::max(is.left, u); x <= std::min(is.right, c.w - 1 + u); ++x) {
+                const uint8_t p = now_at(x, y);
+                n += p && p == then_at(x - u, y - v);
+            }
+        if (n > fit) {
+            fit = n;
+            dx = u;
+            dy = v;
+        }
+    }
+    if (fit * 10 < std::min(is.lit, was.lit) * 6) return; // something else in the way
+    Alien a;
+    a.now.left = c.left + is.left;
+    a.now.top = c.top + is.top;
+    a.now.w = is.right - is.left + 1;
+    a.now.h = is.bottom - is.top + 1;
+    for (int y = is.top; y <= is.bottom; ++y)
+        for (int x = is.left; x <= is.right; ++x) a.now.v.push_back(now_at(x, y));
+    a.stepped = frame_;
+    a.length = kFirstStep;
+    a.from_x = -dx;
+    a.from_y = -dy;
+    // Its last step tells how long this one lasts, and where it is shown.
+    for (size_t k = 0; k < aliens_.size(); ++k) {
+        const Alien& b = aliens_[k];
+        if (std::abs((2 * b.now.left + b.now.w) - (2 * (a.now.left - dx) + a.now.w)) > 6 ||
+            std::abs((2 * b.now.top + b.now.h) - (2 * (a.now.top - dy) + a.now.h)) > 6)
+            continue;
+        a.length = std::clamp(double(frame_ - b.stepped), 1.0, kLongestStep);
+        const Place left = offset(b, double(frame_));
+        a.from_x += left.x;
+        a.from_y += left.y;
+        aliens_.erase(aliens_.begin() + std::ptrdiff_t(k));
+        break;
+    }
+    if (dy) a.length = std::min(a.length, kDropFrames); // down a row
+    aliens_.push_back(std::move(a));
+}
+
+GorfMotion::Place GorfMotion::offset(const Alien& a, double t) const {
+    // One frame late, as everything.
+    const double left = std::clamp(1.0 - (t + 1.0 - double(a.stepped)) / a.length, 0.0, 1.0);
+    return {a.from_x * left, a.from_y * left};
+}
+
+GorfMotion::Place GorfMotion::place(const Thing& th, double t) const {
+    if (!glide) return {th.x.at[0] / 2.0, th.y.at[0] / 2.0};
+    const double age = std::clamp(double(frame_) - t, 0.0, 1.0);
+    return {th.x.mean(age) / 2.0, th.y.mean(age) / 2.0};
+}
+
+void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_t>& out) {
+    if (!valid_ || frame_ != g.frame_count()) { // never seen, a state just loaded: the game's own picture
+        reset();
+        update(g);
+    }
+    const int f = factor(level), ow = kW * f, oh = kH * f;
+    t = std::clamp(t, double(frame_) - 1.0, double(frame_));
+    auto moving = [&](const Alien& a) { return glide && double(frame_ - a.stepped) < a.length; };
+    auto on_bitmap = [&](int x, int y) { return x >= kLeft && x <= kRight && y >= kTop && y <= kBottom && g.shows_bitmap(x); };
+
+    if (back_frame_ != frame_ || back_level_ != level || back_glide_ != glide) {
+        still_ = under_;
+        for (const Alien& a : aliens_)
+            if (moving(a))
+                for (int y = 0; y < a.now.h; ++y)
+                    for (int x = 0; x < a.now.w; ++x) still_[size_t(a.now.top + y) * kW + size_t(a.now.left + x)] ^= a.now.v[size_t(y * a.now.w + x)];
+        small_.resize(size_t(kW) * size_t(kH));
+        g.render_rgb(small_.data());
+        for (int y = kTop; y <= kBottom; ++y)
+            for (int x = kLeft; x <= kRight; ++x)
+                if (g.shows_bitmap(x)) small_[size_t(y) * kW + size_t(x)] = g.shade(x, y, still_[size_t(y) * kW + size_t(x)]);
+        if (level > 0) {
+            smooth(small_.data(), kW, kH, level, back_);
+        } else {
+            back_.resize(size_t(ow) * size_t(oh));
+            for (int y = 0; y < kH; ++y) {
+                uint32_t* row = &back_[size_t(y * f) * size_t(ow)];
+                for (int x = 0; x < kW; ++x) std::fill_n(row + x * f, f, small_[size_t(y) * kW + size_t(x)]);
+                for (int k = 1; k < f; ++k) std::copy_n(row, ow, row + k * ow);
+            }
+        }
+        back_frame_ = frame_;
+        back_level_ = level;
+        back_glide_ = glide;
+    }
+    out = back_;
+
+    struct Shown {
+        const Drawing* d;
+        int x0, y0; // on the fine grid
+    };
+    std::vector<Shown> shown;
+    auto show = [&](const Drawing& d, double dx, double dy) {
+        shown.push_back({&d, int(std::lround((d.left + dx) * f)), int(std::lround((d.top + dy) * f))});
+    };
+    for (const Alien& a : aliens_)
+        if (moving(a)) {
+            const Place o = offset(a, t);
+            show(a.now, o.x, o.y);
+        }
+    for (const Thing& th : things_) {
+        if ((th.gone && !glide) || (hide_blasts && blast(th.kind))) continue;
+        const Place p = place(th, t);
+        show(th.now, p.x - (th.now.left + th.now.w / 2.0), p.y - (th.now.top + th.now.h / 2.0));
+    }
+
+    if (level > 0) { // each one smoothed on its own
+        for (const Shown& s : shown) {
+            const Drawing& d = *s.d;
+            patch_.assign(size_t(d.w) * size_t(d.h), kClear);
+            for (int y = 0; y < d.h; ++y)
+                for (int x = 0; x < d.w; ++x)
+                    if (const int v = d.v[size_t(y * d.w + x)]; v && on_bitmap(d.left + x, d.top + y))
+                        patch_[size_t(y * d.w + x)] = g.shade(d.left + x, d.top + y, v);
+            smooth(patch_.data(), d.w, d.h, level, big_);
+            for (int y = std::max(0, -s.y0); y < d.h * f && s.y0 + y < oh; ++y)
+                for (int x = std::max(0, -s.x0); x < d.w * f && s.x0 + x < ow; ++x)
+                    if (const uint32_t c = big_[size_t(y) * size_t(d.w * f) + size_t(x)]; c != kClear)
+                        out[size_t(s.y0 + y) * size_t(ow) + size_t(s.x0 + x)] = c;
+        }
+        return;
+    }
+
+    // The values on the fine grid, by exclusive or as on the board, then their colours.
+    fine_.assign(size_t(ow) * size_t(oh), 0);
+    for (const Shown& s : shown)
+        for (int y = std::max(0, -s.y0); y < s.d->h * f && s.y0 + y < oh; ++y)
+            for (int x = std::max(0, -s.x0); x < s.d->w * f && s.x0 + x < ow; ++x)
+                fine_[size_t(s.y0 + y) * size_t(ow) + size_t(s.x0 + x)] ^= s.d->v[size_t(y / f) * size_t(s.d->w) + size_t(x / f)];
+    for (const Shown& s : shown) {
+        const int x1 = (s.x0 + s.d->w * f - 1) / f, y1 = (s.y0 + s.d->h * f - 1) / f;
+        for (int y = std::max(0, s.y0 / f); y <= std::min(kH - 1, y1); ++y)
+            for (int x = std::max(0, s.x0 / f); x <= std::min(kW - 1, x1); ++x) {
+                if (!on_bitmap(x, y)) continue;
+                const uint8_t base = still_[size_t(y) * kW + size_t(x)];
+                uint32_t colours[4];
+                bool known[4] = {};
+                for (int r = 0; r < f; ++r)
+                    for (int c = 0; c < f; ++c) {
+                        const size_t at = size_t(y * f + r) * size_t(ow) + size_t(x * f + c);
+                        if (!fine_[at]) continue;
+                        const int v = base ^ fine_[at];
+                        if (!known[v]) colours[v] = g.shade(x, y, v);
+                        known[v] = true;
+                        out[at] = colours[v];
+                    }
+            }
+    }
+}
+
+} // namespace ae

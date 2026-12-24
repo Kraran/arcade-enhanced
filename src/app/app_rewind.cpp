@@ -126,6 +126,10 @@ void App::rewind_frame() {
         dk_motion.reset();
         dk_fx.reset();
     }
+    if (gorf()) {
+        gorf_motion.reset();
+        gorf_fx.reset();
+    }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) bz_fx.reset();
@@ -209,6 +213,11 @@ bool App::play_frame(bool shown) {
     } else if (dkong()) {
         dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
         dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));
+    } else if (gorf()) {
+        const auto& g = static_cast<const ae::Gorf&>(*board);
+        gorf_motion.update(g);
+        gorf_fx.explosions = settings.invader_explosions;
+        gorf_fx.update(g, gorf_motion);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
@@ -372,6 +381,26 @@ void App::on_dkong_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_gorf_events() {
+    const auto& ev = static_cast<const ae::Gorf&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("GORF f=%llu shot=%d hit=%d death=%d last=%d blown=%d won=%d flagship=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), int(ev.hit), int(ev.death), int(ev.last_life), int(ev.blown), int(ev.mission_won), int(ev.flagship), int(ev.extra_life));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.blown) {
+        rumble(Rumble::GameOver); // the flagship: the longest shake
+        flash_light(1.6);
+    } else if (ev.mission_won) {
+        rumble(Rumble::Landing);
+    } else if (ev.shot || ev.hit) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -460,6 +489,10 @@ void App::on_pacman_events() {
     }
     if (dkong()) {
         on_dkong_events();
+        return;
+    }
+    if (gorf()) {
+        on_gorf_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

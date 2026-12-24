@@ -1,6 +1,7 @@
 #include "core/gorf.h"
 
 #include "core/path_utf8.h"
+#include "core/stereo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -194,6 +195,11 @@ void Gorf::reset() {
     upper_.state() = {};
     lower_.state() = {};
     voice_.reset();
+    blits_.clear();
+    blit_bytes_.clear();
+    ship_ = shot_ = blast_ = enemy_ = {};
+    blasts_.clear();
+    place_ = heard_ = {};
     sound_t_ = 0;
     part_ = upper_sum_ = lower_sum_ = 0;
     samples_.clear();
@@ -255,6 +261,7 @@ void Gorf::generate(uint16_t offset, uint8_t v) {
         v = uint8_t(v >> shift | last << (8 - shift));
     }
     if (control & 0x40) v = uint8_t(v >> 6 | (v >> 2 & 0x0C) | (v << 2 & 0x30) | v << 6); // mirrored
+    if (copying_ && (control & 0x30) == 0x20) blit_bytes_.push_back({offset, v, video_[offset]});
     if (control & 0x30) {
         const uint8_t old = video_[offset];
         // Pixels lit on lit ones: now, and since the last read.
@@ -300,6 +307,57 @@ void Gorf::move_pattern() {
         if (!(pm_mode_ & 0x10)) pm_dest_ = uint16_t(pm_dest_ + (carry ? 0x100 : 0));
         else pm_dest_ = uint16_t(pm_dest_ - (carry ? 0 : 0x100));
     } while (pm_height_-- != 0);
+}
+
+void Gorf::copy_picture() {
+    Blit b;
+    b.source = pm_source_;
+    b.first = uint32_t(blit_bytes_.size());
+    copying_ = true;
+    move_pattern();
+    copying_ = false;
+    b.count = uint32_t(blit_bytes_.size()) - b.first;
+    int bx0 = kBitmapPixels, bx1 = -1, by0 = kBitmapRows, by1 = -1;
+    for (uint32_t k = 0; k < b.count; ++k) {
+        const BlitByte& byte = blit_bytes_[b.first + k];
+        const int by = byte.offset / 80;
+        for (int i = 0; i < 4; ++i) {
+            if (!(byte.value >> (6 - 2 * i) & 3)) continue;
+            const int bx = byte.offset % 80 * 4 + i;
+            bx0 = std::min(bx0, bx);
+            bx1 = std::max(bx1, bx);
+            by0 = std::min(by0, by);
+            by1 = std::max(by1, by);
+            ++b.pixels;
+        }
+    }
+    if (!b.pixels) { // nothing seen
+        blit_bytes_.resize(b.first);
+        return;
+    }
+    b.left = by0 + kUprightX;
+    b.right = by1 + kUprightX;
+    b.top = kUprightY - bx1;
+    b.bottom = kUprightY - bx0;
+    blits_.push_back(b);
+}
+
+Gorf::Picture Gorf::picture_of(uint16_t source) {
+    struct Range {
+        uint16_t from, to; // the first address, the last one's
+        Picture what;
+    };
+    static constexpr Range ranges[] = {
+        {0x222A, 0x222A, Picture::Ship},       {0x2283, 0x2365, Picture::Robot},      {0x2397, 0x2397, Picture::ShipBlast},
+        {0x23BD, 0x23BD, Picture::ShipBlast},  {0x2403, 0x2403, Picture::Shot},       {0x240B, 0x257C, Picture::ShipBlast},
+        {0x25F1, 0x2653, Picture::EnemyBlast}, {0x808F, 0x80B5, Picture::Saucer},     {0x80D7, 0x810F, Picture::Bomb},
+        {0x8431, 0x8431, Picture::Splash},     {0x8AD9, 0x8B74, Picture::Laser},      {0x9201, 0x94B8, Picture::Diver},
+        {0x9E3A, 0x9EDC, Picture::Warp},       {0x9EE8, 0x9F0D, Picture::WarpShot},   {0xA843, 0xA843, Picture::Splash},
+        {0xA84F, 0xA89F, Picture::FlagshipShot}, {0xD040, 0xDFFF, Picture::Built},
+    };
+    for (const Range& r : ranges)
+        if (source >= r.from && source <= r.to) return r.what;
+    return Picture::Other;
 }
 
 // ---------------------------------------------------------------- ports
@@ -398,7 +456,7 @@ void Gorf::out(uint16_t port, uint8_t v) {
     case 0x7D: pm_width_ = v; break;
     case 0x7E:
         pm_height_ = v;
-        move_pattern();
+        copy_picture();
         break;
     default: break;
     }
@@ -438,6 +496,8 @@ void Gorf::start_line(int v) {
 
 void Gorf::run_frame() {
     samples_.clear();
+    blits_.clear();
+    blit_bytes_.clear();
     for (int i = 0; i < kLines; ++i) {
         const int64_t end = int64_t(i + 1) * kPixelsPerLine;
         start_line((kBeamHeight + i) % kLines);
@@ -458,6 +518,7 @@ void Gorf::run_frame() {
     voice_.rebase(int64_t(kPixelsPerFrame) << Sc01::kTimeShift);
     ++frames_;
     watch();
+    place_sounds();
 }
 
 void Gorf::latch_line(int y) {
@@ -498,6 +559,20 @@ void Gorf::draw_line(int y, uint64_t frame) {
     }
 }
 
+uint32_t Gorf::shade(int x, int y, int value) const {
+    const int px = kBeamWidth - 1 - y; // along the beam's line x
+    const LineRegs& r = line_regs_[size_t(x)];
+    int colour = r.colours[size_t((px / 4 - kBitmapX / 4 < 2 * (r.split & 0x3F) ? 4 : 0) + value)] << 1, light = colour & 0x0F;
+    if (r.sparkle >> value & 1) {
+        const size_t star = size_t(bitmap_line(x)) * kPixelsPerLine + size_t(px);
+        const uint64_t frame = frames_ ? frames_ - 1 : 0;
+        if (value || (stars_[star] & 0x10))
+            light = stars_[size_t((frame * kPixelsPerFrame + uint64_t(x) * kPixelsPerLine + uint64_t(px)) % kStarPeriod)] & 0x0F;
+        else colour = light = 0;
+    }
+    return palette_[size_t((colour & 0x1F0) | light)];
+}
+
 void Gorf::render_rgb(uint32_t* out) const {
     for (int y = 0; y < kScreenHeight; ++y)
         for (int x = 0; x < kScreenWidth; ++x)
@@ -529,19 +604,93 @@ void Gorf::sound_to(int64_t t) {
     if (t > 0) voice_.run(t << Sc01::kTimeShift);
 }
 
+// Where each chip's sound comes from. The upper one plays the effects, the
+// lower one the enemies and the background; which one is told by the three
+// notes of the script being played (its registers 1 to 3).
+void Gorf::place_sounds() {
+    for (const Blit& b : blits_) {
+        const Last here{frames_, b.x(), b.y(), true};
+        switch (picture_of(b.source)) {
+        case Picture::Ship: ship_ = here; break;
+        case Picture::ShipBlast: ship_ = here; break;
+        case Picture::Shot:
+            // Up the screen each time, then back at the ship: a new one.
+            if (game_running() && (!shot_.seen || frames_ > shot_.frame + 4 || b.y() > shot_.y + 12.0f)) events_.shot = true;
+            shot_ = here;
+            break;
+        case Picture::EnemyBlast: {
+            if (b.source != kFirstBlast) break;
+            // Rubbed out and drawn again at the same place for a few frames: one explosion.
+            std::erase_if(blasts_, [&](const Last& l) { return frames_ > l.frame + 12; });
+            const auto same = std::find_if(blasts_.begin(), blasts_.end(), [&](const Last& l) { return l.x == here.x && l.y == here.y; });
+            if (same != blasts_.end()) {
+                same->frame = frames_;
+                break;
+            }
+            blasts_.push_back(here);
+            if (game_running()) events_.hit = true;
+            blast_ = here;
+            break;
+        }
+        case Picture::Laser:
+        case Picture::Diver:
+        case Picture::Warp:
+        case Picture::WarpShot: enemy_ = here; break;
+        default: break;
+        }
+    }
+    auto across = [](const Last& l) {
+        return std::clamp((l.x - kScreenWidth / 2.0f) / (kBitmapRows / 2.0f), -1.0f, 1.0f);
+    };
+    auto notes = [](const AstrocadeSound& s) {
+        const auto& r = s.state().reg;
+        return r[1] << 16 | r[2] << 8 | r[3];
+    };
+    constexpr int kShotNotes = 0xA08715, kHitNotes = 0x1F222C, kDeathNotes = 0x536675;
+    constexpr int kDiveNotes = 0x20253E, kLaserNotes = 0x3E290D, kWarpNotes = 0x96463E, kNearNotes = 0x2E2520;
+    place_ = {};
+    if (!game_running()) return; // the attract mode's tunes
+    const int up = notes(upper_), low = notes(lower_);
+    if (up == kShotNotes || up == kDeathNotes) place_[0] = across(ship_);
+    else if (up == kHitNotes) place_[0] = across(blast_);
+    if (low == kDeathNotes) place_[1] = across(ship_);
+    else if (low == kDiveNotes || low == kLaserNotes || low == kWarpNotes || low == kNearNotes) place_[1] = across(enemy_);
+}
+
 void Gorf::mix_sound(float* out, int frames, int) {
     const size_t n = samples_.size();
     if (!n || frames <= 0) return;
     const double step = double(n) / frames;
+    const bool stereo = stereo_ > 0.0f;
+    const int slide = std::max(1, frames / 4); // the places move without a click
     for (int j = 0; j < frames; ++j) {
         const size_t a = size_t(j * step), b = std::max(a + 1, size_t((j + 1) * step));
-        float v = 0.0f;
-        for (size_t k = a; k < b && k < n; ++k)
-            v += (samples_[k].upper + samples_[k].lower) * kToneGain + samples_[k].voice * kVoiceGain;
-        v /= float(b - a);
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        std::array<float, 2> chip{};
+        float voice = 0.0f;
+        for (size_t k = a; k < b && k < n; ++k) {
+            chip[0] += samples_[k].upper;
+            chip[1] += samples_[k].lower;
+            voice += samples_[k].voice;
+        }
+        const float part = 1.0f / float(b - a);
+        const float middle = voice * part * kVoiceGain;
+        if (!stereo) {
+            const float v = (chip[0] + chip[1]) * part * kToneGain + middle;
+            out[2 * j] += v;
+            out[2 * j + 1] += v;
+            continue;
+        }
+        const float way = std::min(1.0f, float(j + 1) / float(slide));
+        out[2 * j] += middle;
+        out[2 * j + 1] += middle;
+        for (size_t c = 0; c < 2; ++c) {
+            float g[2];
+            pan_gains((heard_[c] + (place_[c] - heard_[c]) * way) * stereo_, g);
+            out[2 * j] += chip[c] * part * kToneGain * g[0];
+            out[2 * j + 1] += chip[c] * part * kToneGain * g[1];
+        }
     }
+    heard_ = place_;
 }
 
 // ---------------------------------------------------------------- the game's memory
@@ -592,7 +741,7 @@ void Gorf::watch() {
         seen_ = {};
         return;
     }
-    const Seen now{true, current_player(), lives(), mission_number(), peek(kRank)};
+    const Seen now{true, current_player(), lives(), mission_number(), peek(kRank), score(current_player() == 2 ? 1 : 0)};
     if (seen_.valid && now.player == seen_.player) {
         events_.death = now.lives < seen_.lives;
         events_.last_life = events_.death && now.lives == 0 &&
@@ -600,6 +749,8 @@ void Gorf::watch() {
         events_.extra_life = now.lives > seen_.lives;
         events_.mission_won = now.mission > seen_.mission;
         events_.flagship = events_.mission_won && now.rank > seen_.rank;
+        // The reactor is worth 1000 points, nothing else as much in that mission.
+        events_.blown = peek(kMissionKind) == 5 && now.score >= seen_.score + 1000;
     }
     seen_ = now;
 }
@@ -650,6 +801,11 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
         return false;
     }
     samples_.clear();
+    blits_.clear();
+    blit_bytes_.clear();
+    ship_ = shot_ = blast_ = enemy_ = {};
+    blasts_.clear();
+    place_ = {};
     events_ = {};
     seen_ = {};
     // The picture again, from each line's registers and the bitmap now.

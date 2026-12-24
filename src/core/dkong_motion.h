@@ -13,6 +13,7 @@
 #include "dkong_kong.h"
 #include "dkong_mario.h"
 #include "dkong_things.h"
+#include "paced_axis.h"
 
 #include <array>
 #include <cstdint>
@@ -25,7 +26,6 @@ public:
     static constexpr int kFactor = 4;   // sub-steps per pixel, without the pixel smoothing
     static constexpr int kMaxStep = 7;  // farther in one frame: another thing, or a jump cut
     static constexpr int kMaxPose = 3;  // farther with a new picture: Kong's arms, not a motion
-    static constexpr int kMaxPace = 8;  // frames
     static int factor(int level);
 
     bool glide = true;        // off: the sprites at the game's own places
@@ -68,20 +68,10 @@ public:
     static bool rolling(const DonkeyKong& dk, const uint8_t* s, Place at, int k, std::vector<uint32_t>& out);
 
 private:
-    static constexpr int kPast = 2 * kMaxPace + 2;
-    static constexpr double kPaceChange = 0.25; // a frame: the pace changes without a jolt
     static constexpr uint32_t kClear = 0x01000000u; // the board's colours never use the top byte
 
-    struct Axis {
-        std::array<int, size_t(kPast)> at{}; // the last places, newest first
-        double pace = 1.0;
-        void start(int v);
-        void move(int d, bool glide);
-        double mean(double age) const;
-        int target() const; // the pace of the last steps, 0: unknown
-    };
     struct Slot {
-        Axis x, y;
+        PacedAxis x, y;
     };
     std::array<Slot, size_t(DonkeyKong::kSlots)> slots_{};
     DonkeyKong::SpriteList list_{};

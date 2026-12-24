@@ -65,6 +65,7 @@ add_library(ae_core STATIC
     src/core/dkong_sound.cpp
     src/core/dkong.cpp
     src/core/dkong_motion.cpp
+    src/core/paced_axis.cpp
     src/core/dkong_fx.cpp
     src/core/dkong_belts.cpp
     src/core/dkong_kong.cpp
@@ -74,6 +75,8 @@ add_library(ae_core STATIC
     src/core/astrocade.cpp
     src/core/sc01.cpp
     src/core/gorf.cpp
+    src/core/gorf_motion.cpp
+    src/core/gorf_fx.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
     src/core/phoenix_fx.cpp
