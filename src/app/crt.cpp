@@ -10,8 +10,8 @@ namespace {
 
 constexpr int kMaskW = 240, kMaskH = 64; // a multiple of 3 wide
 
-SDL_Texture* make_target(SDL_Renderer* r, int w, int h, SDL_ScaleMode mode) {
-    SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
+SDL_Texture* make_target(SDL_Renderer* r, int w, int h, SDL_ScaleMode mode, SDL_PixelFormat format = SDL_PIXELFORMAT_XRGB8888) {
+    SDL_Texture* t = SDL_CreateTexture(r, format, SDL_TEXTUREACCESS_TARGET, w, h);
     if (t) SDL_SetTextureScaleMode(t, mode);
     return t;
 }
@@ -21,6 +21,16 @@ void destroy(SDL_Texture*& t) {
     t = nullptr;
 }
 
+float level(int v) { return float(std::clamp(v, 0, 10)) / 10.0f; }
+float dark_part(int factor, float scan) { return std::max(1.0f, std::round(float(factor) * (0.25f + 0.2f * scan))); }
+float curve_of(float curve) { return 0.08f * curve; }
+
+// Where the curved screen puts the point (u, v) of the picture, 0 to 1 in it.
+SDL_FPoint bent(float u, float v, float c, const SDL_FRect& dst) {
+    const float x = u * 2 - 1, y = v * 2 - 1;
+    return {dst.x + (x * (1 - c * y * y) + 1) * 0.5f * dst.w, dst.y + (y * (1 - c * x * x) + 1) * 0.5f * dst.h};
+}
+
 } // namespace
 
 void Crt::release() {
@@ -28,6 +38,10 @@ void Crt::release() {
     destroy(half_);
     destroy(quarter_);
     destroy(mask_);
+    destroy(around_);
+    destroy(hide_);
+    destroy(around_half_);
+    destroy(around_quarter_);
     factor_ = w_ = h_ = 0;
 }
 
@@ -58,7 +72,6 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
         SDL_RenderTexture(r, game, nullptr, &dst);
         return;
     }
-    auto level = [](int v) { return float(std::clamp(v, 0, 10)) / 10.0f; };
     const float scan = level(p.scanlines), mask = level(p.mask), glow = level(p.glow), curve = level(p.curve),
                 vig = level(p.vignette);
     const int bw = game_w * factor, bh = game_h * factor;
@@ -81,7 +94,7 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
 
     // Scanlines: the lower part of every game line is darkened.
     if (scan > 0.0f) {
-        const float dark = std::max(1.0f, std::round(float(factor) * (0.25f + 0.2f * scan)));
+        const float dark = dark_part(factor, scan);
         if (lines_h_ != game_h || lines_w_ != game_w || lines_factor_ != factor || lines_dark_ != dark) {
             lines_.resize(static_cast<size_t>(game_h));
             for (int y = 0; y < game_h; ++y) lines_[size_t(y)] = {0, float((y + 1) * factor) - dark, float(bw), dark};
@@ -130,7 +143,7 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
     } else {
         // Curved screen: a grid whose corners are pulled inwards.
         const int n = 32;
-        const float c = 0.08f * curve;
+        const float c = curve_of(curve);
         if (mesh_idx_.empty()) {
             mesh_idx_.reserve(size_t(n * n * 6));
             for (int j = 0; j < n; ++j)
@@ -148,9 +161,7 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
             for (int j = 0; j <= n; ++j)
                 for (int i = 0; i <= n; ++i) {
                     float u = float(i) / n, t = float(j) / n;
-                    float x = u * 2 - 1, y = t * 2 - 1;
-                    float px = x * (1 - c * y * y), py = y * (1 - c * x * x);
-                    mesh_.push_back({{dst.x + (px + 1) * 0.5f * dst.w, dst.y + (py + 1) * 0.5f * dst.h}, white, {u, t}});
+                    mesh_.push_back({bent(u, t, c, dst), white, {u, t}});
                 }
             mesh_dst_ = dst;
             mesh_c_ = c;
@@ -173,6 +184,117 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
     band({x0, y1 - edge}, {x1, y1 - edge}, {x1, y1}, {x0, y1}, clear, clear, dark_c, dark_c);  // bottom
     band({x0, y0}, {x0 + edge, y0}, {x0 + edge, y1}, {x0, y1}, dark_c, clear, clear, dark_c);  // left
     band({x1 - edge, y0}, {x1, y0}, {x1, y1}, {x1 - edge, y1}, clear, dark_c, dark_c, clear);  // right
+}
+
+bool Crt::draw_around(SDL_Renderer* r, SDL_Texture* spill, const SDL_Rect& box, int margin, int k, const SDL_FRect& dst,
+                      float bright, const CrtParams& p) {
+    if (!big_ || !mask_ || k <= 0) return false;
+    const int gw = w_ + 2 * margin, gh = h_ + 2 * margin; // in game pixels
+    if (!around_ || around_margin_ != margin || around_k_ != k) {
+        destroy(around_);
+        destroy(hide_);
+        destroy(around_half_);
+        destroy(around_quarter_);
+        around_ = make_target(r, gw * factor_, gh * factor_, SDL_SCALEMODE_LINEAR);
+        hide_ = make_target(r, gw * k, gh * k, SDL_SCALEMODE_LINEAR, SDL_PIXELFORMAT_ARGB8888);
+        around_half_ = make_target(r, gw / 2, gh / 2, SDL_SCALEMODE_LINEAR);
+        around_quarter_ = make_target(r, gw / 4, gh / 4, SDL_SCALEMODE_LINEAR);
+        around_margin_ = margin;
+        around_k_ = k;
+    }
+    if (!around_ || !hide_ || !around_half_ || !around_quarter_) return false;
+    const float scan = level(p.scanlines), mask = level(p.mask), glow = level(p.glow), vig = level(p.vignette);
+    const float c = curve_of(level(p.curve)), f = float(factor_) / float(k);
+    SDL_Texture* const out = SDL_GetRenderTarget(r);
+
+    const SDL_FRect from{float(box.x), float(box.y), float(box.w), float(box.h)};
+    if (glow > 0.0f) {
+        const float half = 0.5f / float(k);
+        const SDL_FRect to{from.x * half, from.y * half, from.w * half, from.h * half};
+        SDL_SetRenderTarget(r, around_half_);
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+        SDL_RenderClear(r);
+        SDL_RenderTexture(r, spill, &from, &to);
+        SDL_SetTextureBlendMode(around_half_, SDL_BLENDMODE_NONE);
+        SDL_SetTextureAlphaMod(around_half_, 255);
+        SDL_SetRenderTarget(r, around_quarter_);
+        SDL_RenderTexture(r, around_half_, nullptr, nullptr);
+    }
+
+    // How much it hides, alone: the texture still holds older pictures out of the box.
+    SDL_BlendMode mode = SDL_BLENDMODE_NONE;
+    SDL_GetTextureBlendMode(spill, &mode);
+    SDL_SetTextureBlendMode(spill, SDL_BLENDMODE_NONE);
+    SDL_SetRenderTarget(r, hide_);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+    SDL_RenderClear(r);
+    SDL_RenderTexture(r, spill, &from, &from);
+    SDL_SetTextureBlendMode(spill, mode);
+
+    // Its light, as in draw().
+    const SDL_FRect at{from.x * f, from.y * f, from.w * f, from.h * f};
+    SDL_SetRenderTarget(r, around_);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    SDL_RenderTexture(r, spill, &from, &at);
+    if (scan > 0.0f) {
+        const float dark = dark_part(factor_, scan);
+        const uint8_t left = uint8_t(255 - int(220.0f * scan));
+        std::vector<SDL_FRect> lines;
+        const int y0 = std::max(0, int(at.y) / factor_), y1 = std::min(gh, int(at.y + at.h) / factor_ + 1);
+        for (int y = y0; y < y1; ++y) lines.push_back({at.x, float((y + 1) * factor_) - dark, at.w, dark});
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_MOD);
+        SDL_SetRenderDrawColor(r, left, left, left, 255);
+        SDL_RenderFillRects(r, lines.data(), int(lines.size()));
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    }
+    if (mask > 0.0f) {
+        const SDL_FRect all{0, 0, float(gw * factor_), float(gh * factor_)}; // the margin is a whole number of stripes
+        SDL_RenderTextureTiled(r, mask_, nullptr, 1.0f, &all);
+    }
+    if (glow > 0.0f) {
+        auto add = [&](SDL_Texture* t, float s) {
+            const uint8_t v = uint8_t(s * glow);
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_ADD);
+            SDL_SetTextureAlphaMod(t, v);
+            SDL_RenderTexture(r, t, nullptr, nullptr);
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+        };
+        add(around_half_, 150.0f);
+        add(around_quarter_, 180.0f);
+    }
+    SDL_SetRenderTarget(r, out);
+
+    // Four bands round the picture, bent as it is; as dark as its edge.
+    const float shade = bright * (1.0f - 0.7f * vig), mu = float(margin) / float(w_), mv = float(margin) / float(h_);
+    std::vector<SDL_Vertex> v;
+    std::vector<int> id;
+    auto band = [&](float u0, float v0, float u1, float v1, int nu, int nv) {
+        const int first = int(v.size());
+        for (int j = 0; j <= nv; ++j)
+            for (int i = 0; i <= nu; ++i) {
+                const float u = u0 + (u1 - u0) * float(i) / float(nu), t = v0 + (v1 - v0) * float(j) / float(nv);
+                v.push_back({bent(u, t, c, dst), {0, 0, 0, 1}, {(u + mu) / (1 + 2 * mu), (t + mv) / (1 + 2 * mv)}});
+                if (i == nu || j == nv) continue;
+                const int a = first + j * (nu + 1) + i, d = a + nu + 1;
+                for (int q : {a, a + 1, d + 1, a, d + 1, d}) id.push_back(q);
+            }
+    };
+    constexpr int n = 32, few = 8; // along the picture's sides, the points of draw()'s mesh
+    band(-mu, 0, 0, 1, few, n);
+    band(1, 0, 1 + mu, 1, few, n);
+    band(0, -mv, 1, 0, n, few);
+    band(0, 1, 1, 1 + mv, n, few);
+    for (float u : {-mu, 1.0f})
+        for (float t : {-mv, 1.0f}) band(u, t, u + mu, t + mv, few, few);
+    // It hides, then adds its light: the software renderer has no triangles
+    // for both at once (premultiplied).
+    SDL_SetTextureBlendMode(hide_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r, hide_, v.data(), int(v.size()), id.data(), int(id.size()));
+    for (SDL_Vertex& q : v) q.color = {shade, shade, shade, 1};
+    SDL_SetTextureBlendMode(around_, SDL_BLENDMODE_ADD);
+    SDL_RenderGeometry(r, around_, v.data(), int(v.size()), id.data(), int(id.size()));
+    return true;
 }
 
 } // namespace ae
