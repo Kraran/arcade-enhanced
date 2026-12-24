@@ -104,6 +104,11 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_zoom = 0;
             settings.artwork_screen_size = 100;
         }
+        // Gorf 21:9: the same, its opening has the game's own shape.
+        if (gorf() && name == "Gorf_21:9") {
+            settings.artwork_zoom = 0;
+            settings.artwork_screen_size = 100;
+        }
         select_artwork_view(name);
     }
     artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
