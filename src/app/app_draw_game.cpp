@@ -490,6 +490,17 @@ void App::draw_sky(const SDL_FRect& g) {
     SDL_RenderTexture(renderer, sky_texture, nullptr, &dst);
 }
 
+ae::CrtParams App::crt_params() const {
+    ae::CrtParams p;
+    p.scanlines = settings.crt_scanlines;
+    p.mask = settings.crt_mask;
+    p.glow = settings.crt_glow;
+    p.curve = settings.crt_curve;
+    p.vignette = settings.crt_vignette;
+    p.additive = game_added();
+    return p;
+}
+
 void App::draw_game_texture() {
     const SDL_FRect& g = layout.game;
     if (const ae::VectorList* lines = vector_lines()) {
@@ -519,14 +530,7 @@ void App::draw_game_texture() {
     }
     if (parallax_sky()) draw_sky(g);
     if (settings.crt) {
-        ae::CrtParams p;
-        p.scanlines = settings.crt_scanlines;
-        p.mask = settings.crt_mask;
-        p.glow = settings.crt_glow;
-        p.curve = settings.crt_curve;
-        p.vignette = settings.crt_vignette;
-        p.additive = game_added();
-        crt.draw(renderer, texture, pic_w(), pic_h(), g, p);
+        crt.draw(renderer, texture, pic_w(), pic_h(), g, crt_params());
         return;
     }
     const SDL_BlendMode over = game_added() ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE;
@@ -575,6 +579,14 @@ void App::draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright
     const SDL_Rect clip{int(bounds.x), int(bounds.y), int(std::ceil(bounds.w)), int(std::ceil(bounds.h))};
     SDL_SetRenderClipRect(renderer, &clip);
     const auto& b = spill_box;
+    if (settings.crt) { // the picture's lines and curve go on
+        SDL_SetTextureColorMod(spill_texture, 255, 255, 255);
+        const SDL_Rect box{b.x0 + int(m), b.y0 + int(m), b.width(), b.height()};
+        if (crt.draw_around(renderer, spill_texture, box, ae::GorfFx::kMargin, spill_factor, g, float(bright) / 255.0f, crt_params())) {
+            SDL_SetRenderClipRect(renderer, clipped ? &clip_before : nullptr);
+            return;
+        }
+    }
     auto part = [&](float x0, float y0, float x1, float y1) {
         x0 = std::max(x0, float(b.x0) + 0.5f);
         y0 = std::max(y0, float(b.y0) + 0.5f);

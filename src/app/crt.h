@@ -25,6 +25,13 @@ public:
     // Draws `game` (the 224x256 frame, nearest filtering) into `dst`.
     void draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const SDL_FRect& dst,
               const CrtParams& p);
+    // What leaves the picture (premultiplied, k times larger than the game's
+    // pixels, `margin` game pixels wider on each side), drawn round the picture
+    // draw() has just drawn, with the same look: its lines, its stripes and its
+    // glow go on, bent with it. Only `box` of `spill` is meant, in its pixels.
+    // False when nothing could be drawn.
+    bool draw_around(SDL_Renderer* r, SDL_Texture* spill, const SDL_Rect& box, int margin, int k, const SDL_FRect& dst,
+                     float bright, const CrtParams& p);
     void release();
 
 private:
@@ -34,6 +41,11 @@ private:
     SDL_Texture* half_ = nullptr;  // blurred copies for the glow
     SDL_Texture* quarter_ = nullptr;
     SDL_Texture* mask_ = nullptr;  // RGB stripes, one column each, repeated over a tile
+    SDL_Texture* around_ = nullptr;       // the same three for what leaves the picture
+    SDL_Texture* hide_ = nullptr;         // how much it hides what is under
+    SDL_Texture* around_half_ = nullptr;
+    SDL_Texture* around_quarter_ = nullptr;
+    int around_margin_ = 0, around_k_ = 0;
     int mask_level_ = -1;
     int factor_ = 0, w_ = 0, h_ = 0;
 

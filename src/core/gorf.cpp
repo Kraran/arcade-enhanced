@@ -215,6 +215,8 @@ void Gorf::reset() {
     voice_.reset();
     blits_.clear();
     blit_bytes_.clear();
+    rays_.clear();
+    slots_ = {};
     ship_ = shot_ = blast_ = enemy_ = {};
     blasts_.clear();
     place_ = heard_ = {};
@@ -250,7 +252,40 @@ void Gorf::write(uint16_t addr, uint8_t v) {
         ram_unlocked_ = false;
     } else {
         poke(addr, v);
+        if (addr >= kRays && addr < kRays + kRayCount * kRayBytes) note_ray(addr);
     }
+}
+
+// The ROM's routine at 2BF8 begins a ray from a random quarter and angle, by
+// its table of cosines, between two distances from the middle; it then cuts it
+// at the limits given and writes its record, whose twelfth byte comes last
+// (2D87). The records are also played a second time, which rubs the rays out
+// (2B91). Elsewhere the same bytes serve other ends.
+void Gorf::note_ray(uint16_t addr) {
+    const int at = (addr - kRays) % kRayBytes;
+    const uint16_t record = uint16_t(addr - at);
+    Ray& r = slots_[size_t(addr - kRays) / kRayBytes];
+    if (at == 8 && cpu_.pc == 0x2BB0) {
+        if (r.steps) rays_.push_back(r);
+        return;
+    }
+    if (at != 11 || cpu_.pc != 0x2D8A) return;
+    const int quarter = peek(0xDCA9) & 3, angle = peek(0xDCAB) & 63;
+    auto far = [&](uint16_t distance, int a) { return ((peek(distance) | peek(uint16_t(distance + 1)) << 8) * rom_[size_t(0x0AE8 + a)] >> 8) & 0xFF; };
+    const int along = far(0xDCB9, angle), across = far(0xDCBD, 63 - angle);
+    const int dx = far(0xDCBF, 63 - angle) - across, dy = far(0xDCBB, angle) - along;
+    const float right = quarter == 0 || quarter == 3 ? 1.0f : -1.0f, down = quarter & 2 ? 1.0f : -1.0f;
+    r = {};
+    r.steps = std::max(dx, dy);
+    if (r.steps <= 0) return;
+    r.vx = right * float(dx) / float(r.steps);
+    r.vy = down * float(dy) / float(r.steps);
+    // In the bitmap: 64ths of a pixel along the line, 256ths of a row.
+    const int bx = (peek(0xDCAD) | peek(0xDCAE) << 8) >> 6;
+    r.x = float(peek(0xDCB0) + kUprightX) + right * float(across) + 0.5f;
+    r.y = float(kUprightY - bx) + down * float(along) + 0.5f;
+    r.shown = peek(record);
+    rays_.push_back(r);
 }
 
 // A byte written over the ROM goes to the bitmap, worked on along the way:
@@ -516,6 +551,7 @@ void Gorf::run_frame() {
     samples_.clear();
     blits_.clear();
     blit_bytes_.clear();
+    rays_.clear();
     for (int i = 0; i < kLines; ++i) {
         const int64_t end = int64_t(i + 1) * kPixelsPerLine;
         start_line((kBeamHeight + i) % kLines);
@@ -593,13 +629,12 @@ uint32_t Gorf::sky_colour() const { return palette_[size_t(kSkyByte << 1)]; }
 
 uint32_t Gorf::shade(int x, int y, int value) const {
     const int px = kBeamWidth - 1 - y; // along the beam's line x
-    const LineRegs& r = line_regs_[size_t(x)];
+    const LineRegs& r = line_regs_[size_t(std::clamp(x, 0, kBeamHeight - 1))];
     int colour = r.colours[size_t((px / 4 - kBitmapX / 4 < 2 * (r.split & 0x3F) ? 4 : 0) + value)] << 1, light = colour & 0x0F;
     if (r.sparkle >> value & 1) {
-        const size_t star = size_t(bitmap_line(x)) * kPixelsPerLine + size_t(px);
         const uint64_t frame = frames_ ? frames_ - 1 : 0;
-        if (value || (stars_[star] & 0x10))
-            light = stars_[size_t((frame * kPixelsPerFrame + uint64_t(x) * kPixelsPerLine + uint64_t(px)) % kStarPeriod)] & 0x0F;
+        const int64_t sparkle = int64_t(frame * kPixelsPerFrame % kStarPeriod) + int64_t(x) * kPixelsPerLine + px + kStarPeriod;
+        if (value || (stars_[size_t(bitmap_line(x)) * kPixelsPerLine + size_t(px)] & 0x10)) light = stars_[size_t(sparkle % kStarPeriod)] & 0x0F;
         else colour = light = 0;
     }
     return palette_[size_t((colour & 0x1F0) | light)];
@@ -835,6 +870,8 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
     samples_.clear();
     blits_.clear();
     blit_bytes_.clear();
+    rays_.clear();
+    slots_ = {};
     ship_ = shot_ = blast_ = enemy_ = {};
     blasts_.clear();
     place_ = {};

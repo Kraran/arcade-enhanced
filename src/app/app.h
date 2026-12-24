@@ -938,6 +938,7 @@ struct App {
     void draw_sky(const SDL_FRect& g);
 
     void draw_game_texture();
+    ae::CrtParams crt_params() const;
     void draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright = 255);
 
     // On-screen info, at the far left of the window (right of the panel when

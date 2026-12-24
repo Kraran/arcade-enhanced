@@ -158,10 +158,23 @@ public:
     };
     static Picture picture_of(uint16_t source);
     static constexpr uint16_t kFlagshipPicture = 0xDDB2, kFirstBlast = 0x25F1, kFirstShipBlast = 0x2397;
+    // The last ship (and the flagship) goes up in rays, drawn pixel by pixel by
+    // the CPU, that stay. The game cuts them at the edges of the bitmap: these
+    // are whole, those begun in the last frame, from the values it drew them with.
+    struct Ray {
+        float x = 0, y = 0;   // the pixel before its first one, upright
+        float vx = 0, vy = 0; // one step a frame
+        int steps = 0;
+        int shown = 0;        // the steps the game draws itself, in its bitmap
+    };
+    const std::vector<Ray>& rays() const { return rays_; }
+    static constexpr uint16_t kRays = 0xDAE7; // 32 records of 14 bytes
+    static constexpr int kRayCount = 32, kRayBytes = 14;
     // The bitmap's pixel at (bx, by) is upright at (by + kUprightX, kUprightY - bx).
     static constexpr int kUprightX = kBitmapLine, kUprightY = kBeamWidth - 1 - kBitmapX;
     static constexpr int kBitmapPixels = 320, kBitmapRows = 204;
-    // The colour of a value (0-3) at an upright place, in the last frame.
+    // The colour of a value (0-3) at an upright place, in the last frame; out
+    // of the picture, as the nearest of its edge (with a sparkle of its own).
     uint32_t shade(int x, int y, int value) const;
     const std::array<uint8_t, 0x4000>& bitmap() const { return video_; }
     // Whether the beam showed the bitmap, rather than a plain colour, at upright x.
@@ -188,6 +201,7 @@ private:
     void out(uint16_t port, uint8_t v);
     void generate(uint16_t offset, uint8_t v); // the function generator
     void move_pattern();
+    void note_ray(uint16_t addr); // a write to the rays' records
     void copy_picture(); // move_pattern(), noted in blits_
     void start_line(int v);
     void draw_line(int y, uint64_t frame);
@@ -249,6 +263,8 @@ private:
 
     std::vector<Blit> blits_;
     std::vector<BlitByte> blit_bytes_;
+    std::vector<Ray> rays_;
+    std::array<Ray, kRayCount> slots_{}; // the last one of each record
     bool copying_ = false; // the pattern mover writes
     // The last shot and explosion drawn, the ship (upright), to tell new ones.
     struct Last {
