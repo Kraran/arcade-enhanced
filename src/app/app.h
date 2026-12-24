@@ -97,6 +97,10 @@ struct App {
     // Galaxian's parallax sky, drawn under the game at the screen's resolution.
     ae::ParallaxStars sky;
     SDL_Texture* sky_texture = nullptr;
+    SDL_Texture* spill_texture = nullptr; // Gorf's explosions, with margins around the picture
+    int spill_factor = 0;                 // its fine pixels per game pixel
+    ae::GorfFx::Box spill_box;            // the part of it in use; empty: nothing leaves the picture
+    std::vector<uint32_t> spill_pixels;
     int sky_w = 0, sky_h = 0;
     std::vector<uint32_t> sky_pixels;
     uint64_t sky_ticks = 0; // when the sky last followed the ship
@@ -663,6 +667,7 @@ struct App {
     void upload_colour_frame();
 
     void upload_frame();
+    void upload_spill(double t, int k);
 
     // ------------------------------------------------------------ game selection
     //
@@ -933,6 +938,7 @@ struct App {
     void draw_sky(const SDL_FRect& g);
 
     void draw_game_texture();
+    void draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright = 255);
 
     // On-screen info, at the far left of the window (right of the panel when
     // the panel sits on the left): the frame rate alone, or every detail.

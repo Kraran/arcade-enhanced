@@ -7130,6 +7130,9 @@ void test_gorf_rom(const std::string& path) {
         };
         std::map<int, Track> tracks;
         double rough = 0.0, own_rough = 0.0;
+        int spills = 0, spill_off = 0;
+        bool spill_ok = true;
+        std::vector<uint32_t> spilt;
         int sky_falls = 0;
         double sky_at = 0.0, sky_off = 0.0;
         bool sky_even = true;
@@ -7224,6 +7227,25 @@ void test_gorf_rom(const std::string& path) {
                     now[th.id] = n;
                 }
                 tracks = std::move(now);
+                // What leaves the picture, laid over it, is what it shows already.
+                ae::GorfFx::Box box;
+                if (const double at = double(g.frame_count()); f % 5 == 0 && fx.spill(at, 2, spilt, box)) {
+                    constexpr int w = G::kScreenWidth * 2, h = G::kScreenHeight * 2;
+                    ++spills;
+                    spill_ok = spill_ok && (box.x0 < 0 || box.y0 < 0 || box.x1 > w || box.y1 > h) && spilt.size() == size_t(box.width()) * size_t(box.height());
+                    fine.assign(size_t(w) * size_t(h), 0x204060u);
+                    fx.lights = false;
+                    fx.draw(motion, at, 2, fine);
+                    fx.lights = true;
+                    for (int y = std::max(0, box.y0); y < std::min(h, box.y1); ++y)
+                        for (int x = std::max(0, box.x0); x < std::min(w, box.x1); ++x) {
+                            const uint32_t p = spilt[size_t(y - box.y0) * size_t(box.width()) + size_t(x - box.x0)], q = fine[size_t(y * w + x)];
+                            for (int c = 0; c < 24; c += 8) {
+                                const int laid = std::min(255, int(p >> c & 255) + int(0x204060u >> c & 255) * (255 - int(p >> 24)) / 255);
+                                spill_off = std::max(spill_off, std::abs(laid - int(q >> c & 255)));
+                            }
+                        }
+                }
                 if (f % 40 == 0) { // without the gliding, the bitmap's own colours everywhere
                     motion.glide = false;
                     motion.compose(g, double(g.frame_count()), 0, fine);
@@ -7306,6 +7328,8 @@ void test_gorf_rom(const std::string& path) {
             std::printf("  %d shots, %d hits, %d ships, flagship blown %d; drawn: %d, %d, %d; %d chips, %d aliens followed, steps %.0f (the game's %.0f) in %d\n",
                         shots, hits, deaths, blown, fx.enemies(), fx.ships(), fx.flagships(), fx.chips(), aliens, rough, own_rough, glides);
             check(exact && still > 100, "gorf: without the gliding, exactly the game's bitmap");
+            std::printf("  explosions out of the picture %d times, at most %d levels off at its edge\n", spills, spill_off);
+            check(spills > 10 && spill_ok && spill_off < 8, "gorf: the explosions go on out of the picture");
             std::printf("  the sky fell for %d frames, at most %.1f pixels from the game's\n", sky_falls, sky_off);
             check(sky_falls > 80 && sky_even && sky_off < 64.0, "gorf: the first mission's sky goes down evenly");
             check(glides > 20000 && rough < own_rough * 0.6 && aliens > 10, "gorf: things glide, the formation is followed");

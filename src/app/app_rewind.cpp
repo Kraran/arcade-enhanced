@@ -520,6 +520,10 @@ void App::shutdown() {
         SDL_DestroyTexture(sky_texture);
         sky_texture = nullptr;
     }
+    if (spill_texture) {
+        SDL_DestroyTexture(spill_texture);
+        spill_texture = nullptr;
+    }
 }
 
 } // namespace ae::app

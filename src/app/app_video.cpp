@@ -314,6 +314,7 @@ void App::upload_colour_frame() {
         gorf_fx.explosions = settings.invader_explosions;
         gorf_fx.lights = settings.gal_fx;
         gorf_fx.draw(gorf_motion, tg, kg, frame_rgb);
+        upload_spill(tg, kg);
         const size_t ng = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
         const uint64_t t_up = SDL_GetTicksNS();
@@ -464,7 +465,29 @@ void App::upload_colour_frame() {
     perf.image += t_end - t_img;
 }
 
+// What of Gorf's explosions leaves the picture, for draw_spill().
+void App::upload_spill(double t, int k) {
+    ae::GorfFx::Box box;
+    if (!gorf_fx.spill(t, k, spill_pixels, box)) return;
+    const int m = ae::GorfFx::kMargin * k;
+    if (spill_texture && spill_factor != k) {
+        SDL_DestroyTexture(spill_texture);
+        spill_texture = nullptr;
+    }
+    if (!spill_texture) {
+        spill_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, pic_w() * k + 2 * m, pic_h() * k + 2 * m);
+        if (!spill_texture) return;
+        SDL_SetTextureBlendMode(spill_texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        SDL_SetTextureScaleMode(spill_texture, SDL_SCALEMODE_LINEAR);
+        spill_factor = k;
+    }
+    const SDL_Rect at{box.x0 + m, box.y0 + m, box.width(), box.height()};
+    SDL_UpdateTexture(spill_texture, &at, spill_pixels.data(), box.width() * int(sizeof(uint32_t)));
+    spill_box = box;
+}
+
 void App::upload_frame() {
+    spill_box = {};
     if (!invaders()) {
         upload_colour_frame();
         return;
