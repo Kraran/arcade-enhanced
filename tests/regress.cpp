@@ -7455,44 +7455,69 @@ void test_gorf_rom(const std::string& path) {
         check(state_ok, "gorf: a state gives the same picture and game again");
     }
     {
-        // Missions 2 and 3: the lasers and the divers' small bombs.
-        G g;
-        if (!g.load_roms(path).ok) return;
-        g.reset();
-        ae::Launcher launcher;
-        ae::GorfMotion motion;
-        int lasers = 0, sparks = 0;
-        double fastest = 0.0, off = 0.0;
-        for (int f = 0; f < 30000 && (lasers < 400 || sparks < 400); ++f) {
-            if (f == 1500) launcher.request(1);
-            ae::Inputs in;
-            if (g.game_running()) {
-                in.p1_left = f % 160 < 80;
-                in.p1_right = !in.p1_left;
-                in.p1_fire = f % 8 < 4;
-                if (g.lives() > 0 && g.lives() < 3) g.poke(G::kLives, 3);
-            }
-            launcher.drive(g, in);
-            g.inputs = in;
-            g.run_frame();
-            motion.update(g);
-            const double t = double(g.frame_count());
-            std::map<int, double> beams;
-            for (const ae::GorfMotion::Sweep& s : motion.sweeps())
-                if (s.dot.kind == G::Dot::Laser) beams[s.dot.x * 2 + (s.dot.vy > 0)] += s.done(t) - s.done(t - 1.0);
-            for (const auto& [x, step] : beams) {
-                ++lasers;
-                fastest = std::max(fastest, step);
-            }
-            for (const auto& th : motion.things())
-                if (th.kind == G::Picture::Spark && !th.gone) {
-                    ++sparks;
-                    off = std::max(off, std::abs(motion.place(th, t).y - th.y.at[0] / 2.0));
+        // Missions 2 and 3: the lasers and the divers' small bombs. With the
+        // quicker processor, the ship goes on at every frame, no faster.
+        double pace[2] = {}, uneven[2] = {};
+        for (const bool quick : {false, true}) {
+            G g;
+            g.quick = quick;
+            if (!g.load_roms(path).ok) return;
+            g.reset();
+            ae::Launcher launcher;
+            ae::GorfMotion motion;
+            int lasers = 0, sparks = 0;
+            double fastest = 0.0, off = 0.0;
+            int ship = -1, ship_x = 0, moved = 0, moves = 0, late = 0;
+            double way = 0.0;
+            for (int f = 0; f < 30000 && (lasers < 400 || sparks < 400); ++f) {
+                if (f == 1500) launcher.request(1);
+                ae::Inputs in;
+                if (g.game_running()) {
+                    in.p1_left = f % 160 < 80;
+                    in.p1_right = !in.p1_left;
+                    in.p1_fire = f % 8 < 4;
+                    if (g.lives() > 0 && g.lives() < 3) g.poke(G::kLives, 3);
                 }
+                launcher.drive(g, in);
+                g.inputs = in;
+                g.run_frame();
+                motion.update(g);
+                const double t = double(g.frame_count());
+                std::map<int, double> beams;
+                for (const ae::GorfMotion::Sweep& s : motion.sweeps())
+                    if (s.dot.kind == G::Dot::Laser) beams[s.dot.x * 2 + (s.dot.vy > 0)] += s.done(t) - s.done(t - 1.0);
+                for (const auto& [x, step] : beams) {
+                    ++lasers;
+                    fastest = std::max(fastest, step);
+                }
+                for (const auto& th : motion.things())
+                    if (th.kind == G::Picture::Spark && !th.gone) {
+                        ++sparks;
+                        off = std::max(off, std::abs(motion.place(th, t).y - th.y.at[0] / 2.0));
+                    }
+                const int mission = g.mission_number();
+                for (const auto& th : motion.things()) {
+                    if (th.kind != G::Picture::Ship || th.gone || (mission != 2 && mission != 3)) continue;
+                    const int x = th.now.left;
+                    if (th.id == ship && x != ship_x && f - moved <= 6) {
+                        ++moves;
+                        late += f - moved > 1;
+                        way += std::abs(x - ship_x) / double(f - moved);
+                    }
+                    if (th.id != ship || x != ship_x) moved = f;
+                    ship = th.id;
+                    ship_x = x;
+                }
+            }
+            std::printf("  lasers in %d frames, at most %.1f pixels at a time; small bombs in %d, at most %.1f from the game's place\n", lasers, fastest, sparks, off);
+            check(lasers >= 400 && fastest < 9.0, "gorf: the lasers grow and go smoothly");
+            check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
+            pace[quick] = way / std::max(1, moves);
+            uneven[quick] = double(late) / std::max(1, moves);
+            std::printf("  missions 2 and 3%s: %d moves of the ship, %.0f %% late, %.2f pixels a frame\n", quick ? ", quicker" : "", moves, 100.0 * uneven[quick], pace[quick]);
         }
-        std::printf("  lasers in %d frames, at most %.1f pixels at a time; small bombs in %d, at most %.1f from the game's place\n", lasers, fastest, sparks, off);
-        check(lasers >= 400 && fastest < 9.0, "gorf: the lasers grow and go smoothly");
-        check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
+        check(uneven[0] > 0.4 && uneven[1] < 0.1, "gorf: missions 2 and 3 go on at every frame");
+        check(std::abs(pace[1] / pace[0] - 1.0) < 0.1, "gorf: missions 2 and 3 keep their speed");
     }
     // The game over's phrase: the application lets it end behind the initials.
     for (const bool clear : {false, true}) {
