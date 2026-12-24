@@ -12,6 +12,7 @@
 #pragma once
 
 #include "gorf.h"
+#include "gorf_poses.h"
 #include "paced_axis.h"
 
 #include <cstdint>
@@ -28,6 +29,7 @@ public:
     static int factor(int level);
 
     bool glide = true;         // off: everything at the game's own places
+    bool poses = false;        // the in-between pictures (gorf_poses.h), with the gliding, without the pixel smoothing
     bool hide_blasts = false;  // the explosions are drawn by the effects (gorf_fx.h)
 
     void reset();
@@ -50,6 +52,11 @@ public:
         Drawing now;
         PacedAxis x, y;     // twice its middle
         bool fresh = true;  // drawn for the first time in the last frame
+        GorfPoses::Node drawn; // which drawing of the ROM
+        GorfPoses::Track track;
+        // The flagship: the way it faces, and its half turn.
+        bool right = true;
+        double turn_from = 0.0, turn_start = -1000.0;
         bool gone = false;  // rubbed out as the frame ended, about to be drawn again
     };
     const std::vector<Thing>& things() const { return things_; }
@@ -62,6 +69,9 @@ public:
     // mission: at one speed all along, whatever the game's own steps.
     static constexpr double kSkySpeed = 3.5; // pixels a frame, about the game's
     std::optional<double> sky_edge(double t) const;
+    // The flagship's angle at time t: 0 facing right, pi left.
+    static double angle(const Thing& th, double t);
+    int posed() const { return posed_; } // in-between pictures in the last composition, for the tests
     int aliens() const { return int(aliens_.size()); } // followed in the formations, for the tests
 
 private:
@@ -70,11 +80,13 @@ private:
         double from_x = 0.0, from_y = 0.0; // where it glides from, against its place now
         uint64_t stepped = 0;
         double length = 0.0; // of the glide, in frames
+        uint16_t drawing = 0; // of the ROM, when it is known
     };
     static constexpr double kFirstStep = 24.0, kLongestStep = 40.0, kDropFrames = 10.0;
 
     void cut(const Gorf& g, const Gorf::Blit& b, Drawing& d) const;
     void step(const Drawing& change);
+    void pose(Thing& th, bool known);
     Place offset(const Alien& a, double t) const;
     uint8_t& under(int x, int y) { return under_[size_t(y) * Gorf::kScreenWidth + size_t(x)]; }
     uint8_t under(int x, int y) const { return under_[size_t(y) * Gorf::kScreenWidth + size_t(x)]; }
@@ -86,6 +98,8 @@ private:
     bool valid_ = false;
     std::optional<double> sky_start_; // the frame the sky began to fall
     int next_id_ = 1;
+    GorfPoses poses_;
+    int posed_ = 0;
 
     // What does not move, enlarged, once per emulated frame.
     std::vector<uint8_t> still_, fine_;

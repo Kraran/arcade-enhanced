@@ -7141,6 +7141,8 @@ void test_gorf_rom(const std::string& path) {
         ae::GorfMotion motion;
         ae::GorfFx fx;
         std::vector<uint32_t> fine;
+        int posed = 0, turns = 0;
+        double turn_off = 0.0;
         // One player: ships as long as it takes to see the flagship fall.
         for (int f = 0; f < 45000 && (over < 0 || f < over + 60); ++f) {
             if (!g.booting() && booted < 0) booted = f;
@@ -7245,6 +7247,25 @@ void test_gorf_rom(const std::string& path) {
                     else ray_off = std::max(ray_off, best);
                 }
                 for (const auto& d : fx.dots()) dots_out += d.x < 0 || d.x >= G::kScreenWidth || d.y < 0 || d.y >= G::kScreenHeight;
+                // The flagship: turned by nothing, or by half a turn, it is the
+                // game's own drawing, or the same in a mirror.
+                for (const ae::GorfMotion::Thing& th : motion.things()) {
+                    if (th.source != G::kFlagshipPicture || th.turn_start != double(g.frame_count()) - 1.0) continue;
+                    ++turns;
+                    const auto& d = th.now;
+                    for (const bool right : {true, false}) {
+                        ae::GorfPoses::Cel cel;
+                        ae::GorfPoses::turn(d.w, d.h, d.v, right ? 0.0 : 3.14159265358979, 1, cel);
+                        int off = 0, lit = 0;
+                        for (int y = 0; y < d.h; ++y)
+                            for (int x = 0; x < d.w; ++x) {
+                                const int v = d.v[size_t(y * d.w + (right == th.right ? x : d.w - 1 - x))];
+                                lit += v != 0;
+                                off += v != cel.v[size_t(y * d.w + x)];
+                            }
+                        turn_off = std::max(turn_off, double(off) / lit);
+                    }
+                }
                 // What leaves the picture, laid over it, is what it shows already.
                 ae::GorfFx::Box box;
                 if (const double at = double(g.frame_count()); f % 5 == 0 && fx.spill(at, 2, spilt, box)) {
@@ -7277,6 +7298,10 @@ void test_gorf_rom(const std::string& path) {
                             exact = exact && fine[size_t(y * k + 1) * size_t(G::kScreenWidth * k) + size_t(x * k + 2)] == g.shade(x, y, v);
                         }
                     ++still;
+                    motion.poses = true;
+                    motion.compose(g, double(g.frame_count()), 0, fine);
+                    motion.poses = false;
+                    posed += motion.posed();
                     fx.draw(motion, double(g.frame_count()) - 0.5, k, fine);
                 }
             }
@@ -7350,6 +7375,8 @@ void test_gorf_rom(const std::string& path) {
             check(spills > 10 && spill_ok && spill_off < 8, "gorf: the explosions go on out of the picture");
             std::printf("  %d rays, %d cut by the game, at most %.1f pixels from its own (%d lost), %d pixels out of the picture\n", rays, cut_rays, ray_off, rays_lost, dots_out);
             check(rays > 100 && cut_rays > 0 && rays_lost == 0 && dots_out > 0 && fx.dots().empty(), "gorf: the last ship's rays go on past the edges, then go");
+            std::printf("  %d in-between pictures; the flagship turned %d times, at most %.1f %% of it off when it is done\n", posed, turns, turn_off * 100.0);
+            check(posed > 1000 && turns >= 4 && turn_off < 0.12, "gorf: the enemies' in-between pictures, the flagship's half turn");
             std::printf("  the sky fell for %d frames, at most %.1f pixels from the game's\n", sky_falls, sky_off);
             check(sky_falls > 80 && sky_even && sky_off < 64.0, "gorf: the first mission's sky goes down evenly");
             check(glides > 20000 && rough < own_rough * 0.6 && aliens > 10, "gorf: things glide, the formation is followed");

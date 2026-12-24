@@ -508,7 +508,7 @@ void App::build_menus() {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
                (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.translated_only && gorf()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf()) ||
-               (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst() && !dkong()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !dkong() && !gorf());
+               (m.poses_only && !invaders() && !is_pacman && !galaga() && !mooncrst() && !dkong() && !gorf()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !dkong() && !gorf());
     });
     if (!invaders()) {
         // Pac-Man: the same profiles, without the explosions of Space Invaders.

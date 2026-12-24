@@ -76,6 +76,7 @@ add_library(ae_core STATIC
     src/core/sc01.cpp
     src/core/gorf.cpp
     src/core/gorf_motion.cpp
+    src/core/gorf_poses.cpp
     src/core/gorf_fx.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp
