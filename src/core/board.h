@@ -107,6 +107,9 @@ public:
         (void)rate;
     }
 
+    // The machine is saying something (the games with a voice).
+    virtual bool speaking() const { return false; }
+
     // Width of the stereo picture for boards that place their sounds
     // themselves in mix_sound(): 0 mono (as the cabinet), 1 full left to right.
     // The others ignore it.

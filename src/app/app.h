@@ -182,6 +182,10 @@ struct App {
     PendingEntry entry;                        // whose initials are being entered
     std::optional<ae::InitialsInput> initials; // set while the initials page is up
     uint64_t initials_opened_at = 0;
+    // The machine's last words, finished behind the initials and the scores:
+    // the game runs on until then.
+    static constexpr int kLastWordsFrames = 900, kLastWordsPause = 30; // at most; a silence that ends them
+    int last_words = 0, last_words_silence = 0; // frames left at most, frames since it last spoke
     std::vector<int> fresh_ranks;              // lines just entered, highlighted in the table
     int pad_dir_prev = 0;                      // gamepad or joystick direction (see poll_directions)
     bool pad_dir_latched = false;
@@ -486,6 +490,8 @@ struct App {
     // Opens the initials page for the next player who qualifies, if any.
     bool next_entry();
     bool initials_active() const;
+    bool finishing_words() const;
+    void follow_last_words(); // after each frame run meanwhile
     // The first moments of the page ignore the buttons: a shot fired as the
     // game ended must not pick a letter.
     bool initials_ready() const;

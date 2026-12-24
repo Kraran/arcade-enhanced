@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
             refresh_index = emulated = last_draw = 0;
             phoenix_tick = 0;
         }
-        const bool active = app.game_started && !app.paused && !app.in_menu && !app.selecting;
+        const bool active = app.game_started && !app.paused && (!app.in_menu || app.finishing_words()) && !app.selecting;
 #ifdef _WIN32
         // Keep the presentation thread ahead of background work only while
         // Phoenix is running. Never request real-time scheduling.

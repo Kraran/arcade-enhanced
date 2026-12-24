@@ -171,7 +171,9 @@ void App::run_board(const ae::ReplayRules& rules) {
 bool App::play_frame(bool shown) {
     apply_settings_to_machine();
     const bool replay = replaying();
+    const bool words = finishing_words(); // behind the initials: the keys are theirs
     if (replay) board->inputs = replayer.inputs();
+    else if (words) board->inputs = {};
     else read_inputs();
     // What the game is given besides the inputs: a replay's own.
     const ae::ReplayRules rules = replay ? replayer.rules() : current_rules();
@@ -230,6 +232,7 @@ bool App::play_frame(bool shown) {
         film->sound = audio.buf;
     } else if (shown) audio.push(*board, inv, pacer.emu_rate);
     else audio.skip(*board, inv, pacer.emu_rate);
+    if (words) follow_last_words();
     if (inv) on_sound_events();
     else on_pacman_events();
     if (replay) {

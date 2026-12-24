@@ -87,6 +87,9 @@ public:
     std::optional<int> falling_sky() const;
     uint32_t sky_colour() const;
     void mix_sound(float* out, int frames, int rate) override;
+    // The chip is left on its silent phoneme between two phrases; the clear
+    // voice ends a little after it.
+    bool speaking() const override { return voice_.state().phone != 0x3F || (clear_voice && speech_.speaking()); }
 
     bool game_running() const override;
     int credits() const override;
