@@ -42,7 +42,7 @@ void App::menu_key(const SDL_KeyboardEvent& k) {
     case SDLK_PAGEUP: menu_jump(-1); break;
     case SDLK_PAGEDOWN: menu_jump(1); break;
     case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: menu_activate(); break;
-    case SDLK_ESCAPE: case SDLK_BACKSPACE: back(); break;
+    case SDLK_ESCAPE: case SDLK_BACKSPACE: if (!k.repeat) back(); break;
     default: break;
     }
 }
@@ -419,8 +419,8 @@ void App::handle_event(SDL_Event ev) {
         // Hotkey + Start: quit from anywhere.
         if (b == SDL_GAMEPAD_BUTTON_START && hotkey_held()) {
             guide_combo = true;
-            if (!in_menu) open_menu();
-            quit_requested();
+            if (!in_menu && !selecting) open_menu();
+            ask_to_quit();
             break;
         }
         if (selecting && about) { menu_button(b); break; }
@@ -619,12 +619,9 @@ void App::game_key(const SDL_KeyboardEvent& k) {
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     switch (k.key) {
     case SDLK_ESCAPE:
-        // Quit, as in RetroBat; a game in progress asks first.
-        if (game_in_progress()) {
-            open_menu();
-            beep(UiSound::Select);
-        }
-        quit_requested();
+        // Quit, as in RetroBat, after a question.
+        open_menu();
+        ask_to_quit();
         break;
     case SDLK_F1:
         open_menu();
