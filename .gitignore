@@ -43,6 +43,10 @@ videos/
 !/artwork/gorf/light_colonel.png
 !/artwork/gorf/light_general.png
 !/artwork/gorf/light_warrior.png
+!/artwork/dkong/
+/artwork/dkong/*
+!/artwork/dkong/default.lay
+!/artwork/dkong/dkong_bezel_21x9.png
 !/artwork/invaders/
 /artwork/invaders/*
 !/artwork/invaders/default.lay

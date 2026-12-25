@@ -1,0 +1,15 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_21x9">
+		<image file="dkong_bezel_21x9.png" />
+	</element>
+
+	<view name="Donkey_Kong_21:9">
+		<screen index="0">
+			<bounds x="3122" y="516" width="1746" height="2328" />
+		</screen>
+		<bezel element="bezel_21x9">
+			<bounds x="0" y="0" width="8000" height="3429" />
+		</bezel>
+	</view>
+</mamelayout>
