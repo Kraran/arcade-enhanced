@@ -1,0 +1,47 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_m_wide">
+		<image file="bezel_m_wide.png" />
+	</element>
+	<element name="score_m" defstate="0">
+		<image file="midway_1000.png" state="1" />
+		<image file="midway_1500.png" state="0" />
+	</element>
+	<element name="overlay_m">
+		<rect>
+			<bounds left="0" top="0" right="1200" bottom="1600" />
+			<color red="1" green="1" blue="1" />
+		</rect>
+		<rect>
+			<bounds left="0" top="200" right="1200" bottom="390" />
+			<color red="1" green="0.125" blue="0.125" />
+		</rect>
+		<rect>
+			<bounds left="0" top="1140" right="1200" bottom="1480" />
+			<color red="0.125" green="1" blue="0.125" />
+		</rect>
+		<rect>
+			<bounds left="80" top="1480" right="730" bottom="1600" />
+			<color red="0.125" green="1" blue="0.125" />
+		</rect>
+	</element>
+
+	<view name="Upright_Artwork_Midway_Wide">
+		<screen index="0">
+			<bounds x="1227" y="1250" width="1547" height="2063" />
+		</screen>
+		<collection name="Overlay">
+			<element ref="overlay_m" blend="multiply">
+				<bounds x="1227" y="1250" width="1547" height="2063" />
+			</element>
+		</collection>
+		<collection name="Bezel">
+			<element ref="bezel_m_wide">
+				<bounds x="-1676" y="0" width="7344" height="4133" />			
+			</element>
+			<element ref="score_m" inputtag="IN2" inputmask="0x08" inputraw="1">
+				<bounds x="1969" y="3848" width="889" height="52" />
+			</element>
+		</collection>
+	</view>
+</mamelayout>

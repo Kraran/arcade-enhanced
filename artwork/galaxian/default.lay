@@ -1,0 +1,15 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_wide">
+		<image file="galaxian_bezel_wide.png" />
+	</element>
+
+	<view name="Upright_Artwork_Midway_Wide">
+		<screen index="0">
+			<bounds x="973" y="714" width="2070" height="2760" />
+		</screen>
+		<bezel element="bezel_wide">
+			<bounds x="-2262.2" y="0" width="8524.5" height="3652.4" />
+		</bezel>
+	</view>
+</mamelayout>

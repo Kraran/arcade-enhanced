@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 # The version can come from a release tag: cmake -DAE_VERSION=1.1.0 (tag v1.1.0).
-set(AE_VERSION "1.4.0" CACHE STRING "Version of the program and of the portable ZIP")
+set(AE_VERSION "1.4.1" CACHE STRING "Version of the program and of the portable ZIP")
 # PowerShell (default shell of the Windows runners) splits an unquoted 1.1.0 at
 # the dots, so CMake would only see "1": refuse anything but X.Y.Z.
 if(NOT AE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
@@ -350,6 +350,35 @@ endif()
 #   cmake --build build --config Release --target package
 if(AE_BUILD_APP)
     install(TARGETS arcade_enhanced RUNTIME DESTINATION .)
+    # The wide 21:9 bezels, one folder a game.
+    install(FILES
+        artwork/galaxian/default.lay
+        artwork/galaxian/galaxian_bezel_wide.png
+        DESTINATION artwork/galaxian)
+    install(FILES
+        artwork/gorf/default.lay
+        artwork/gorf/gorf_bezel_21x9.png
+        artwork/gorf/light_avenger.png
+        artwork/gorf/light_cadet.png
+        artwork/gorf/light_captain.png
+        artwork/gorf/light_colonel.png
+        artwork/gorf/light_general.png
+        artwork/gorf/light_warrior.png
+        DESTINATION artwork/gorf)
+    install(FILES
+        artwork/invaders/default.lay
+        artwork/invaders/bezel_m_wide.png
+        artwork/invaders/midway_1000.png
+        artwork/invaders/midway_1500.png
+        DESTINATION artwork/invaders)
+    install(FILES
+        artwork/mouncrst/default.lay
+        artwork/mouncrst/MoonCresta-21x9.png
+        DESTINATION artwork/mouncrst)
+    install(FILES
+        artwork/pacman/default.lay
+        artwork/pacman/pacman_bezel_wide.png
+        DESTINATION artwork/pacman)
     install(FILES artwork/phoenix/default.lay artwork/phoenix/phoenix219.png
         DESTINATION artwork/phoenix)
     install(FILES

@@ -109,6 +109,18 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_zoom = 0;
             settings.artwork_screen_size = 100;
         }
+        // The other wide bezels supplied with the program, framed as Franck
+        // set them: Galaxian's opening fits the game closely...
+        if (galaxian() && name == "Upright_Artwork_Midway_Wide") {
+            settings.artwork_zoom = 1;
+            settings.artwork_screen_size = 98;
+            settings.artwork_margin = 18;
+        }
+        // ... Space Invaders is framed on its screen, a little art around it.
+        if (invaders() && name == "Upright_Artwork_Midway_Wide") {
+            settings.artwork_zoom = 1;
+            settings.artwork_margin = 6;
+        }
         select_artwork_view(name);
     }
     artwork_status = path_str(path_of(path).filename()) + " : " + std::to_string(artwork.view_names().size()) +
