@@ -368,9 +368,28 @@ if(AE_BUILD_APP)
     install(FILES
         artwork/invaders/default.lay
         artwork/invaders/bezel_m_wide.png
+        artwork/invaders/invaders_backdrop.png
+        artwork/invaders/invaders_moon_midway.png
+        artwork/invaders/mask_m.png
         artwork/invaders/midway_1000.png
         artwork/invaders/midway_1500.png
         DESTINATION artwork/invaders)
+    # What the effects of the vector games need: the backdrop, the lamps.
+    install(FILES
+        artwork/astdelux/default.lay
+        artwork/astdelux/astdelux_backdrop.png
+        artwork/astdelux/astdelux_bezel.png
+        DESTINATION artwork/astdelux)
+    install(FILES
+        artwork/llander/default.lay
+        artwork/llander/lunaroff_v.png
+        artwork/llander/lunaron_v.png
+        artwork/llander/lunarins_v.png
+        artwork/llander/lunartrn_v.png
+        artwork/llander/lunarcad_v.png
+        artwork/llander/lunarprm_v.png
+        artwork/llander/lunarcom_v.png
+        DESTINATION artwork/llander)
     install(FILES
         artwork/mouncrst/default.lay
         artwork/mouncrst/MoonCresta-21x9.png

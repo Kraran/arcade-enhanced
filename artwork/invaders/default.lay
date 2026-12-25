@@ -1,7 +1,13 @@
-<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<!-- Arcade Enhanced: the wide 21:9 bezel and the moon behind the glass. Credits: THIRD-PARTY.txt -->
 <mamelayout version="2">
 	<element name="bezel_m_wide">
 		<image file="bezel_m_wide.png" />
+	</element>
+	<element name="backdrop_m">
+		<image file="invaders_backdrop.png" alphafile="mask_m.png" />
+	</element>
+	<element name="moon_m">
+		<image file="invaders_moon_midway.png" />
 	</element>
 	<element name="score_m" defstate="0">
 		<image file="midway_1000.png" state="1" />
@@ -26,6 +32,15 @@
 		</rect>
 	</element>
 
+	<group name="bd_moon_m">
+		<element ref="moon_m">
+			<bounds x="309" y="1020" width="3381" height="1325" />
+		</element>
+		<element ref="backdrop_m">
+			<bounds x="0" y="0" width="4000" height="1828" />
+		</element>
+	</group>
+
 	<view name="Upright_Artwork_Midway_Wide">
 		<screen index="0">
 			<bounds x="1227" y="1250" width="1547" height="2063" />
@@ -34,6 +49,12 @@
 			<element ref="overlay_m" blend="multiply">
 				<bounds x="1227" y="1250" width="1547" height="2063" />
 			</element>
+		</collection>
+		<collection name="Backdrop">
+			<group ref="bd_moon_m" blend="add">
+				<bounds x="0" y="1174" width="4000" height="2345" />
+				<color alpha="0.3" />
+			</group>
 		</collection>
 		<collection name="Bezel">
 			<element ref="bezel_m_wide">

@@ -1,0 +1,54 @@
+<!-- Arcade Enhanced: the mission lamps beside the game only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="ae_black">
+		<rect><color red="0" green="0" blue="0" /></rect>
+	</element>
+	<element name="lunaroff_v">
+		<image file="lunaroff_v.png" />
+	</element>
+	<element name="lunarins_v" defstate="0" >
+		<image file="lunaron_v.png" alphafile="lunarins_v.png" state="1" />
+	</element>
+	<element name="lunartrn_v" defstate="0" >
+		<image file="lunaron_v.png" alphafile="lunartrn_v.png" state="1" />
+	</element>
+	<element name="lunarcad_v" defstate="0" >
+		<image file="lunaron_v.png" alphafile="lunarcad_v.png" state="1" />
+	</element>
+	<element name="lunarprm_v" defstate="0" >
+		<image file="lunaron_v.png" alphafile="lunarprm_v.png" state="1" />
+	</element>
+	<element name="lunarcom_v" defstate="0" >
+		<image file="lunaron_v.png" alphafile="lunarcom_v.png" state="1" />
+	</element>
+
+	<view name="Upright_Artwork_Wide">
+		<bezel element="ae_black">
+			<bounds left="-0.1667" top="0" right="0" bottom="0.75" />
+		</bezel>
+		<bezel element="ae_black">
+			<bounds left="1.1648" top="0" right="1.1667" bottom="0.75" />
+		</bezel>
+		<screen index="0">
+			<bounds left="0" top="0" right="1" bottom="0.75" />
+		</screen>
+		<bezel element="lunaroff_v">
+			<bounds left="1.0250" top="0" right="1.1648" bottom="0.75" />
+		</bezel>
+		<bezel name="lamp0" element="lunarins_v">
+			<bounds left="1.0250" top="0" right="1.1648" bottom="0.75" />
+		</bezel>
+		<bezel name="lamp1" element="lunartrn_v">
+			<bounds left="1.0250" top="0" right="1.1648" bottom="0.75" />
+		</bezel>
+		<bezel name="lamp2" element="lunarcad_v">
+			<bounds left="1.0250" top="0" right="1.1648" bottom="0.75" />
+		</bezel>
+		<bezel name="lamp3" element="lunarprm_v">
+			<bounds left="1.0250" top="0" right="1.1648" bottom="0.75" />
+		</bezel>
+		<bezel name="lamp4" element="lunarcom_v">
+			<bounds left="1.0250" top="0" right="1.1648" bottom="0.75" />
+		</bezel>
+	</view>
+</mamelayout>
