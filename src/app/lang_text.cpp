@@ -84,6 +84,8 @@ const Row kRows[] = {
      {"Partida 2 jugadores", "Jogo de 2 jogadores", "Spiel für 2 Spieler", "Partita 2 giocatori", "Spil for 2 spillere", "Spel voor 2 spelers", "Spill for 2 spillere", "Gra 2 graczy", "Игра на 2 игроков", "Spel för 2 spelare", "2 oyunculu oyun"}},
     {"Quitter ? La partie en cours sera gardée pour « Reprendre ».", "Quit? The current game is kept for \"Resume\".",
      {"¿Salir? La partida en curso se guardará para «Reanudar».", "Sair? O jogo em curso fica guardado para «Retomar».", "Beenden? Das laufende Spiel bleibt für „Fortsetzen“ erhalten.", "Uscire? La partita in corso resta salvata per «Riprendi».", "Afslut? Det igangværende spil gemmes til »Genoptag«.", "Afsluiten? Het huidige spel wordt bewaard voor „Hervatten”.", "Avslutte? Spillet som pågår, tas vare på til «Gjenoppta».", "Wyjść? Bieżąca gra zostanie zachowana do „Wznów”.", "Выйти? Текущая игра сохранится для «Продолжить».", "Avsluta? Den pågående omgången sparas till ”Återuppta”.", "Çıkılsın mı? Devam eden oyun \"Devam et\" için saklanır."}},
+    {"Quitter Arcade Enhanced ?", "Quit Arcade Enhanced?",
+     {"¿Salir de Arcade Enhanced?", "Sair do Arcade Enhanced?", "Arcade Enhanced beenden?", "Uscire da Arcade Enhanced?", "Afslut Arcade Enhanced?", "Arcade Enhanced afsluiten?", "Avslutte Arcade Enhanced?", "Zamknąć Arcade Enhanced?", "Выйти из Arcade Enhanced?", "Avsluta Arcade Enhanced?", "Arcade Enhanced'dan çıkılsın mı?"}},
     {"Retour", "Back",
      {"Volver", "Voltar", "Zurück", "Indietro", "Tilbage", "Terug", "Tilbake", "Wstecz", "Назад", "Tillbaka", "Geri"}},
     {"Langue", "Language",

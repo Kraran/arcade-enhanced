@@ -815,7 +815,10 @@ struct App {
     std::vector<int> game_actions() const;
     std::string action_name(ae::Action a) const;
 
+    // The Quit buttons: ask first only when a game is in progress.
     void quit_requested();
+    // The Escape key and its gamepad shortcuts, easy to press by mistake: always ask.
+    void ask_to_quit();
 
     // Labels are rebuilt when the language changes (see rebuild_pending).
     void build_menus();

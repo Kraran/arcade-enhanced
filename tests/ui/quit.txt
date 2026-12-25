@@ -1,0 +1,26 @@
+# Escape on the game selection screen asks before it quits. "No" is picked
+# first: Escape again, or Return, goes back to the row, which moves again.
+# "Yes" quits.
+# expect SCREEN selecting=1 sel=0 game=invaders rom=0 lang=fr
+# expect confirm=1
+# expect SCREEN selecting=1 sel=1 game=invaders rom=0 lang=fr
+# expect SCREEN selecting=1 sel=2 game=invaders rom=0 lang=fr
+# Never reached: "Yes" has quit before.
+# reject ITEMS none
+# reject test input: unknown command
+# file quit.png
+1.2 key Escape
+1.6 state
+1.7 shot quit.png
+1.9 key Escape
+2.2 key Right
+2.5 state
+2.8 key Escape
+3.1 key Return
+3.4 key Right
+3.7 state
+4.0 key Escape
+4.3 key Left
+4.6 key Return
+6.6 items
+6.8 quit

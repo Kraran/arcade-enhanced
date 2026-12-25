@@ -372,12 +372,19 @@ std::string App::action_name(ae::Action a) const {
 }
 
 void App::quit_requested() {
-    if (game_in_progress())
-        ask(T("Quitter ? La partie en cours sera gardée pour « Reprendre ».",
-              "Quit? The current game is kept for \"Resume\"."),
-            [this] { running = false; });
-    else
-        running = false;
+    if (game_in_progress()) ask_to_quit();
+    else running = false;
+}
+
+void App::ask_to_quit() {
+    about.reset(); // the question would be under it
+    capture_key_for.reset();
+    capture_button_for.reset();
+    capture_joy_for.reset();
+    ask(game_in_progress() ? T("Quitter ? La partie en cours sera gardée pour « Reprendre ».",
+                               "Quit? The current game is kept for \"Resume\".")
+                           : T("Quitter Arcade Enhanced ?", "Quit Arcade Enhanced?"),
+        [this] { running = false; });
 }
 
 void App::open_file_dialog() {

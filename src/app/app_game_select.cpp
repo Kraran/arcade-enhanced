@@ -209,7 +209,7 @@ void App::selector_back() {
         open_menu();
         return;
     }
-    quit_requested();
+    ask_to_quit();
 }
 
 void App::selector_move(int vertical, int horizontal) {
