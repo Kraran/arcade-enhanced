@@ -364,6 +364,10 @@ if(AE_BUILD_APP)
         artwork/galaxian/galaxian_bezel_wide.png
         DESTINATION artwork/galaxian)
     install(FILES
+        artwork/galaga/default.lay
+        artwork/galaga/galaga_bezel_21x9.png
+        DESTINATION artwork/galaga)
+    install(FILES
         artwork/gorf/default.lay
         artwork/gorf/gorf_bezel_21x9.png
         artwork/gorf/light_avenger.png
