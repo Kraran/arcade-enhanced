@@ -193,6 +193,8 @@ Pilote `src/core/dkong.cpp`, d'après MAME (`dkong.cpp`, `dkong_v.cpp`, `dkong_a
 
 **Jauge du marteau** (`App::draw_hammer_gauge`, Options > Jeu) : tant que Mario tient le marteau (`6217`), le temps qui lui reste s'affiche à droite du jeu. Le jeu le compte en `6394` sur 512 images (8,4 s) et arrête ce compte pendant qu'un objet éclate.
 
+**Cadre 21:9** : si l'artwork contient la vue `Donkey_Kong_21:9` (le cadre élargi de Franck, `dkong_bezel_21x9.png`), elle est prise par défaut, montrée en entier. Le jeu remplit la hauteur de l'ouverture, juste au-dessus du marteau et de la ligne de copyright dessinés en bas, qui ne cachent donc rien.
+
 ### Gorf
 
 Pilote `src/core/gorf.cpp`, d'après MAME (`astrocde.cpp`, `astrocde_v.cpp`), carte Dave Nutting Associates (les puces de la console Bally Astrocade, en version arcade) : Z80 à 1,79 MHz, 60,05 images/s. Pas de tuiles ni de sprites : tout est dessiné par le programme dans une image de 320 × 204 points à quatre couleurs, à travers un circuit qui décale, retourne, superpose et signale les collisions, et un autre qui recopie des blocs entiers. Les huit couleurs, la frontière entre deux palettes et les interruptions changent en cours d'image : elle est donc calculée ligne par ligne pendant que le programme tourne, avec les étoiles et le scintillement ajoutés par la carte, puis tournée à la verticale (240 × 352).

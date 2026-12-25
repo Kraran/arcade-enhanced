@@ -109,6 +109,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_zoom = 0;
             settings.artwork_screen_size = 100;
         }
+        // Donkey Kong 21:9: the same, the game just clears the hammer and the
+        // copyright line drawn at the bottom of the opening.
+        if (dkong() && name == "Donkey_Kong_21:9") {
+            settings.artwork_zoom = 0;
+            settings.artwork_screen_size = 100;
+        }
         // The other wide bezels supplied with the program, framed as Franck
         // set them: Galaxian's opening fits the game closely...
         if (galaxian() && name == "Upright_Artwork_Midway_Wide") {
