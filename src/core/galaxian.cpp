@@ -501,10 +501,16 @@ void Galaxian::run_frame() {
     // The vertical blank starts the frame: its NMI runs the game, and the
     // picture is taken at the end, as the next blank begins.
     frame_cycles_ = 0;
+    bool waiting = quick && !nmi_on_ && game_running();
     if (nmi_on_) frame_cycles_ += cpu_.nmi();
     int64_t t = cycle_debt_ + frame_cycles_;
     while (t < kCyclesPerFrame) {
-        const int used = cpu_.step();
+        int used = 0;
+        if (waiting && (nmi_on_ || frame_cycles_ >= kNmiWait)) {
+            if (nmi_on_) used = cpu_.nmi();
+            waiting = false;
+        }
+        if (!used) used = cpu_.step();
         t += used;
         frame_cycles_ += used;
     }

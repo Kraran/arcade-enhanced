@@ -428,6 +428,12 @@ void test_galaxian_rules() {
     check(dk.gorf_quick, "Gorf's pace is its own");
     dk.select_game("gorf");
     check(!dk.gorf_quick, "Gorf gets its original pace back");
+    // The same for the other games whose processor falls behind.
+    check(d.quick, "default: no frame lost");
+    dk = load_text("berzerkf.quick=0\n");
+    check(dk.quick, "Berzerk's pace is its own");
+    dk.select_game("berzerkf");
+    check(!dk.quick, "Berzerk gets its original pace back");
     check(d.dk_time_alert, "Donkey Kong default: the time alert");
     dk = load_text("dkong.dk_time_alert=0\n");
     check(dk.dk_time_alert, "Donkey Kong's time alert is its own");

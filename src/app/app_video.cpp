@@ -12,7 +12,7 @@ bool App::interpolating() const {
     // 61.04 Hz). Compose only once, after all due emulation steps.
     if (phoenix() && settings.smoothing == 0 && vsync)
         return !pacer.locked || (pacer.refreshes_per_frame > 1 && settings.smooth_motion);
-    return (invaders() || pacman() || gal_board() || galaga() || dkong() || gorf() || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+    return (invaders() || pacman() || gal_board() || galaga() || dkong() || gorf() || (berzerk() && settings.smoothing == 0) || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
 }
 
 double App::display_time() const {
@@ -336,11 +336,12 @@ void App::upload_colour_frame() {
     // Berzerk's light effects: robots bursting, the death flash, the
     // halos (not in a screenshot, which shows the true frame).
     const bool bz_shot = capture_pending || !test_shot.empty();
-    if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.bz_rooms) && !bz_shot) {
+    if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.bz_rooms || settings.smooth_motion) && !bz_shot) {
         if (!ensure_game_texture(ae::BerzerkFx::kFactor, false)) return;
         bz_fx.explosions = settings.invader_explosions;
         bz_fx.glow = settings.gal_fx;
         bz_fx.rooms = settings.bz_rooms;
+        bz_fx.motion = settings.smooth_motion;
         bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
         const size_t nb = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);

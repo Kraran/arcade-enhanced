@@ -12,7 +12,7 @@
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # Moon Cresta: its own effects (docking sound, engine flame, stage counter) and extra-life rule (30000 / 50000).
 # expect GAME mouncrst
-# expect ITEMS page=3 title=Jeu n=18: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Bruit d'amarrage | Flamme du réacteur | Compteur d'étages | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vie bonus à | Retour
+# expect ITEMS page=3 title=Jeu n=19: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Bruit d'amarrage | Flamme du réacteur | Compteur d'étages | Cadence du jeu | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vie bonus à | Retour
 # Phoenix: its smooth motion, explosions and light effects, and the stereo.
 # expect GAME phoenix
 # expect ITEMS page=3 title=Jeu n=12: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
@@ -24,6 +24,11 @@
 # expect GAME gorf
 # expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Ciel de la mission 1 | Effets lumineux | Cadence du jeu | Voix | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
+# Berzerk, Asteroids Deluxe: their pace, and Berzerk's smooth motion.
+# expect GAME berzerkf
+# expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Cadence du jeu | Voix |
+# expect GAME astdelux
+# expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Explosions animées | Halo du bouclier | Couleurs | Flamme du réacteur | Jauge du bouclier | Halo des lignes | Rémanence | Cadence du jeu |
 # reject test input: unknown command
 1.0 game pacman
 1.3 menu game
@@ -56,4 +61,10 @@
 9.4 items
 9.7 menu sound
 10.0 items
-10.3 quit
+10.3 game berzerkf
+10.6 menu game
+10.9 items
+11.2 game astdelux
+11.5 menu game
+11.8 items
+12.1 quit

@@ -151,6 +151,12 @@ public:
     uint8_t dip_f2 = 0xFC; // colour test off, bonus lives at 5000 and 10000
     uint8_t dip_f3 = 0xBC; // tests off, language French (the berzerkf set)
 
+    // The board's Z80 falls behind: the player, moved every other frame, then
+    // waits a third one now and then (up to one move in five). On: it is up to
+    // twice as fast during a game. The interrupts, which the program counts,
+    // keep the cabinet's pace, and so does the game.
+    bool quick = false;
+
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 

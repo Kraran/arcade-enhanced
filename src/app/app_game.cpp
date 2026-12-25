@@ -91,6 +91,7 @@ void App::apply_settings_to_machine() {
         g.clear_voice = settings.gorf_voice;
         if (!replaying()) g.quick = settings.gorf_quick;
     }
+    if (!replaying()) set_quick(settings.quick);
     if (berzerk()) {
         auto& bz = static_cast<ae::Berzerk&>(*board);
         bz.clear_voice = settings.bz_voice;
@@ -100,6 +101,12 @@ void App::apply_settings_to_machine() {
         };
         bz.set_start_keys(label(ae::Action::Start1), label(ae::Action::Start2));
     }
+}
+
+void App::set_quick(bool on) {
+    if (berzerk()) static_cast<ae::Berzerk&>(*board).quick = on;
+    if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).quick = on;
+    if (mooncrst()) static_cast<ae::Galaxian&>(*board).quick = on;
 }
 
 std::string App::rules_key() const {

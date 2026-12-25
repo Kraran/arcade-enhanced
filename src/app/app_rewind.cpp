@@ -206,6 +206,7 @@ bool App::play_frame(bool shown) {
         bz_fx.explosions = settings.invader_explosions;
         bz_fx.glow = settings.gal_fx;
         bz_fx.rooms = settings.bz_rooms;
+        bz_fx.motion = settings.smooth_motion;
         bz_fx.update(static_cast<const ae::Berzerk&>(*board));
     } else if (phoenix()) {
         ph_fx.explosions = settings.invader_explosions;

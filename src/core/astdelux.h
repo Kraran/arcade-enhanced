@@ -187,6 +187,12 @@ public:
     static constexpr uint32_t kCoinageText = 264u << 16 | 360u, kCreditsText = 200u << 16 | 416u;
     bool hide_credit_text = true;
 
+    // With many rocks the board's 6502 does not always end its work in time,
+    // and the picture stays the same for a frame. On: it is up to twice as
+    // fast during a game, and draws at every frame. The game waits for the
+    // interrupts between two pictures, so it goes no faster.
+    bool quick = false;
+
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
     // The EAROM (high score table), 64 bytes, for the save file.
@@ -222,7 +228,7 @@ private:
     std::array<uint8_t, 0x400> ram_{};  // 0x0000-0x03FF (0x200 and 0x300 pages swap with RAMSEL)
     std::array<uint8_t, 0x800> vram_{}; // 0x4000-0x47FF vector RAM
     uint8_t latch_ = 0;                 // 0x3C00-0x3C07: start lamps, thrust, RAMSEL, coin counters
-    uint64_t cycles_ = 0;               // CPU cycles since reset
+    uint64_t cycles_ = 0;               // time since reset, in CPU cycles of the board
     uint64_t next_nmi_ = 0;
     uint64_t dvg_done_ = 0;             // the DVG halts at this cycle
     uint64_t frames_ = 0;

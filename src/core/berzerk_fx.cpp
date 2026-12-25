@@ -97,6 +97,7 @@ void arc(std::vector<uint32_t>& out, float ax, float ay, float bx, float by, uin
 } // namespace
 
 void BerzerkFx::reset() {
+    motion_.reset();
     sparks_.clear();
     flashes_.clear();
     zaps_.clear();
@@ -162,6 +163,7 @@ void BerzerkFx::update(const Berzerk& b) {
     const double f = double(b.frame_count());
     std::vector<uint32_t> cur(size_t(kW) * kH);
     b.render_rgb(cur.data());
+    motion_.update(b, cur);
     // The effects already shown die out by themselves.
     sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [&](const Spark& s) { return f - s.born > s.life + 1.0; }),
                   sparks_.end());
@@ -470,11 +472,26 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
     const int W = kW * kF, H = kH * kF;
     std::vector<uint32_t> pic(size_t(kW) * kH);
     b.render_rgb(pic.data());
+    // The glow is for the picture as the game has it.
+    std::vector<uint32_t> base;
+    std::vector<BerzerkMotion::Shown> things;
+    const bool gliding = motion && b.game_running() && room_ != Room::Slide && room_ != Room::FadeOut;
+    if (gliding) {
+        base = pic;
+        things = motion_.lift(t, base);
+    }
+    const std::vector<uint32_t>& still = things.empty() ? pic : base;
     out.resize(size_t(W) * size_t(H));
     for (int y = 0; y < H; ++y) {
-        const uint32_t* src = &pic[size_t(y / kF) * kW];
+        const uint32_t* src = &still[size_t(y / kF) * kW];
         uint32_t* dst = &out[size_t(y) * size_t(W)];
         for (int x = 0; x < W; ++x) dst[x] = src[x / kF];
+    }
+    for (const BerzerkMotion::Shown& s : things) {
+        const int ox = int(std::lround(s.dx * float(kF))), oy = int(std::lround(s.dy * float(kF)));
+        for (const BerzerkMotion::Pixel& p : s.pixels)
+            for (int y = std::max(0, p.y * kF + oy); y < std::min(H, p.y * kF + oy + kF); ++y)
+                for (int x = std::max(0, p.x * kF + ox); x < std::min(W, p.x * kF + ox + kF); ++x) out[size_t(y) * size_t(W) + size_t(x)] = p.rgb;
     }
     if (rooms && room_ != Room::None) {
         const int MH = kMazeHeight * kF;
@@ -524,13 +541,15 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
             const uint16_t rec = uint16_t(Berzerk::kObjects + otto * Berzerk::kObjectSize);
             const int x = b.peek(uint16_t(rec + Berzerk::kObjectX)), y = b.peek(uint16_t(rec + Berzerk::kObjectY));
             const float pulse = 0.8f + 0.2f * float(std::sin(t * 0.3));
+            float ox = 0.0f, oy = 0.0f;
+            if (gliding) motion_.offset(otto, t, ox, oy);
             for (int yy = y - 2; yy < y + 14; ++yy)
                 for (int xx = x - 2; xx < x + 10; ++xx) {
                     const uint32_t c = lit(xx, yy);
                     if (!c) continue;
                     float r, g, bl;
                     rgb(c, r, g, bl);
-                    splat(out, (float(xx) + 0.5f) * F, (float(yy) + 0.5f) * F, 3.5f * F, r, g, bl, 0.16f * pulse);
+                    splat(out, (float(xx) + 0.5f + ox) * F, (float(yy) + 0.5f + oy) * F, 3.5f * F, r, g, bl, 0.16f * pulse);
                 }
         }
         // The shots: from the tail to the head, where the picture is lit.
@@ -541,6 +560,8 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
             const int tx = b.peek(uint16_t(a + 6)), ty = b.peek(uint16_t(a + 7));
             const int steps = std::max(std::abs(hx - tx), std::abs(hy - ty));
             if (steps > 24) continue; // not one line (a slot being set up)
+            float gx = 0.0f, gy = 0.0f;
+            if (gliding) motion_.shot_offset(s, t, gx, gy);
             for (int k = 0; k <= steps; ++k) {
                 const int x = steps ? tx + (hx - tx) * k / steps : hx, y = steps ? ty + (hy - ty) * k / steps : hy;
                 for (int oy = -1; oy <= 1; ++oy)
@@ -549,7 +570,7 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
                         if (!c || (ox && oy)) continue;
                         float r, g, bl;
                         rgb(c, r, g, bl);
-                        splat(out, (float(x + ox) + 0.5f) * F, (float(y + oy) + 0.5f) * F, 2.5f * F, r, g, bl, 0.22f);
+                        splat(out, (float(x + ox) + 0.5f + gx) * F, (float(y + oy) + 0.5f + gy) * F, 2.5f * F, r, g, bl, 0.22f);
                     }
             }
         }
