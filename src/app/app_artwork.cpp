@@ -59,8 +59,8 @@ std::string App::default_artwork_view() const {
         std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return char(std::tolower(c)); });
         if (low.find("wide") != std::string::npos || low.find("21:9") != std::string::npos) return n;
     }
-    // Berzerk: hausjam's widescreen view (16:9) rather than the 4:3
-    // cabinet bezel MAME lists first.
+    // Berzerk: without Franck's 21:9 view, hausjam's widescreen one (16:9)
+    // rather than the 4:3 cabinet bezel MAME lists first.
     if (berzerk())
         for (const auto& n : names)
             if (n == "Hausjam_Artwork") return n;
@@ -106,6 +106,12 @@ bool App::load_artwork(const std::string& path) {
         }
         // Gorf 21:9: the same, its opening has the game's own shape.
         if (gorf() && name == "Gorf_21:9") {
+            settings.artwork_zoom = 0;
+            settings.artwork_screen_size = 100;
+        }
+        // Berzerk 21:9: the whole view, the game sized to clear the robot's and
+        // the hero's arms, which reach into the opening.
+        if (berzerk() && name == "Berzerk_21:9") {
             settings.artwork_zoom = 0;
             settings.artwork_screen_size = 100;
         }

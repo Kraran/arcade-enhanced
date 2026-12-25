@@ -9,8 +9,8 @@ Put a MAME artwork for a game here: the zip file named like the ROM
 (or a folder of the same name). It is drawn around the game: backdrop,
 cabinet bezel, colour overlay. Settings in Options > Display > Artwork.
 
-Huit cadres 21:9 sont fournis, un dossier par jeu : invaders, pacman,
-galaxian, galaga, mouncrst, phoenix, gorf et dkong. Si tu ajoutes ton propre zip
+Neuf cadres 21:9 sont fournis, un dossier par jeu : invaders, pacman,
+galaxian, galaga, mouncrst, phoenix, gorf, dkong et berzerkf. Si tu ajoutes ton propre zip
 (« gorf.zip »...), il est prioritaire sur le cadre fourni.
 Les images des effets sont fournies aussi : la lune de Space Invaders, le fond
 et le cadre d'Asteroids Deluxe (astdelux), les voyants de Lunar Lander (llander).
@@ -18,8 +18,8 @@ Les autres décors MAME doivent provenir de ta propre copie.
 Le ciel HD de Phoenix est inclus dans phoenix_sky. Choisis « Peint (HD) »
 dans le réglage « Fond étoilé » pour activer les trois plans.
 
-Eight 21:9 bezels are included, one folder a game: invaders, pacman,
-galaxian, galaga, mouncrst, phoenix, gorf and dkong. Your own zip ("gorf.zip"...)
+Nine 21:9 bezels are included, one folder a game: invaders, pacman,
+galaxian, galaga, mouncrst, phoenix, gorf, dkong and berzerkf. Your own zip ("gorf.zip"...)
 takes precedence over the included bezel.
 What the effects need is included too: the Space Invaders moon, the Asteroids
 Deluxe backdrop and bezel (astdelux), the Lunar Lander mission lamps (llander).
