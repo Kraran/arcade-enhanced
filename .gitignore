@@ -17,7 +17,7 @@ videos/
 *.aereplay
 
 # Never commit MAME artwork (scans of the original cabinet), only the wide
-# 21:9 bezels supplied with the program
+# 21:9 bezels supplied with the program and what the effects need
 /artwork/*
 !/artwork/phoenix_sky/
 /artwork/phoenix_sky/*
@@ -47,8 +47,26 @@ videos/
 /artwork/invaders/*
 !/artwork/invaders/default.lay
 !/artwork/invaders/bezel_m_wide.png
+!/artwork/invaders/invaders_backdrop.png
+!/artwork/invaders/invaders_moon_midway.png
+!/artwork/invaders/mask_m.png
 !/artwork/invaders/midway_1000.png
 !/artwork/invaders/midway_1500.png
+!/artwork/astdelux/
+/artwork/astdelux/*
+!/artwork/astdelux/default.lay
+!/artwork/astdelux/astdelux_backdrop.png
+!/artwork/astdelux/astdelux_bezel.png
+!/artwork/llander/
+/artwork/llander/*
+!/artwork/llander/default.lay
+!/artwork/llander/lunaroff_v.png
+!/artwork/llander/lunaron_v.png
+!/artwork/llander/lunarins_v.png
+!/artwork/llander/lunartrn_v.png
+!/artwork/llander/lunarcad_v.png
+!/artwork/llander/lunarprm_v.png
+!/artwork/llander/lunarcom_v.png
 !/artwork/mouncrst/
 /artwork/mouncrst/*
 !/artwork/mouncrst/default.lay

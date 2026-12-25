@@ -83,6 +83,20 @@ Nichibutsu, Amstar and others). The MAME artwork they start from credits:
   corrected by Mr. Do, lamps by Mr. Do
 - Pac-Man: picture in the style of the Xbox Live Arcade version
 - Phoenix: birds, logo and instructions of the original game
+
+Pictures the effects need, taken unchanged from the MAME artwork (the Lunar
+Lander lamps stood upright for this project), which credits:
+- Space Invaders: scanned moon provided by ClassicArcadeGrafix [Midway],
+  cleaned for MAME by Mr. Do; scanned backdrop provided by
+  ClassicArcadeGrafix, converted for MAME by Mr. Do
+- Asteroids Deluxe: photographed backdrop provided by Julian Eggebrecht,
+  converted for MAME by Nathan Strum; scanned bezel provided by CAG / BYOAC
+  Artwork, converted for MAME by Mr. Do; overlay based on visuals by
+  Aaron Giles
+- Lunar Lander: photographed control panel provided by Nathan Strum,
+  converted for MAME by Nathan Strum; layout by Aaron Giles
+The drawings belong to their owners (Taito, Midway, Atari).
+
 Layout files after those by Mr. Do.
 
 The ROMs of the original games are not included; the games, their names and

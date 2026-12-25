@@ -1,0 +1,36 @@
+<!-- Arcade Enhanced: the backdrop, the colour overlay and the bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="backdrop">
+		<image file="astdelux_backdrop.png" />
+	</element>
+	<element name="bezel">
+		<image file="astdelux_bezel.png" />
+	</element>
+	<element name="overlay">
+		<rect>
+			<color red="0.5333" green="1.0" blue="1.0" />
+		</rect>
+	</element>
+
+	<view name="Upright_Artwork">
+		<screen index="0">
+			<bounds x="720" y="260" width="2560" height="1920" />
+		</screen>
+		<collection name="Overlay">
+			<element ref="overlay" blend="multiply">
+				<bounds x="720" y="260" width="2560" height="1920" />
+			</element>
+		</collection>
+		<collection name="Backdrop">
+			<element ref="backdrop" blend="add">
+				<bounds x="379" y="145" width="3242" height="2027" />
+				<color alpha="0.3" />
+			</element>
+		</collection>
+		<collection name="Bezel">
+			<element ref="bezel">
+				<bounds x="0" y="0" width="4000" height="3030" />
+			</element>
+		</collection>
+	</view>
+</mamelayout>

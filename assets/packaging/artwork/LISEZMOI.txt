@@ -12,6 +12,8 @@ cabinet bezel, colour overlay. Settings in Options > Display > Artwork.
 Six cadres 21:9 sont fournis, un dossier par jeu : invaders, pacman,
 galaxian, mouncrst, phoenix et gorf. Si tu ajoutes ton propre zip
 (« gorf.zip »...), il est prioritaire sur le cadre fourni.
+Les images des effets sont fournies aussi : la lune de Space Invaders, le fond
+et le cadre d'Asteroids Deluxe (astdelux), les voyants de Lunar Lander (llander).
 Les autres décors MAME doivent provenir de ta propre copie.
 Le ciel HD de Phoenix est inclus dans phoenix_sky. Choisis « Peint (HD) »
 dans le réglage « Fond étoilé » pour activer les trois plans.
@@ -19,5 +21,7 @@ dans le réglage « Fond étoilé » pour activer les trois plans.
 Six 21:9 bezels are included, one folder a game: invaders, pacman,
 galaxian, mouncrst, phoenix and gorf. Your own zip ("gorf.zip"...)
 takes precedence over the included bezel.
+What the effects need is included too: the Space Invaders moon, the Asteroids
+Deluxe backdrop and bezel (astdelux), the Lunar Lander mission lamps (llander).
 Supply your own MAME artwork for the other games. The three HD sky layers for Phoenix
 are included in phoenix_sky. Select the painted HD starfield to use them.
