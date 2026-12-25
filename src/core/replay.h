@@ -33,6 +33,7 @@ struct ReplayRules {
     int dk_lives = 3, dk_bonus = 7000;
     bool dk_level22 = true;
     bool gorf_quick = false; // the recordings made before it have the cabinet's pace
+    bool quick = false;      // the same for Asteroids Deluxe and Moon Cresta
     int ll_fuel_bonus = 2;
     std::vector<ScoreEntry> scores; // the table, for the games that show one
 

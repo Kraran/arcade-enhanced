@@ -10,6 +10,7 @@
 #pragma once
 
 #include "berzerk.h"
+#include "berzerk_motion.h"
 
 #include <array>
 #include <cstdint>
@@ -30,6 +31,7 @@ public:
     bool explosions = true; // robots' sparks, the player's death flash
     bool glow = true;       // halo around Evil Otto and the shots
     bool rooms = true;      // smooth room changes (glide, fades)
+    bool motion = false;    // everybody glides between the game's steps (BerzerkMotion)
 
     void reset();
     // After each frame of the game.
@@ -40,6 +42,7 @@ public:
     // Evil Otto's record, if on screen (-1: none). Found by the picture it is
     // drawn with (berzerkf: its frames are at 0x1230-0x12AF).
     static int otto_record(const Berzerk& b);
+    const BerzerkMotion& things() const { return motion_; }
     size_t sparks() const { return sparks_.size(); }
     size_t flashes() const { return flashes_.size(); }
     size_t zaps() const { return zaps_.size(); }
@@ -92,6 +95,7 @@ private:
     std::vector<Flash> flashes_;
     std::vector<Zap> zaps_;
     Electro electro_;
+    BerzerkMotion motion_;
     // Room changes.
     Room room_ = Room::None;
     std::vector<uint32_t> snap_;   // the old room (glide, fade out)

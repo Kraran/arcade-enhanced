@@ -132,7 +132,7 @@ bool AsteroidsDeluxe::dvg_busy() const { return cycles_ < dvg_done_; }
 uint8_t AsteroidsDeluxe::in0_bit(int bit) const {
     bool on = false;
     switch (bit) {
-    case 1: on = (cpu_.cycles & 0x100) != 0; break; // the 3 kHz clock
+    case 1: on = (cycles_ & 0x100) != 0; break; // the 3 kHz clock
     case 2: on = dvg_busy(); break;                 // VG HALT, active low
     case 3: on = inputs.p1_button3 || inputs.p2_button3; break; // shields
     case 4: on = inputs.p1_fire || inputs.p2_fire; break;
@@ -264,7 +264,7 @@ void AsteroidsDeluxe::dvg_go() {
         l.y1 = float(kTopY) - l.y1;
     }
     shown_.swap(drawing_);
-    dvg_done_ = cpu_.cycles + uint64_t(clocks / 8);
+    dvg_done_ = cycles_ + uint64_t(clocks / 8);
 }
 
 void AsteroidsDeluxe::step_sound(int n) {
@@ -290,6 +290,7 @@ void AsteroidsDeluxe::run_frame() {
     }
     samples_.clear();
     mix_pos_ = 0.0;
+    const bool hurry = quick && game_running();
     const uint64_t end = cycles_ + kCyclesPerFrame;
     while (cycles_ < end) {
         if (cycles_ >= next_nmi_) {
@@ -297,7 +298,7 @@ void AsteroidsDeluxe::run_frame() {
             if (booted_) hold_table(); // before the game can look at it
             cpu_.nmi(); // the self-test switch, which stops it, is off
         }
-        const int n = cpu_.step();
+        const int used = cpu_.step(), n = hurry ? (used + 1) / 2 : used;
         cycles_ += uint64_t(n);
         step_sound(n);
     }

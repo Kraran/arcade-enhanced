@@ -83,6 +83,7 @@ struct Settings {
     bool mc_flame = true;    // Moon Cresta: a livelier flame for the rocket's engine (in place of the game's)
     int mc_bonus = 30000;    // Moon Cresta: extra life at 30000 or 50000
     bool gorf_quick = true;  // Gorf: the missions without the cabinet's processor falling behind
+    bool quick = true;       // Asteroids Deluxe, Moon Cresta: no frame lost by the cabinet's processor
     bool gorf_voice = false; // Gorf: a voice easier to follow, off = the chip as the cabinet plays it
     bool bz_voice = false;   // Berzerk: a clearer voice (filtered), off = the chip as the cabinet plays it
     bool bz_rooms = true;    // Berzerk: smooth room changes (glide, fades); set by the profile
@@ -142,7 +143,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 45> kGameKeys;
+    static const std::array<const char*, 46> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

@@ -418,6 +418,7 @@ struct App {
     // applied_rules is what the board holds; launch() resets the board when
     // the menu's rules are no longer those, so they apply to the next game.
     std::string rules_key() const;
+    void set_quick(bool on); // Asteroids Deluxe, Moon Cresta
     std::string applied_rules;
     // The games' own texts (core/game_text.h): set at once, the picture follows.
     void apply_text_language();

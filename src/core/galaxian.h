@@ -201,6 +201,13 @@ public:
     bool draw_stars = true;
 
     // The board's memory as its CPU sees it (Moon Cresta: RAM at 0x8000...).
+    // Moon Cresta's program turns the interrupt off for a few instructions
+    // now and then. When the blank comes just then, the board loses that
+    // frame: everything stands still, then goes on. On: the interrupt waits
+    // for these few instructions, and no frame is lost.
+    bool quick = false;
+    static constexpr int kNmiWait = 256; // cycles, at most (at most 41 seen)
+
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 
