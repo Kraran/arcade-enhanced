@@ -352,6 +352,10 @@ if(AE_BUILD_APP)
     install(TARGETS arcade_enhanced RUNTIME DESTINATION .)
     # The wide 21:9 bezels, one folder a game.
     install(FILES
+        artwork/berzerkf/default.lay
+        artwork/berzerkf/berzerk_bezel_21x9.png
+        DESTINATION artwork/berzerkf)
+    install(FILES
         artwork/dkong/default.lay
         artwork/dkong/dkong_bezel_21x9.png
         DESTINATION artwork/dkong)
