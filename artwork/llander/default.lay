@@ -1,5 +1,26 @@
-<!-- Arcade Enhanced: the mission lamps beside the game only. Credits: THIRD-PARTY.txt -->
+<!-- Arcade Enhanced: the lunar module panel, 21:9, and the mission lamps alone. Credits: THIRD-PARTY.txt -->
 <mamelayout version="2">
+	<!-- The lunar module's instrument panel, 21:9 (tools/lem_bezel): the mission
+	     lamps stand in their rack, on the right of the game. -->
+	<element name="bezel_21x9">
+		<image file="llander_bezel_21x9.png" />
+	</element>
+	<element name="light_instructions" defstate="0">
+		<image file="light_instructions.png" state="1" />
+	</element>
+	<element name="light_training" defstate="0">
+		<image file="light_training.png" state="1" />
+	</element>
+	<element name="light_cadet" defstate="0">
+		<image file="light_cadet.png" state="1" />
+	</element>
+	<element name="light_prime" defstate="0">
+		<image file="light_prime.png" state="1" />
+	</element>
+	<element name="light_command" defstate="0">
+		<image file="light_command.png" state="1" />
+	</element>
+
 	<element name="ae_black">
 		<rect><color red="0" green="0" blue="0" /></rect>
 	</element>
@@ -22,7 +43,30 @@
 		<image file="lunaron_v.png" alphafile="lunarcom_v.png" state="1" />
 	</element>
 
-	<view name="Upright_Artwork_Wide">
+	<view name="Lunar_Module_21:9">
+		<screen index="0">
+			<bounds x="1260" y="105" width="2600" height="1950" />
+		</screen>
+		<bezel element="bezel_21x9">
+			<bounds x="0" y="0" width="5120" height="2160" />
+		</bezel>
+		<bezel name="lamp0" element="light_instructions">
+			<bounds x="3930" y="37" width="492" height="470" />
+		</bezel>
+		<bezel name="lamp1" element="light_training">
+			<bounds x="3930" y="441" width="492" height="470" />
+		</bezel>
+		<bezel name="lamp2" element="light_cadet">
+			<bounds x="3930" y="845" width="492" height="470" />
+		</bezel>
+		<bezel name="lamp3" element="light_prime">
+			<bounds x="3930" y="1249" width="492" height="470" />
+		</bezel>
+		<bezel name="lamp4" element="light_command">
+			<bounds x="3930" y="1653" width="492" height="470" />
+		</bezel>
+	</view>
+	<view name="Upright_Artwork_16:9">
 		<bezel element="ae_black">
 			<bounds left="-0.1667" top="0" right="0" bottom="0.75" />
 		</bezel>
