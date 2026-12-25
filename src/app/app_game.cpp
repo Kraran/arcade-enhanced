@@ -104,7 +104,6 @@ void App::apply_settings_to_machine() {
 }
 
 void App::set_quick(bool on) {
-    if (berzerk()) static_cast<ae::Berzerk&>(*board).quick = on;
     if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).quick = on;
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).quick = on;
 }

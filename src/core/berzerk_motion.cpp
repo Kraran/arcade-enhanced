@@ -84,12 +84,13 @@ void BerzerkMotion::update(const Berzerk& b, const std::vector<uint32_t>& pictur
             th.resting = true;
         } else if (dx || dy) {
             const double waited = f - th.stepped;
-            if (!th.resting && waited <= kLongestStep) th.pace = th.pace > 0.0 ? th.pace + 0.5 * (waited - th.pace) : waited;
+            if (!th.resting && waited <= kLongestStep) th.pace = th.pace > 0.0 ? th.pace + kPaceWeight * (waited - th.pace) : waited;
             th.stepped = f;
             th.resting = false;
             th.before = th.now;
             // From where it is shown; the first step, at the player's pace.
-            th.now = {f, std::max(1.0, th.pace > 0.0 ? th.pace : 2.0), th.before.x(f), th.before.y(f), double(at.x), double(at.y)};
+            const double pace = th.pace > 0.0 ? th.pace : 2.0;
+            th.now = {f, std::max(pace + kSpare, pace * kSpareShare), th.before.x(f), th.before.y(f), double(at.x), double(at.y)};
         } else if (f - th.stepped > kLongestStep) {
             th.resting = true;
         }

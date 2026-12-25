@@ -24,9 +24,9 @@
 # expect GAME gorf
 # expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Ciel de la mission 1 | Effets lumineux | Cadence du jeu | Voix | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
-# Berzerk, Asteroids Deluxe: their pace, and Berzerk's smooth motion.
+# Berzerk: its smooth motion. Asteroids Deluxe: its pace.
 # expect GAME berzerkf
-# expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Cadence du jeu | Voix |
+# expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Voix |
 # expect GAME astdelux
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Explosions animées | Halo du bouclier | Couleurs | Flamme du réacteur | Jauge du bouclier | Halo des lignes | Rémanence | Cadence du jeu |
 # reject test input: unknown command

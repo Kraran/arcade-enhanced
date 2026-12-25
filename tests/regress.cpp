@@ -5137,118 +5137,116 @@ void berzerk_rooms(ae::Berzerk& b, const std::vector<uint8_t>& start) {
     check(came_in && recounted, "the next room fades in, its robots counted");
 }
 
-// The faster processor: the player goes on every other frame without fail, no
-// faster; and the smooth motion: everybody glides between the game's steps.
-void test_berzerk_pace(const std::string& path) {
+// The smooth motion: everybody glides between the game's steps, without a stop
+// where the cabinet's processor is late, and at the game's speed.
+void test_berzerk_motion(const std::string& path) {
     using B = ae::Berzerk;
     using Fx = ae::BerzerkFx;
-    double pace[2] = {}, late[2] = {};
-    for (const bool quick : {false, true}) {
-        B b;
-        if (!b.load_roms(path).ok) return;
-        b.quick = quick;
-        ae::Launcher launcher;
-        Fx fx;
-        fx.motion = true;
-        std::mt19937 rng(3);
-        ae::Inputs held;
-        int last_x = -1, last_y = 0, moved = -1, moves = 0, slow = 0, way = 0, frames = 0;
-        int followed = 0, off = 0, jolts = 0, wrong = 0, stills = 0;
-        std::array<std::array<float, 2>, B::kObjectCount> was{};
-        std::array<bool, B::kObjectCount> had{};
-        std::array<std::array<int, 2>, B::kObjectCount> place{};
-        for (int f = 0; f < 16000; ++f) {
-            if (!b.booting() && !b.game_running() && f % 600 == 0 && !launcher.busy()) launcher.request(1);
-            if (f % 23 == 0) {
-                held = {};
-                const unsigned d = rng() % 5;
-                held.p1_left = d == 0;
-                held.p1_right = d == 1;
-                held.p1_up = d == 2;
-                held.p1_down = d == 3;
-            }
-            ae::Inputs in = b.game_running() ? held : ae::Inputs{};
-            launcher.drive(b, in);
-            b.inputs = in;
-            if (b.game_running() && b.lives() > 0 && b.lives() < 3) b.poke(B::kLives, 3);
-            b.run_frame();
-            fx.update(b);
-            if (!b.game_running() || launcher.busy()) continue;
-            ++frames;
-            const int x = b.peek(B::kPlayerX), y = b.peek(B::kPlayerY), d = std::max(std::abs(x - last_x), std::abs(y - last_y));
-            if (last_x >= 0 && d > 0 && d < 4) {
-                if (moved >= 0 && f - moved <= 4) {
-                    ++moves;
-                    slow += f - moved > 2;
-                    way += d;
-                }
-                moved = f;
-            } else if (d) {
-                moved = -1;
-            }
-            last_x = x;
-            last_y = y;
-            // The gliding.
-            const double t = double(b.frame_count());
-            for (int i = 0; i < B::kObjectCount; ++i) {
-                float dx = 0, dy = 0;
-                int px = 0, py = 0;
-                const bool on = fx.things().offset(i, t, dx, dy) && fx.things().drawn(i, px, py);
-                if (on) {
-                    ++followed;
-                    off += std::abs(dx) > 1.51f || std::abs(dy) > 1.51f;
-                    const float sx = float(px) + dx, sy = float(py) + dy;
-                    const int step = std::max(std::abs(px - place[size_t(i)][0]), std::abs(py - place[size_t(i)][1]));
-                    if (had[size_t(i)] && step <= ae::BerzerkMotion::kMaxStep) {
-                        jolts += std::abs(sx - was[size_t(i)][0]) > 0.8f || std::abs(sy - was[size_t(i)][1]) > 0.8f;
-                    }
-                    was[size_t(i)] = {sx, sy};
-                    place[size_t(i)] = {px, py};
-                }
-                had[size_t(i)] = on;
-            }
-            // Drawn: as many lit points as the game's picture, which is left
-            // alone where nothing moves.
-            if (f % 97 == 0 && fx.room_change() == Fx::Room::None && !fx.sparks() && !fx.flashes()) {
-                std::vector<uint32_t> glide, own;
-                const bool glow = fx.glow, bursts = fx.explosions;
-                fx.glow = fx.explosions = false;
-                fx.compose(b, t, glide);
-                fx.motion = false;
-                fx.compose(b, t, own);
-                fx.motion = true;
-                fx.glow = glow;
-                fx.explosions = bursts;
-                const auto count = [](const std::vector<uint32_t>& v) { return int(v.size() - size_t(std::count(v.begin(), v.end(), 0u))); };
-                const int a = count(own), c = count(glide);
-                ++stills;
-                wrong += std::abs(a - c) > a / 50;
-            }
+    B b;
+    if (!b.load_roms(path).ok) return;
+    ae::Launcher launcher;
+    Fx fx;
+    fx.motion = true;
+    std::mt19937 rng(3);
+    ae::Inputs held;
+    int frames = 0, going = 0, stopped = 0, way = 0;
+    double shown = 0.0;
+    int followed = 0, off = 0, jolts = 0, wrong = 0, stills = 0;
+    std::array<std::array<float, 2>, B::kObjectCount> was{};
+    std::array<bool, B::kObjectCount> had{};
+    std::array<std::array<int, 2>, B::kObjectCount> place{};
+    std::array<int, B::kObjectCount> stepped{}, waited{}; // the last step's frame, the wait before it
+    for (int f = 0; f < 16000; ++f) {
+        if (!b.booting() && !b.game_running() && f % 600 == 0 && !launcher.busy()) launcher.request(1);
+        if (f % 23 == 0) {
+            held = {};
+            const unsigned d = rng() % 5;
+            held.p1_left = d == 0;
+            held.p1_right = d == 1;
+            held.p1_up = d == 2;
+            held.p1_down = d == 3;
         }
-        pace[quick] = way / double(std::max(1, moves));
-        late[quick] = slow / double(std::max(1, moves));
-        std::printf("  %s: %d frames, %d moves of the player, %.1f %% late, %.2f pixels a frame; %d places followed, %d jolts, %d too far, %d of %d pictures off\n",
-                    quick ? "quicker" : "the cabinet's pace", frames, moves, 100.0 * late[quick], pace[quick], followed, jolts, off, wrong, stills);
-        check(followed > 20000 && jolts * 1000 < followed && off == 0, "berzerk: everybody glides, at most a step behind");
-        check(stills > 20 && wrong == 0, "berzerk: the gliding things are drawn once, whole");
-        // A state in the middle of a game goes on alike.
-        B twin;
-        twin.load_roms(path);
-        twin.quick = quick;
-        bool same = twin.load_state(b.save_state());
-        for (int f = 0; f < 120; ++f) {
-            twin.inputs = b.inputs = held;
-            b.run_frame();
-            twin.run_frame();
+        ae::Inputs in = b.game_running() ? held : ae::Inputs{};
+        launcher.drive(b, in);
+        b.inputs = in;
+        if (b.game_running() && b.lives() > 0 && b.lives() < 3) b.poke(B::kLives, 3);
+        b.run_frame();
+        fx.update(b);
+        if (!b.game_running() || launcher.busy()) continue;
+        ++frames;
+        // The gliding.
+        const double t = double(b.frame_count());
+        for (int i = 0; i < B::kObjectCount; ++i) {
+            float dx = 0, dy = 0;
+            int px = 0, py = 0;
+            const bool on = fx.things().offset(i, t, dx, dy) && fx.things().drawn(i, px, py);
+            if (on) {
+                ++followed;
+                off += std::abs(dx) > 1.51f || std::abs(dy) > 1.51f;
+                const float sx = float(px) + dx, sy = float(py) + dy;
+                const int step = std::max(std::abs(px - place[size_t(i)][0]), std::abs(py - place[size_t(i)][1]));
+                if (had[size_t(i)] && step <= ae::BerzerkMotion::kMaxStep) {
+                    jolts += std::abs(sx - was[size_t(i)][0]) > 0.8f || std::abs(sy - was[size_t(i)][1]) > 0.8f;
+                }
+                // The player on the way: a step every other frame, some of them late.
+                const bool player = std::abs(px - b.peek(B::kPlayerX)) <= 2 && std::abs(py - b.peek(B::kPlayerY)) <= 2;
+                if (had[size_t(i)] && player && f - stepped[size_t(i)] <= 4 && waited[size_t(i)] <= 4) {
+                    const float d = std::max(std::abs(sx - was[size_t(i)][0]), std::abs(sy - was[size_t(i)][1]));
+                    ++going;
+                    stopped += d < 0.02f;
+                    shown += d;
+                    way += step;
+                }
+                if (!had[size_t(i)]) {
+                    waited[size_t(i)] = 99;
+                    stepped[size_t(i)] = f;
+                } else if (step) {
+                    waited[size_t(i)] = f - stepped[size_t(i)];
+                    stepped[size_t(i)] = f;
+                }
+                was[size_t(i)] = {sx, sy};
+                place[size_t(i)] = {px, py};
+            }
+            had[size_t(i)] = on;
         }
-        check(same && twin.save_state() == b.save_state(), "berzerk: a state goes on alike, at either pace");
+        // Drawn: as many lit points as the game's picture, which is left
+        // alone where nothing moves.
+        if (f % 97 == 0 && fx.room_change() == Fx::Room::None && !fx.sparks() && !fx.flashes()) {
+            std::vector<uint32_t> glide, own;
+            const bool glow = fx.glow, bursts = fx.explosions;
+            fx.glow = fx.explosions = false;
+            fx.compose(b, t, glide);
+            fx.motion = false;
+            fx.compose(b, t, own);
+            fx.motion = true;
+            fx.glow = glow;
+            fx.explosions = bursts;
+            const auto count = [](const std::vector<uint32_t>& v) { return int(v.size() - size_t(std::count(v.begin(), v.end(), 0u))); };
+            const int a = count(own), c = count(glide);
+            ++stills;
+            wrong += std::abs(a - c) > a / 50;
+        }
     }
-    check(late[0] > 0.04 && late[1] < 0.01, "berzerk: the player goes on every other frame");
-    check(std::abs(pace[1] / pace[0] - 1.0) < 0.1, "berzerk: the quicker processor keeps the player's speed");
+    std::printf("  %d frames, the player %d on the way, %d stopped, shown at %.3f pixels a frame, the game %.3f; %d places followed, %d jolts, %d too far, %d of %d pictures off\n",
+                frames, going, stopped, shown / std::max(1, going), way / double(std::max(1, going)), followed, jolts, off, wrong, stills);
+    check(going > 1000 && stopped * 66 < going, "berzerk: the player does not stop on the way");
+    check(std::abs(shown / way - 1.0) < 0.04, "berzerk: shown at the game's speed");
+    check(followed > 20000 && jolts * 1000 < followed && off == 0, "berzerk: everybody glides, at most a step and a half behind");
+    check(stills > 20 && wrong == 0, "berzerk: the gliding things are drawn once, whole");
+    // A state in the middle of a game goes on alike.
+    B twin;
+    twin.load_roms(path);
+    bool same = twin.load_state(b.save_state());
+    for (int f = 0; f < 120; ++f) {
+        twin.inputs = b.inputs = held;
+        b.run_frame();
+        twin.run_frame();
+    }
+    check(same && twin.save_state() == b.save_state(), "berzerk: a state goes on alike");
 }
 
 void test_berzerk_rom(const std::string& path) {
-    test_berzerk_pace(path);
+    test_berzerk_motion(path);
     std::printf("berzerk (ROM)\n");
     using B = ae::Berzerk;
     B b;

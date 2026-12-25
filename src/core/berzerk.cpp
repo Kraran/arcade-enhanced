@@ -451,7 +451,6 @@ void Berzerk::run_frame() {
     sound_.clear();
     sfx_out_.clear();
     speech_buf_.clear();
-    const bool hurry = quick && game_running();
     t_ = cycle_debt_;
     int line = int(t_ / kCyclesPerLine);
     for (; line < kLines; ++line) {
@@ -468,7 +467,7 @@ void Berzerk::run_frame() {
                 if (used) irq_line_ = false;
             }
             if (!used) used = cpu_.step();
-            t_ += hurry ? (used + 1) / 2 : used;
+            t_ += used;
         }
     }
     sound_to(kCyclesPerFrame);

@@ -2,8 +2,8 @@
 // everybody by one pixel at a time: the player every other frame, a robot
 // every 6 to 12 frames (the more robots, the slower), Evil Otto in between.
 // Each one is taken out of the picture and drawn again on its way from its
-// last place to the new one, over the time its last step took: at most one
-// step behind the game, never beyond it. The shots move at every frame: on a
+// last place to the new one, over a bit more than the time its steps take:
+// up to a step and a half behind the game, never beyond it. The shots move at every frame: on a
 // display that is not in step with the game, they are shown between their
 // places of the last two frames.
 //
@@ -25,6 +25,10 @@ public:
     static constexpr int kW = Berzerk::kScreenWidth, kH = Berzerk::kScreenHeight;
     static constexpr int kMaxStep = 3;        // farther at once: another room, a record used again
     static constexpr double kLongestStep = 16.0; // frames; a longer wait was a rest
+    // The cabinet's processor is often late with a step. A glide takes a bit
+    // longer than the steps do on average, so that the next one is there before
+    // it ends: nobody stops on the way, and the game keeps its speed.
+    static constexpr double kPaceWeight = 0.15, kSpare = 1.0, kSpareShare = 1.25;
 
     void reset();
     // After each frame of the game, with its picture (render_rgb()).
