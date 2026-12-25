@@ -72,7 +72,7 @@ Russo One, Exo 2 and Oswald cover Cyrillic, Polish and Turkish.
 
 Wide 21:9 bezels (artwork folder), widened for this project from drawings of
 the original cabinets, which belong to their owners (Taito, Midway, Namco,
-Nichibutsu, Amstar, Nintendo and others). The MAME artwork they start from credits:
+Nichibutsu, Amstar, Nintendo, Stern and others). The MAME artwork they start from credits:
 - Space Invaders: scanned bezel provided by Mr. Do, on loan from Gene at
   www.vintagearcade.net, vectored by Aioros, colour correction by Mr. Do
 - Galaxian: scanned bezel (Midway) provided by CAG / BYOAC Artwork,
@@ -83,6 +83,9 @@ Nichibutsu, Amstar, Nintendo and others). The MAME artwork they start from credi
   corrected by Mr. Do, lamps by Mr. Do
 - Donkey Kong: bezel provided and vectorized by zorg, colour corrected by
   Mr. Do, converted for MAME by Ad_Enuff
+- Berzerk: scanned bezel provided by Mr. Do, on loan from Gene at
+  www.vintagearcade.net, converted for MAME by Ad_Enuff; widescreen graphics
+  by hausjam
 - Pac-Man: picture in the style of the Xbox Live Arcade version
 - Phoenix: birds, logo and instructions of the original game
 
