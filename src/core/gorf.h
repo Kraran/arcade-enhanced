@@ -320,11 +320,12 @@ private:
     Sc01 voice_;
     // A mission's main loop sees to the shots fired, the pauses and the
     // attacks at each pass, and counts on a frame at least between two of
-    // them. The faster processor keeps the cabinet's mean pace.
+    // them. The faster processor keeps the cabinet's mean pace, never a whole
+    // number of frames: the game looks for timers at a multiple of 256, which
+    // passes in step with them could miss for ever.
     static constexpr uint16_t kNextWord = 0x005A; // the threaded code's "next", BC at the word to come
     static constexpr uint16_t kPassWord = 0x3406; // once in each pass
-    static constexpr std::array<int64_t, 6> kPassFrames = {20, 21, 40, 24, 60, 34}; // by mission, in 20ths of a frame
-    static constexpr int kIdleFrames = 8; // without a pass: no main loop now
+    static constexpr std::array<int64_t, 6> kPassFrames = {20, 21, 21, 22, 59, 21}; // by mission, in 20ths of a frame
     bool pass_due(int kind);
     int64_t next_pass_ = 0; // when, in pixels since the start
     int hurry_ = 1; // how many times faster the processor is in this frame

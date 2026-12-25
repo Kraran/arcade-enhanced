@@ -68,7 +68,9 @@ public:
     Place place(const Thing& th, double t) const;
     // Where the sky begins at time t, in pixels, while it leaves the first
     // mission: at one speed all along, whatever the game's own steps.
-    static constexpr double kSkySpeed = 3.5; // pixels a frame, about the game's
+    static constexpr double kSkySpeed = 3.5;            // pixels a frame, about the game's
+    static constexpr double kQuickSkySpeed = 8.0 / 3.0; // with Gorf::quick, the game's own again: 8 pixels every 3 frames
+    double sky_speed() const { return sky_speed_; }
     std::optional<double> sky_edge(double t) const;
     // The flagship's angle at time t: 0 facing right, pi left.
     static double angle(const Thing& th, double t);
@@ -117,6 +119,7 @@ private:
     std::vector<uint8_t> under_; // the bitmap without the things, upright
     uint64_t frame_ = 0;
     bool valid_ = false;
+    double sky_speed_ = kSkySpeed;
     std::optional<double> sky_start_; // the frame the sky began to fall
     int next_id_ = 1;
     GorfPoses poses_;

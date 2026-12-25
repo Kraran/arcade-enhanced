@@ -625,18 +625,16 @@ bool Gorf::pass_due(int kind) {
     if (cpu_.pc != kNextWord || (cpu_.b << 8 | cpu_.c) != kPassWord) return true;
     const int64_t period = kPassFrames[size_t(kind)] * kPixelsPerFrame / 20;
     const int64_t now = int64_t(frames_) * kPixelsPerFrame + t_;
-    if (hurry_ > 1 && next_pass_ > now && next_pass_ <= now + period) return false;
-    next_pass_ = std::clamp(next_pass_, now - period, now) + period;
+    if (next_pass_ > now && next_pass_ <= now + period) return false;
+    // Late, the next one comes sooner, but never within a frame.
+    next_pass_ = std::clamp(next_pass_, now - period + kPixelsPerFrame, now) + period;
     return true;
 }
 
 void Gorf::run_frame() {
-    // Only where the main loop goes round: what the game does by itself
-    // between two missions counts on the processor's own speed.
     const int kind = peek(kMissionKind);
     const bool paced = quick && game_running() && kind >= 1 && kind <= 5;
-    const int64_t start = int64_t(frames_) * kPixelsPerFrame;
-    hurry_ = paced && next_pass_ > start - kIdleFrames * kPixelsPerFrame && next_pass_ < start + kIdleFrames * kPixelsPerFrame ? kHurry : 1;
+    hurry_ = paced ? kHurry : 1;
     samples_.clear();
     blits_.clear();
     blit_bytes_.clear();
