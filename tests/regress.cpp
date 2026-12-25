@@ -7259,7 +7259,7 @@ void test_gorf_rom(const std::string& path) {
                 // picture with it, close to the game's own steps.
                 if (const auto edge = motion.sky_edge(double(g.frame_count()))) {
                     constexpr int k = ae::GorfMotion::kFactor;
-                    if (sky_falls++) sky_even = sky_even && (std::abs(*edge - sky_at - ae::GorfMotion::kSkySpeed) < 1e-9 || *edge == G::kScreenHeight);
+                    if (sky_falls++) sky_even = sky_even && (std::abs(*edge - sky_at - motion.sky_speed()) < 1e-9 || *edge == G::kScreenHeight);
                     sky_at = *edge;
                     sky_off = std::max(sky_off, std::abs(sky_at - std::max(0, g.falling_sky().value_or(0))));
                     motion.compose(g, double(g.frame_count()), 0, fine);
@@ -7469,6 +7469,10 @@ void test_gorf_rom(const std::string& path) {
             double fastest = 0.0, off = 0.0;
             int ship = -1, ship_x = 0, moved = 0, moves = 0, late = 0;
             double way = 0.0;
+            int pause = 0, pauses = 0, cut = 0; // mission 2: 256 frames once its laser ships are gone
+            bool same = true;
+            G twin;
+            int twin_at = 0, first_moves = 0, first_late = 0, lost_at = 0, stuck = 0, longest = 0;
             for (int f = 0; f < 30000 && (lasers < 400 || sparks < 400); ++f) {
                 if (f == 1500) launcher.request(1);
                 ae::Inputs in;
@@ -7496,10 +7500,34 @@ void test_gorf_rom(const std::string& path) {
                         off = std::max(off, std::abs(motion.place(th, t).y - th.y.at[0] / 2.0));
                     }
                 const int mission = g.mission_number();
+                const int left = mission == 2 ? g.peek(0xD0A1) | g.peek(0xD0A2) << 8 : 0;
+                // The second group waits when its timer is a multiple of 256 away.
+                stuck = mission == 2 && g.peek(0xD0A6) ? stuck + 1 : 0;
+                longest = std::max(longest, stuck);
+                pauses += left > 256 && pause <= 256;
+                if (g.events().death) lost_at = f; // all begins again
+                cut += pause > 257 && left > 0 && left < pause - 1 && f > lost_at + 300;
+                pause = left;
+                // A state in the middle of it, the older ones (without the pace) as well.
+                if (mission == 2 && moves >= 100 && !twin_at) {
+                    const std::vector<uint8_t> state = g.save_state();
+                    twin.load_roms(path);
+                    same = twin.load_state({state.begin(), state.end() - 8}) && twin.load_state(state);
+                    twin.quick = quick;
+                    twin_at = f;
+                } else if (twin_at && f <= twin_at + 60) {
+                    twin.inputs = in;
+                    if (twin.lives() > 0 && twin.lives() < 3) twin.poke(G::kLives, 3);
+                    twin.run_frame();
+                    if (f == twin_at + 60) same = same && twin.save_state() == g.save_state();
+                }
                 for (const auto& th : motion.things()) {
-                    if (th.kind != G::Picture::Ship || th.gone || (mission != 2 && mission != 3)) continue;
+                    if (th.kind != G::Picture::Ship || th.gone) continue;
                     const int x = th.now.left;
-                    if (th.id == ship && x != ship_x && f - moved <= 6) {
+                    if (th.id == ship && x != ship_x && f - moved <= 6 && mission == 1) {
+                        ++first_moves;
+                        first_late += f - moved > 1;
+                    } else if (th.id == ship && x != ship_x && f - moved <= 6) {
                         ++moves;
                         late += f - moved > 1;
                         way += std::abs(x - ship_x) / double(f - moved);
@@ -7512,6 +7540,13 @@ void test_gorf_rom(const std::string& path) {
             std::printf("  lasers in %d frames, at most %.1f pixels at a time; small bombs in %d, at most %.1f from the game's place\n", lasers, fastest, sparks, off);
             check(lasers >= 400 && fastest < 9.0, "gorf: the lasers grow and go smoothly");
             check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
+            std::printf("  mission 2's long pauses: %d, %d cut short\n", pauses, cut);
+            std::printf("  mission 1: %d of %d moves of the ship late\n", first_late, first_moves);
+            check(!quick || (first_moves > 200 && first_late * 10 < first_moves), "gorf: mission 1 goes on at every frame");
+            std::printf("  mission 2's second group still for %d frames at most\n", longest);
+            check(!quick || longest < 1600, "gorf: mission 2's second group moves on");
+            check(!quick || cut == 0, "gorf: mission 2 keeps its pauses"); // the cabinet itself skips some, with few enemies left
+            check(same && twin_at, "gorf: missions 2 and 3 go on alike from a state, old ones too");
             pace[quick] = way / std::max(1, moves);
             uneven[quick] = double(late) / std::max(1, moves);
             std::printf("  missions 2 and 3%s: %d moves of the ship, %.0f %% late, %.2f pixels a frame\n", quick ? ", quicker" : "", moves, 100.0 * uneven[quick], pace[quick]);

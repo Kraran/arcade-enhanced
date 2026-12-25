@@ -59,11 +59,11 @@ public:
 
     Gorf();
 
-    // Missions 2 and 3 have more to move than the board's processor can in a
-    // frame: everything then goes on every two to four frames, unevenly, by as
-    // much as the time gone by. On: the processor is four times faster there,
-    // and things move at every frame, at the same speed as before but for
-    // mission 2's enemies, which the overload held back (20 to 40 % faster).
+    // The board's processor often has more to move than it can in a frame:
+    // things then go on every two to four frames (missions 2 and 3 above
+    // all), unevenly, by as much as the time gone by. On: the processor is
+    // four times faster in the missions, and things move at every frame. The
+    // game's main loop keeps the cabinet's pace, and so do the enemies.
     bool quick = false;
     static constexpr int kHurry = 4;
 
@@ -318,6 +318,16 @@ private:
     // Sound.
     AstrocadeSound upper_, lower_;
     Sc01 voice_;
+    // A mission's main loop sees to the shots fired, the pauses and the
+    // attacks at each pass, and counts on a frame at least between two of
+    // them. The faster processor keeps the cabinet's mean pace, never a whole
+    // number of frames: the game looks for timers at a multiple of 256, which
+    // passes in step with them could miss for ever.
+    static constexpr uint16_t kNextWord = 0x005A; // the threaded code's "next", BC at the word to come
+    static constexpr uint16_t kPassWord = 0x3406; // once in each pass
+    static constexpr std::array<int64_t, 6> kPassFrames = {20, 21, 21, 22, 59, 21}; // by mission, in 20ths of a frame
+    bool pass_due(int kind);
+    int64_t next_pass_ = 0; // when, in pixels since the start
     int hurry_ = 1; // how many times faster the processor is in this frame
     ClearSpeech speech_; // the clear voice; not part of a saved state
     float voice_level_ = 0.0f, under_ = 1.0f; // its level, as heard; the other sounds' gain

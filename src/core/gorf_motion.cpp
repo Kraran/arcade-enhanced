@@ -71,7 +71,10 @@ void GorfMotion::update(const Gorf& g) {
     // from where the game has it.
     const std::optional<int> sky = g.falling_sky();
     if (!sky) sky_start_.reset();
-    else if (!sky_start_) sky_start_ = double(f) - std::max(0, *sky) / kSkySpeed;
+    else if (!sky_start_) {
+        sky_speed_ = g.quick ? kQuickSkySpeed : kSkySpeed;
+        sky_start_ = double(f) - std::max(0, *sky) / sky_speed_;
+    }
 
     std::vector<Drawing> steps;
     int last = -1; // what the frame's last copy rubbed out
@@ -353,7 +356,7 @@ GorfMotion::Place GorfMotion::place(const Thing& th, double t) const {
 
 std::optional<double> GorfMotion::sky_edge(double t) const {
     if (!glide || !sky_start_) return std::nullopt;
-    return std::clamp((t - *sky_start_) * kSkySpeed, 0.0, double(kH));
+    return std::clamp((t - *sky_start_) * sky_speed_, 0.0, double(kH));
 }
 
 void GorfMotion::compose(const Gorf& g, double t, int level, std::vector<uint32_t>& out) {
