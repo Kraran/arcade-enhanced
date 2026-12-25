@@ -352,6 +352,10 @@ if(AE_BUILD_APP)
     install(TARGETS arcade_enhanced RUNTIME DESTINATION .)
     # The wide 21:9 bezels, one folder a game.
     install(FILES
+        artwork/dkong/default.lay
+        artwork/dkong/dkong_bezel_21x9.png
+        DESTINATION artwork/dkong)
+    install(FILES
         artwork/galaxian/default.lay
         artwork/galaxian/galaxian_bezel_wide.png
         DESTINATION artwork/galaxian)

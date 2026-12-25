@@ -73,8 +73,8 @@ std::string App::default_artwork_view() const {
     if (dkong())
         for (const auto& n : names)
             if (n == "Hausjam_Artwork") return n;
-    // Galaga: MAME's artwork has no wide view; Franck's choice is the
-    // Xbox Live Arcade one (16:9), zoomed on the game.
+    // Galaga: MAME's artwork has no wide view; without Franck's 21:9 one,
+    // the Xbox Live Arcade view (16:9).
     if (galaga())
         for (const auto& n : names)
             if (n == "XBLA_Artwork") return n;
@@ -115,6 +115,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_zoom = 0;
             settings.artwork_screen_size = 100;
         }
+        // Donkey Kong 21:9: the same, the game just clears the hammer and the
+        // copyright line drawn at the bottom of the opening.
+        if (dkong() && name == "Donkey_Kong_21:9") {
+            settings.artwork_zoom = 0;
+            settings.artwork_screen_size = 100;
+        }
         // The other wide bezels supplied with the program, framed as Franck
         // set them: Galaxian's opening fits the game closely...
         if (galaxian() && name == "Upright_Artwork_Midway_Wide") {
@@ -126,6 +132,11 @@ bool App::load_artwork(const std::string& path) {
         if (invaders() && name == "Upright_Artwork_Midway_Wide") {
             settings.artwork_zoom = 1;
             settings.artwork_margin = 6;
+        }
+        // Galaga 21:9: the whole view, the game as tall as its opening.
+        if (galaga() && name == "Galaga_21:9") {
+            settings.artwork_zoom = 0;
+            settings.artwork_screen_size = 100;
         }
         select_artwork_view(name);
     }
