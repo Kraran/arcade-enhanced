@@ -70,5 +70,20 @@ copyright of each in licences/LICENCES-POLICES.txt):
   (https://github.com/googlefonts/OswaldFont)
 Russo One, Exo 2 and Oswald cover Cyrillic, Polish and Turkish.
 
-The ROM, name and artwork of the original game belong to their owners and
-are not included.
+Wide 21:9 bezels (artwork folder), widened for this project from drawings of
+the original cabinets, which belong to their owners (Taito, Midway, Namco,
+Nichibutsu, Amstar and others). The MAME artwork they start from credits:
+- Space Invaders: scanned bezel provided by Mr. Do, on loan from Gene at
+  www.vintagearcade.net, vectored by Aioros, colour correction by Mr. Do
+- Galaxian: scanned bezel (Midway) provided by CAG / BYOAC Artwork,
+  converted for MAME by Mr. Do
+- Moon Cresta: photographed bezel provided by Bobby Tribble, converted for
+  MAME by Ad_Enuff
+- Gorf: scanned bezel provided by Aaron Giles, vectorized by zorg, colour
+  corrected by Mr. Do, lamps by Mr. Do
+- Pac-Man: picture in the style of the Xbox Live Arcade version
+- Phoenix: birds, logo and instructions of the original game
+Layout files after those by Mr. Do.
+
+The ROMs of the original games are not included; the games, their names and
+their artwork belong to their owners.

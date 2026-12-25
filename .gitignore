@@ -16,7 +16,8 @@ videos/
 *.mp4
 *.aereplay
 
-# Never commit MAME artwork (scans of the original cabinet)
+# Never commit MAME artwork (scans of the original cabinet), only the wide
+# 21:9 bezels supplied with the program
 /artwork/*
 !/artwork/phoenix_sky/
 /artwork/phoenix_sky/*
@@ -28,4 +29,32 @@ videos/
 /artwork/phoenix/*
 !/artwork/phoenix/default.lay
 !/artwork/phoenix/phoenix219.png
+!/artwork/galaxian/
+/artwork/galaxian/*
+!/artwork/galaxian/default.lay
+!/artwork/galaxian/galaxian_bezel_wide.png
+!/artwork/gorf/
+/artwork/gorf/*
+!/artwork/gorf/default.lay
+!/artwork/gorf/gorf_bezel_21x9.png
+!/artwork/gorf/light_avenger.png
+!/artwork/gorf/light_cadet.png
+!/artwork/gorf/light_captain.png
+!/artwork/gorf/light_colonel.png
+!/artwork/gorf/light_general.png
+!/artwork/gorf/light_warrior.png
+!/artwork/invaders/
+/artwork/invaders/*
+!/artwork/invaders/default.lay
+!/artwork/invaders/bezel_m_wide.png
+!/artwork/invaders/midway_1000.png
+!/artwork/invaders/midway_1500.png
+!/artwork/mouncrst/
+/artwork/mouncrst/*
+!/artwork/mouncrst/default.lay
+!/artwork/mouncrst/MoonCresta-21x9.png
+!/artwork/pacman/
+/artwork/pacman/*
+!/artwork/pacman/default.lay
+!/artwork/pacman/pacman_bezel_wide.png
 __pycache__/

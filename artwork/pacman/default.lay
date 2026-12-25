@@ -1,0 +1,15 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_wide">
+		<image file="pacman_bezel_wide.png" />
+	</element>
+
+	<view name="Pacman_XBLA_21:9_Wide">
+		<screen index="0">
+			<bounds x="844" y="150" width="432" height="576" />
+		</screen>
+		<bezel element="bezel_wide">
+			<bounds x="0" y="0" width="2128" height="912" />
+		</bezel>
+	</view>
+</mamelayout>

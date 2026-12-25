@@ -1,0 +1,51 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_21x9">
+		<image file="gorf_bezel_21x9.png" />
+	</element>
+	<element name="light_cadet" defstate="0">
+		<image file="light_cadet.png"  state="1" />
+	</element>
+	<element name="light_captain" defstate="0">
+		<image file="light_captain.png"  state="1" />
+	</element>
+	<element name="light_colonel" defstate="0">
+		<image file="light_colonel.png" state="1" />
+	</element>
+	<element name="light_general" defstate="0">
+		<image file="light_general.png" state="1" />
+	</element>
+	<element name="light_warrior" defstate="0">
+		<image file="light_warrior.png" state="1" />
+	</element>
+	<element name="light_avenger" defstate="0">
+		<image file="light_avenger.png" state="1" />
+	</element>
+
+	<view name="Gorf_21:9">
+		<screen index="0">
+			<bounds x="2971.4" y="420.5" width="2054.2" height="2739.0" />
+		</screen>
+		<element name="lamp0" ref="light_cadet">
+			<bounds x="5211.7" y="1994.7" width="249.9" height="351.9" />
+		</element>
+		<element name="lamp1" ref="light_captain">
+			<bounds x="5501.2" y="1994.7" width="250.8" height="351.9" />
+		</element>
+		<element name="lamp2" ref="light_colonel">
+			<bounds x="5211.7" y="2368.7" width="249.9" height="351.9" />
+		</element>
+		<element name="lamp3" ref="light_general">
+			<bounds x="5501.2" y="2368.7" width="250.8" height="351.9" />
+		</element>
+		<element name="lamp4" ref="light_warrior">
+			<bounds x="5211.7" y="2743.6" width="249.9" height="351.0" />
+		</element>
+		<element name="lamp5" ref="light_avenger">
+			<bounds x="5501.2" y="2743.6" width="250.8" height="351.0" />
+		</element>
+		<element ref="bezel_21x9">
+			<bounds x="0" y="0" width="8000" height="3429" />
+		</element>
+	</view>
+</mamelayout>
