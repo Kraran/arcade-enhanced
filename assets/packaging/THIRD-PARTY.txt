@@ -79,6 +79,8 @@ Nichibutsu, Amstar, Nintendo, Stern and others). The MAME artwork they start fro
   converted for MAME by Mr. Do
 - Moon Cresta: photographed bezel provided by Bobby Tribble, converted for
   MAME by Ad_Enuff
+- Galaga: scanned bezel provided by Mr. Do, on loan from Gene at
+  www.vintagearcade.net, converted for MAME by Mr. Do
 - Gorf: scanned bezel provided by Aaron Giles, vectorized by zorg, colour
   corrected by Mr. Do, lamps by Mr. Do
 - Donkey Kong: bezel provided and vectorized by zorg, colour corrected by

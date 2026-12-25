@@ -33,6 +33,10 @@ videos/
 /artwork/galaxian/*
 !/artwork/galaxian/default.lay
 !/artwork/galaxian/galaxian_bezel_wide.png
+!/artwork/galaga/
+/artwork/galaga/*
+!/artwork/galaga/default.lay
+!/artwork/galaga/galaga_bezel_21x9.png
 !/artwork/gorf/
 /artwork/gorf/*
 !/artwork/gorf/default.lay
