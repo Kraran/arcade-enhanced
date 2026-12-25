@@ -90,6 +90,8 @@ Nichibutsu, Amstar, Nintendo, Stern and others). The MAME artwork they start fro
   by hausjam
 - Pac-Man: picture in the style of the Xbox Live Arcade version
 - Phoenix: birds, logo and instructions of the original game
+The Lunar Lander one (the Apollo lunar module's panel) is a 3D model made for
+this project; only its mission lamps are redrawn from the cabinet's, below.
 
 Pictures the effects need, taken unchanged from the MAME artwork (the Lunar
 Lander lamps stood upright for this project), which credits:

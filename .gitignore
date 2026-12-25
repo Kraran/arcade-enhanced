@@ -72,6 +72,12 @@ videos/
 !/artwork/llander/
 /artwork/llander/*
 !/artwork/llander/default.lay
+!/artwork/llander/llander_bezel_21x9.png
+!/artwork/llander/light_instructions.png
+!/artwork/llander/light_training.png
+!/artwork/llander/light_cadet.png
+!/artwork/llander/light_prime.png
+!/artwork/llander/light_command.png
 !/artwork/llander/lunaroff_v.png
 !/artwork/llander/lunaron_v.png
 !/artwork/llander/lunarins_v.png
