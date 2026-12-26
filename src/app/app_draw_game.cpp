@@ -569,8 +569,8 @@ void App::draw_game_texture() {
 // The explosions going on around the game's picture g, over its frame, within
 // bounds. The picture has its own part already.
 void App::draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright) {
-    if (spill_box.empty() || !spill_texture || !gorf()) return;
-    const float k = float(spill_factor), m = float(ae::GorfFx::kMargin) * k;
+    if (spill_box.empty() || !spill_texture || !(gorf() || mooncrst())) return;
+    const float k = float(spill_factor), m = float(ae::kSpillMargin) * k;
     const float w = float(pic_w()) * k, h = float(pic_h()) * k, sx = g.w / w, sy = g.h / h;
     SDL_SetTextureColorMod(spill_texture, bright, bright, bright);
     SDL_Rect clip_before{};
@@ -582,7 +582,7 @@ void App::draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright
     if (settings.crt) { // the picture's lines and curve go on
         SDL_SetTextureColorMod(spill_texture, 255, 255, 255);
         const SDL_Rect box{b.x0 + int(m), b.y0 + int(m), b.width(), b.height()};
-        if (crt.draw_around(renderer, spill_texture, box, ae::GorfFx::kMargin, spill_factor, g, float(bright) / 255.0f, crt_params())) {
+        if (crt.draw_around(renderer, spill_texture, box, ae::kSpillMargin, spill_factor, g, float(bright) / 255.0f, crt_params())) {
             SDL_SetRenderClipRect(renderer, clipped ? &clip_before : nullptr);
             return;
         }

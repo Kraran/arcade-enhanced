@@ -3014,6 +3014,91 @@ void test_mooncrst_synthetic() {
     check(leg.docked_at() == -1, "moon cresta: legacy state resets docking fields safely");
     check(!leg.load_state(std::vector<uint8_t>(10, 0)), "moon cresta: short state refused");
 
+    // An explosion by the picture's edge goes on out of it (an alien,
+    // the rocket); one in the middle of it does not.
+    struct Boom {
+        const char* what;
+        int sprites, before, after, x, y; // its place, upright: its middle
+        bool left, top, right, bottom;    // where it must leave the picture
+    };
+    for (const Boom& b : {Boom{"an alien, left", 1, 0x20, 0x1C, 8, 128, true, false, false, false},
+                          Boom{"an alien, right", 1, 0x20, 0x1C, 212, 128, false, false, true, false},
+                          Boom{"an alien, top", 1, 0x20, 0x1C, 112, 24, false, true, false, false},
+                          Boom{"the rocket, bottom right", 4, 0x10, 0x30, 200, 230, false, false, true, true},
+                          Boom{"an alien, middle", 1, 0x20, 0x1C, 112, 128, false, false, false, false}}) {
+        G e(G::Variant::MoonCresta);
+        e.load_image(img);
+        for (const uint16_t a : {0x8034, 0x8035, 0x8036}) e.poke(a, 1);
+        for (int f = 0; f < 5; ++f) e.run_frame();
+        ae::MoonCrestaFx fx;
+        auto place = [&](int code) {
+            for (int i = 0; i < b.sprites; ++i) {
+                const uint16_t at = uint16_t(0x9840 + 4 * i);
+                e.poke(at, uint8_t(b.x - 8 + 16));
+                e.poke(uint16_t(at + 1), uint8_t(code));
+                e.poke(uint16_t(at + 3), uint8_t(b.y - 8));
+            }
+            e.run_frame();
+            fx.update(e);
+        };
+        place(b.before);
+        place(b.before);
+        constexpr int k = 4, w = G::kScreenWidth * k, h = G::kScreenHeight * k;
+        std::vector<uint32_t> spilt, fine;
+        ae::SpillBox box;
+        bool left = false, top = false, right = false, bottom = false, ok = !fx.spill(double(e.frame_count()), k, spilt, box), same = true;
+        int seen = 0;
+        for (int f = 0; f < 60; ++f) {
+            place(b.after);
+            const double t = double(e.frame_count());
+            if (!fx.spill(t, k, spilt, box)) continue;
+            ++seen;
+            ok = ok && spilt.size() == size_t(box.width()) * size_t(box.height()) && box.x0 >= -ae::kSpillMargin * k &&
+                 box.y0 >= -ae::kSpillMargin * k && box.x1 <= w + ae::kSpillMargin * k && box.y1 <= h + ae::kSpillMargin * k;
+            // Over the picture, it is what the picture shows already (once the
+            // rocket's flash over the whole screen is gone).
+            fine.assign(size_t(w) * size_t(h), 0);
+            fx.glow = fx.flame = false;
+            fx.draw(e, G::placement_of(e.object_ram()), t, k, fine);
+            for (int y = box.y0; y < box.y1; ++y)
+                for (int x = box.x0; x < box.x1; ++x) {
+                    const uint32_t p = spilt[size_t(y - box.y0) * size_t(box.width()) + size_t(x - box.x0)];
+                    ok = ok && p >> 24 == 0; // light: hides nothing
+                    if (x >= 0 && y >= 0 && x < w && y < h) same = same && (f < 7 || p == fine[size_t(y) * size_t(w) + size_t(x)]);
+                    else if (p) {
+                        left = left || x < 0;
+                        top = top || y < 0;
+                        right = right || x >= w;
+                        bottom = bottom || y >= h;
+                    }
+                }
+        }
+        // The afterglow out of the picture is the picture's own, and ends.
+        ae::SpillGlow glow;
+        std::vector<uint32_t> trail, rest;
+        const double end = double(e.frame_count());
+        bool lit = false;
+        for (double t = end - 59.0; t < end + 60.0; t += 1.0) {
+            fx.spill(t, k, spilt, box);
+            lit = glow.apply(spilt, box, w, h, k, 5, 1.0f / 60.0f);
+            fine.assign(size_t(w) * size_t(h), 0);
+            fx.draw(e, G::placement_of(e.object_ram()), t, k, fine);
+            ae::apply_persistence(fine.data(), fine.size(), 5, trail, 1.0f / 60.0f, rest);
+            if (t < end - 20.0 || !lit) continue; // the whole screen's flash has faded
+            for (int y = std::max(0, box.y0); y < std::min(h, box.y1); ++y)
+                for (int x = std::max(0, box.x0); x < std::min(w, box.x1); ++x) {
+                    const uint32_t p = spilt[size_t(y - box.y0) * size_t(box.width()) + size_t(x - box.x0)];
+                    // (what never came near the edge is the picture's alone)
+                    for (int c = 0; c < 24; c += 8) same = same && (p >> c & 255) <= (fine[size_t(y) * size_t(w) + size_t(x)] >> c & 255);
+                }
+        }
+        ok = ok && !lit;
+        fx.explosions = false;
+        ok = ok && !fx.spill(double(e.frame_count()) - 50.0, k, spilt, box);
+        check(ok && same && left == b.left && top == b.top && right == b.right && bottom == b.bottom && (seen > 0) == (b.left || b.top || b.right || b.bottom),
+              (std::string("moon cresta: explosion past the picture's edge, ") + b.what).c_str());
+    }
+
     // Bounded boot if 8036h is never written.
     G ub(G::Variant::MoonCresta);
     ub.load_image(img);

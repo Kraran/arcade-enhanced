@@ -14,13 +14,26 @@ float rnd(uint64_t& s) {
     return float((s >> 33) & 0xFFFFFF) / float(0x1000000);
 }
 
+// Where the light goes: the picture, or a part of it and of its surroundings.
+struct Canvas {
+    std::vector<uint32_t>& out;
+    int w, h;
+    int left = 0, top = 0;     // its corner, in fine pixels from the picture's
+    SpillBox* reach = nullptr; // nothing drawn: only where it would be, out of the picture
+};
+
 // Adds a soft round spot (centre and radius in fine pixels), saturating:
 // weight (1 - d²/r²)², times strength, of colour rgb (0..255).
-void splat(std::vector<uint32_t>& out, int W, int H, float cx, float cy, float r, float red, float green, float blue,
-           float strength) {
+void splat(Canvas& to, float cx, float cy, float r, float red, float green, float blue, float strength) {
     if (strength <= 0.0f || r <= 0.0f) return;
-    const int x0 = std::max(0, int(std::floor(cx - r))), x1 = std::min(W - 1, int(std::ceil(cx + r)));
-    const int y0 = std::max(0, int(std::floor(cy - r))), y1 = std::min(H - 1, int(std::ceil(cy + r)));
+    const int x0 = std::max(to.left, int(std::floor(cx - r))), x1 = std::min(to.left + to.w - 1, int(std::ceil(cx + r)));
+    const int y0 = std::max(to.top, int(std::floor(cy - r))), y1 = std::min(to.top + to.h - 1, int(std::ceil(cy + r)));
+    if (to.reach) {
+        // (the margins are the same all round)
+        const bool outside = x0 < 0 || y0 < 0 || x1 >= to.w + 2 * to.left || y1 >= to.h + 2 * to.top;
+        if (outside && x0 <= x1 && y0 <= y1) to.reach->add(x0, y0, x1 + 1, y1 + 1);
+        return;
+    }
     const float inv = 1.0f / (r * r);
     for (int y = y0; y <= y1; ++y) {
         const float dy = float(y) + 0.5f - cy;
@@ -29,7 +42,7 @@ void splat(std::vector<uint32_t>& out, int W, int H, float cx, float cy, float r
             const float q = 1.0f - (dx * dx + dy * dy) * inv;
             if (q <= 0.0f) continue;
             const float w = q * q * strength;
-            uint32_t& p = out[size_t(y) * size_t(W) + size_t(x)];
+            uint32_t& p = to.out[size_t(y - to.top) * size_t(to.w) + size_t(x - to.left)];
             const int pr = std::min(255, int((p >> 16) & 255) + int(red * w));
             const int pg = std::min(255, int((p >> 8) & 255) + int(green * w));
             const int pb = std::min(255, int(p & 255) + int(blue * w));
@@ -479,6 +492,7 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
     const int W = kW * k, H = kH * k;
     if (out.size() != size_t(W) * size_t(H)) return;
     const float F = float(k);
+    Canvas to{out, W, H};
     if (glow && g.game_running()) {
         // The shots: a soft halo and, behind the way they go, a short trail.
         for (int w = 0; w < 8; ++w) {
@@ -490,15 +504,15 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const bool missile = w == 7;
             const float r = 255.0f, gg = missile ? 240.0f : 235.0f, b = missile ? 120.0f : 255.0f;
             // A halo along its 4 pixels, and a wider glow (as Berzerk's and Galaga's shots).
-            for (int d = 0; d < 4; ++d) splat(out, W, H, x * F, (y - 1.5f + float(d)) * F, 2.6f * F, r, gg, b, 0.24f);
-            splat(out, W, H, x * F, y * F, 6.5f * F, r, gg, b, 0.10f);
+            for (int d = 0; d < 4; ++d) splat(to, x * F, (y - 1.5f + float(d)) * F, 2.6f * F, r, gg, b, 0.24f);
+            splat(to, x * F, y * F, 6.5f * F, r, gg, b, 0.10f);
             // Going up (its byte grows), the trail is below.
             const int dir = shot_dir_[size_t(w)];
             if (dir == 0 || std::abs(dir) > 12) continue;
             const float step = dir > 0 ? 1.0f : -1.0f;
             for (int d = 1; d <= 12; ++d) {
                 const float fade = 1.0f - float(d) / 13.0f;
-                splat(out, W, H, x * F, (y + step * (1.5f + float(d))) * F, 1.4f * F, r, gg, b, 0.22f * fade * fade);
+                splat(to, x * F, (y + step * (1.5f + float(d))) * F, 1.4f * F, r, gg, b, 0.22f * fade * fade);
             }
         }
         // Docking: a ring of light from the join, then a pulse around the rocket.
@@ -512,12 +526,12 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
                 const float s = 0.9f * (1.0f - a / 30.0f);
                 for (int n = 0; n < 64; ++n) {
                     const float ang = float(n) * 6.2831853f / 64.0f;
-                    splat(out, W, H, (x + std::cos(ang) * rad) * F, (y + std::sin(ang) * rad * 0.9f) * F, 1.6f * F, 150.0f,
+                    splat(to, (x + std::cos(ang) * rad) * F, (y + std::sin(ang) * rad * 0.9f) * F, 1.6f * F, 150.0f,
                           225.0f, 255.0f, s);
                 }
             }
             const float pulse = (0.5f + 0.5f * std::cos(a * 0.33f)) * (1.0f - a / float(kDockFrames));
-            splat(out, W, H, x * F, y * F, 20.0f * F, 120.0f, 200.0f, 255.0f, 0.32f * pulse);
+            splat(to, x * F, y * F, 20.0f * F, 120.0f, 200.0f, 255.0f, 0.32f * pulse);
         }
     }
     // The rockets' flames, in place of the game's: under the lowest stage
@@ -528,14 +542,14 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const float len = scale * (10.0f + 6.0f * flicker_ + 1.2f * std::sin(tt * 1.9f));
             const float wob = 0.35f * scale * std::sin(tt * 2.7f);
             // A warm light on the rocket's tail.
-            splat(out, W, H, x0 * F, (y0 + 2.0f) * F, 9.0f * scale * F, 255.0f, 120.0f, 40.0f, 0.16f);
+            splat(to, x0 * F, (y0 + 2.0f) * F, 9.0f * scale * F, 255.0f, 120.0f, 40.0f, 0.16f);
             // Two side tongues, shorter, flickering on their own.
             for (int side = -1; side <= 1; side += 2) {
                 const float tl = len * (0.45f + 0.2f * std::sin(tt * (2.3f + 0.6f * float(side)) + float(side)));
                 for (float d = 0.0f; d <= tl; d += 0.5f) {
                     const float u = d / tl, fade = 1.0f - u;
                     const float x = x0 + float(side) * scale * (2.2f + 1.6f * u) + bend * u * u * 0.6f, y = y0 + d * 0.9f;
-                    splat(out, W, H, x * F, y * F, scale * (0.6f + 1.6f * fade) * F, 255.0f, 70.0f + 90.0f * fade, 30.0f, 0.16f * fade);
+                    splat(to, x * F, y * F, scale * (0.6f + 1.6f * fade) * F, 255.0f, 70.0f + 90.0f * fade, 30.0f, 0.16f * fade);
                 }
             }
             for (float d = 0.0f; d <= len; d += 0.5f) {
@@ -543,12 +557,12 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
                 const float x = x0 + bend * u * u + wob * u, y = y0 + d;
                 const float fade = 1.0f - u;
                 // Outer plume (red to orange), body (orange to yellow), white core.
-                splat(out, W, H, x * F, y * F, scale * (1.4f + 3.6f * fade) * F, 255.0f, 55.0f + 60.0f * fade, 25.0f, 0.10f * fade);
-                splat(out, W, H, x * F, y * F, scale * (0.8f + 2.4f * fade) * F, 255.0f, 120.0f + 110.0f * fade, 40.0f + 40.0f * fade,
+                splat(to, x * F, y * F, scale * (1.4f + 3.6f * fade) * F, 255.0f, 55.0f + 60.0f * fade, 25.0f, 0.10f * fade);
+                splat(to, x * F, y * F, scale * (0.8f + 2.4f * fade) * F, 255.0f, 120.0f + 110.0f * fade, 40.0f + 40.0f * fade,
                       0.22f * std::pow(fade, 0.7f));
                 if (u < 0.55f) {
                     const float c = 1.0f - u / 0.55f;
-                    splat(out, W, H, x * F, y * F, scale * (0.5f + 1.5f * c) * F, 255.0f, 250.0f, 215.0f, 0.40f * c);
+                    splat(to, x * F, y * F, scale * (0.5f + 1.5f * c) * F, 255.0f, 250.0f, 215.0f, 0.40f * c);
                 }
             }
         };
@@ -564,7 +578,7 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const float a = float(age), u = a / q.life;
             const float x = q.x + q.vx * a, y = q.y + q.vy * a;
             const float fade = (1.0f - u) * (1.0f - u);
-            splat(out, W, H, x * F, y * F, (0.7f + 0.9f * u) * F, 255.0f, 200.0f * (1.0f - u) + 50.0f, 60.0f * (1.0f - u), 0.7f * fade);
+            splat(to, x * F, y * F, (0.7f + 0.9f * u) * F, 255.0f, 200.0f * (1.0f - u) + 50.0f, 60.0f * (1.0f - u), 0.7f * fade);
         }
     }
     // Sparks scraped off twin aliens parting: short white-hot streaks that
@@ -574,8 +588,8 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const double age = t - q.born;
             if (age < 0.0 || age > 6.0) continue;
             const float fade = float(1.0 - age / 6.0) * q.heat;
-            splat(out, W, H, q.x * F, q.y * F, 4.5f * F, 255.0f, 200.0f, 120.0f, 0.22f * fade);
-            splat(out, W, H, q.x * F, q.y * F, 1.6f * F, 255.0f, 255.0f, 230.0f, 0.45f * fade);
+            splat(to, q.x * F, q.y * F, 4.5f * F, 255.0f, 200.0f, 120.0f, 0.22f * fade);
+            splat(to, q.x * F, q.y * F, 1.6f * F, 255.0f, 255.0f, 230.0f, 0.45f * fade);
         }
     if (glow)
         for (const Grind& q : grinds_) {
@@ -596,11 +610,44 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             for (int step = 0; step <= 4; ++step) {
                 const float w = float(step) / 4.0f;
                 const float x = x0 + (x1 - x0) * w, y = y0 + (y1 - y0) * w;
-                splat(out, W, H, x * F, y * F, 0.8f * F, 255.0f, gg, bl, (0.4f + 0.6f * w) * 1.2f * fade);
+                splat(to, x * F, y * F, 0.8f * F, 255.0f, gg, bl, (0.4f + 0.6f * w) * 1.2f * fade);
             }
-            splat(out, W, H, x1 * F, y1 * F, 2.6f * F, 255.0f, gg * 0.8f, bl * 0.4f, 0.10f * fade);
+            splat(to, x1 * F, y1 * F, 2.6f * F, 255.0f, gg * 0.8f, bl * 0.4f, 0.10f * fade);
         }
     if (!explosions) return;
+    // The rocket blowing up: the whole screen lights up for a moment.
+    for (const Burst& b : bursts_) {
+        const double age = t - b.born;
+        if (b.scale < 1.0f || age < 0.0) continue;
+        const float s = 0.20f * std::max(0.0f, 1.0f - float(age) / 6.0f);
+        if (s <= 0.0f) continue;
+        const int ar = int(255.0f * s), ag = int(220.0f * s), ab = int(170.0f * s);
+        for (uint32_t& q : out) {
+            const int pr = std::min(255, int((q >> 16) & 255) + ar);
+            const int pg = std::min(255, int((q >> 8) & 255) + ag);
+            const int pb = std::min(255, int(q & 255) + ab);
+            q = uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
+        }
+    }
+    draw_explosions(to, t, F);
+}
+
+bool MoonCrestaFx::spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const {
+    box = {};
+    if (!explosions) return false;
+    const int m = kSpillMargin * k - 1;
+    Canvas all{out, kW * k + 2 * m, kH * k + 2 * m, -m, -m, &box};
+    draw_explosions(all, t, float(k));
+    if (box.empty()) return false;
+    // One clear pixel all round, for the filtering when it is enlarged.
+    box = {box.x0 - 1, box.y0 - 1, box.x1 + 1, box.y1 + 1};
+    out.assign(size_t(box.width()) * size_t(box.height()), 0);
+    Canvas part{out, box.width(), box.height(), box.x0, box.y0};
+    draw_explosions(part, t, float(k));
+    return true;
+}
+
+template <class C> void MoonCrestaFx::draw_explosions(C& to, double t, float F) const {
     // A comet's flash (violet-white) and shock wave (a ring growing and fading).
     for (const Blast& b : comets_) {
         const double age = t - b.born;
@@ -608,14 +655,14 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
         if (age < 0.0 || age > life) continue;
         const float u = float(age / life), sc = b.scale;
         const float fl = std::max(0.0f, 1.0f - u * 2.2f);
-        splat(out, W, H, b.x * F, b.y * F, (10.0f + 16.0f * u) * sc * F, b.r, b.g, b.b, 0.9f * fl * fl);
-        splat(out, W, H, b.x * F, b.y * F, (3.5f + 4.0f * u) * sc * F, 255.0f, 255.0f, 255.0f, 0.9f * fl);
+        splat(to, b.x * F, b.y * F, (10.0f + 16.0f * u) * sc * F, b.r, b.g, b.b, 0.9f * fl * fl);
+        splat(to, b.x * F, b.y * F, (3.5f + 4.0f * u) * sc * F, 255.0f, 255.0f, 255.0f, 0.9f * fl);
         const float rad = (4.0f + 30.0f * (1.0f - (1.0f - u) * (1.0f - u))) * sc;
         const float ring = 0.55f * (1.0f - u) * (1.0f - u);
         const int n = int(rad * 2.2f) + 8;
         for (int k2 = 0; k2 < n; ++k2) {
             const float a = 6.2831853f * float(k2) / float(n);
-            splat(out, W, H, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad) * F, (1.4f + 1.4f * u) * F,
+            splat(to, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad) * F, (1.4f + 1.4f * u) * F,
                   b.r * 0.7f, b.g * 0.8f, std::min(255.0f, b.b * 0.8f + 60.0f), ring);
         }
     }
@@ -624,17 +671,6 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
         if (age < 0.0 || age > life) continue;
         const float u = float(age / life), v = 1.0f - u, sc = b.scale;
         if (sc >= 1.0f) {
-            // The whole screen lights up for a moment.
-            const float s = 0.20f * std::max(0.0f, 1.0f - float(age) / 6.0f);
-            if (s > 0.0f) {
-                const int ar = int(255.0f * s), ag = int(220.0f * s), ab = int(170.0f * s);
-                for (uint32_t& q : out) {
-                    const int pr = std::min(255, int((q >> 16) & 255) + ar);
-                    const int pg = std::min(255, int((q >> 8) & 255) + ag);
-                    const int pb = std::min(255, int(q & 255) + ab);
-                    q = uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
-                }
-            }
             // Two shock waves: a fast white-blue one and a slower orange one.
             for (int w = 0; w < 2; ++w) {
                 const float span = w == 0 ? 0.55f : 1.0f;
@@ -647,19 +683,19 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
                 for (int k2 = 0; k2 < n; ++k2) {
                     const float a = 6.2831853f * float(k2) / float(n);
                     if (w == 0)
-                        splat(out, W, H, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad) * F, (1.6f + 1.6f * uu) * F,
+                        splat(to, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad) * F, (1.6f + 1.6f * uu) * F,
                               190.0f, 220.0f, 255.0f, ring);
                     else
-                        splat(out, W, H, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad * 0.85f) * F,
+                        splat(to, (b.x + std::cos(a) * rad) * F, (b.y + std::sin(a) * rad * 0.85f) * F,
                               (2.4f + 2.6f * uu) * F, 255.0f, 140.0f, 50.0f, ring);
                 }
             }
             // The fireball's dull red glow, cooling slowly.
-            splat(out, W, H, b.x * F, b.y * F, (18.0f + 14.0f * u) * F, 255.0f, 70.0f, 20.0f, 0.35f * v);
+            splat(to, b.x * F, b.y * F, (18.0f + 14.0f * u) * F, 255.0f, 70.0f, 20.0f, 0.35f * v);
         }
         // A fireball: white core, yellow-orange body growing.
-        splat(out, W, H, b.x * F, b.y * F, (16.0f + 30.0f * u) * sc * F, 255.0f, 200.0f, 110.0f, 1.2f * v * v);
-        splat(out, W, H, b.x * F, b.y * F, (6.0f + 8.0f * u) * sc * F, 255.0f, 255.0f, 255.0f, 1.5f * v * v);
+        splat(to, b.x * F, b.y * F, (16.0f + 30.0f * u) * sc * F, 255.0f, 200.0f, 110.0f, 1.2f * v * v);
+        splat(to, b.x * F, b.y * F, (6.0f + 8.0f * u) * sc * F, 255.0f, 255.0f, 255.0f, 1.5f * v * v);
     }
     // The rocket's burning pieces: a hot head and a trail of fire behind.
     for (const Chunk& q : chunks_) {
@@ -673,9 +709,9 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             const float x = q.x + q.vx * m, y = q.y + q.vy * m + 0.5f * fall * a * a;
             const float tail = 1.0f - float(d) / 7.0f;
             const float hot = std::max(0.0f, 1.0f - u * 2.0f) * tail;
-            splat(out, W, H, x * F, y * F, (1.0f + 1.4f * tail) * F, 255.0f, 120.0f + 135.0f * hot, 30.0f + 200.0f * hot * hot,
+            splat(to, x * F, y * F, (1.0f + 1.4f * tail) * F, 255.0f, 120.0f + 135.0f * hot, 30.0f + 200.0f * hot * hot,
                   0.8f * fade * tail);
-            if (d == 0) splat(out, W, H, x * F, y * F, 4.5f * F, 255.0f, 130.0f, 40.0f, 0.16f * fade);
+            if (d == 0) splat(to, x * F, y * F, 4.5f * F, 255.0f, 130.0f, 40.0f, 0.16f * fade);
         }
     }
     for (const Spark& s : sparks_) {
@@ -694,8 +730,8 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
             bl = 230.0f * std::max(0.0f, 1.0f - u * 4.0f);
             const float fade = std::pow(1.0f - u, 1.3f);
             const float rad = (1.1f + 1.6f * u) * F;
-            splat(out, W, H, x * F, y * F, rad, r, gg, bl, 0.9f * fade);
-            splat(out, W, H, x * F, y * F, rad * 2.5f, r, gg * 0.7f, bl * 0.5f, 0.10f * fade);
+            splat(to, x * F, y * F, rad, r, gg, bl, 0.9f * fade);
+            splat(to, x * F, y * F, rad * 2.5f, r, gg * 0.7f, bl * 0.5f, 0.10f * fade);
             continue;
         }
         rgb(s.colour, r, gg, bl);
@@ -708,8 +744,8 @@ void MoonCrestaFx::draw(const Galaxian& g, const Galaxian::Placement& p, double 
         gg += (255.0f - gg) * hot;
         bl += (240.0f - bl) * hot;
         const float fade = std::pow(1.0f - u, 1.5f);
-        splat(out, W, H, x * F, y * F, 1.5f * F, r, gg, bl, 1.0f * fade);
-        splat(out, W, H, x * F, y * F, 3.8f * F, r, gg, bl, 0.10f * fade);
+        splat(to, x * F, y * F, 1.5f * F, r, gg, bl, 1.0f * fade);
+        splat(to, x * F, y * F, 3.8f * F, r, gg, bl, 0.10f * fade);
     }
 }
 

@@ -29,6 +29,7 @@
 #include "../core/pacman_motion.h"
 #include "../core/galaxian_motion.h"
 #include "../core/mooncrst_fx.h"
+#include "../core/spill.h"
 #include "../core/galaga_motion.h"
 #include "../core/starfield.h"
 #include "../core/persistence.h"
@@ -97,10 +98,11 @@ struct App {
     // Galaxian's parallax sky, drawn under the game at the screen's resolution.
     ae::ParallaxStars sky;
     SDL_Texture* sky_texture = nullptr;
-    SDL_Texture* spill_texture = nullptr; // Gorf's explosions, with margins around the picture
+    SDL_Texture* spill_texture = nullptr; // Gorf's and Moon Cresta's explosions, with margins around the picture
     int spill_factor = 0;                 // its fine pixels per game pixel
-    ae::GorfFx::Box spill_box;            // the part of it in use; empty: nothing leaves the picture
+    ae::SpillBox spill_box;               // the part of it in use; empty: nothing leaves the picture
     std::vector<uint32_t> spill_pixels;
+    ae::SpillGlow spill_glow;            // the afterglow of Moon Cresta's
     int sky_w = 0, sky_h = 0;
     std::vector<uint32_t> sky_pixels;
     uint64_t sky_ticks = 0; // when the sky last followed the ship
@@ -674,7 +676,7 @@ struct App {
     void upload_colour_frame();
 
     void upload_frame();
-    void upload_spill(double t, int k);
+    void upload_spill(double t, int k, float glow_dt = 0.0f);
 
     // ------------------------------------------------------------ game selection
     //
