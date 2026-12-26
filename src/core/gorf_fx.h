@@ -10,8 +10,8 @@
 
 #include "gorf.h"
 #include "gorf_motion.h"
+#include "spill.h"
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -33,17 +33,8 @@ public:
     void draw(const GorfMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
 
     // The explosions go on out of the picture, up to kMargin game pixels away.
-    static constexpr int kMargin = 96;
-    struct Box { // in fine pixels from the picture's top left corner
-        int x0 = 0, y0 = 0, x1 = 0, y1 = 0; // x1, y1 excluded
-        bool empty() const { return x1 <= x0 || y1 <= y0; }
-        int width() const { return x1 - x0; }
-        int height() const { return y1 - y0; }
-        void add(int ax0, int ay0, int ax1, int ay1) {
-            if (empty()) *this = {ax0, ay0, ax1, ay1};
-            else *this = {std::min(x0, ax0), std::min(y0, ay0), std::max(x1, ax1), std::max(y1, ay1)};
-        }
-    };
+    static constexpr int kMargin = kSpillMargin;
+    using Box = SpillBox;
     // What of them leaves the picture at time t: false when nothing does. Else
     // `out` is the part `box`, to be laid over what is around the picture:
     // premultiplied colours, the top byte tells how much they hide. The

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "galaxian.h"
+#include "spill.h"
 
 #include <array>
 #include <cstdint>
@@ -37,6 +38,12 @@ public:
     // the picture was drawn with).
     void draw(const Galaxian& g, const Galaxian::Placement& p, double t, int k, std::vector<uint32_t>& out) const;
 
+    // What of the explosions leaves the picture at time t: false when nothing
+    // does. Else `out` is the part `box`, light to be added to what is around
+    // the picture (premultiplied colours that hide nothing: top byte 0). The
+    // part of the box within the picture is what draw() already shows.
+    bool spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const;
+
     size_t sparks() const { return sparks_.size(); }
     size_t bursts() const { return rocket_booms_; } // the rocket seen blowing up (for tests)
     size_t chunks() const { return chunks_.size(); }
@@ -63,6 +70,8 @@ public:
     static int stages(const Galaxian& g);
 
 private:
+    template <class C> void draw_explosions(C& to, double t, float F) const;
+
     struct Spark {
         float x, y;   // start, picture pixels
         float vx, vy; // pixels per frame at the start (slowing down)

@@ -247,7 +247,10 @@ void App::upload_colour_frame() {
         mc_fx.flame = settings.mc_flame;
         mc_fx.draw(gal, pl, tg, kg, frame_rgb);
         const size_t ng = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        if (trail.size() != ng) spill_glow.clear(); // as the picture's
+        const float glow_dt = settings.persistence > 0 ? afterglow_dt(ng) : 0.0f;
+        upload_spill(tg, kg, glow_dt);
+        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, glow_dt, trail_rest);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
@@ -470,17 +473,22 @@ void App::upload_colour_frame() {
     perf.image += t_end - t_img;
 }
 
-// What of Gorf's explosions leaves the picture, for draw_spill().
-void App::upload_spill(double t, int k) {
-    ae::GorfFx::Box box;
-    if (!gorf_fx.spill(t, k, spill_pixels, box)) return;
-    const int m = ae::GorfFx::kMargin * k;
-    if (spill_texture && spill_factor != k) {
+// What of Gorf's or Moon Cresta's explosions leaves the picture, for draw_spill().
+// Moon Cresta's, light alone, fades with the picture's afterglow (glow_dt: the
+// time since the last picture).
+void App::upload_spill(double t, int k, float glow_dt) {
+    ae::SpillBox box;
+    if (mooncrst()) {
+        mc_fx.spill(t, k, spill_pixels, box);
+        if (!spill_glow.apply(spill_pixels, box, pic_w() * k, pic_h() * k, k, settings.persistence, glow_dt)) return;
+    } else if (!gorf_fx.spill(t, k, spill_pixels, box)) return;
+    const int m = ae::kSpillMargin * k, w = pic_w() * k + 2 * m, h = pic_h() * k + 2 * m;
+    if (spill_texture && (spill_factor != k || spill_texture->w != w || spill_texture->h != h)) { // another game's picture
         SDL_DestroyTexture(spill_texture);
         spill_texture = nullptr;
     }
     if (!spill_texture) {
-        spill_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, pic_w() * k + 2 * m, pic_h() * k + 2 * m);
+        spill_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
         if (!spill_texture) return;
         SDL_SetTextureBlendMode(spill_texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
         SDL_SetTextureScaleMode(spill_texture, SDL_SCALEMODE_LINEAR);
