@@ -11,6 +11,7 @@
 
 #include "berzerk.h"
 #include "berzerk_motion.h"
+#include "spill.h"
 
 #include <array>
 #include <cstdint>
@@ -40,6 +41,9 @@ public:
     // The picture at time t (in frames, as frame_count()), kFactor times larger.
     void compose(const Berzerk& b, double t, std::vector<uint32_t>& out) const;
 
+    // What of the explosions leaves the picture at time t, as MoonCrestaFx::spill.
+    bool spill(double t, std::vector<uint32_t>& out, SpillBox& box) const;
+
     // Evil Otto's record, if on screen (-1: none). Found by the picture it is
     // drawn with (berzerkf: its frames are at 0x1230-0x12AF).
     static int otto_record(const Berzerk& b);
@@ -68,6 +72,7 @@ public:
     static std::vector<uint8_t> robot_picture(const Berzerk& b);
 
 private:
+    void draw_explosions(SpillCanvas& to, double t) const;
     struct Spark {
         float x, y;   // start, game pixels
         float vx, vy; // pixels per frame at the start (slowing down)

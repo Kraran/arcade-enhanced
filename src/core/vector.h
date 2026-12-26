@@ -18,6 +18,8 @@ struct VectorLine {
     // (y << 16 | x, the generator's units): lines drawn after the same move
     // belong to the same object, a line of text for instance.
     uint32_t origin = 0;
+    // A piece of an explosion: it goes on past the picture's edge.
+    bool burst = false;
 };
 
 using VectorList = std::vector<VectorLine>;

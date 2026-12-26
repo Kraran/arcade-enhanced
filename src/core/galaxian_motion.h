@@ -21,6 +21,7 @@
 
 #include "galaxian.h"
 #include "galaxian_poses.h"
+#include "spill.h"
 
 #include <array>
 #include <cstdint>
@@ -42,6 +43,7 @@ public:
         frames_ = 0;
         poses_ = {};
         pictures_.reset();
+        drawn_ok_ = false;
     }
     // After every emulated frame.
     void update(const Galaxian& g);
@@ -55,6 +57,11 @@ public:
     // the pixel smoothing (`level` 1-3) its factor, each layer smoothed.
     void compose(const Galaxian& g, double t, int level, std::vector<uint32_t>& out, bool hide_flame = false,
                  bool hide_rocket_boom = false, bool hide_enemy_boom = false);
+
+    // What of Galaxian's explosions (an alien's, the ship's) the picture just
+    // composed leaves out, with the in-between poses: as MoonCrestaFx::spill
+    // (their dots hide what is under them).
+    bool spill(const Galaxian& g, std::vector<uint32_t>& out, SpillBox& box);
 
     // Factor of the picture compose() makes.
     static int factor(int level);
@@ -88,6 +95,8 @@ private:
     };
     std::array<Pose, 8> poses_{};
     GalaxianPoses pictures_;
+    Galaxian::Placement drawn_; // of the last picture composed, for spill()
+    bool drawn_ok_ = false;
     std::array<int, 8> shown_{}, flips_{};
     std::array<uint64_t, 8> changed_{}; // the frame each sprite's picture last changed
     int turns_seen_ = 0, zooms_seen_ = 0, big_turns_seen_ = 0;

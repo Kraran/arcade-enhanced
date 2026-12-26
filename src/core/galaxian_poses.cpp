@@ -29,7 +29,6 @@ const Wings* wings_of(int first) {
 int wing_tile(const Wings& w, int first, int c, int r) { return w.columns == 1 ? first + 2 * r : first + 2 * r + c; }
 
 constexpr int kShipBoom = 0xC0, kShipBoomTiles = 4; // the four pictures, 16 tiles each
-constexpr int kBoom = 0x1C, kLastBoom = 0x1F;       // the aliens' explosion sprites
 constexpr int kSpriteKey = 0x100;
 
 // The ship's explosion: its tiles go by squares of 2 x 2.
@@ -221,6 +220,7 @@ void GalaxianPoses::place(const Galaxian& g, double t, int k, Galaxian::Placemen
     const Made* made = this->made();
     if (!made) return;
     pictures_.clear();
+    ship_between_ = false;
     p.hidden_cells = &hidden_;
     for (int row = 0; row < 32; ++row)
         for (int col = Galaxian::kSwarmFirstColumn; col <= Galaxian::kSwarmLastColumn; ++col) {
@@ -252,6 +252,7 @@ void GalaxianPoses::place(const Galaxian& g, double t, int k, Galaxian::Placemen
         fly(made->trips.at({ship_.from, ship_.to}), kShipBoomTiles * 8, kShipBoomTiles * 8, u, k,
             colours(g.column_colour(Galaxian::kShipColumn)), ship_picture_);
         p.tile_pictures.push_back({Galaxian::kShipColumn, ship_row_, kShipBoomTiles, kShipBoomTiles, &ship_picture_});
+        ship_between_ = true;
     }
     for (size_t i = 0; i < booms_.size(); ++i) {
         const Change& change = booms_[i];
@@ -269,6 +270,20 @@ void GalaxianPoses::place(const Galaxian& g, double t, int k, Galaxian::Placemen
                                  picture.begin() + std::ptrdiff_t((size - 1 - y) * size));
         p.sprite_picture[i] = &picture;
     }
+}
+
+const Galaxian::Placement::TilePicture* GalaxianPoses::ship_boom(const Galaxian& g, int k) {
+    if (!seen_ || !ship_.to) return nullptr;
+    if (!ship_between_) {
+        const PosePicture p = tiles(g, ship_.to, kShipBoomTiles, kShipBoomTiles);
+        const int colour = g.column_colour(Galaxian::kShipColumn), w = p.w * k;
+        ship_picture_.assign(size_t(w) * size_t(p.h * k), Galaxian::kClear);
+        for (int y = 0; y < p.h * k; ++y)
+            for (int x = 0; x < w; ++x)
+                if (const uint32_t pen = p.at(x / k, y / k)) ship_picture_[size_t(y) * size_t(w) + size_t(x)] = g.colour(colour, int(pen));
+    }
+    ship_shown_ = {Galaxian::kShipColumn, ship_row_, kShipBoomTiles, kShipBoomTiles, &ship_picture_};
+    return &ship_shown_;
 }
 
 } // namespace ae

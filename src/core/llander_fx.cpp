@@ -509,13 +509,16 @@ void LunarLander::add_crash(VectorList& lines, float alpha) const {
         VectorLine* l = nullptr;
         draw_spark(lines, s.x + s.vx * t, s.y + s.vy * t, s.vx, s.vy, s.streak, 1.0f - u, l);
         paint(*l, ember(u));
+        l->burst = true;
     }
     if (!c.on) return;
+    const size_t first = lines.size();
     const float age = float(c.age) - 1.0f + alpha; // frames since the crash
     const float s = c.scale;
     // The debris glide on their straight lines between the game's steps.
     if (c.end <= shown_.size() && c.end <= lines.size() && c.begin < c.end && lines[c.begin].origin == shown_[c.begin].origin &&
         c.before.size() == c.now.size() && c.now.size() == c.end - c.begin) {
+        for (size_t j = c.begin; j < c.end; ++j) lines[j].burst = true;
         // Each piece (a chain of joined lines, which the game turns as it
         // flies) as a whole: its centre's move.
         const float t = std::clamp(float(c.since) + alpha - 1.0f, -1.0f, float(c.period));
@@ -568,6 +571,7 @@ void LunarLander::add_crash(VectorList& lines, float alpha) const {
             paint(lines.back(), kDustColor);
         }
     }
+    for (size_t j = first; j < lines.size(); ++j) lines[j].burst = true;
 }
 
 namespace {

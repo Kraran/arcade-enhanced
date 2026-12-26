@@ -282,46 +282,94 @@ Galaga::Placement GalagaMotion::placement(double t, double* star_shift) const {
         p.morph_t[i] = m.blast ? q : q * q * (3.0 - 2.0 * q);
         p.morph_colour[i] = m.colour_from;
     }
-    // Finished explosions: their dots fly on outward and fade.
-    if (explosions)
-        for (const Burst& b : bursts_) {
-            const double age = t - b.t0;
-            if (age < 0.0 || age >= b.duration) continue;
-            if (!b.soft) {
-                const double fade = 1.0 - age / b.duration;
-                for (const Dot& d : b.dots) {
-                    auto ch = [&](int s) { return uint32_t(std::lround(double((d.rgb >> s) & 0xFF) * fade)) << s; };
-                    p.sparks.push_back({b.cx + d.x + d.vx * age - 0.5, b.cy + d.y + d.vy * age - 0.5, ch(16) | ch(8) | ch(0)});
-                }
-                continue;
-            }
-            // The fighter's: a flash, then embers that slow down, swell into
-            // soft glows (no pixel grid), cool from their colour through
-            // yellow and orange to dark red, and die out one by one.
-            if (age < 8.0) {
-                const double q = age / 8.0;
-                p.sparks.push_back({b.cx, b.cy, 0xFFF0C8u, float(10.0 + 10.0 * q), float(0.55 * (1.0 - q) * (1.0 - q))});
-            }
-            for (const Dot& d : b.dots) {
-                if (age >= d.life) continue;
-                const double q = age / d.life;
-                const double travel = age * (1.0 - 0.5 * q); // slowing to half speed
-                auto mix = [](uint32_t from, uint32_t to, double u) {
-                    auto ch = [&](int s) {
-                        return uint32_t(std::lround(double((from >> s) & 255) * (1.0 - u) + double((to >> s) & 255) * u)) << s;
-                    };
-                    return ch(16) | ch(8) | ch(0);
-                };
-                uint32_t rgb = q < 0.25   ? mix(d.rgb, 0xFFE08Cu, q / 0.25)
-                               : q < 0.6 ? mix(0xFFE08Cu, 0xFF7820u, (q - 0.25) / 0.35)
-                                         : mix(0xFF7820u, 0x8C1400u, (q - 0.6) / 0.4);
-                const double glow = (1.0 - q) * (1.0 - q) * 0.9;
-                p.sparks.push_back({b.cx + d.x + d.vx * travel, b.cy + d.y + d.vy * travel, rgb, float(0.9 + 1.3 * q),
-                                    float(glow)});
-            }
-        }
+    if (explosions) place_bursts(t, p.sparks);
     if (effects) place_fx(t, p);
     return p;
+}
+
+// Finished explosions: their dots fly on outward and fade.
+void GalagaMotion::place_bursts(double t, std::vector<Galaga::Placement::Spark>& sparks) const {
+    for (const Burst& b : bursts_) {
+        const double age = t - b.t0;
+        if (age < 0.0 || age >= b.duration) continue;
+        if (!b.soft) {
+            const double fade = 1.0 - age / b.duration;
+            for (const Dot& d : b.dots) {
+                auto ch = [&](int s) { return uint32_t(std::lround(double((d.rgb >> s) & 0xFF) * fade)) << s; };
+                sparks.push_back({b.cx + d.x + d.vx * age - 0.5, b.cy + d.y + d.vy * age - 0.5, ch(16) | ch(8) | ch(0)});
+            }
+            continue;
+        }
+        // The fighter's: a flash, then embers that slow down, swell into
+        // soft glows (no pixel grid), cool from their colour through
+        // yellow and orange to dark red, and die out one by one.
+        if (age < 8.0) {
+            const double q = age / 8.0;
+            sparks.push_back({b.cx, b.cy, 0xFFF0C8u, float(10.0 + 10.0 * q), float(0.55 * (1.0 - q) * (1.0 - q))});
+        }
+        for (const Dot& d : b.dots) {
+            if (age >= d.life) continue;
+            const double q = age / d.life;
+            const double travel = age * (1.0 - 0.5 * q); // slowing to half speed
+            auto mix = [](uint32_t from, uint32_t to, double u) {
+                auto ch = [&](int s) {
+                    return uint32_t(std::lround(double((from >> s) & 255) * (1.0 - u) + double((to >> s) & 255) * u)) << s;
+                };
+                return ch(16) | ch(8) | ch(0);
+            };
+            uint32_t rgb = q < 0.25   ? mix(d.rgb, 0xFFE08Cu, q / 0.25)
+                           : q < 0.6 ? mix(0xFFE08Cu, 0xFF7820u, (q - 0.25) / 0.35)
+                                     : mix(0xFF7820u, 0x8C1400u, (q - 0.6) / 0.4);
+            const double glow = (1.0 - q) * (1.0 - q) * 0.9;
+            sparks.push_back({b.cx + d.x + d.vx * travel, b.cy + d.y + d.vy * travel, rgb, float(0.9 + 1.3 * q),
+                                float(glow)});
+        }
+    }
+}
+
+bool GalagaMotion::spill(const Galaga& g, double t, std::vector<uint32_t>& out, SpillBox& box) const {
+    box = {};
+    if (!explosions || frames_ < 2 || frame_ != g.frame_count()) return false;
+    auto blowing = [&](size_t i) { return blast_index(cur_.code[i], cur_.flips[i]) >= 0; };
+    bool any = !bursts_.empty();
+    for (size_t i = 0; i < 64 && !any; ++i) any = blowing(i);
+    if (!any) return false;
+    constexpr int k = kFactor, NH = Galaga::kNativeHeight * k;
+    const Galaga::Placement p = placement(t);
+    std::vector<Galaga::Placement::Spark> sparks;
+    place_bursts(t, sparks);
+    // As render_scaled draws them, in the upright picture: its x is the
+    // native picture's y, from the other side.
+    return draw_spilt(Galaga::kScreenWidth * k, Galaga::kScreenHeight * k, k, out, box, [&](SpillCanvas& to) {
+        auto dot = [&](int x, int y, uint32_t rgb) { to.block(NH - y - k, x, k, rgb); };
+        for (size_t i = 0; i < 64; ++i) {
+            if (!blowing(i)) continue;
+            const bool morph = p.morph[i] != nullptr;
+            const int size = morph || (cur_.flips[i] & 0x0C) ? 32 : 16;
+            // One whose middle is out of the picture is only parked there.
+            const double cx = p.x[i] + size / 2.0, cy = p.y[i] + size / 2.0;
+            if (cx < 0.0 || cy < 0.0 || cx > Galaga::kNativeWidth || cy > Galaga::kNativeHeight) continue;
+            const int sx = int(std::lround(p.x[i] * k)), sy = int(std::lround(p.y[i] * k));
+            uint32_t rgb = 0;
+            if (morph) {
+                const double a = p.morph_t[i];
+                for (const Galaga::MorphPixel& m : *p.morph[i])
+                    if (a < 0.5 ? g.pen_rgb(p.morph_colour[i], m.pen_from, rgb) : g.pen_rgb(cur_.colour[i], m.pen_to, rgb))
+                        dot(sx + int(std::lround((m.fx + (m.tx - m.fx) * a) * k)), sy + int(std::lround((m.fy + (m.ty - m.fy) * a) * k)), rgb);
+                continue;
+            }
+            for (int y = 0; y < size; ++y)
+                for (int x = 0; x < size; ++x)
+                    if (g.pen_rgb(cur_.colour[i], g.drawn_pen(cur_.code[i], cur_.flips[i], x, y), rgb)) dot(sx + x * k, sy + y * k, rgb);
+        }
+        for (const Galaga::Placement::Spark& s : sparks) {
+            if (s.radius > 0.0f)
+                to.light(float(NH - s.y * k), float(s.x * k), s.radius * float(k), float(s.rgb >> 16 & 255), float(s.rgb >> 8 & 255),
+                         float(s.rgb & 255), s.alpha);
+            else
+                dot(int(std::lround(s.x * k)), int(std::lround(s.y * k)), s.rgb);
+        }
+    });
 }
 
 void GalagaMotion::compose(const Galaga& g, double t, std::vector<uint32_t>& out, bool exact) const {

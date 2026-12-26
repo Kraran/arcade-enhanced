@@ -498,6 +498,10 @@ ae::CrtParams App::crt_params() const {
     p.curve = settings.crt_curve;
     p.vignette = settings.crt_vignette;
     p.additive = game_added();
+    if (vector_texture) {
+        p.scanlines = p.mask = p.glow = 0;
+        p.factor = 1;
+    }
     return p;
 }
 
@@ -519,13 +523,7 @@ void App::draw_game_texture() {
         }
         // The CRT look of a vector monitor: the texture is already at
         // the picture's size on the screen; only the curve and vignette.
-        ae::CrtParams p;
-        p.scanlines = p.mask = p.glow = 0;
-        p.curve = settings.crt_curve;
-        p.vignette = settings.crt_vignette;
-        p.additive = game_added();
-        p.factor = 1;
-        crt.draw(renderer, texture, vec_tex_w, vec_tex_h, g, p);
+        crt.draw(renderer, texture, vec_tex_w, vec_tex_h, g, crt_params());
         return;
     }
     if (parallax_sky()) draw_sky(g);
@@ -569,9 +567,8 @@ void App::draw_game_texture() {
 // The explosions going on around the game's picture g, over its frame, within
 // bounds. The picture has its own part already.
 void App::draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright) {
-    if (spill_box.empty() || !spill_texture || !(gorf() || mooncrst())) return;
-    const float k = float(spill_factor), m = float(ae::kSpillMargin) * k;
-    const float w = float(pic_w()) * k, h = float(pic_h()) * k, sx = g.w / w, sy = g.h / h;
+    if (spill_box.empty() || !spill_texture) return;
+    const float m = float(spill_margin * spill_factor), w = float(spill_w), h = float(spill_h), sx = g.w / w, sy = g.h / h;
     SDL_SetTextureColorMod(spill_texture, bright, bright, bright);
     SDL_Rect clip_before{};
     const bool clipped = SDL_RenderClipEnabled(renderer);
@@ -582,7 +579,7 @@ void App::draw_spill(const SDL_FRect& g, const SDL_FRect& bounds, uint8_t bright
     if (settings.crt) { // the picture's lines and curve go on
         SDL_SetTextureColorMod(spill_texture, 255, 255, 255);
         const SDL_Rect box{b.x0 + int(m), b.y0 + int(m), b.width(), b.height()};
-        if (crt.draw_around(renderer, spill_texture, box, ae::kSpillMargin, spill_factor, g, float(bright) / 255.0f, crt_params())) {
+        if (crt.draw_around(renderer, spill_texture, box, spill_margin, spill_factor, g, float(bright) / 255.0f, crt_params())) {
             SDL_SetRenderClipRect(renderer, clipped ? &clip_before : nullptr);
             return;
         }

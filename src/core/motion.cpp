@@ -731,6 +731,7 @@ void MotionSmoother::compose(const uint8_t* image, double t, int smooth_level, s
     const int ks = smooth_factor(smooth_level);
     const int mul = std::max(1, 4 / ks);
     const int K = ks * mul;
+    spilt_.clear();
 
     // The still picture: every tracked sprite taken out.
     background_.assign(image, image + size_t(kW) * kH);
@@ -824,10 +825,27 @@ void MotionSmoother::stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_
 void MotionSmoother::dot(double x, double y, int K, std::vector<uint8_t>& out) {
     const int ow = kW * K, oh = kH * K;
     const int x0 = int(std::lround(x * K)), y0 = int(std::lround(y * K));
+    if (x0 < 0 || y0 < 0 || x0 + K > ow || y0 + K > oh) spilt_.push_back({x, y});
     for (int yy = std::max(0, y0); yy < std::min(oh, y0 + K); ++yy) {
         uint8_t* row = out.data() + size_t(yy) * size_t(ow);
         for (int xx = std::max(0, x0); xx < std::min(ow, x0 + K); ++xx) row[xx] = 1;
     }
+}
+
+bool MotionSmoother::spill(int smooth_level, uint32_t (*colour)(int, int, int), int palette, std::vector<uint32_t>& out,
+                           SpillBox& box) const {
+    box = {};
+    if (spilt_.empty()) return false;
+    const int K = canvas_factor(smooth_level);
+    return draw_spilt(kW * K, kH * K, K, out, box, [&](SpillCanvas& to) {
+        for (const Pos& p : spilt_) {
+            int x0 = int(std::lround(p.x * K)), y0 = int(std::lround(p.y * K)), x1 = x0 + K - 1, y1 = y0 + K - 1;
+            if (!to.cut(x0, y0, x1, y1)) continue;
+            const uint32_t c = colour(palette, std::clamp(int(std::lround(p.x)), 0, kW - 1), std::clamp(int(std::lround(p.y)), 0, kH - 1));
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) to.at(x, y) = c & 0xFFFFFFu;
+        }
+    });
 }
 
 } // namespace ae
