@@ -7,6 +7,7 @@
 #pragma once
 
 #include "pacman.h"
+#include "pacman_poses.h"
 
 #include <array>
 #include <cstdint>
@@ -26,6 +27,7 @@ public:
         morph_.active = false;
         pac_code_ = -1;
         dying_step_ = false;
+        poses_.reset();
         // The cached tiles: a loaded state can have the same frame count.
         tiles_frame_ = maze_frame_ = ~uint64_t(0);
     }
@@ -51,7 +53,8 @@ public:
     int pose(double t, uint32_t* out, uint32_t clear);
 
     // The picture, k times larger, upright (kScreenWidth * k wide). `poses`:
-    // with the in-between poses (off: the pictures the game shows).
+    // with the in-between poses (off: the pictures the game shows): those of
+    // PacManPoses, or with k = 1 the death's alone, on the game's grid.
     void compose(const PacMan& p, double t, int k, std::vector<uint32_t>& out, bool poses = false);
 
     // The same with the pixel smoothing (Scale2x / Scale3x / Scale4x, `level`
@@ -62,8 +65,10 @@ public:
     void compose_smooth(const PacMan& p, double t, int level, std::vector<uint32_t>& out, bool poses = false);
 
     static constexpr uint32_t kClear = 0x01000000u; // the board's colours never use the top byte
+    PacManPoses& in_betweens() { return poses_; }
 
 private:
+    PacManPoses poses_;
     struct Morph {
         bool active = false;
         int slot = 0;                    // Pac-Man's slot in the latest frame

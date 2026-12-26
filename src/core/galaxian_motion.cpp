@@ -38,6 +38,15 @@ bool zoom_picture(int shown) {
     return false;
 }
 
+// The next picture of an alien coming closer or going away; the nearest one, 8,
+// is followed by the flying ones, from the first.
+bool grows(int from, int from_flips, int to, int to_flips) {
+    if ((from & 0x70) != (to & 0x70)) return false;
+    const int a = from & 0x0F, b = to & 0x0F, set = to & 0x70;
+    if ((a == 8 && b == 1) || (a == 1 && b == 8)) return set == 0x20 || set == 0x40 || set == 0x50;
+    return zoom_picture(from) && zoom_picture(to) && from_flips == to_flips && std::abs(a - b) <= 2;
+}
+
 // The lit pixels' box of a picture as drawn (flips), its middle and size.
 void picture_box(const Galaxian& g, int shown, int flips, double& cx, double& cy, double& size) {
     const uint8_t* px = g.sprite_pens(shown);
@@ -62,13 +71,15 @@ void picture_box(const Galaxian& g, int shown, int flips, double& cx, double& cy
 
 } // namespace
 
-bool GalaxianMotion::heading(int shown, int flips, double& angle, double& step) {
+bool GalaxianMotion::heading(int shown, int flips, double& angle, double& step, bool moon) {
     // Pictures 1-7 of the sets 20, 40 and 50: a quarter turn by 15
     // degrees, from one axis (1) to the other (7), both ends on the axes (7
     // mirrored is 7: 24 poses a turn). A flip mirrors them. (Measured on
     // the aliens' flight: each pose's heading against the way it flies.)
-    const int set = shown & 0x70, n = shown & 0x0F;
-    if ((set != 0x20 && set != 0x40 && set != 0x50) || n < 1 || n > 7) return false;
+    // Galaxian's divers are drawn the same way: 11-17, the flagships 29-2F.
+    const int set = shown & (moon ? 0x70 : 0x78), n = shown & (moon ? 0x0F : 0x07);
+    const bool turns = moon ? set == 0x20 || set == 0x40 || set == 0x50 : set == 0x10 || set == 0x28;
+    if (!turns || n < 1 || n > 7) return false;
     step = kPi / 12.0;
     double a = (n - 1) * step;
     if (flips & 1) a = kPi - a;
@@ -91,7 +102,7 @@ void GalaxianMotion::update(const Galaxian& g) {
         const bool moved = frames_ >= 2 && (cur_[s] != prev_[s] || cur_[s + 3] != prev_[s + 3]);
         moved_[i] = (moved_[i] << 1 | (moved ? 1u : 0u)) & 0xFFu;
         // A new picture: a turn, a step closer, or something else.
-        const int shown = g.moon_cresta() ? g.shown_sprite(cur_[s + 1] & 0x3F) : -1, flips = cur_[s + 1] >> 6;
+        const int shown = g.shown_sprite(cur_[s + 1] & 0x3F), flips = cur_[s + 1] >> 6;
         if (frames_ < 2) {
             shown_[i] = shown;
             flips_[i] = flips;
@@ -106,7 +117,8 @@ void GalaxianMotion::update(const Galaxian& g) {
             pose.frame = f;
             pose.period = double(std::clamp<uint64_t>(f - changed_[i], 1, kMaxPoseFrames));
             double ha, hb, sa, sb;
-            if (heading(shown_[i], flips_[i], ha, sa) && heading(shown, flips, hb, sb) && sa == sb) {
+            const bool moon = g.moon_cresta();
+            if (heading(shown_[i], flips_[i], ha, sa, moon) && heading(shown, flips, hb, sb, moon) && sa == sb) {
                 double d = ha - hb;
                 while (d > kPi) d -= 2 * kPi;
                 while (d < -kPi) d += 2 * kPi;
@@ -128,8 +140,7 @@ void GalaxianMotion::update(const Galaxian& g) {
                     ++turns_seen_;
                     if (std::fabs(d) > 2 * sb + 1e-6) ++big_turns_seen_;
                 } else pose.frame = 0; // the same pose mirrored
-            } else if (zoom_picture(shown_[i]) && zoom_picture(shown) && (shown_[i] & 0x70) == (shown & 0x70) &&
-                       flips == flips_[i] && std::abs((shown_[i] & 0x0F) - (shown & 0x0F)) <= 2) {
+            } else if (moon && grows(shown_[i], flips_[i], shown, flips)) {
                 double size0, size1;
                 picture_box(g, shown_[i], flips_[i], pose.cx0, pose.cy0, size0);
                 picture_box(g, shown, flips, pose.cx1, pose.cy1, size1);
@@ -144,6 +155,7 @@ void GalaxianMotion::update(const Galaxian& g) {
         flips_[i] = flips;
         changed_[i] = f;
     }
+    if (!g.moon_cresta()) pictures_.update(g, prev_, cur_, frames_ >= 2);
 }
 
 void GalaxianMotion::apply_poses(double t, Galaxian::Placement& p) const {
@@ -233,6 +245,7 @@ void GalaxianMotion::compose(const Galaxian& g, double t, int level, std::vector
     p.hide_flame = hide_flame;
     p.hide_rocket_boom = hide_rocket_boom;
     p.hide_enemy_boom = hide_enemy_boom;
+    if (current && turning && level == 0 && !g.moon_cresta()) pictures_.place(g, t, k, p);
     g.render_scaled(out.data(), k, p, level);
 }
 

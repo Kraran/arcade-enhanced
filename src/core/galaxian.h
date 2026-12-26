@@ -165,6 +165,12 @@ public:
     // A sprite code (object RAM bits 0-5) as the picture drawn (Moon
     // Cresta's banks), and that picture's pens (16 x 16, native).
     int shown_sprite(int code) const { return sprite_code(code); }
+    // A tile's pens (8 x 8, native), the code of a cell of the video RAM (line
+    // * 32 + column), the colour set of a column, and a colour of a set.
+    const uint8_t* tile_pens(int code) const { return &tiles_[size_t(code) * 64]; }
+    uint8_t cell_code(int cell) const { return vram_[size_t(cell)]; }
+    int column_colour(int col) const { return obj_[size_t(col) * 2 + 1] & 7; }
+    uint32_t colour(int set, int pen) const { return palette_[size_t(set * 4 + pen)]; }
     const uint8_t* sprite_pens(int shown) const { return &sprites_[size_t(shown) * 256]; }
     // Moon Cresta: a metallic clunk when a stage docks (the board has none;
     // the application's setting), heard where the rocket is.
@@ -235,6 +241,18 @@ public:
         std::array<double, 8> sprite_scale{1, 1, 1, 1, 1, 1, 1, 1};
         std::array<double, 8> sprite_cx{8, 8, 8, 8, 8, 8, 8, 8}, sprite_cy{8, 8, 8, 8, 8, 8, 8, 8};
         std::array<double, 8> sprite_ox{8, 8, 8, 8, 8, 8, 8, 8}, sprite_oy{8, 8, 8, 8, 8, 8, 8, 8};
+        // Galaxian's in-between pictures (GalaxianPoses), native, k times
+        // larger, kClear where none: a sprite's (16 x 16, as drawn), and
+        // those of tiles (w x h of them from column `col`, line `row`), in
+        // place of the cells marked in `hidden_cells` (0x400, or null). They
+        // stay as they are for the whole frame. Without the pixel smoothing.
+        struct TilePicture {
+            int col, row, w, h;
+            const std::vector<uint32_t>* picture;
+        };
+        std::array<const std::vector<uint32_t>*, 8> sprite_picture{};
+        std::vector<TilePicture> tile_pictures;
+        const std::vector<uint8_t>* hidden_cells = nullptr;
     };
     static Placement placement_of(const std::array<uint8_t, 0x100>& obj);
     const std::array<uint8_t, 0x100>& object_ram() const { return obj_; }

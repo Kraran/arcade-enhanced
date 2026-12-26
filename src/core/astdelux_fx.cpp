@@ -290,7 +290,7 @@ void AsteroidsDeluxe::update_flame() {
     for (const Group& x : groups_)
         if (x.object == kShip) g = &x;
     if (alive && g && g->end - g->begin >= 8) {
-        const float a = float(peek(kHeading)) * 2.0f * kPi / 256.0f;
+        const float a = float(history_[size_t(g->k)].heading / 4 * 4) * 2.0f * kPi / 256.0f; // its picture's
         f.fx = std::cos(a);
         f.fy = -std::sin(a);
         const uint32_t origin = shown_[g->begin].origin;
@@ -361,7 +361,7 @@ void AsteroidsDeluxe::update_flame() {
 }
 
 void AsteroidsDeluxe::add_thrust_flame(VectorList& lines, float alpha) const {
-    const Flame& f = flame_;
+    Flame f = flame_;
     alpha = std::clamp(alpha, 0.0f, 1.0f);
     const float level = f.level_before + (f.level - f.level_before) * alpha;
     // Sparks: dots, fading, where they are between the last two frames.
@@ -375,9 +375,23 @@ void AsteroidsDeluxe::add_thrust_flame(VectorList& lines, float alpha) const {
         }
     }
     if (!f.found || f.end > shown_.size() || f.end > lines.size()) return;
-    // The ship's lines may be moved (smooth motion): the same move here.
+    // The ship's lines may be moved and turned (smooth motion): the same here.
     if (lines[f.begin].origin != shown_[f.begin].origin) return;
-    const float dx = lines[f.begin].x0 - shown_[f.begin].x0, dy = lines[f.begin].y0 - shown_[f.begin].y0;
+    const VectorLine& drawn = lines[f.begin];
+    const VectorLine& own = shown_[f.begin];
+    const bool moved = drawn.x0 != own.x0 || drawn.y0 != own.y0 || drawn.x1 != own.x1 || drawn.y1 != own.y1;
+    const float dx = moved ? moved_.dx : 0.0f, dy = moved ? moved_.dy : 0.0f;
+    if (moved) {
+        const float c = std::cos(moved_.turn), s = std::sin(moved_.turn);
+        auto put = [&](float& x, float& y) {
+            const float px = x;
+            x = px * c - y * s;
+            y = px * s + y * c;
+        };
+        put(f.ax, f.ay);
+        put(f.bx, f.by);
+        put(f.fx, f.fy);
+    }
     if (level <= 0.0f) return;
     for (size_t j : f.game_flame) lines[j].intensity = 0.0f;
     const uint32_t origin = shown_[f.begin].origin;

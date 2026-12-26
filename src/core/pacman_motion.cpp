@@ -131,6 +131,7 @@ void PacManMotion::update(const PacMan& p) {
         morph_.active = false;
         pac_code_ = -1;
         dying_step_ = false;
+        poses_.reset();
     }
     prev_ = cur_;
     cur_ = p.sprites();
@@ -138,12 +139,20 @@ void PacManMotion::update(const PacMan& p) {
     frames_ = std::min(frames_ + 1, 2);
     from_.fill(-1);
     update_pose(p, f);
-    if (frames_ < 2) return;
+    std::array<int, 8> shows{};
+    std::array<bool, 8> goes_on{};
+    for (int i = 0; i < 8; ++i) shows[size_t(i)] = character(cur_, i);
+    if (frames_ < 2) {
+        poses_.update(p, cur_, shows, goes_on);
+        return;
+    }
     for (int i = 0; i < 8; ++i) {
-        const int who = character(cur_, i);
+        const int who = shows[size_t(i)];
         int j = 0;
         while (j < 8 && character(prev_, j) != who) ++j;
         const int dx = cur_.native_x(i) - prev_.native_x(j), dy = cur_.native_y(i) - prev_.native_y(j);
+        // The tunnel too: the same character goes on, on the other side.
+        goes_on[size_t(i)] = std::abs(dy) <= kMaxStep && (std::abs(dx) <= kMaxStep || std::abs(dx) >= 256 - kMaxStep);
         // Farther than a character goes in a frame: the tunnel (256 pixels),
         // a new life or level, a slot given to something else. Shown where it is.
         if (std::abs(dx) > kMaxStep || std::abs(dy) > kMaxStep) continue;
@@ -151,6 +160,7 @@ void PacManMotion::update(const PacMan& p) {
         if (cur_.code(i) != prev_.code(j) && cur_.colour(i) != prev_.colour(j)) continue;
         from_[size_t(i)] = j;
     }
+    poses_.update(p, cur_, shows, goes_on);
 }
 
 PacMan::Places PacManMotion::places(double t, int k) const {
@@ -184,6 +194,13 @@ void PacManMotion::compose(const PacMan& p, double t, int k, std::vector<uint32_
         const auto s = p.sprites();
         for (int i = 0; i < 8; ++i) own[size_t(i)] = {s.native_x(i) * k, s.native_y(i) * k};
         p.render_sprites_scaled(out.data(), k, own);
+        return;
+    }
+    if (poses && k > 1) {
+        poses_.draw_energizers(p, t, k, out);
+        PacMan::Pictures pictures{};
+        for (int i = 0; i < 8; ++i) pictures[size_t(i)] = poses_.picture(p, i, t, k);
+        p.render_sprites_scaled(out.data(), k, places(t, k), -1, nullptr, kClear, &pictures);
         return;
     }
     const int slot = poses ? pose(t, pose_img_.data(), kClear) : -1;

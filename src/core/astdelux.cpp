@@ -25,6 +25,17 @@ bool same_links(const std::vector<float>& a, const std::vector<float>& b) {
     return true;
 }
 
+// Whether a picture is the same outline once turned by half a turn: each of
+// its points has another one (nearly) across the middle.
+bool half_turn_alike(const std::vector<float>& a) {
+    for (size_t j = 0; j + 1 < a.size(); j += 2) {
+        bool across = false;
+        for (size_t k = 0; k + 1 < a.size() && !across; k += 2) across = std::hypot(a[j] + a[k], a[j + 1] + a[k + 1]) <= 2.0f;
+        if (!across) return false;
+    }
+    return true;
+}
+
 const std::vector<RomSet>& rom_sets() {
     static const std::vector<RomSet> sets = {
         {"astdelux",
@@ -82,6 +93,7 @@ void AsteroidsDeluxe::reset() {
     spins_.fill(Spin{});
     groups_.clear();
     clear_bursts();
+    moved_ = Moved{};
     ram_.fill(0);
     vram_.fill(0);
     latch_ = 0;
@@ -307,6 +319,7 @@ void AsteroidsDeluxe::run_frame() {
     update_places();
     keep_positions();
     match_groups();
+    learn_hull();
     update_spins();
     update_bursts();
     update_flame();
@@ -316,6 +329,7 @@ void AsteroidsDeluxe::keep_positions() {
     for (size_t k = history_.size() - 1; k > 0; --k) history_[k] = history_[k - 1];
     Places& p = history_[0];
     p.player = booted_ ? current_player() : -1;
+    p.heading = peek(kHeading);
     for (int i = 0; i < kObjects; ++i) {
         p.status[size_t(i)] = booted_ ? peek(uint16_t(kStatus + i)) : 0;
         p.on[size_t(i)] = p.status[size_t(i)] != 0;
@@ -455,6 +469,12 @@ void AsteroidsDeluxe::update_spins() {
                 continue;
             }
             ++spin_stats_.steps;
+            // A mine's piece drawn from its other end: the same outline, the
+            // game's picture half a turn away. Its turn goes on.
+            if (fits && kSpinPi - std::fabs(delta) < 0.61f && half_turn_alike(now)) {
+                delta -= delta > 0.0f ? kSpinPi : -kSpinPi;
+                for (float& v : s.ref) v = -v;
+            }
             if (std::fabs(delta) < 0.61f && fits) {
                 // Its pace: steps of one size, every few frames (8 or 4, the
                 // game sometimes late then early: the average is kept).
@@ -530,8 +550,62 @@ void AsteroidsDeluxe::spin_points(const Spin& s, float t, float* out) const {
 // smoothly (update_spins). Text and other groups are left as they are. A
 // jump (wrapping around the screen, a new object, the other player's turn)
 // is not glided.
+void AsteroidsDeluxe::learn_hull() {
+    if (!hull_.empty()) return;
+    for (const Group& g : groups_) {
+        const Places& p = history_[size_t(g.k)];
+        const int quarter = p.heading / 64;
+        if (g.object != kShip || (p.status[kShip] & 0x80) || g.end - g.begin < kHullLines || p.heading % 64 >= 4) continue;
+        const uint32_t origin = shown_[g.begin].origin;
+        const float cx = float(int(origin & 0xFFFF) - kLeftX), cy = float(kTopY - int(origin >> 16));
+        for (size_t j = g.begin; j < g.begin + kHullLines; ++j)
+            for (int e = 0; e < 2; ++e) {
+                float x = (e ? shown_[j].x1 : shown_[j].x0) - cx, y = (e ? shown_[j].y1 : shown_[j].y0) - cy;
+                for (int q = 0; q < quarter; ++q) { // clockwise, to the right (y down)
+                    const float t = x;
+                    x = -y;
+                    y = t;
+                }
+                hull_.push_back(x);
+                hull_.push_back(y);
+            }
+        return;
+    }
+}
+
+// The game mirrors its pictures from one quarter turn to the next, and the
+// lines go round the other way: 1 as hull_ has them, -1 mirrored, 0 neither
+// (no hull seen yet, another outline).
+float AsteroidsDeluxe::hull_side(const Group& g, float angle, float cx, float cy) const {
+    if (hull_.empty()) return 0.0f;
+    const float c = std::cos(angle), s = -std::sin(angle);
+    for (const float side : {1.0f, -1.0f}) {
+        bool same = true;
+        for (size_t n = 0; n + 1 < hull_.size() && same; n += 2) {
+            const VectorLine& l = shown_[g.begin + n / 4];
+            const float x = (n & 2 ? l.x1 : l.x0) - cx, y = (n & 2 ? l.y1 : l.y0) - cy;
+            const float hx = hull_[n], hy = side * hull_[n + 1];
+            same = std::hypot(hx * c - hy * s - x, hx * s + hy * c - y) <= 3.0f;
+        }
+        if (same) return side;
+    }
+    return 0.0f;
+}
+
+// The heading the ship is drawn at: the one of the frame its picture was made
+// from, and between that frame and the one before.
+float AsteroidsDeluxe::ship_heading(const Group& g, float alpha) const {
+    const Places& p = history_[size_t(g.k)];
+    if (alpha >= 1.0f || g.k + 1 >= int(history_.size())) return float(p.heading);
+    const Places& q = history_[size_t(g.k + 1)];
+    const int step = ((p.heading - q.heading + 384) & 255) - 128;
+    if (q.player != p.player || !q.on[kShip] || std::abs(step) > 8) return float(p.heading); // another ship
+    return float(p.heading) - float(step) * (1.0f - alpha);
+}
+
 const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
     smooth_ = shown_;
+    moved_ = Moved{};
     if (!booted_) return &smooth_;
     alpha = std::clamp(alpha, 0.0f, 1.0f);
     constexpr int32_t kMaxStep = 8 * 24; // farther in a frame: a jump (1/8 units)
@@ -566,6 +640,26 @@ const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
                 smooth_[j].x1 = cx + s.ref[n + 2] * c - s.ref[n + 3] * sn;
                 smooth_[j].y1 = cy + s.ref[n + 2] * sn + s.ref[n + 3] * c;
             }
+        } else if (g.object == kShip && !(p.status[kShip] & 0x80) && g.end - g.begin >= kHullLines) {
+            constexpr float kUnit = 2.0f * kSpinPi / 256.0f;
+            const float heading = ship_heading(g, alpha);
+            const float cx = float(ox - kLeftX), cy = float(kTopY - oy);
+            moved_ = {dx, -dy, -(heading - float(p.heading / 4 * 4)) * kUnit};
+            const float hc = std::cos(heading * kUnit), hs = -std::sin(heading * kUnit);
+            const float c = std::cos(moved_.turn), sn = std::sin(moved_.turn);
+            const float side = hull_side(g, float(p.heading / 4 * 4) * kUnit, cx, cy);
+            for (size_t j = g.begin, n = 0; j < g.end; ++j, n += 4) {
+                VectorLine& l = smooth_[j];
+                const bool hull = side != 0.0f && n + 4 <= hull_.size();
+                const float x0 = hull ? hull_[n] : l.x0 - cx, y0 = hull ? side * hull_[n + 1] : l.y0 - cy;
+                const float x1 = hull ? hull_[n + 2] : l.x1 - cx, y1 = hull ? side * hull_[n + 3] : l.y1 - cy;
+                const float u = hull ? hc : c, v = hull ? hs : sn;
+                l.x0 = cx + x0 * u - y0 * v;
+                l.y0 = cy + x0 * v + y0 * u;
+                l.x1 = cx + x1 * u - y1 * v;
+                l.y1 = cy + x1 * v + y1 * u;
+            }
+            if (moved_.turn != 0.0f) ++ships_turned_;
         } else if (g.object < kSpins && !spins_[obj].from.empty()) {
             const Spin& s = spins_[obj];
             if (s.to.size() == (g.end - g.begin) * 4) {

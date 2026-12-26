@@ -729,6 +729,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         uint64_t epoch = 0;
         int k = 0, level = -1, lang = 0;
         bool stars_drawn = false, credits_hidden = true, flame_hidden = false;
+        const std::vector<uint8_t>* hidden_cells = nullptr;
         std::vector<uint32_t> stars; // native k-times, kClear where none
         std::vector<Strip> strips;
     } cache;
@@ -738,6 +739,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     bool same = cache.board == this && cache.frame == frames_ && cache.epoch == picture_epoch_ && cache.k == k &&
                 cache.level == level && cache.lang == text_language_ && cache.credits_hidden == hide_credit_text &&
                 cache.stars_drawn == (stars_on_ && draw_stars) && cache.flame_hidden == pl.hide_flame &&
+                cache.hidden_cells == pl.hidden_cells &&
                 cache.strips.size() == bounds.size();
     for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
     if (!same) {
@@ -750,6 +752,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         cache.stars_drawn = stars_on_ && draw_stars;
         cache.credits_hidden = hide_credit_text;
         cache.flame_hidden = pl.hide_flame;
+        cache.hidden_cells = pl.hidden_cells;
         cache.stars.clear();
         if (stars_on_ && draw_stars) {
             layer.assign(size_t(kNativeWidth) * kNativeHeight, kClear);
@@ -784,6 +787,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
                 const int colour = obj_[size_t(col) * 2 + 1] & 7;
                 for (int ty = 0; ty < 256; ++ty) {
                     if (col == 31 && (hidden >> (ty >> 3) & 1)) continue;
+                    if (pl.hidden_cells && (*pl.hidden_cells)[size_t(ty >> 3) * 32 + size_t(col)]) continue; // drawn below
                     if (pl.hide_flame && moon_cresta() && col >= 20) {
                         const uint8_t v = vram_[size_t(ty >> 3) * 32 + size_t(col)];
                         if (v >= 0x54 && v <= 0x5F) continue;
@@ -812,6 +816,19 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         for (int r = 0; r < NH; ++r) {
             const uint32_t* src = s.big.data() + size_t(mod(r + shift, L)) * size_t(wk);
             uint32_t* dst = native.data() + size_t(r) * size_t(NW) + size_t(s.c0 * 8 * k);
+            for (int x = 0; x < wk; ++x)
+                if (src[x] != kClear) dst[x] = src[x];
+        }
+    }
+
+    for (const Placement::TilePicture& tp : pl.tile_pictures) {
+        const int shift = int(std::lround(pl.scroll[size_t(tp.col)] * k)) + kFirstLine * k;
+        const int wk = tp.w * 8 * k;
+        for (int r = 0; r < tp.h * 8 * k; ++r) {
+            const int y = mod(tp.row * 8 * k + r - shift, L);
+            if (y >= NH) continue;
+            const uint32_t* src = tp.picture->data() + size_t(r) * size_t(wk);
+            uint32_t* dst = native.data() + size_t(y) * size_t(NW) + size_t(tp.col * 8 * k);
             for (int x = 0; x < wk; ++x)
                 if (src[x] != kClear) dst[x] = src[x];
         }
@@ -847,7 +864,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         // 4 pixels wider each side (the turned corners).
         const double turn = pl.sprite_turn[size_t(i)], scale = pl.sprite_scale[size_t(i)];
         int fw = sk, top = top0, left = left0;
-        const std::vector<uint32_t>* pic = &big;
+        const std::vector<uint32_t>* pic = pl.sprite_picture[size_t(i)] ? pl.sprite_picture[size_t(i)] : &big;
         if (turn != 0.0 || scale != 1.0) {
             const int m = 4 * k;
             fw = sk + 2 * m;

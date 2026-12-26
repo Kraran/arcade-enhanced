@@ -2581,6 +2581,29 @@ void test_pacman_rom(const std::string& path) {
         bool false_over = false, leftover = false, sound = false;
         int dir = 0;
         uint32_t seed = 1;
+        // The in-between pictures: what a character (1-4 the ghosts, 5
+        // Pac-Man) looks like at the end of a frame is what it looks like as
+        // the next one begins: nothing jumps.
+        ae::PacManMotion motion;
+        constexpr int K = ae::PacManMotion::kFactor;
+        std::array<std::vector<uint32_t>, 6> look;
+        std::array<int, 6> look_colour{};
+        int pac_pop = 0, ghost_pop = 0, looks = 0;
+        bool look_dead = false;
+        auto see = [&](int who, double t, std::vector<uint32_t>& out) {
+            const auto s = p.sprites();
+            const int slot = !s.swapped ? who : who == 1 ? 5 : who == 5 ? 1 : who;
+            if (const auto* fine = motion.in_betweens().picture(p, slot, t, K)) {
+                out = *fine;
+                return s.colour(slot);
+            }
+            std::array<uint32_t, 256> own{};
+            p.sprite_upright(slot, own.data(), ae::PacManPoses::kClear);
+            out.resize(256 * K * K);
+            for (int y = 0; y < 16 * K; ++y)
+                for (int x = 0; x < 16 * K; ++x) out[size_t(y * 16 * K + x)] = own[size_t(y / K * 16 + x / K)];
+            return s.colour(slot);
+        };
         for (int f = 0; f < 60 * 300 && over < 0; ++f) {
             if (booted < 0 && !p.booting()) booted = f;
             if (f == 480) l.request(players);
@@ -2595,6 +2618,26 @@ void test_pacman_rom(const std::string& path) {
             p.inputs.p1_right = dir == 3;
             const int lives_before = p.lives();
             p.run_frame();
+            motion.update(p);
+            if (started >= 0 && f > started + 300) {
+                std::vector<uint32_t> begins;
+                for (int who = 1; who <= 5; ++who) {
+                    const int colour = see(who, double(p.frame_count()) - 1.0, begins);
+                    std::vector<uint32_t>& ended = look[size_t(who)];
+                    // (the last dots of the death go out, and a new life begins, at once)
+                    const bool gone = who == 5 && look_dead;
+                    if (!gone && ended.size() == begins.size() && colour == look_colour[size_t(who)] && motion.gliding(p.sprites().swapped && who % 4 == 1 ? 6 - who : who)) {
+                        int off = 0;
+                        for (size_t i = 0; i < begins.size(); ++i) off += begins[i] != ended[i];
+                        int& worst = who == 5 ? pac_pop : ghost_pop;
+                        worst = std::max(worst, off);
+                        ++looks;
+                    }
+                    look_colour[size_t(who)] = see(who, double(p.frame_count()), ended);
+                }
+                const auto s = p.sprites();
+                look_dead = s.code(s.swapped ? 1 : 5) >= 0x3E;
+            }
             if (started >= 0 && first_death < 0 && p.current_player() == 0 && p.lives() == lives_before - 1) first_death = f;
             if (started >= 0 && p.credits() != 0) leftover = true;
             if (f == 420 && players == 1) {
@@ -2630,6 +2673,17 @@ void test_pacman_rom(const std::string& path) {
         check(first_death > 0, "player 1 loses a life");
         check(over > 0, "the game ends");
         check(p.high_score() >= std::max(p.score(0), p.score(1)) && p.high_score() > 0, "high score follows the scores");
+        const ae::PacManPoses& poses = motion.in_betweens();
+        std::printf("  in-between pictures: %d bites, %d turns, %d skirts, %d looks, %d fades, %d steps of deaths; at most %d and %d of 4096 points jump\n",
+                    poses.bites_seen(), poses.turns_seen(), poses.skirts_seen(), poses.looks_seen(), poses.fades_seen(),
+                    poses.deaths_seen(), pac_pop, ghost_pop);
+        check(poses.pacman_known() && poses.ghosts_known(), "Pac-Man's and the ghosts' shapes recognized in the ROM");
+        check(poses.bites_seen() > 100 && poses.turns_seen() > 10, "Pac-Man's mouth and turns between the game's pictures");
+        check(poses.skirts_seen() > 100 && poses.looks_seen() > 20, "the ghosts' skirts and eyes between the game's pictures");
+        check(poses.fades_seen() > 20, "the energizers fade");
+        check(poses.deaths_seen() >= 3 * 10 * players, "every step of every death morphed");
+        check(looks > 1000 && pac_pop <= 200, "Pac-Man's pictures follow each other without a jump");
+        check(ghost_pop == 0, "the ghosts' pictures follow each other exactly");
         if (players == 2) {
             // A restored high score is printed under HIGH SCORE (units at 0x3ED, tiles 0-9).
             int shown = 0;
@@ -2985,7 +3039,7 @@ void test_galaxian_rom(const std::string& path) {
         ae::GalaxianMotion motion;
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, glides = 0;
         double left_shot = 0.0, right_shot = 0.0;
-        int whistle_left = 0, whistle_right = 0, boom_left = 0, boom_right = 0, tone_wrong = 0;
+        int whistle_left = 0, whistle_right = 0, boom_left = 0, boom_right = 0, tone_wrong = 0, in_between = 0;
         std::vector<uint32_t> pic_a(size_t(ae::Galaxian::kScreenWidth) * ae::Galaxian::kScreenHeight), pic_b(pic_a.size());
         uint32_t seed = 7;
         std::vector<float> snd;
@@ -3031,6 +3085,17 @@ void test_galaxian_rom(const std::string& path) {
                     p.render_rgb(pic_a.data());
                     p.render_scaled(pic_b.data(), 1, ae::Galaxian::placement_of(p.object_ram()), 0);
                     mismatch += pic_a != pic_b;
+                    if (f % 91 == 0) {
+                        // The in-between pictures change the picture; without
+                        // them, at the frame's time, it is the board's.
+                        std::vector<uint32_t> with, without;
+                        motion.turning = true;
+                        motion.compose(p, double(p.frame_count()), 0, with);
+                        motion.turning = false;
+                        motion.compose(p, double(p.frame_count()), 0, without);
+                        motion.turning = true;
+                        in_between += with != without;
+                    }
                     const auto half = motion.placement(double(p.frame_count()) - 0.5);
                     for (double s : half.scroll) glides += s != std::floor(s);
                 }
@@ -3109,6 +3174,12 @@ void test_galaxian_rom(const std::string& path) {
         check(ship_max - ship_min > 150, "the ship's place follows the joystick");
         check(mismatch == 0, "the scaled picture at 1x is the board's own");
         check(glides > 0, "the swarm or the ship glides between two frames");
+        std::printf("  in-between pictures: %d turns, %d wing beats, %d steps of aliens' explosions, %d of the ship's; seen %d times\n",
+                    motion.turns_seen(), motion.pictures().beats_seen(), motion.pictures().booms_seen(),
+                    motion.pictures().ship_booms_seen(), in_between);
+        check(motion.turns_seen() > 50 && motion.pictures().beats_seen() > 500, "the divers' turns and the swarm's wings between the game's pictures");
+        check(motion.pictures().booms_seen() > 30 && motion.pictures().ship_booms_seen() >= 9 * players, "the explosions too");
+        check(in_between > 10, "the in-between pictures are on the picture");
         if (players == 1) {
             if (left_shot <= 0.0 || right_shot <= 0.0) std::printf("  shot energy left %g right %g\n", left_shot, right_shot);
             check(left_shot > 0.0 && right_shot > 0.0, "the shot is heard on the ship's side");
@@ -3847,7 +3918,8 @@ void test_llander_rom(const std::string& path) {
     uint8_t last_sound = 0;
     // Smooth motion: frames flown, frames where something glides, lines
     // off their place, the lander between its two places.
-    int flown = 0, glides = 0, lander_glides = 0, off_place = 0, not_between = 0, lander_wrong = 0, too_far = 0;
+    int flown = 0, glides = 0, lander_glides = 0, off_place = 0, not_between = 0, lander_wrong = 0, too_far = 0, turning = 0;
+    float worst_turn = 0.0f, turn_was = 0.0f;
     std::pair<int, int> place_before{-1, -1};
     uint64_t drawn_before = 0; // pictures started the frame before
     // The application's touches: crash and landing events, the thrust's
@@ -3904,14 +3976,19 @@ void test_llander_rom(const std::string& path) {
             const auto place = a.lander_place();
             const uint32_t lander = uint32_t(place.second >> 6) << 16 | uint32_t(place.first >> 6);
             bool lander_checked = false;
+            // A turning lander: drawn up to a step and a half of its rotation behind.
+            const float behind = std::fabs(a.lander_turn());
+            worst_turn = std::max(worst_turn, behind);
+            if (behind > 0.0f) ++turning;
             for (size_t i = 0; i < shown.size() && i < v1.size(); ++i) {
+                const float d = std::fabs(v0[i].x0 - v1[i].x0) + std::fabs(v0[i].y0 - v1[i].y0);
+                if (d > 0.25f) glided = true;
+                if (d > 48.0f) ++too_far;
+                if (shown[i].origin == lander && (turn_was != 0.0f || behind != 0.0f)) continue;
                 // At 1, the last picture (the lander within a unit: its exact place).
                 if (std::fabs(v1[i].x0 - shown[i].x0) >= 1.0f || std::fabs(v1[i].y0 - shown[i].y0) >= 1.0f) ++off_place;
                 if (std::fabs((v0[i].x0 + v1[i].x0) / 2 - vh[i].x0) > 0.01f || std::fabs((v0[i].y0 + v1[i].y0) / 2 - vh[i].y0) > 0.01f)
                     ++not_between;
-                const float d = std::fabs(v0[i].x0 - v1[i].x0) + std::fabs(v0[i].y0 - v1[i].y0);
-                if (d > 0.25f) glided = true;
-                if (d > 48.0f) ++too_far;
                 // At 0, the lander where it was the frame before (when it did not jump).
                 // (Some frames the game draws nothing, the next one twice: no glide there.)
                 if (shown[i].origin == lander && !lander_checked && place_before.first >= 0 && drawn == 1 && drawn_before == 1 &&
@@ -3926,6 +4003,7 @@ void test_llander_rom(const std::string& path) {
                 }
             }
             if (glided) ++glides;
+            turn_was = behind;
             place_before = place;
         } else {
             place_before = {-1, -1};
@@ -3936,7 +4014,9 @@ void test_llander_rom(const std::string& path) {
                 flown, glides, lander_glides, off_place, not_between, lander_wrong, too_far);
     check(flown > 400 && glides > flown * 9 / 10, "smooth motion: the lander and the view glide between frames");
     check(off_place == 0 && not_between == 0 && too_far == 0, "smooth motion: from the picture before to the last one");
-    check(lander_glides > flown / 2 && lander_wrong == 0, "smooth motion: the lander glides from its exact place before");
+    std::printf("  the lander turning on %d frames, %.1f degrees behind its picture at most\n", turning, double(worst_turn) * 57.2958);
+    check(turning > 40 && worst_turn < 0.4f, "smooth motion: the lander turns between the game's 32 pictures");
+    check(lander_glides > flown / 4 && lander_wrong == 0, "smooth motion: the lander glides from its exact place before");
     const int full = fuel_at_start - fuel_after_full, half = fuel_after_full - fuel_after_half;
     std::printf("  started %d, fuel %d: full thrust 1 s used %d, half %d; crashes %d, score %d, over at %d\n", started,
                 fuel_at_start, full, half, crashes, a.score(0), over);
@@ -4518,6 +4598,8 @@ void test_astdelux_rom(const std::string& path) {
         check(smooth_open == 0, "smooth motion keeps the rocks' outlines closed");
         const ae::AsteroidsDeluxe::SpinStats spin = a.spin_stats();
         std::printf("  rocks: %d picture steps, %d turned smoothly\n", spin.steps, spin.turned);
+        std::printf("  the ship drawn between its pictures: %d times\n", a.ships_turned());
+        check(a.ships_turned() > 200, "the ship turns between its pictures");
         check(spin.steps > 100 && spin.turned >= spin.steps * 8 / 10, "the rocks' turns smoothed (80 % of their steps at least)");
         std::printf("  explosions: up to %d shards at once, %d ship piece lines placed\n", max_shards, a.pieces_smoothed());
         check(max_shards >= 10, "hit rocks break into shards");
