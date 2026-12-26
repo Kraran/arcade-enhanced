@@ -642,7 +642,7 @@ struct App {
     void on_pacman_events();
 
     // The picture is placed between the last two emulated frames: timer
-    // pacing with vsync, on a display that is not a multiple of 59.54 Hz.
+    // pacing with vsync, on a display that is not a multiple of the game's rate.
     // Only the smooth motion (Space Invaders, Pac-Man, Galaxian, Asteroids Deluxe,
     // Lunar Lander) knows where things go between frames.
     bool interpolating() const;

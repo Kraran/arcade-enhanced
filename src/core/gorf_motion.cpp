@@ -72,7 +72,7 @@ void GorfMotion::update(const Gorf& g) {
     const std::optional<int> sky = g.falling_sky();
     if (!sky) sky_start_.reset();
     else if (!sky_start_) {
-        sky_speed_ = g.quick ? kQuickSkySpeed : kSkySpeed;
+        sky_speed_ = g.quick && !g.cabinet_clock ? kQuickSkySpeed : kSkySpeed;
         sky_start_ = double(f) - std::max(0, *sky) / sky_speed_;
     }
 

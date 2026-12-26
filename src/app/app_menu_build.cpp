@@ -652,8 +652,12 @@ void App::build_menus() {
     adv.title = T("Avancé", "Advanced");
     adv.items = {
         {fixed(T("Synchronisation", "Sync")),
-         [this] { return std::string(settings.exact_sync ? T("59,54 Hz exacts", "Exact 59.54 Hz")
-                                                         : T("Écran", "Display")); },
+         [this] {
+             if (!settings.exact_sync) return std::string(T("Écran", "Display"));
+             char buf[64];
+             SDL_snprintf(buf, sizeof buf, T("%.2f Hz exacts", "Exact %.2f Hz"), info().refresh_hz);
+             return std::string(buf);
+         },
          nullptr,
          [this](int) {
              settings.exact_sync = !settings.exact_sync;
@@ -694,10 +698,10 @@ void App::build_menus() {
         back_item(),
     };
     adv.note = [this] {
-        char buf[96];
+        char buf[128], timer[64];
+        SDL_snprintf(timer, sizeof timer, T("minuterie %.2f Hz", "%.2f Hz timer"), pacer.game_hz);
         SDL_snprintf(buf, sizeof buf, T("Écran %.2f Hz, %s", "Display %.2f Hz, %s"), double(pacer.refresh),
-                     pacer.locked ? T("jeu calé sur l'écran", "game locked to display")
-                                  : T("minuterie 59,54 Hz", "59.54 Hz timer"));
+                     pacer.locked ? T("jeu calé sur l'écran", "game locked to display") : timer);
         return std::string(buf);
     };
     auto& crt_page = pages[size_t(Page::Crt)];

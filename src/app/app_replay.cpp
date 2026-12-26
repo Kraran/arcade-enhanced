@@ -38,6 +38,7 @@ ae::ReplayRules App::current_rules() const {
     r.scored = !rewind_used && !rules_changed;
     r.dk_level22 = settings.dk_level22;
     r.gorf_quick = settings.gorf_quick;
+    r.gorf_clock = true;
     r.quick = settings.quick;
     r.scores = scoreboard.entries();
     return r;
@@ -58,7 +59,11 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
     gd.bonus = r.gal_bonus;
     board->set_galaxian_dips(gd);
     if (llander()) static_cast<ae::LunarLander&>(*board).fuel_bonus = r.ll_fuel_bonus;
-    if (gorf()) static_cast<ae::Gorf&>(*board).quick = r.gorf_quick;
+    if (gorf()) {
+        auto& g = static_cast<ae::Gorf&>(*board);
+        g.quick = r.gorf_quick;
+        g.cabinet_clock = r.gorf_clock;
+    }
     set_quick(r.quick);
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);

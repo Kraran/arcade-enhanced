@@ -7722,8 +7722,10 @@ void test_gorf_rom(const std::string& path) {
     {
         // Missions 2 and 3: the lasers and the divers' small bombs. With the
         // quicker processor, the ship goes on at every frame, no faster.
-        double pace[2] = {}, uneven[2] = {};
+        double pace[2] = {}, uneven[2] = {}, clock[2] = {};
         for (const bool quick : {false, true}) {
+            int ticks = 0, clocked = 0; // mission 1, once the attack is on: the game's clock, an interrupt a frame when it misses none
+            int was = -1;
             G g;
             g.quick = quick;
             if (!g.load_roms(path).ok) return;
@@ -7765,6 +7767,12 @@ void test_gorf_rom(const std::string& path) {
                         off = std::max(off, std::abs(motion.place(th, t).y - th.y.at[0] / 2.0));
                     }
                 const int mission = g.mission_number();
+                const int time = mission == 1 && g.game_running() ? g.peek(0xD0A9) | g.peek(0xD0AA) << 8 : -1;
+                if (const int step = was - time; was >= 0 && time >= 0 && step >= 0 && step < 6 && f > lost_at + 200) { // else set again
+                    ticks += step;
+                    ++clocked;
+                }
+                was = time;
                 const int left = mission == 2 ? g.peek(0xD0A1) | g.peek(0xD0A2) << 8 : 0;
                 // The second group waits when its timer is a multiple of 256 away.
                 stuck = mission == 2 && g.peek(0xD0A6) ? stuck + 1 : 0;
@@ -7773,11 +7781,11 @@ void test_gorf_rom(const std::string& path) {
                 if (g.events().death) lost_at = f; // all begins again
                 cut += pause > 257 && left > 0 && left < pause - 1 && f > lost_at + 300;
                 pause = left;
-                // A state in the middle of it, the older ones (without the pace) as well.
+                // A state in the middle of it, the older ones (without the pace, or the clock) as well.
                 if (mission == 2 && moves >= 100 && !twin_at) {
                     const std::vector<uint8_t> state = g.save_state();
                     twin.load_roms(path);
-                    same = twin.load_state({state.begin(), state.end() - 8}) && twin.load_state(state);
+                    same = twin.load_state({state.begin(), state.end() - 33}) && twin.load_state({state.begin(), state.end() - 25}) && twin.load_state(state);
                     twin.quick = quick;
                     twin_at = f;
                 } else if (twin_at && f <= twin_at + 60) {
@@ -7807,17 +7815,60 @@ void test_gorf_rom(const std::string& path) {
             check(sparks >= 400 && off < 9.0, "gorf: the small bombs are followed");
             std::printf("  mission 2's long pauses: %d, %d cut short\n", pauses, cut);
             std::printf("  mission 1: %d of %d moves of the ship late\n", first_late, first_moves);
-            check(!quick || (first_moves > 200 && first_late * 10 < first_moves), "gorf: mission 1 goes on at every frame");
+            // The clock misses one frame in ten or so there, as on the cabinet: everything waits for it.
+            check(!quick || (first_moves > 200 && first_late * 8 < first_moves), "gorf: mission 1 goes on at every frame of the clock");
             std::printf("  mission 2's second group still for %d frames at most\n", longest);
             check(!quick || longest < 1600, "gorf: mission 2's second group moves on");
             check(!quick || cut == 0, "gorf: mission 2 keeps its pauses"); // the cabinet itself skips some, with few enemies left
             check(same && twin_at, "gorf: missions 2 and 3 go on alike from a state, old ones too");
+            clock[quick] = double(ticks) / std::max(1, clocked);
+            std::printf("  mission 1's clock: %.3f ticks a frame in %d frames\n", clock[quick], clocked);
             pace[quick] = way / std::max(1, moves);
             uneven[quick] = double(late) / std::max(1, moves);
             std::printf("  missions 2 and 3%s: %d moves of the ship, %.0f %% late, %.2f pixels a frame\n", quick ? ", quicker" : "", moves, 100.0 * uneven[quick], pace[quick]);
         }
         check(uneven[0] > 0.4 && uneven[1] < 0.1, "gorf: missions 2 and 3 go on at every frame");
         check(std::abs(pace[1] / pace[0] - 1.0) < 0.1, "gorf: missions 2 and 3 keep their speed");
+        check(clock[0] < 0.93 && std::abs(clock[1] - clock[0]) < 0.02, "gorf: the quicker processor's clock misses the cabinet's ticks");
+    }
+    {
+        // The flagship's long explosion lasts as long with the quicker processor.
+        int length[2] = {};
+        for (const bool quick : {false, true}) {
+            G g;
+            g.quick = quick;
+            if (!g.load_roms(path).ok) return;
+            g.reset();
+            ae::Launcher launcher;
+            uint32_t rnd = 1;
+            int move = 0, started = -1, blown = -1;
+            for (int f = 0; f < 60000 && !length[quick]; ++f) {
+                if (f == 1500) launcher.request(1);
+                ae::Inputs in;
+                if (g.game_running()) {
+                    if (started < 0) started = f;
+                    if (f % 20 == 0) {
+                        rnd = rnd * 1103515245u + 12345u;
+                        move = int(rnd >> 16 & 7);
+                    }
+                    in.p1_left = move < 3;
+                    in.p1_right = move >= 3 && move < 6;
+                    in.p1_up = move == 6;
+                    in.p1_down = move == 7;
+                    in.p1_fire = f % (g.mission_number() == 5 ? 60 : 8) < 4;
+                    if (f == started + 180)
+                        for (uint16_t at : {G::kMissionKind, G::kMission}) g.poke(at, 4);
+                    if (g.lives() > 0 && g.lives() < 3) g.poke(G::kLives, 3);
+                }
+                launcher.drive(g, in);
+                g.inputs = in;
+                g.run_frame();
+                if (g.events().blown) blown = f;
+                if (g.events().flagship && blown >= 0) length[quick] = f - blown;
+            }
+        }
+        std::printf("  the flagship's explosion: %d frames, %d with the quicker processor\n", length[0], length[1]);
+        check(length[0] > 200 && std::abs(length[1] - length[0]) < length[0] / 10, "gorf: the flagship's explosion keeps its length");
     }
     // The game over's phrase: the application lets it end behind the initials.
     for (const bool clear : {false, true}) {
