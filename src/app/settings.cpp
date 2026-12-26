@@ -234,22 +234,9 @@ void Settings::select_game(const std::string& id) {
     }
     const Settings d;
     for (const auto& [k, v] : d.game_values()) set_game_value(k, v);
-    // Lunar Lander: the whole view by default (the mission lamps beside or
-    // under the screen), black at the sides (a blurred copy of the lamp
-    // panel there looked like a ghost).
-    if (id == "llander") {
-        artwork_zoom = 0;
-        artwork_fill_sides = 0;
-    }
-    // Galaga: the whole Xbox Live Arcade view, a thin band of its art above
-    // and below the game (Franck).
-    if (id == "galaga") artwork_zoom = 0;
-    // Berzerk: the whole of hausjam's widescreen view, its art all round.
-    if (id == "berzerkf") artwork_zoom = 0;
-    // Phoenix: the whole of hausjam's widescreen view as well.
-    if (id == "phoenix") artwork_zoom = 0;
-    // Donkey Kong: the same.
-    if (id == "dkong") artwork_zoom = 0;
+    // Lunar Lander: black at the sides (a blurred copy of the lamp panel
+    // there looked like a ghost).
+    if (id == "llander") artwork_fill_sides = 0;
     if (auto it = games.find(id); it != games.end())
         for (const auto& [k, v] : it->second) set_game_value(k, v);
     active_game = id;
