@@ -296,22 +296,10 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     if (!mooncrst() || !settings.mc_counter) return;
     const auto& mc = static_cast<const ae::Galaxian&>(*board);
     const bool on = board->game_running();
-    if (on) {
-        // Between two rockets and while docking (sprites then) no tiles: the
-        // last stages seen stay.
-        const int m = mc.rocket_stage_mask();
-        if (m) {
-            stages_mask = m;
-            for (int k = 0; k < 3; ++k)
-                if (m & (1 << k)) stages_reached = std::max(stages_reached, k + 1);
-        }
-    } else {
-        stages_mask = 0;
-        stages_reached = 0;
-    }
+    if (on) stage_states = mc.rocket_stage_states();
     stages_shown += ((on ? 1.0f : 0.0f) - stages_shown) * 0.15f;
     if (std::fabs((on ? 1.0f : 0.0f) - stages_shown) < 0.01f) stages_shown = on ? 1.0f : 0.0f;
-    if (stages_shown <= 0.0f || stages_mask == 0) return;
+    if (stages_shown <= 0.0f) return;
     const GaugeSpot spot = gauge_spot(g, bounds);
     const float band = spot.band;
     if (band < ui.px(40)) return;
@@ -365,12 +353,12 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     float y = top + gap;
     ui.text(ae::Font::Small, cx, y, ui.label(T("Fusée", "Rocket")), th.text.alpha(k), ae::Align::Center);
     y += label_h + gap * 0.8f;
-    // Stage I on top, II, then III: docked in colour; to come dim; lost dark.
+    // Stage I on top, II, then III: in play in colour; to come dim; lost dark.
     int docked = 0;
     for (int s = 0; s < 3; ++s) {
-        const bool in = stages_mask & (1 << s);
+        const bool in = stage_states[size_t(s)] == ae::Galaxian::RocketStage::InPlay;
+        const bool lost = stage_states[size_t(s)] == ae::Galaxian::RocketStage::Lost;
         docked += in;
-        const bool lost = !in && s + 1 < stages_reached;
         const float x0 = cx - 16.0f * cell;
         for (int py = y0[size_t(s)]; py <= y1[size_t(s)]; ++py)
             for (int px = 0; px < 32; ++px) {

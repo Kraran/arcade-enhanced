@@ -932,12 +932,11 @@ struct App {
     void draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds);
     // Moon Cresta: the rocket's three stages in the band at the right of
     // the game, drawn with the game's own pictures, stacked as docked (I on
-    // II on III): in colour those docked, dim those still to come, dark those
+    // II on III): in colour those in play, dim those still to come, dark those
     // lost; a glow for a moment at a docking. Fades out between games.
     float stages_shown = 0.0f;
     float hammer_shown = 0.0f, hammer_level = 0.0f; // Donkey Kong's gauge: how visible, how full
-    int stages_mask = 0;      // the stages docked, last seen (the rocket's tiles)
-    int stages_reached = 0;   // the highest stage used so far in this game (bit index + 1)
+    std::array<ae::Galaxian::RocketStage, 3> stage_states{}; // kept after the game's end, while it fades out
     void draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds);
     // Donkey Kong: the time left with the hammer, beside the game while he holds it.
     void draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds);

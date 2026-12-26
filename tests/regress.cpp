@@ -2939,6 +2939,19 @@ void test_mooncrst_synthetic() {
     g.run_frame();
     check(!g.booting(), "moon cresta: boot ends once 8036h is set");
 
+    // The stage counter: each stage's state as the game keeps it, whatever is on the screen.
+    {
+        using S = G::RocketStage;
+        G s = g;
+        s.poke(0x8140, 1);
+        s.poke(0x8145, 0);
+        s.poke(0x814A, 3);
+        check(s.rocket_stage_mask() == 0 && s.rocket_stage_states() == std::array<S, 3>{S::InPlay, S::Lost, S::Waiting},
+              "moon cresta: stage II lost, I goes on, III waits, with no rocket on the screen");
+        s.poke(0x814A, 2);
+        check(s.rocket_stage_states()[2] == S::Moving, "moon cresta: a stage coming down to dock");
+    }
+
     // Bonus ship DIP switch at 0xA800 bit 6: 0 for 30000 (factory), 1 for 50000.
     ae::GalaxianDips d30;
     d30.bonus = 30000;
@@ -3552,6 +3565,8 @@ void test_mooncrst_rom(const std::string& path) {
         int raw_big = 0, glide_big = 0, raw_still = 0, glide_still = 0, glide_far = 0;
         G::Placement raw_last{}, glide_last{};
         std::array<uint8_t, 0x100> obj_last{};
+        // The stage counter against the rocket's tiles, and at each loss.
+        int stage_frames = 0, stage_wrong = 0, stage_late = 0;
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, warble = 0, booms = 0, tone_wrong = 0;
         double left_shot = 0.0, right_shot = 0.0;
         for (int f = 0; f < 60 * 400 && over < 0; ++f) {
@@ -3585,6 +3600,17 @@ void test_mooncrst_rom(const std::string& path) {
                 deaths += ev.death;
                 last_lives += ev.last_life;
                 bonus += ev.extra_life;
+                if (started >= 0 && p.game_running()) {
+                    int in_play = 0;
+                    const auto stages = p.rocket_stage_states();
+                    for (int k = 0; k < 3; ++k) in_play |= stages[size_t(k)] == G::RocketStage::InPlay ? 1 << k : 0;
+                    if (const int tiles = p.rocket_stage_mask()) {
+                        ++stage_frames;
+                        stage_wrong += tiles != in_play;
+                    }
+                    // One stage at a time in this run: none in play once hit.
+                    if (ev.death) stage_late += in_play != 0;
+                }
                 motion.update(p);
                 {
                     const G::Placement raw = G::placement_of(p.object_ram()), gl = motion.placement(double(p.frame_count()));
@@ -3777,6 +3803,9 @@ void test_mooncrst_rom(const std::string& path) {
         if (players == 2) check(p.high_score() >= 12340, "a restored high score is kept");
         check(shots > 20, "moon cresta: the shots are seen (vibration)");
         check(deaths == 3 * players, "moon cresta: each ship blowing up is seen once");
+        std::printf("  stages against the rocket's tiles: %d frames, %d wrong\n", stage_frames, stage_wrong);
+        check(stage_frames > 1000 && stage_wrong == 0, "moon cresta: the stages in play are those of the rocket on the screen");
+        check(stage_late == 0, "moon cresta: a stage blown up is lost at once in the counter");
         check(last_lives == 1, "moon cresta: only the very last ship is the last");
         check(bursts == deaths, "moon cresta: each rocket blowing up flashes once");
         check(deaths == 0 || chunks_max >= 10, "moon cresta: the rocket blowing up throws burning pieces");
