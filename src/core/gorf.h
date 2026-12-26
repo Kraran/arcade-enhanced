@@ -66,6 +66,17 @@ public:
     // game's main loop keeps the cabinet's pace, and so do the enemies.
     bool quick = false;
     static constexpr int kHurry = 4;
+    // The cabinet's clock too. Its longest jobs (moving a formation, a new
+    // attack...) run with the interrupts off, some for more than a frame: the
+    // game's clock, an interrupt a frame, then misses a tick, and everything
+    // stands still for it. Four times shorter, those jobs would hardly ever
+    // cost one, and the enemies would go up to 5 % too fast. On, with
+    // `quick`: the ticks the cabinet would have missed are left out.
+    bool cabinet_clock = true;
+    // The game's clock went on in the last frame: false when the cabinet would
+    // have missed it. GorfMotion spreads the wait over the movement.
+    bool clock_moved() const { return clock_moved_; }
+    bool clock_waits() const { return skip_ticks_; } // it may miss some just now
 
     static const GameInfo kInfo;
     const GameInfo& info() const override { return kInfo; }
@@ -328,6 +339,27 @@ private:
     static constexpr std::array<int64_t, 6> kPassFrames = {20, 21, 21, 22, 59, 21}; // by mission, in 20ths of a frame
     bool pass_due(int kind);
     int64_t next_pass_ = 0; // when, in pixels since the start
+    // The ticks to leave out (cabinet_clock). What a job with the interrupts
+    // off costs the cabinet, in frames: its length and kJobExtra more, when it
+    // is longer than kShortJob; measured on the original pace, all missions
+    // together. A job that waits for the beam (kBeamJob) is not longer for
+    // the slower processor: kBeamJobCost.
+    static constexpr uint8_t kClockVector = 0xC2; // the interrupt of the game's clock
+    static constexpr uint16_t kBeamJob = 0x3612;
+    static constexpr double kShortJob = 0.13, kJobExtra = 0.25, kBeamJobCost = 0.75;
+    static constexpr double kMostOwed = 3.0; // ticks
+    void job_done();
+    // Out of the main loop for longer than this (frames): one of the game's
+    // set scenes (the flagship's explosion, the sky's fall between two
+    // missions), which the faster processor would play up to three times too
+    // fast. The cabinet's own speed until the loop is back.
+    static constexpr int64_t kLoopGone = 8;
+    int64_t last_pass_ = 0; // in pixels since the start
+    double owed_ = 0.0;     // ticks
+    int64_t job_ = -1;      // how long the job under way has been, in pixels of the cabinet's; -1: none
+    uint8_t beam_job_ = 0;  // it waits for the beam
+    bool skip_ticks_ = false, ticked_ = false; // in this frame
+    bool clock_moved_ = true;
     int hurry_ = 1; // how many times faster the processor is in this frame
     ClearSpeech speech_; // the clear voice; not part of a saved state
     float voice_level_ = 0.0f, under_ = 1.0f; // its level, as heard; the other sounds' gain

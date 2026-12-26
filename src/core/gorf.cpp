@@ -208,6 +208,10 @@ void Gorf::reset() {
     t_ = 0;
     frames_ = 0;
     next_pass_ = 0;
+    last_pass_ = 0;
+    owed_ = 0.0;
+    job_ = -1;
+    beam_job_ = 0;
     booted_ = false;
     events_ = {};
     seen_ = {};
@@ -611,6 +615,11 @@ void Gorf::start_line(int v) {
         irq_off_line_ = once ? -1 : off;
     };
     if (line == irq_line_ && (irq_enable_ & 0x08)) {
+        if (skip_ticks_ && irq_vector_ == kClockVector && owed_ >= 1.0) { // the cabinet would have missed it
+            owed_ -= 1.0;
+            ticked_ = true; // not missed once more
+            return;
+        }
         raise(irq_vector_, irq_enable_ & 0x04, 0);
     } else if (irq_enable_ & 0x12) { // the light pen's input is wired to the line's start
         raise(irq_vector_ & 0xF0, irq_enable_ & 0x01, line);
@@ -625,16 +634,34 @@ bool Gorf::pass_due(int kind) {
     if (cpu_.pc != kNextWord || (cpu_.b << 8 | cpu_.c) != kPassWord) return true;
     const int64_t period = kPassFrames[size_t(kind)] * kPixelsPerFrame / 20;
     const int64_t now = int64_t(frames_) * kPixelsPerFrame + t_;
+    last_pass_ = now;
     if (next_pass_ > now && next_pass_ <= now + period) return false;
     // Late, the next one comes sooner, but never within a frame.
     next_pass_ = std::clamp(next_pass_, now - period + kPixelsPerFrame, now) + period;
     return true;
 }
 
+// The game lets the interrupts in again: what the job cost the cabinet.
+void Gorf::job_done() {
+    const double length = double(job_) / kPixelsPerFrame;
+    if (beam_job_) owed_ += kBeamJobCost;
+    else if (length > kShortJob) owed_ += length + kJobExtra;
+    owed_ = std::min(owed_, kMostOwed);
+    job_ = -1;
+}
+
 void Gorf::run_frame() {
     const int kind = peek(kMissionKind);
     const bool paced = quick && game_running() && kind >= 1 && kind <= 5;
-    hurry_ = paced ? kHurry : 1;
+    const bool scene = cabinet_clock && int64_t(frames_) * kPixelsPerFrame - last_pass_ > kLoopGone * kPixelsPerFrame;
+    hurry_ = paced && !scene ? kHurry : 1;
+    skip_ticks_ = hurry_ > 1 && cabinet_clock;
+    ticked_ = false;
+    clock_moved_ = !skip_ticks_;
+    if (!skip_ticks_) {
+        owed_ = 0.0;
+        job_ = -1;
+    }
     samples_.clear();
     blits_.clear();
     blit_bytes_.clear();
@@ -647,16 +674,29 @@ void Gorf::run_frame() {
             int used = 0;
             if (irq_) {
                 used = cpu_.interrupt(irq_vector_now_);
+                if (used && irq_vector_now_ == kClockVector) ticked_ = clock_moved_ = true;
                 if (used || irq_once_) irq_ = irq_once_ = false;
             }
             if (!used && paced && !pass_due(kind)) {
                 t_ += 4;
                 continue;
             }
+            const bool open = cpu_.iff1;
+            const uint16_t at = cpu_.pc;
+            const int64_t before = t_;
             if (!used) used = cpu_.step();
             t_ += used * 4 / hurry_;
+            if (!skip_ticks_) continue;
+            if (open && !cpu_.iff1) {
+                job_ = 0;
+                beam_job_ = at == kBeamJob;
+            }
+            if (job_ < 0) continue;
+            job_ += (t_ - before) * hurry_;
+            if (cpu_.iff1) job_done();
         }
     }
+    if (skip_ticks_ && !ticked_) owed_ = std::max(0.0, owed_ - 1.0); // missed here as well
     latch_line(kBeamHeight - 1);
     sound_to(kPixelsPerFrame);
     t_ -= kPixelsPerFrame;
@@ -961,6 +1001,14 @@ std::vector<uint8_t> Gorf::save_state() const {
     const_cast<Gorf*>(this)->visit(s); // reads only
     int64_t next_pass = next_pass_;
     s.number(next_pass);
+    double owed = owed_;
+    int64_t job = job_;
+    uint8_t beam_job = beam_job_;
+    int64_t last_pass = last_pass_;
+    s.number(owed);
+    s.number(job);
+    s.number(beam_job);
+    s.number(last_pass);
     return out;
 }
 
@@ -968,7 +1016,9 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
     // A state holds every field: the board now is kept, and put back when the
     // one given turns out to be damaged.
     const std::vector<uint8_t> before = save_state();
-    const size_t old_size = before.size() - sizeof next_pass_; // the states made before it was there
+    // The states made before the clock's ticks, and before the pace, were there.
+    const size_t old_size = before.size() - sizeof owed_ - sizeof job_ - sizeof beam_job_ - sizeof last_pass_;
+    const size_t oldest_size = old_size - sizeof next_pass_;
     auto take = [&](const std::vector<uint8_t>& from) {
         Loader l{from.data(), from.data() + from.size()};
         uint32_t magic = 0;
@@ -976,10 +1026,20 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
         if (!l.ok || magic != kStateMagic ) return false;
         visit(l);
         next_pass_ = 0;
-        if (from.size() != old_size) l.number(next_pass_);
+        owed_ = 0.0;
+        job_ = -1;
+        beam_job_ = 0;
+        last_pass_ = int64_t(frames_) * kPixelsPerFrame;
+        if (from.size() != oldest_size) l.number(next_pass_);
+        if (from.size() == before.size()) {
+            l.number(owed_);
+            l.number(job_);
+            l.number(beam_job_);
+            l.number(last_pass_);
+        }
         return l.ok && l.p == l.end && possible() && voice_.restored();
     };
-    if (data.size() != before.size() && data.size() != old_size) return false;
+    if (data.size() != before.size() && data.size() != old_size && data.size() != oldest_size) return false;
     if (!take(data)) {
         take(before);
         return false;
@@ -1004,7 +1064,7 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
 bool Gorf::possible() const {
     return t_ >= 0 && t_ <= kPixelsPerFrame * 4 && sound_t_ > -64 && sound_t_ <= 64 && part_ >= 0 && part_ < 16 &&
            upper_sum_ >= 0 && upper_sum_ <= 960 && lower_sum_ >= 0 && lower_sum_ <= 960 && irq_off_line_ >= -1 &&
-           irq_off_line_ < kLines && upper_.state().noise_clock < 64 && lower_.state().noise_clock < 64;
+           irq_off_line_ < kLines && owed_ >= 0.0 && owed_ <= kMostOwed && job_ >= -1 && upper_.state().noise_clock < 64 && lower_.state().noise_clock < 64;
 }
 
 } // namespace ae

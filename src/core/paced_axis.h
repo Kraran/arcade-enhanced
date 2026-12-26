@@ -19,6 +19,8 @@ struct PacedAxis {
     void start(int v);
     // One frame later, d farther; glide false: a jump cut.
     void move(int d, bool glide);
+    // The same, in the frame of the last place: it takes that place's stead.
+    void amend(int d, bool glide);
     // Where it is shown, `age` frames (0 to 1) before the last place.
     double mean(double age) const;
     int target() const; // the pace of the last steps, 0: unknown

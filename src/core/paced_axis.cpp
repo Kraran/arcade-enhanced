@@ -20,6 +20,12 @@ void PacedAxis::move(int d, bool glide) {
     if (const int aim = target()) pace += std::clamp(double(aim) - pace, -kPaceChange, kPaceChange);
 }
 
+void PacedAxis::amend(int d, bool glide) {
+    if (glide) at[0] += d;
+    else
+        for (int& v : at) v += d;
+}
+
 int PacedAxis::target() const {
     auto step = [&](int k) { return at[size_t(k)] - at[size_t(k + 1)]; };
     // The same steps again and again: how many frames before they repeat?

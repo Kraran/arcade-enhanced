@@ -89,7 +89,10 @@ void App::apply_settings_to_machine() {
     if (gorf()) {
         auto& g = static_cast<ae::Gorf&>(*board);
         g.clear_voice = settings.gorf_voice;
-        if (!replaying()) g.quick = settings.gorf_quick;
+        if (!replaying()) {
+            g.quick = settings.gorf_quick;
+            g.cabinet_clock = true; // a replay made before it may have turned it off
+        }
     }
     if (!replaying()) set_quick(settings.quick);
     if (berzerk()) {
