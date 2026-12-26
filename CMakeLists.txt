@@ -62,6 +62,7 @@ add_library(ae_core STATIC
     src/core/berzerk.cpp
     src/core/berzerk_fx.cpp
     src/core/berzerk_motion.cpp
+    src/core/berzerk_poses.cpp
     src/core/mcs48.cpp
     src/core/dkong_sound.cpp
     src/core/dkong.cpp

@@ -32,6 +32,7 @@ public:
     bool glow = true;       // halo around Evil Otto and the shots
     bool rooms = true;      // smooth room changes (glide, fades)
     bool motion = false;    // everybody glides between the game's steps (BerzerkMotion)
+    bool poses = true;      // with motion: the in-between pictures (BerzerkPoses)
 
     void reset();
     // After each frame of the game.
@@ -101,6 +102,7 @@ private:
     std::vector<uint32_t> snap_;   // the old room (glide, fade out)
     std::vector<uint32_t> stable_; // the last steady picture of the room
     std::vector<uint8_t> walls_;   // the room's walls, learnt from its pictures
+    uint32_t wall_colour_ = 0;
     int stable_lit_ = 0, lit_prev_ = 0;
     int slide_dir_ = 0;            // 0 up, 1 down, 2 left, 3 right (the old room's way)
     int slide_steps_ = 0;          // the game's 8-pixel steps
