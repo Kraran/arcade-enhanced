@@ -31,6 +31,7 @@
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
 #include "core/berzerk_fx.h"
+#include "core/berzerk_poses.h"
 #include "core/s14001a.h"
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
@@ -5152,6 +5153,8 @@ void test_berzerk_motion(const std::string& path) {
     int frames = 0, going = 0, stopped = 0, way = 0;
     double shown = 0.0;
     int followed = 0, off = 0, jolts = 0, wrong = 0, stills = 0;
+    int robots = 0, robots_followed = 0, between = 0, otto_frames = 0, otto_moves = 0, otto_far = 0;
+    float otto_y = -1.0f;
     std::array<std::array<float, 2>, B::kObjectCount> was{};
     std::array<bool, B::kObjectCount> had{};
     std::array<std::array<int, 2>, B::kObjectCount> place{};
@@ -5176,6 +5179,28 @@ void test_berzerk_motion(const std::string& path) {
         ++frames;
         // The gliding.
         const double t = double(b.frame_count());
+        // The robots on screen (those of the last room stay in the records),
+        // and Evil Otto, close to where the game has it.
+        between += fx.things().in_between(t) > 0;
+        if (fx.room_change() == Fx::Room::None) {
+            robots += fx.robots_left();
+            for (int i = 0; i < B::kObjectCount; ++i) {
+                const uint16_t rec = uint16_t(B::kObjects + i * B::kObjectSize);
+                int x = 0, y = 0;
+                robots_followed += ae::BerzerkPoses::kind(uint16_t(b.peek(uint16_t(rec + 9)) | b.peek(uint16_t(rec + 10)) << 8)) == ae::BerzerkPoses::Kind::Robot &&
+                                   !(b.peek(uint16_t(rec + 5)) & 0x80) && fx.things().drawn(i, x, y);
+            }
+            float x = 0, y = 0, gx = 0, gy = 0;
+            uint32_t colour = 0;
+            if (fx.things().otto(t, false, x, y, colour) && fx.things().otto(t, true, gx, gy, colour)) {
+                ++otto_frames;
+                otto_moves += otto_y >= 0.0f && std::abs(y - otto_y) > 0.02f;
+                otto_far += std::abs(y - gy) > 16.0f;
+                otto_y = y;
+            } else {
+                otto_y = -1.0f;
+            }
+        }
         for (int i = 0; i < B::kObjectCount; ++i) {
             float dx = 0, dy = 0;
             int px = 0, py = 0;
@@ -5229,7 +5254,12 @@ void test_berzerk_motion(const std::string& path) {
     }
     std::printf("  %d frames, the player %d on the way, %d stopped, shown at %.3f pixels a frame, the game %.3f; %d places followed, %d jolts, %d too far, %d of %d pictures off\n",
                 frames, going, stopped, shown / std::max(1, going), way / double(std::max(1, going)), followed, jolts, off, wrong, stills);
+    std::printf("  robots followed %d of %d, a picture in between in %d frames; Evil Otto %d frames, moving in %d, %d too far\n", robots_followed, robots,
+                between, otto_frames, otto_moves, otto_far);
     check(going > 1000 && stopped * 66 < going, "berzerk: the player does not stop on the way");
+    check(robots > 20000 && robots_followed * 100 > robots * 97, "berzerk: all the robots are followed");
+    check(between * 2 > frames, "berzerk: in-between pictures most of the time");
+    check(otto_frames > 200 && otto_moves * 2 > otto_frames && otto_far == 0, "berzerk: Evil Otto bounces smoothly, where the game has it");
     check(std::abs(shown / way - 1.0) < 0.04, "berzerk: shown at the game's speed");
     check(followed > 20000 && jolts * 1000 < followed && off == 0, "berzerk: everybody glides, at most a step and a half behind");
     check(stills > 20 && wrong == 0, "berzerk: the gliding things are drawn once, whole");
@@ -5245,7 +5275,76 @@ void test_berzerk_motion(const std::string& path) {
     check(same && twin.save_state() == b.save_state(), "berzerk: a state goes on alike");
 }
 
+// The in-between pictures: each animation starts on one of the game's drawings
+// and ends on the next, a little at a time; Evil Otto's bounce is one curve.
+void test_berzerk_poses(const std::string& path) {
+    using B = ae::Berzerk;
+    using P = ae::BerzerkPoses;
+    B b;
+    if (!b.load_roms(path).ok) return;
+    P poses;
+    poses.prepare(b);
+    check(poses.ready(), "berzerk: the drawings known");
+    constexpr int kF = P::kFactor;
+    auto lit = [](const P::Cel& c, int x, int y) {
+        x -= c.x;
+        y -= c.y;
+        return x >= 0 && y >= 0 && x < c.w && y < c.h ? int(c.a[size_t(y * c.w + x)]) : 0;
+    };
+    // Fine pixels that are not as the game's drawing has them.
+    auto off = [&](const P::Cel& c, uint16_t picture, int dx = 0, int dy = 0) {
+        int n = 0;
+        const int w = b.peek(picture), h = b.peek(uint16_t(picture + 1));
+        for (int y = -8 * kF; y < 32 * kF; ++y)
+            for (int x = -8 * kF; x < 32 * kF; ++x) {
+                const int gx = (x + 8 * kF) / kF - 8 - dx, gy = (y + 8 * kF) / kF - 8 - dy;
+                const bool on = gx >= 0 && gy >= 0 && gx < w * 8 && gy < h && (b.peek(uint16_t(picture + 2 + gy * w + gx / 8)) >> (7 - gx % 8) & 1);
+                n += (lit(c, x, y) >= 128) != on;
+            }
+        return n;
+    };
+    const std::vector<std::pair<uint16_t, uint16_t>> pairs = {
+        {0x10D1, 0x10DE}, {0x10F8, 0x1105}, {0x10D1, 0x1139}, {0x10D1, 0x1147}, {0x1155, 0x1162}, {0x111F, 0x112C}, {0x116F, 0x117C},
+        {0x116F, 0x118A}, {0x10AD, 0x109B}, {0x109B, 0x1089}, {0x13B5, 0x13A3}, {0x13A3, 0x1391}, {0x10BF, 0x131A}, {0x12BE, 0x12E3},
+        {0x12F6, 0x12D0}, {0x1230, 0x1236}, {0x1258, 0x12A9}, {0x12A9, 0x129D}, {0x12A9, 0x126F}, {0x1198, 0x11BC}, {0x11BC, 0x11E0}};
+    int ends = 0, still = 0;
+    for (const auto& [from, to] : pairs) {
+        ends += off(poses.between(from, to, 0.0), from) + off(poses.between(from, to, 1.0), to);
+        const P::Cel& half = poses.between(from, to, 0.5);
+        still += half.a == poses.between(from, to, 0.0).a || half.a == poses.between(from, to, 1.0).a;
+    }
+    check(ends == 0 && still == 0, "berzerk: every animation goes from one drawing of the game to the next");
+    check(off(poses.between(0x10D1, 0x1198, 0.0), 0x10D1, 4, 6) == 0, "berzerk: the burst starts as the robot");
+    // The robots' walk: never more than a part of the legs at once.
+    size_t most = 0;
+    for (int i = 0; i < 16; ++i) {
+        const std::vector<uint8_t> p = poses.between(0x1155, 0x1162, i / 16.0).a, q = poses.between(0x1155, 0x1162, (i + 1) / 16.0).a;
+        size_t n = 0;
+        for (size_t k = 0; k < p.size(); ++k) n += p[k] != q[k];
+        most = std::max(most, n);
+    }
+    check(most > 0 && most <= 4 * 4 * kF, "berzerk: a robot's legs move evenly");
+    // The bounce, at the game's heights on its steps.
+    bool heights = true, even = true;
+    const std::pair<uint16_t, int> steps[] = {{0x12A9, 0}, {0x126F, 1}, {0x127B, 2}, {0x1287, 3}, {0x1293, 4}, {0x129D, 5}};
+    int at = -1;
+    for (int n = 0; n < 11; ++n) {
+        const auto& [picture, height] = steps[n <= 5 ? n : 10 - n];
+        at = P::otto_step(picture, at);
+        heights = heights && at == n && std::abs(P::otto_drop(at) - P::drop(b, picture)) < 1e-6;
+        heights = heights && std::min(at % 10, 10 - at % 10) == height;
+    }
+    double was = P::otto_drop(-6.0);
+    for (double s = -6.0; s < 21.0; s += 0.01) {
+        const double y = P::otto_drop(s);
+        even = even && std::abs(y - was) < 0.45;
+        was = y;
+    }
+    check(heights && even, "berzerk: Evil Otto's bounce goes through the game's heights, without a jump");
+}
+
 void test_berzerk_rom(const std::string& path) {
+    test_berzerk_poses(path);
     test_berzerk_motion(path);
     std::printf("berzerk (ROM)\n");
     using B = ae::Berzerk;

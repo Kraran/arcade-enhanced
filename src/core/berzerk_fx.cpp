@@ -63,6 +63,13 @@ uint32_t scaled(uint32_t c, float k) {
     return uint32_t(std::clamp(r, 0, 255)) << 16 | uint32_t(std::clamp(g, 0, 255)) << 8 | uint32_t(std::clamp(b, 0, 255));
 }
 
+// From one colour to another, a from 0 to 255.
+uint32_t mixed(uint32_t from, uint32_t to, uint32_t a) {
+    uint32_t v = 0;
+    for (const int shift : {0, 8, 16}) v |= (((from >> shift & 255) * (255 - a) + (to >> shift & 255) * a) / 255) << shift;
+    return v;
+}
+
 float smooth(float u) {
     u = std::clamp(u, 0.0f, 1.0f);
     return u * u * (3.0f - 2.0f * u);
@@ -146,15 +153,17 @@ double BerzerkFx::slide_offset(double t) const {
     return slide_was_ + (slide_now_ - slide_was_) * u;
 }
 
+// Whether a record is Evil Otto's; after a death, that of the last room stays.
+static bool is_otto(const Berzerk& b, int i) {
+    const uint16_t rec = uint16_t(Berzerk::kObjects + i * Berzerk::kObjectSize);
+    return BerzerkPoses::kind(uint16_t(b.peek(uint16_t(rec + 9)) | b.peek(uint16_t(rec + 10)) << 8)) == BerzerkPoses::Kind::Otto;
+}
+
 int BerzerkFx::otto_record(const Berzerk& b) {
-    const int px = b.peek(Berzerk::kPlayerX), py = b.peek(Berzerk::kPlayerY);
     for (int i = 0; i < Berzerk::kObjectCount; ++i) {
         const uint16_t rec = uint16_t(Berzerk::kObjects + i * Berzerk::kObjectSize);
         if (!(b.peek(uint16_t(rec + Berzerk::kObjectFlags)) & 0x7F)) continue;
-        const int x = b.peek(uint16_t(rec + Berzerk::kObjectX)), y = b.peek(uint16_t(rec + Berzerk::kObjectY));
-        if (x == px && y == py) continue;
-        const int pic = b.peek(uint16_t(rec + 9)) | b.peek(uint16_t(rec + 10)) << 8;
-        if (pic >= 0x1230 && pic < 0x12B0) return i;
+        if (is_otto(b, i)) return i;
     }
     return -1;
 }
@@ -163,7 +172,6 @@ void BerzerkFx::update(const Berzerk& b) {
     const double f = double(b.frame_count());
     std::vector<uint32_t> cur(size_t(kW) * kH);
     b.render_rgb(cur.data());
-    motion_.update(b, cur);
     // The effects already shown die out by themselves.
     sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [&](const Spark& s) { return f - s.born > s.life + 1.0; }),
                   sparks_.end());
@@ -183,6 +191,9 @@ void BerzerkFx::update(const Berzerk& b) {
             if (!(now & 0x80) || (was & 0x80) || !(was & 0x7F)) continue;
             const uint16_t rec = uint16_t(Berzerk::kObjects + i * Berzerk::kObjectSize);
             const int x = b.peek(uint16_t(rec + Berzerk::kObjectX)), y = b.peek(uint16_t(rec + Berzerk::kObjectY));
+            // (Evil Otto comes in at the door, where the player may still be; it
+            // is marked as hit when it touches a wall.)
+            if (is_otto(b, i)) continue;
             if (std::abs(x - px) + std::abs(y - py) <= 2) {
                 // The player, electrocuted.
                 if (explosions) {
@@ -191,7 +202,7 @@ void BerzerkFx::update(const Berzerk& b) {
                 }
                 continue;
             }
-            if (!explosions || i == otto_record(b)) continue; // Evil Otto, when it catches the player: no burst
+            if (!explosions) continue;
             // A robot: its picture of the last frame (8 x 11, at its place then) bursts.
             const int rx = xs_[size_t(i)], ry = ys_[size_t(i)];
             uint64_t seed = uint64_t(b.frame_count()) * 1315423911ULL + uint64_t(i) * 2654435761ULL;
@@ -218,14 +229,13 @@ void BerzerkFx::update(const Berzerk& b) {
     // The player's record (at the player's place) and the robots left.
     int player = -1, robots = 0;
     std::array<uint32_t, Berzerk::kObjectCount> colours{};
-    const int otto = otto_record(b);
     for (int i = 0; i < Berzerk::kObjectCount; ++i) {
         if (!(flags[size_t(i)] & 0x7F)) continue;
-        if (player < 0 && std::abs(xs[size_t(i)] - px) + std::abs(ys[size_t(i)] - py) <= 2) {
+        if (player < 0 && !is_otto(b, i) && std::abs(xs[size_t(i)] - px) + std::abs(ys[size_t(i)] - py) <= 2) {
             player = i;
             continue;
         }
-        if (i == otto || (flags[size_t(i)] & 0x80)) continue;
+        if (is_otto(b, i) || (flags[size_t(i)] & 0x80)) continue;
         // A robot is drawn with a robot's picture (berzerkf: 0x10D1-0x1197,
         // 1 byte wide, 11 or 12 rows; none yet while the room is set up).
         const uint16_t rec = uint16_t(Berzerk::kObjects + i * Berzerk::kObjectSize);
@@ -270,7 +280,10 @@ void BerzerkFx::update(const Berzerk& b) {
     if (rooms && game) track_rooms(b, cur, lit, px, py, f);
     else if (room_ != Room::None) room_ = Room::None;
     if (room_ != was && room_ != Room::None) walls_.clear(); // another room
-    learn_walls(cur);
+    if (!rooms && lit < 120) walls_.clear(); // between two rooms
+    if (!dying) learn_walls(cur); // (the dying player is blue at times)
+    motion_.poses = poses;
+    motion_.update(b, cur, walls_, wall_colour_);
     if (game && explosions && player >= 0 && !dying && room_ == Room::None) crackle(b, player, f);
 
     // The robots of the room: counted once it is on screen, between rooms
@@ -305,6 +318,7 @@ void BerzerkFx::learn_walls(const std::vector<uint32_t>& cur) {
                 ++x;
                 continue;
             }
+            wall_colour_ = row[x];
             int e = x;
             while (e < kW && wall_pixel(row[e])) ++e;
             if (e - x >= kRun) std::fill(walls_.begin() + y * kW + x, walls_.begin() + y * kW + e, uint8_t(1));
@@ -488,6 +502,17 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
         for (int x = 0; x < W; ++x) dst[x] = src[x / kF];
     }
     for (const BerzerkMotion::Shown& s : things) {
+        if (s.cel) {
+            const int cx = int(std::lround(s.x * float(kF))) + s.cel->x, cy = int(std::lround(s.y * float(kF))) + s.cel->y;
+            for (int y = std::max(0, -cy); y < std::min(s.cel->h, H - cy); ++y)
+                for (int x = std::max(0, -cx); x < std::min(s.cel->w, W - cx); ++x) {
+                    const uint8_t a = s.cel->a[size_t(y) * size_t(s.cel->w) + size_t(x)];
+                    if (!a) continue;
+                    uint32_t& p = out[size_t(cy + y) * size_t(W) + size_t(cx + x)];
+                    p = a == 255 ? s.rgb : mixed(p, s.rgb, a);
+                }
+            continue;
+        }
         const int ox = int(std::lround(s.dx * float(kF))), oy = int(std::lround(s.dy * float(kF)));
         for (const BerzerkMotion::Pixel& p : s.pixels)
             for (int y = std::max(0, p.y * kF + oy); y < std::min(H, p.y * kF + oy + kF); ++y)
@@ -535,22 +560,31 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
     auto lit = [&](int x, int y) { return x >= 0 && y >= 0 && x < kW && y < kH ? pic[size_t(y) * kW + size_t(x)] : 0u; };
 
     if (glow && b.game_running()) {
-        // Evil Otto: a breathing halo shaped by its own pixels.
-        const int otto = otto_record(b);
-        if (otto >= 0) {
-            const uint16_t rec = uint16_t(Berzerk::kObjects + otto * Berzerk::kObjectSize);
-            const int x = b.peek(uint16_t(rec + Berzerk::kObjectX)), y = b.peek(uint16_t(rec + Berzerk::kObjectY));
+        // Evil Otto: a breathing halo shaped by its own pixels, those of its
+        // place in the bounce.
+        float x = 0.0f, y = 0.0f;
+        uint32_t c = 0;
+        const bool halo = room_ != Room::Slide && room_ != Room::FadeOut;
+        if (const BerzerkPoses::Cel* cel = halo ? motion_.otto(t, !gliding, x, y, c) : nullptr) {
             const float pulse = 0.8f + 0.2f * float(std::sin(t * 0.3));
-            float ox = 0.0f, oy = 0.0f;
-            if (gliding) motion_.offset(otto, t, ox, oy);
-            for (int yy = y - 2; yy < y + 14; ++yy)
-                for (int xx = x - 2; xx < x + 10; ++xx) {
-                    const uint32_t c = lit(xx, yy);
-                    if (!c) continue;
-                    float r, g, bl;
-                    rgb(c, r, g, bl);
-                    splat(out, (float(xx) + 0.5f + ox) * F, (float(yy) + 0.5f + oy) * F, 3.5f * F, r, g, bl, 0.16f * pulse);
-                }
+            float r, g, bl;
+            rgb(c, r, g, bl);
+            // The eyes and the smile stay dark.
+            const int cx = int(std::lround(x * F)) + cel->x, cy = int(std::lround(y * F)) + cel->y;
+            std::vector<std::pair<size_t, uint32_t>> face;
+            for (int j = std::max(0, -cy); j < std::min(cel->h, H - cy); ++j) {
+                const uint8_t* row = &cel->a[size_t(j) * size_t(cel->w)];
+                int first = 0, last = cel->w - 1;
+                while (first <= last && !row[first]) ++first;
+                while (last >= first && !row[last]) --last;
+                for (int i = std::max(first, -cx); i <= std::min(last, W - 1 - cx); ++i)
+                    if (const size_t at = size_t(cy + j) * size_t(W) + size_t(cx + i); !row[i]) face.push_back({at, out[at]});
+            }
+            for (int j = kF / 2; j < cel->h; j += kF)
+                for (int i = kF / 2; i < cel->w; i += kF)
+                    if (cel->a[size_t(j) * size_t(cel->w) + size_t(i)])
+                        splat(out, x * F + float(cel->x + i), y * F + float(cel->y + j), 3.5f * F, r, g, bl, 0.16f * pulse);
+            for (const auto& [at, was] : face) out[at] = was;
         }
         // The shots: from the tail to the head, where the picture is lit.
         for (int s = 0; s < Berzerk::kShotCount; ++s) {

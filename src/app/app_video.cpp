@@ -342,6 +342,7 @@ void App::upload_colour_frame() {
         bz_fx.glow = settings.gal_fx;
         bz_fx.rooms = settings.bz_rooms;
         bz_fx.motion = settings.smooth_motion;
+        bz_fx.poses = settings.invader_poses;
         bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
         const size_t nb = frame_rgb.size();
         if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
