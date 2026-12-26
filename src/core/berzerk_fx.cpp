@@ -562,15 +562,15 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
     if (glow && b.game_running()) {
         // Evil Otto: a breathing halo shaped by its own pixels, those of its
         // place in the bounce.
-        float ox = 0.0f, oy = 0.0f;
+        float left = 0.0f, top = 0.0f;
         uint32_t colour = 0;
         const bool halo = room_ != Room::Slide && room_ != Room::FadeOut;
-        if (const BerzerkPoses::Cel* cel = halo ? motion_.otto(t, !gliding, ox, oy, colour) : nullptr) {
+        if (const BerzerkPoses::Cel* cel = halo ? motion_.otto(t, !gliding, left, top, colour) : nullptr) {
             const float pulse = 0.8f + 0.2f * float(std::sin(t * 0.3));
             float r, g, bl;
             rgb(colour, r, g, bl);
             // The eyes and the smile stay dark.
-            const int cx = int(std::lround(ox * F)) + cel->x, cy = int(std::lround(oy * F)) + cel->y;
+            const int cx = int(std::lround(left * F)) + cel->x, cy = int(std::lround(top * F)) + cel->y;
             std::vector<std::pair<size_t, uint32_t>> face;
             for (int j = std::max(0, -cy); j < std::min(cel->h, H - cy); ++j) {
                 const uint8_t* row = &cel->a[size_t(j) * size_t(cel->w)];
@@ -583,7 +583,7 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
             for (int j = kF / 2; j < cel->h; j += kF)
                 for (int i = kF / 2; i < cel->w; i += kF)
                     if (cel->a[size_t(j) * size_t(cel->w) + size_t(i)])
-                        splat(out, ox * F + float(cel->x + i), oy * F + float(cel->y + j), 3.5f * F, r, g, bl, 0.16f * pulse);
+                        splat(out, left * F + float(cel->x + i), top * F + float(cel->y + j), 3.5f * F, r, g, bl, 0.16f * pulse);
             for (const auto& [at, was] : face) out[at] = was;
         }
         // The shots: from the tail to the head, where the picture is lit.
