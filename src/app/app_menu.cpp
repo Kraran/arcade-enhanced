@@ -255,13 +255,22 @@ std::string App::profile_name(int p) const {
 void App::set_profile(int p) {
     if (p == settings.profile) return;
     settings.switch_profile(p);
+    profile_changed();
+}
+
+void App::profile_changed() {
+    apply_settings_to_machine();
+    if (!replaying()) board->set_text_language(settings.shown_game_language());
+    if (rom_loaded && invaders()) take_mono();
     if (rom_loaded) upload_frame();
 }
 
 void App::profile_touched() {
     if (rom_loaded) upload_frame();
     if (settings.profile == ae::ProfileManual) return;
-    if (!settings.profile_matches()) settings.profile = ae::ProfileManual;
+    if (settings.profile_matches()) return;
+    settings.profile = ae::ProfileManual;
+    profile_changed(); // out of Original: the stereo, the colours and the language chosen are back
 }
 
 MenuItem App::load_state_item() {

@@ -24,16 +24,16 @@ void App::start_demo(int card, int w, int h) {
     ae::AttractDemo::Request r;
     r.game = &g;
     r.rom = sel_roms[size_t(card)];
-    r.language = settings.game_language;
+    r.language = settings.shown_game_language();
     if (g.info == &ae::Machine::kInfo) {
         r.colour_map.resize(size_t(W) * size_t(H));
         for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) r.colour_map[size_t(y) * W + size_t(x)] = palette_color(settings.palette, x, y);
+            for (int x = 0; x < W; ++x) r.colour_map[size_t(y) * W + size_t(x)] = palette_color(settings.shown_palette(), x, y);
     }
     r.vector_height = std::min(h, w * g.info->height / g.info->width);
     r.vector_glow = float(settings.vector_glow) * 0.07f;
     r.vector_colors = settings.ast_colors;
-    const bool fr = settings.game_language == ae::GlFr;
+    const bool fr = settings.shown_game_language() == ae::GlFr;
     r.start1 = prompt_label(ae::Action::Start1, ae::JoyRole::Start1, fr);
     r.start2 = prompt_label(ae::Action::Start2, ae::JoyRole::Start2, fr);
     demo->start(std::move(r));

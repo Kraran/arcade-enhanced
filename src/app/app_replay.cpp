@@ -33,7 +33,7 @@ fs::path App::recording_path(const fs::path& state) {
 
 ae::ReplayRules App::current_rules() const {
     ae::ReplayRules r = cabinet_rules;
-    r.language = settings.game_language;
+    r.language = settings.shown_game_language();
     r.best = best_score();
     r.scored = !rewind_used && !rules_changed;
     r.dk_level22 = settings.dk_level22;

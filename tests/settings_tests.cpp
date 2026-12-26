@@ -311,6 +311,41 @@ void test_profiles_per_game() {
         check(r.persistence == 10 && r.volume != 3, "a file changed by hand sets only the picture, within its range");
     }
     {
+        // Original is the cabinet as it was; the player's choices come back with Enhanced.
+        ae::Settings v;
+        v.game_language = 1;
+        v.palette = 3;
+        v.select_game("gorf");
+        v.apply_profile();
+        v.gorf_voice = true;
+        v.mc_counter = false;
+        check(v.profile_matches(), "Enhanced leaves the voice and the counters to the player");
+        v.switch_profile(ae::ProfileOriginal);
+        check(!v.gorf_voice && !v.gorf_quick && !v.quick && !v.mc_clunk && !v.mc_flame && !v.dk_level22 && !v.dk_gauge &&
+                  !v.dk_time_alert && !v.ast_gauge, "Original: the cabinet's voice and pace, nothing added");
+        check(v.shown_stereo() == 0 && v.shown_palette() == 0 && v.shown_game_language() == 0, "Original: mono, its own colours and texts");
+        v.apply_profile(); // the game chosen again
+        check(v.save(p), "saved");
+        ae::Settings r;
+        check(r.load(p), "loaded");
+        r.select_game("gorf");
+        r.apply_profile();
+        check(!r.gorf_voice && !r.mc_clunk, "Original after a round trip");
+        r.gorf_quick = true;
+        check(!r.profile_matches(), "a smooth pace: no longer Original");
+        r.gorf_quick = false;
+        r.switch_profile(ae::ProfileEnhanced);
+        check(r.gorf_voice && r.gorf_quick && r.quick && r.mc_clunk && !r.mc_counter && r.dk_level22, "Enhanced: the player's choices are back");
+        check(r.shown_stereo() == 100 && r.shown_palette() == 3 && r.shown_game_language() == 1, "Enhanced: stereo, colours and language back");
+        // An Original of before, saved with the gauges on.
+        ae::Settings old = load_text("dkong.profile=original\ndkong.dk_gauge=1\ndkong.dk_level22=0\n");
+        old.select_game("dkong");
+        old.apply_profile();
+        check(!old.dk_gauge, "an older Original loses the gauge");
+        old.switch_profile(ae::ProfileEnhanced);
+        check(old.dk_gauge && !old.dk_level22, "and Enhanced finds it again");
+    }
+    {
         ae::Settings v;
         v.select_game("astdelux");
         v.profile = ae::ProfileEnhanced;
@@ -322,7 +357,7 @@ void test_profiles_per_game() {
         v.ast_gauge = false;
         v.profile = ae::ProfileOriginal;
         v.apply_profile();
-        check(!v.ast_halo && !v.ast_flame && !v.ast_colors && !v.ast_gauge && v.profile_matches(), "Asteroids Deluxe: Original, no halo, the game's flame; the gauge is apart");
+        check(!v.ast_halo && !v.ast_flame && !v.ast_colors && !v.ast_gauge && v.profile_matches(), "Asteroids Deluxe: Original, no halo, the game's flame, no gauge");
         v.ast_flame = true;
         check(!v.profile_matches(), "Asteroids Deluxe: the lively flame alone, no longer Original");
         v.ast_flame = false;
@@ -335,7 +370,7 @@ void test_profiles_per_game() {
     }
     {
         // Lunar Lander: the starry sky and the lit landing sites follow the
-        // profile; the low fuel alert is apart; all kept for the game.
+        // profile; the low fuel alert and the fuel bonus go with Original only.
         ae::Settings v;
         v.select_game("llander");
         v.profile = ae::ProfileEnhanced;
@@ -345,10 +380,10 @@ void test_profiles_per_game() {
         check(!v.profile_matches(), "Lunar Lander: no stars, no longer Enhanced");
         v.profile = ae::ProfileOriginal;
         v.apply_profile();
-        check(!v.ll_stars && !v.ll_pads && v.ll_fuel_alert && v.profile_matches(), "Lunar Lander: Original, the game's sky and sites; the alert apart");
+        check(!v.ll_stars && !v.ll_pads && !v.ll_fuel_alert && v.ll_fuel_bonus == 0 && v.profile_matches(), "Lunar Lander: Original, the game's sky and sites, no alert, no fuel bonus");
         v.ll_pads = true;
         check(!v.profile_matches(), "Lunar Lander: lit sites alone, no longer Original");
-        check(v.ll_fuel_bonus == 2, "Lunar Lander: fuel bonus 2 per point by default");
+        check(ae::Settings().ll_fuel_bonus == 2, "Lunar Lander: fuel bonus 2 per point by default");
         v.ll_fuel_alert = false;
         v.ll_fuel_bonus = 0;
         v.select_game("invaders");
@@ -561,10 +596,10 @@ void test_berzerk_rooms() {
     check(s.bz_rooms && s.bz_counter, "default: smooth room changes, the counter shown");
     s.profile = ae::ProfileOriginal;
     s.apply_profile();
-    check(!s.bz_rooms && s.bz_counter && s.profile_matches(), "Original: the game's own room changes; the counter apart");
+    check(!s.bz_rooms && !s.bz_counter && s.profile_matches(), "Original: the game's own room changes, no counter");
     s.profile = ae::ProfileEnhanced;
     s.apply_profile();
-    check(s.bz_rooms && s.profile_matches(), "Enhanced: smooth");
+    check(s.bz_rooms && s.bz_counter && s.profile_matches(), "Enhanced: smooth, the counter back");
     s.bz_rooms = false;
     check(!s.profile_matches(), "off by hand: no longer Enhanced");
     s.bz_counter = false;

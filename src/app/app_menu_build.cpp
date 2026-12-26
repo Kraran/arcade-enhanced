@@ -13,6 +13,9 @@ void App::build_menus() {
     auto about_item = [this] {
         return MenuItem{fixed(T("À propos", "About")), nullptr, [this] { open_about(); }, nullptr, nullptr, nullptr};
     };
+    // The stereo, the colours and the texts' language are the cabinet's in
+    // Original: shown as such, not to be changed there.
+    const std::function<bool()> not_original = [this] { return settings.profile != ae::ProfileOriginal; };
     // Options > Game: marks a setting of Space Invaders alone (profile,
     // motion, cabinet rules), left out of the page for the other games.
     auto invaders_only = [](MenuItem m) {
@@ -274,7 +277,7 @@ void App::build_menus() {
          },
          nullptr, nullptr}),
         astdelux_only({fixed(T("Jauge du bouclier", "Shield gauge")), [this] { return on_off(settings.ast_gauge); },
-         nullptr, [this](int) { settings.ast_gauge = !settings.ast_gauge; }, nullptr, nullptr}),
+         nullptr, [this](int) { settings.ast_gauge = !settings.ast_gauge; profile_touched(); }, nullptr, nullptr}),
         // Lunar Lander: a starry sky, the landing sites lit (profile), the low fuel alert.
         llander_only({fixed(T("Ciel étoilé", "Starry sky")), [this] { return on_off(settings.ll_stars); }, nullptr,
          [this](int) {
@@ -290,7 +293,7 @@ void App::build_menus() {
          },
          nullptr, nullptr}),
         llander_only({fixed(T("Alerte carburant", "Low fuel alert")), [this] { return on_off(settings.ll_fuel_alert); },
-         nullptr, [this](int) { settings.ll_fuel_alert = !settings.ll_fuel_alert; }, nullptr, nullptr}),
+         nullptr, [this](int) { settings.ll_fuel_alert = !settings.ll_fuel_alert; profile_touched(); }, nullptr, nullptr}),
         raster_only({fixed(T("Lissage des pixels", "Pixel smoothing")),
          [this] {
              static const char* const fr[] = {"Non", "Scale2x", "Scale3x", "Scale4x"};
@@ -358,14 +361,15 @@ void App::build_menus() {
          },
          nullptr, nullptr}),
         dkong_only({fixed(T("Jauge du marteau", "Hammer gauge")), [this] { return on_off(settings.dk_gauge); }, nullptr,
-         [this](int) { settings.dk_gauge = !settings.dk_gauge; }, nullptr, nullptr}),
+         [this](int) { settings.dk_gauge = !settings.dk_gauge; profile_touched(); }, nullptr, nullptr}),
         dkong_only({fixed(T("Alerte de temps", "Time alert")), [this] { return on_off(settings.dk_time_alert); }, nullptr,
-         [this](int) { settings.dk_time_alert = !settings.dk_time_alert; }, nullptr, nullptr}),
+         [this](int) { settings.dk_time_alert = !settings.dk_time_alert; profile_touched(); }, nullptr, nullptr}),
         // Its bonus counter goes round from level 22: repaired, from the next screen on.
         dkong_only({fixed(T("Bug du niveau 22", "Level 22 bug")),
          [this] { return std::string(settings.dk_level22 ? T("Corrigé", "Repaired") : T("D'origine", "Original")); }, nullptr,
          [this](int) {
              settings.dk_level22 = !settings.dk_level22;
+             profile_touched();
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
@@ -373,21 +377,23 @@ void App::build_menus() {
         mooncrst_only({fixed(T("Bruit d'amarrage", "Docking sound")), [this] { return on_off(settings.mc_clunk); }, nullptr,
          [this](int) {
              settings.mc_clunk = !settings.mc_clunk;
+             profile_touched();
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
         // Moon Cresta: a livelier flame for the rocket's engine (drawn with the effects).
         mooncrst_only({fixed(T("Flamme du réacteur", "Engine flame")),
          [this] { return std::string(settings.mc_flame ? T("Vivante", "Lively") : T("Originale", "Original")); }, nullptr,
-         [this](int) { settings.mc_flame = !settings.mc_flame; }, nullptr, nullptr}),
+         [this](int) { settings.mc_flame = !settings.mc_flame; profile_touched(); }, nullptr, nullptr}),
         // Moon Cresta: the rocket's stages beside the game.
         mooncrst_only({fixed(T("Compteur d'étages", "Stage counter")), [this] { return on_off(settings.mc_counter); }, nullptr,
-         [this](int) { settings.mc_counter = !settings.mc_counter; }, nullptr, nullptr}),
+         [this](int) { settings.mc_counter = !settings.mc_counter; profile_touched(); }, nullptr, nullptr}),
         // Gorf: things go on when the cabinet's processor keeps up with them, or at every frame.
         gorf_only({fixed(T("Cadence du jeu", "Game pace")),
          [this] { return std::string(settings.gorf_quick ? T("Fluide", "Smooth") : T("Originale", "Original")); }, nullptr,
          [this](int) {
              settings.gorf_quick = !settings.gorf_quick;
+             profile_touched();
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
@@ -396,6 +402,7 @@ void App::build_menus() {
          [this] { return std::string(settings.quick ? T("Fluide", "Smooth") : T("Originale", "Original")); }, nullptr,
          [this](int) {
              settings.quick = !settings.quick;
+             profile_touched();
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
@@ -404,13 +411,14 @@ void App::build_menus() {
          [this] { return std::string(settings.gorf_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); }, nullptr,
          [this](int) {
              settings.gorf_voice = !settings.gorf_voice;
+             profile_touched();
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
         // Berzerk: the speech chip as it is, or filtered to a clearer voice.
         berzerk_only({fixed(T("Voix", "Voice")),
          [this] { return std::string(settings.bz_voice ? T("Plus claire", "Clearer") : T("Originale", "Original")); },
-         nullptr, [this](int) { settings.bz_voice = !settings.bz_voice; }, nullptr, nullptr}),
+         nullptr, [this](int) { settings.bz_voice = !settings.bz_voice; profile_touched(); }, nullptr, nullptr}),
         // Berzerk: the room gliding out at an even pace and the rooms
         // fading in and out (profile), the robots counted beside the game.
         berzerk_only({fixed(T("Changement de salle", "Room change")),
@@ -422,15 +430,16 @@ void App::build_menus() {
          },
          nullptr, nullptr}),
         berzerk_only({fixed(T("Compteur de robots", "Robot counter")), [this] { return on_off(settings.bz_counter); },
-         nullptr, [this](int) { settings.bz_counter = !settings.bz_counter; }, nullptr, nullptr}),
+         nullptr, [this](int) { settings.bz_counter = !settings.bz_counter; profile_touched(); }, nullptr, nullptr}),
         // The texts the game prints itself (GAME OVER...), in a language of their own.
-        [this] {
+        [this, not_original] {
             MenuItem m{fixed(T("Langue du jeu", "Game language")),
-                       [this] { return std::string(ae::kLanguages[settings.game_language].name); },
+                       [this] { return std::string(ae::kLanguages[settings.shown_game_language()].name); },
                        [this] { push_page(Page::GameLanguage); }, nullptr, nullptr, nullptr};
             m.submenu = true;
             m.translated_only = true;
-            m.value_flag = [this] { return std::string(ae::kLanguages[settings.game_language].id); };
+            m.enabled = not_original;
+            m.value_flag = [this] { return std::string(ae::kLanguages[settings.shown_game_language()].id); };
             return m;
         }(),
         group_header(T("Retour arrière et avance rapide", "Rewind and fast forward")),
@@ -495,7 +504,7 @@ void App::build_menus() {
              if (settings.ll_fuel_bonus == 0) return std::string(T("Aucun", "None"));
              return std::to_string(settings.ll_fuel_bonus) + T(" par point", " per point");
          },
-         nullptr, [this](int dir) { settings.ll_fuel_bonus = (settings.ll_fuel_bonus + (dir < 0 ? 3 : 1)) % 4; },
+         nullptr, [this](int dir) { settings.ll_fuel_bonus = (settings.ll_fuel_bonus + (dir < 0 ? 3 : 1)) % 4; profile_touched(); },
          nullptr, nullptr}),
         galaxian_only(group_header(T("Règles de la borne", "Cabinet rules"))),
         galaxian_only({fixed(T("Vies", "Lives")), [this] { return std::to_string(settings.gal_lives); }, nullptr,
@@ -530,10 +539,8 @@ void App::build_menus() {
     };
     g.body = [this]() -> std::string {
         if (settings.profile == ae::ProfileOriginal)
-            return T("Original : comme sur la borne, déplacements par à-coups, poses et explosions d'origine, "
-                     "sans rémanence.",
-                     "Original: as on the cabinet, step-by-step moves, original poses and explosions, no "
-                     "afterglow.");
+            return T("Original : au plus près de la borne. Mouvements, dessins, cadence et textes d'origine, son mono, ni effets ni jauges ajoutés. Change une ligne pour passer en Personnalisé.",
+                     "Original: as close to the cabinet as can be. Its own motion, drawings, pace and texts, mono sound, no added effects or gauges. Change a line to switch to Custom.");
         if (settings.profile == ae::ProfileEnhanced)
             return T("Enhanced : toutes les améliorations sur des pixels nets. Change une ligne pour passer en "
                      "Personnalisé.",
@@ -563,10 +570,8 @@ void App::build_menus() {
         if (is_pacman)
             g.body = [this]() -> std::string {
                 if (settings.profile == ae::ProfileOriginal)
-                    return T("Original : comme sur la borne, pas de mouvements fluides, de poses intermédiaires, "
-                             "de lissage ni de rémanence.",
-                             "Original: as on the cabinet, no smooth motion, in-between poses, smoothing or "
-                             "afterglow.");
+                    return T("Original : au plus près de la borne. Mouvements, dessins, cadence et textes d'origine, son mono, ni effets ni jauges ajoutés. Change une ligne pour passer en Personnalisé.",
+                     "Original: as close to the cabinet as can be. Its own motion, drawings, pace and texts, mono sound, no added effects or gauges. Change a line to switch to Custom.");
                 if (settings.profile == ae::ProfileEnhanced)
                     return T("Enhanced : toutes les améliorations de Pac-Man sur des pixels nets. Change une ligne "
                              "pour passer en Personnalisé.",
@@ -578,9 +583,8 @@ void App::build_menus() {
         else if (is_galaxian)
             g.body = [this]() -> std::string {
                 if (settings.profile == ae::ProfileOriginal)
-                    return T("Original : comme sur la borne, pas de mouvements fluides, de lissage, de "
-                             "rémanence ni de fond en parallaxe.",
-                             "Original: as on the cabinet, no smooth motion, smoothing, afterglow or parallax sky.");
+                    return T("Original : au plus près de la borne. Mouvements, dessins, cadence et textes d'origine, son mono, ni effets ni jauges ajoutés. Change une ligne pour passer en Personnalisé.",
+                     "Original: as close to the cabinet as can be. Its own motion, drawings, pace and texts, mono sound, no added effects or gauges. Change a line to switch to Custom.");
                 if (settings.profile == ae::ProfileEnhanced)
                     return T("Enhanced : toutes les améliorations de Galaxian sur des pixels nets. Change une "
                              "ligne pour passer en Personnalisé.",
@@ -592,9 +596,8 @@ void App::build_menus() {
         else if (galaga() || mooncrst())
             g.body = [this]() -> std::string {
                 if (settings.profile == ae::ProfileOriginal)
-                    return T("Original : comme sur la borne, pas de mouvements fluides, de lissage, de "
-                             "rémanence ni de fond en parallaxe.",
-                             "Original: as on the cabinet, no smooth motion, smoothing, afterglow or parallax sky.");
+                    return T("Original : au plus près de la borne. Mouvements, dessins, cadence et textes d'origine, son mono, ni effets ni jauges ajoutés. Change une ligne pour passer en Personnalisé.",
+                     "Original: as close to the cabinet as can be. Its own motion, drawings, pace and texts, mono sound, no added effects or gauges. Change a line to switch to Custom.");
                 if (settings.profile == ae::ProfileEnhanced)
                     return T("Enhanced : mouvements fluides et fond étoilé en parallaxe sur des pixels nets, sans "
                              "rémanence. Change une ligne pour passer en Personnalisé.",
@@ -606,8 +609,8 @@ void App::build_menus() {
         else if (is_vector)
             g.body = [this]() -> std::string {
                 if (settings.profile == ae::ProfileOriginal)
-                    return T("Original : les lignes comme sur le tube, sans rémanence.",
-                             "Original: the lines as on the tube, no afterglow.");
+                    return T("Original : au plus près de la borne. Mouvements, dessins, cadence et textes d'origine, son mono, ni effets ni jauges ajoutés. Change une ligne pour passer en Personnalisé.",
+                     "Original: as close to the cabinet as can be. Its own motion, drawings, pace and texts, mono sound, no added effects or gauges. Change a line to switch to Custom.");
                 if (settings.profile == ae::ProfileEnhanced && llander())
                     return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, couleurs, flamme vivante et "
                              "poussière, crash animé, ciel étoilé, zones d'atterrissage éclairées, halo, sans rémanence. Change une "
@@ -646,9 +649,9 @@ void App::build_menus() {
          [this] { return std::string(settings.integer_scale ? T("Pixels entiers", "Integer pixels")
                                                             : T("Maximale", "Fill")); },
          nullptr, [this](int) { settings.integer_scale = !settings.integer_scale; }, nullptr, nullptr},
-        {fixed(T("Couleurs", "Colours")), [this] { return palette_name(settings.palette); }, nullptr,
+        {fixed(T("Couleurs", "Colours")), [this] { return palette_name(settings.shown_palette()); }, nullptr,
          [this](int dir) { cycle_palette(dir); },
-         nullptr, nullptr},
+         not_original, nullptr},
         {fixed(T("Effet CRT", "CRT look")), [this] { return on_off(settings.crt); },
          [this] { push_page(Page::Crt); }, nullptr, nullptr, nullptr},
         {fixed(T("Habillage", "Artwork")),
@@ -925,9 +928,9 @@ void App::build_menus() {
         {fixed(T("Muet", "Mute")), [this] { return on_off(settings.muted); }, nullptr,
          [this](int) { settings.muted = !settings.muted; }, nullptr, nullptr},
         {fixed(T("Stéréo", "Stereo")),
-         [this] { return settings.stereo == 0 ? std::string(T("Mono", "Mono")) : std::to_string(settings.stereo) + " %"; },
-         nullptr, [this](int dir) { settings.stereo = std::clamp(settings.stereo + 10 * dir, 0, 100); }, nullptr,
-         nullptr, [this] { return float(settings.stereo) / 100.0f; },
+         [this] { return settings.shown_stereo() == 0 ? std::string(T("Mono", "Mono")) : std::to_string(settings.shown_stereo()) + " %"; },
+         nullptr, [this](int dir) { settings.stereo = std::clamp(settings.stereo + 10 * dir, 0, 100); },
+         not_original, nullptr, [this] { return float(settings.shown_stereo()) / 100.0f; },
          [this](float f) { settings.stereo = std::clamp(int(std::lround(f * 10.0f)) * 10, 0, 100); }},
         {fixed(T("Sons du menu", "Menu sounds")), [this] { return on_off(settings.ui_sounds); }, nullptr,
          [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},

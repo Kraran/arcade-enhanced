@@ -645,7 +645,7 @@ void App::game_key(const SDL_KeyboardEvent& k) {
         [[fallthrough]];
     case SDLK_N:
         cycle_palette(k.key == SDLK_M ? 1 : -1);
-        notify(std::string(T("Couleurs : ", "Colours: ")) + palette_name(settings.palette));
+        notify(std::string(T("Couleurs : ", "Colours: ")) + palette_name(settings.shown_palette()));
         break;
     case SDLK_F: toggle_fullscreen(); break;
     case SDLK_F5:

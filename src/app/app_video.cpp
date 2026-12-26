@@ -56,6 +56,7 @@ std::string App::palette_name(int p) const {
 }
 
 void App::cycle_palette(int dir) {
+    if (settings.profile == ae::ProfileOriginal) return; // the cabinet's own
     settings.palette = (settings.palette + (dir < 0 ? kPaletteCount - 1 : 1)) % kPaletteCount;
     if (rom_loaded) upload_frame();
 }

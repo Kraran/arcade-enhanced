@@ -56,10 +56,47 @@ const char* profile_name(int p) {
 }
 } // namespace
 
+namespace {
+// The settings the profiles decide, by their names in the file.
+const char* const kLookKeys[] = {"smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
+                                 "gal_stars", "gal_fx",        "vector_glow",   "ast_halo",           "ast_flame",
+                                 "ast_colors", "ll_stars",     "ll_pads",       "bz_rooms"};
+// Those Original alone decides, and their values on the cabinet.
+const std::pair<const char*, const char*> kExtras[] = {
+    {"ast_gauge", "0"},  {"ll_fuel_alert", "0"}, {"ll_fuel_bonus", "0"}, {"bz_voice", "0"},      {"bz_counter", "0"},
+    {"gorf_voice", "0"}, {"gorf_quick", "0"},    {"quick", "0"},         {"mc_clunk", "0"},      {"mc_flame", "0"},
+    {"mc_counter", "0"}, {"dk_gauge", "0"},      {"dk_level22", "0"},    {"dk_time_alert", "0"},
+};
+bool is_look(const std::string& key) {
+    return std::any_of(std::begin(kLookKeys), std::end(kLookKeys), [&](const char* k) { return key == k; });
+}
+bool is_extra(const std::string& key) {
+    return std::any_of(std::begin(kExtras), std::end(kExtras), [&](const auto& e) { return key == e.first; });
+}
+} // namespace
+
+std::string Settings::pack(bool (*wanted)(const std::string&)) const {
+    std::string out;
+    for (const auto& [k, v] : game_values())
+        if (wanted(k)) out += (out.empty() ? "" : " ") + k + ":" + v;
+    return out;
+}
+
+void Settings::unpack(const std::string& packed, bool (*wanted)(const std::string&)) {
+    std::istringstream in(packed);
+    for (std::string item; in >> item;) {
+        const auto colon = item.find(':');
+        // Only the keys wanted: a file changed by hand sets nothing else from here.
+        if (colon != std::string::npos && wanted(item.substr(0, colon)))
+            set_game_value(item.substr(0, colon), item.substr(colon + 1));
+    }
+}
+
 bool Settings::profile_matches() const {
     if (profile == ProfileManual) return true;
     Settings ref = *this;
     ref.apply_profile();
+    if (ref.pack(is_extra) != pack(is_extra)) return false;
     return ref.smoothing == smoothing && ref.smooth_motion == smooth_motion && ref.invader_poses == invader_poses &&
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
            ((active_game != "galaxian" && active_game != "mouncrst" && active_game != "galaga" && active_game != "phoenix" && active_game != "gorf") || ref.gal_stars == gal_stars) &&
@@ -72,6 +109,10 @@ bool Settings::profile_matches() const {
 
 void Settings::apply_profile() {
     if (profile == ProfileOriginal) {
+        const auto now = game_values();
+        if (std::any_of(std::begin(kExtras), std::end(kExtras), [&](const auto& e) { return now.at(e.first) != e.second; }))
+            kept_extras = pack(is_extra);
+        for (const auto& [k, v] : kExtras) set_game_value(k, v);
         // What the cabinet showed: square pixels, the game's own steps and drawings, no afterglow.
         smoothing = 0;
         smooth_motion = false;
@@ -88,6 +129,8 @@ void Settings::apply_profile() {
         bz_rooms = false;
         vector_glow = 3; // the tube's own bloom
     } else if (profile == ProfileEnhanced) {
+        unpack(kept_extras, is_extra); // back from Original
+        kept_extras.clear();
         // Every improvement on, on square pixels (Franck prefers them unsmoothed).
         smoothing = 0;
         smooth_motion = true;
@@ -108,37 +151,16 @@ void Settings::apply_profile() {
     }
 }
 
-namespace {
-// The settings apply_profile() decides, by their names in the file.
-const char* const kLookKeys[] = {"smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
-                                 "gal_stars", "gal_fx",        "vector_glow",   "ast_halo",           "ast_flame",
-                                 "ast_colors", "ll_stars",     "ll_pads",       "bz_rooms"};
-} // namespace
-
 void Settings::switch_profile(int p) {
     if (p == profile) return;
-    if (profile == ProfileManual) {
-        const auto values = game_values();
-        custom_look.clear();
-        for (const char* k : kLookKeys) custom_look += (custom_look.empty() ? "" : " ") + (k + (":" + values.at(k)));
-    }
+    const auto custom = [](const std::string& k) { return is_look(k) || is_extra(k); };
+    if (profile == ProfileManual) custom_look = pack(custom);
     profile = p;
-    if (p != ProfileManual) {
-        apply_profile();
-        return;
-    }
-    std::istringstream in(custom_look);
-    for (std::string item; in >> item;) {
-        const auto colon = item.find(':');
-        if (colon == std::string::npos) continue;
-        const std::string key = item.substr(0, colon);
-        // Only these: a file changed by hand sets nothing else from here.
-        if (std::any_of(std::begin(kLookKeys), std::end(kLookKeys), [&](const char* k) { return key == k; }))
-            set_game_value(key, item.substr(colon + 1));
-    }
+    apply_profile();
+    if (p == ProfileManual && !custom_look.empty()) unpack(custom_look, custom);
 }
 
-const std::array<const char*, 47> Settings::kGameKeys = {
+const std::array<const char*, 48> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
@@ -147,7 +169,7 @@ const std::array<const char*, 47> Settings::kGameKeys = {
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
     "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads", "bz_rooms",
-    "custom_look",
+    "custom_look", "kept_extras",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -173,6 +195,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"dk_time_alert", dk_time_alert ? "1" : "0"},
         {"profile", profile_name(profile)},
         {"custom_look", custom_look},
+        {"kept_extras", kept_extras},
         {"smoothing", std::to_string(smoothing)},
         {"smooth_motion", smooth_motion ? "1" : "0"},
         {"invader_poses", invader_poses ? "1" : "0"},
@@ -225,6 +248,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "dk_bonus") dk_bonus = n == 7000 || n == 10000 || n == 15000 || n == 20000 ? n : 7000;
     else if (k == "profile") profile = v == "original" ? ProfileOriginal : v == "enhanced" ? ProfileEnhanced : ProfileManual;
     else if (k == "custom_look") custom_look = v;
+    else if (k == "kept_extras") kept_extras = v;
     else if (k == "smoothing") smoothing = std::clamp(n, 0, 3);
     else if (k == "smooth_motion") smooth_motion = to_bool(v);
     else if (k == "invader_poses") invader_poses = to_bool(v);

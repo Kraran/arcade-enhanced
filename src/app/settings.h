@@ -37,6 +37,7 @@ enum Profile { ProfileOriginal = 0, ProfileEnhanced = 1, ProfileManual = 2 };
 
 struct Settings {
     int profile = ProfileEnhanced; // a settings file from before profiles loads as Manual
+    std::string kept_extras;       // the settings Original alone decides (gauges, voices, pace...), as they were before it
     std::string custom_look;       // Manual's values while another profile is on: "smoothing:0 persistence:3..." (empty: never tuned)
     bool fullscreen = false;
     int tate = 0;                // vertical screen, as the player turned it: 0 no, 1 to the right (clockwise), 2 to the left
@@ -129,12 +130,21 @@ struct Settings {
 
     Settings() { reset_controls(); }
     void reset_controls();
-    // Sets the settings the profile decides (nothing for Manual).
+    // Sets the settings the profile decides (nothing for Manual). Original
+    // also puts what the application adds back as on the cabinet (gauges,
+    // alerts, clearer voices, smooth pace, fuel bonus); Enhanced leaves these
+    // to the player and finds them as they were before Original.
     void apply_profile();
     // Goes to another profile. Leaving Manual keeps its values aside, going
     // back to it brings them back (the first time, it starts from the values
     // of the profile it leaves).
     void switch_profile(int p);
+    // Original overrides what every game shares: the cabinets are mono, their
+    // overlay and their texts are their own. The player's choices come back
+    // with the other profiles.
+    int shown_stereo() const { return profile == ProfileOriginal ? 0 : stereo; }
+    int shown_palette() const { return profile == ProfileOriginal ? 0 : palette; }
+    int shown_game_language() const { return profile == ProfileOriginal ? 0 : game_language; }
     // The current game is Pac-Man (its own explosions setting does not exist).
     bool profile_pacman() const { return active_game == "pacman"; }
     // True when the settings the profile decides are the profile's own values.
@@ -148,7 +158,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 47> kGameKeys;
+    static const std::array<const char*, 48> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //
@@ -160,6 +170,9 @@ struct Settings {
 
 private:
     std::map<std::string, std::string> game_values() const;
+    // "name:value name:value" of the settings wanted, and back.
+    std::string pack(bool (*wanted)(const std::string&)) const;
+    void unpack(const std::string& packed, bool (*wanted)(const std::string&));
     void set_game_value(const std::string& key, const std::string& v);
 };
 

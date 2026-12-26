@@ -16,7 +16,7 @@ void App::skip_boot() {
 void App::start_game() {
     if (replaying()) {
         replayer.stop();
-        board->set_text_language(settings.game_language);
+        board->set_text_language(settings.shown_game_language());
     }
     recorder.clear();
     apply_settings_to_machine();
@@ -78,8 +78,8 @@ void App::apply_settings_to_machine() {
     machine.dips.coin_info = false; // no "1 player 1 coin" table: coins are not the player's business
     audio.synth.volume = float(settings.volume) / 100.0f;
     audio.synth.muted = settings.muted;
-    audio.synth.stereo = float(settings.stereo) / 100.0f;
-    board->set_stereo(float(settings.stereo) / 100.0f); // boards that place their own sounds (Pac-Man)
+    audio.synth.stereo = float(settings.shown_stereo()) / 100.0f;
+    board->set_stereo(float(settings.shown_stereo()) / 100.0f); // boards that place their own sounds (Pac-Man)
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).dock_clunk = settings.mc_clunk;
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);
@@ -121,7 +121,7 @@ std::string App::rules_key() const {
 }
 
 void App::apply_text_language() {
-    board->set_text_language(settings.game_language);
+    board->set_text_language(settings.shown_game_language());
     if (!rom_loaded || board->vectors()) return;
     if (invaders()) take_mono();
     upload_frame();

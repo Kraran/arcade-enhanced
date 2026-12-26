@@ -800,6 +800,8 @@ struct App {
     // Custom (ProfileManual) finds its own values again; never tuned, it
     // starts from those of the profile it leaves.
     void set_profile(int p);
+    // The board and the picture follow the profile.
+    void profile_changed();
     // One of the settings a profile decides was changed by hand: the profile
     // becomes Custom unless the values still are the profile's.
     void profile_touched();

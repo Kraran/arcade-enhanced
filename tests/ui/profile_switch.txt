@@ -7,7 +7,7 @@
 # expect menu=1 page=0 cursor=12 confirm=0
 # filetext save/settings.ini pacman.profile=original
 # filetext save/settings.ini galaxian.profile=manual
-# filetext save/settings.ini galaxian.custom_look=smoothing:0
+# filetext save/settings.ini galaxian.custom_look=ast_
 # reject test input: unknown command
 # file switch.png
 1.0 game pacman
