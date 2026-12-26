@@ -657,6 +657,7 @@ void Gorf::run_frame() {
     hurry_ = paced && !scene ? kHurry : 1;
     skip_ticks_ = hurry_ > 1 && cabinet_clock;
     ticked_ = false;
+    clock_moved_ = !skip_ticks_;
     if (!skip_ticks_) {
         owed_ = 0.0;
         job_ = -1;
@@ -673,7 +674,7 @@ void Gorf::run_frame() {
             int used = 0;
             if (irq_) {
                 used = cpu_.interrupt(irq_vector_now_);
-                ticked_ = ticked_ || (used && irq_vector_now_ == kClockVector);
+                if (used && irq_vector_now_ == kClockVector) ticked_ = clock_moved_ = true;
                 if (used || irq_once_) irq_ = irq_once_ = false;
             }
             if (!used && paced && !pass_due(kind)) {

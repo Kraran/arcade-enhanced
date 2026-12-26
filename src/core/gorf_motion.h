@@ -115,6 +115,20 @@ private:
         float way = 0.0f;
         double end = 0.0;
     };
+    // The things go by the game's clock. On the frames it stands still
+    // (Gorf::clock_moved()), a few in a hundred, they would all stop dead:
+    // they are shown a little behind it instead, by a clock that never stops.
+    static constexpr double kBehind = 0.5;           // ticks, on average
+    static constexpr double kCatchUp = 0.04;         // of what it is off, in a frame
+    static constexpr double kRateFrames = 64.0;      // the rate's memory
+    static constexpr int kLongestWait = 3;           // frames; longer, the game itself has stopped
+    void run_clock(bool waits, bool moved);
+    double age(double t) const; // how far behind the last tick the things are shown, at time t
+    double behind_ = 0.0, was_behind_ = 0.0; // as this frame ends, and as it began
+    double rate_ = 1.0;
+    int waited_ = 0;
+    bool tick_ = true; // the things' places go on by one
+
     std::vector<Beam> beams_; // the lasers' heads and tails under way
     std::vector<uint8_t> under_; // the bitmap without the things, upright
     uint64_t frame_ = 0;

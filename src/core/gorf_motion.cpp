@@ -38,6 +38,10 @@ void GorfMotion::reset() {
     sweeps_.clear();
     beams_.clear();
     sky_start_.reset();
+    behind_ = was_behind_ = 0.0;
+    rate_ = 1.0;
+    waited_ = 0;
+    tick_ = true;
     valid_ = false;
     back_frame_ = ~uint64_t(0);
 }
@@ -175,11 +179,17 @@ void GorfMotion::update(const Gorf& g) {
         return true;
     });
     sweep(g);
+    run_clock(g.clock_waits(), g.clock_moved());
     for (Thing& th : things_) {
         const int dx = 2 * th.now.left + th.now.w - th.x.at[0], dy = 2 * th.now.top + th.now.h - th.y.at[0];
         const bool joined = std::max(std::abs(dx), std::abs(dy)) <= 2 * kMaxStep;
-        th.x.move(dx, joined);
-        th.y.move(dy, joined);
+        if (tick_) {
+            th.x.move(dx, joined);
+            th.y.move(dy, joined);
+        } else {
+            th.x.amend(dx, joined);
+            th.y.amend(dy, joined);
+        }
     }
 
     std::erase_if(aliens_, [&](const Alien& a) { return double(f - a.stepped) > 2.0 * kLongestStep; });
@@ -195,6 +205,19 @@ void GorfMotion::update(const Gorf& g) {
                 }
         return there * 10 < lit * 8;
     });
+}
+
+void GorfMotion::run_clock(bool waits, bool moved) {
+    waited_ = moved ? 0 : waited_ + 1;
+    tick_ = waited_ == 0 || waited_ > kLongestWait;
+    was_behind_ = behind_ + tick_;
+    rate_ += (double(tick_) - rate_) / kRateFrames;
+    const double step = rate_ + kCatchUp * (was_behind_ - rate_ - (waits ? kBehind : 0.0));
+    behind_ = std::clamp(was_behind_ - step, 0.0, 3.0);
+}
+
+double GorfMotion::age(double t) const {
+    return behind_ + (was_behind_ - behind_) * std::clamp(double(frame_) - t, 0.0, 1.0);
 }
 
 void GorfMotion::sweep(const Gorf& g) {
@@ -350,8 +373,8 @@ GorfMotion::Place GorfMotion::offset(const Alien& a, double t) const {
 
 GorfMotion::Place GorfMotion::place(const Thing& th, double t) const {
     if (!glide) return {th.x.at[0] / 2.0, th.y.at[0] / 2.0};
-    const double age = std::clamp(double(frame_) - t, 0.0, 1.0);
-    return {th.x.mean(age) / 2.0, th.y.mean(age) / 2.0};
+    const double behind = age(t);
+    return {th.x.mean(behind) / 2.0, th.y.mean(behind) / 2.0};
 }
 
 std::optional<double> GorfMotion::sky_edge(double t) const {

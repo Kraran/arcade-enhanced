@@ -73,6 +73,10 @@ public:
     // cost one, and the enemies would go up to 5 % too fast. On, with
     // `quick`: the ticks the cabinet would have missed are left out.
     bool cabinet_clock = true;
+    // The game's clock went on in the last frame: false when the cabinet would
+    // have missed it. GorfMotion spreads the wait over the movement.
+    bool clock_moved() const { return clock_moved_; }
+    bool clock_waits() const { return skip_ticks_; } // it may miss some just now
 
     static const GameInfo kInfo;
     const GameInfo& info() const override { return kInfo; }
@@ -355,6 +359,7 @@ private:
     int64_t job_ = -1;      // how long the job under way has been, in pixels of the cabinet's; -1: none
     uint8_t beam_job_ = 0;  // it waits for the beam
     bool skip_ticks_ = false, ticked_ = false; // in this frame
+    bool clock_moved_ = true;
     int hurry_ = 1; // how many times faster the processor is in this frame
     ClearSpeech speech_; // the clear voice; not part of a saved state
     float voice_level_ = 0.0f, under_ = 1.0f; // its level, as heard; the other sounds' gain

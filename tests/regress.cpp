@@ -7735,6 +7735,8 @@ void test_gorf_rom(const std::string& path) {
             int lasers = 0, sparks = 0;
             double fastest = 0.0, off = 0.0;
             int ship = -1, ship_x = 0, moved = 0, moves = 0, late = 0;
+            double shown_x = 0.0;
+            int waits = 0, stops = 0; // mission 1: the ship held back by the clock for a frame, and shown so
             double way = 0.0;
             int pause = 0, pauses = 0, cut = 0; // mission 2: 256 frames once its laser ships are gone
             bool same = true;
@@ -7797,6 +7799,12 @@ void test_gorf_rom(const std::string& path) {
                 for (const auto& th : motion.things()) {
                     if (th.kind != G::Picture::Ship || th.gone) continue;
                     const int x = th.now.left;
+                    const double shown = motion.place(th, t).x;
+                    if (th.id == ship && x == ship_x && f - moved == 1 && mission == 1 && !g.clock_moved()) {
+                        ++waits;
+                        stops += std::abs(shown - shown_x) < 0.25;
+                    }
+                    shown_x = shown;
                     if (th.id == ship && x != ship_x && f - moved <= 6 && mission == 1) {
                         ++first_moves;
                         first_late += f - moved > 1;
@@ -7816,6 +7824,8 @@ void test_gorf_rom(const std::string& path) {
             std::printf("  mission 2's long pauses: %d, %d cut short\n", pauses, cut);
             std::printf("  mission 1: %d of %d moves of the ship late\n", first_late, first_moves);
             // The clock misses one frame in ten or so there, as on the cabinet: everything waits for it.
+            std::printf("  the clock held it back %d times, %d of them seen\n", waits, stops);
+            check(!quick || (waits > 50 && stops * 4 < waits), "gorf: the clock's waits are spread over the movement");
             check(!quick || (first_moves > 200 && first_late * 8 < first_moves), "gorf: mission 1 goes on at every frame of the clock");
             std::printf("  mission 2's second group still for %d frames at most\n", longest);
             check(!quick || longest < 1600, "gorf: mission 2's second group moves on");
