@@ -174,6 +174,9 @@ public:
     // 2 cadet, 1 prime, 0 command mission.
     uint8_t lamps() const { return lamps_; }
     int lines_drawn() const { return int(shown_.size()); }
+    // How far the lander is drawn from its picture's own angle (radians), at
+    // the end of the last frame (for the tests).
+    float lander_turn() const { return turn_; }
     // The lander's place (1/64 DVG units) when the last picture was started.
     std::pair<int, int> lander_place() const { return {place_.x, place_.y}; }
     uint64_t dvg_starts() const { return dvg_starts_; }
@@ -224,6 +227,21 @@ private:
         uint16_t x = 0, y = 0;
     };
     Place place_, place_before_;
+    // The lander turning: the game has 32 pictures a turn, and shows the next
+    // one every four frames while a rotation button is held. The picture is
+    // drawn turned back towards the one before (radians, picture units: y
+    // down), then brought to its own angle at the game's pace.
+    static constexpr float kHeadingStep = 2.0f * 3.14159265f / 32.0f;
+    static constexpr float kHeadingFrames = 4.0f;
+    int heading_ = -1; // of the last picture (-1: none)
+    float turn_ = 0.0f, turn_before_ = 0.0f; // now, and the frame before
+    float turn_at(float alpha) const { return turn_before_ + (turn_ - turn_before_) * alpha; }
+    void turn_lander();
+    // Where smooth_vectors() put the lander: moved, then turned about its place.
+    struct Moved {
+        float dx = 0.0f, dy = 0.0f, turn = 0.0f;
+    } moved_;
+    bool smoothed_ = false; // smooth_vectors() was asked for the last frame
     uint64_t go_frame_ = 0, go_frame_before_ = 0;
     bool before_ok_ = false;
 
@@ -276,6 +294,7 @@ private:
         int since = 0, period = 2;         // frames since they moved, between their moves
     };
     Flame flame_;
+    void turn_flame(Flame& f, float turn) const;
     Crash crash_;
     std::vector<Spark> sparks_;
     size_t cabin_ = 0;                          // the lander's first lines: its cabin

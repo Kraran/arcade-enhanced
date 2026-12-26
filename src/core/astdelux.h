@@ -152,6 +152,8 @@ public:
     // before anything else is added to it.
     void colorize(VectorList& lines) const;
     int pieces_smoothed() const { return pieces_smoothed_; }
+    // Pictures of the ship drawn at its exact heading (for the tests).
+    int ships_turned() const { return ships_turned_; }
     void mix_sound(float* out, int frames, int rate) override;
     void set_stereo(float width) override { stereo_ = width < 0.0f ? 0.0f : width > 1.0f ? 1.0f : width; }
 
@@ -266,6 +268,7 @@ private:
         std::array<int32_t, kObjects> x{}, y{};
         std::array<bool, kObjects> on{};
         std::array<uint8_t, kObjects> status{};
+        int heading = 0; // the ship's
         int player = -1;
     };
     std::array<Places, 5> history_{};
@@ -349,6 +352,19 @@ private:
     void paint(VectorLine& l, uint32_t rgb) const;
     bool piece_place(const Piece& p, double t, float& x, float& y) const;
     void spin_points(const Spin& s, float t, float* out) const;
+    // The ship turns by 3 units a frame (256 a turn), but the game has a
+    // picture every 4 only: the same one comes twice every fourth frame. It
+    // is drawn at its exact heading, from the picture of the ship facing one
+    // of the screen's sides (the others are rounded to whole units).
+    static constexpr size_t kHullLines = 8;
+    std::vector<float> hull_; // line ends from its place, facing right; empty until seen
+    void learn_hull();
+    float hull_side(const Group& g, float angle, float cx, float cy) const;
+    float ship_heading(const Group& g, float alpha) const; // units, 256 a turn
+    struct Moved { // where smooth_vectors() put the ship: moved, then turned (radians, y down)
+        float dx = 0.0f, dy = 0.0f, turn = 0.0f;
+    } moved_;
+    int ships_turned_ = 0;
     VectorList smooth_;
     std::array<float, kSources> place_{}, pan_{};
     std::array<float, 4> ch_dc_{};

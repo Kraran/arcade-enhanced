@@ -452,7 +452,7 @@ void PacMan::render_tiles_scaled(uint32_t* out, int k) const {
 }
 
 void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place, int pose_slot, const uint32_t* pose,
-                                   uint32_t clear) const {
+                                   uint32_t clear, const Pictures* pictures) const {
     // As render_rgb(), on the finer grid: sprites 7 to 0, each again 256
     // pixels to the left, hidden by the two leftmost and rightmost tile
     // columns. A native pixel (nx, ny) is the upright one (223 - ny, nx).
@@ -465,8 +465,23 @@ void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place, in
         const int code = attr >> 2;
         const bool fx = attr & 1, fy = attr & 2;
         const uint8_t* px = &sprites_[size_t(code) * 256];
+        const std::vector<uint32_t>* fine = pictures ? (*pictures)[size_t(i)] : nullptr;
         for (int pass = 0; pass < 2; ++pass) {
             const int x0 = place[size_t(i)][0] - (pass ? 256 * k : 0), y0 = place[size_t(i)][1];
+            if (fine) {
+                // Upright: line r is native x0 + r, column c is ux0 + c.
+                const int side = 16 * k, ux0 = kNativeHeight * k - y0 - side;
+                for (int r = 0; r < side; ++r) {
+                    const int uy = x0 + r;
+                    if (uy < clip0 || uy >= clip1 || uy >= oh) continue;
+                    uint32_t* row = out + size_t(uy) * size_t(ow);
+                    for (int c = std::max(0, -ux0); c < std::min(side, ow - ux0); ++c) {
+                        const uint32_t v = (*fine)[size_t(r) * size_t(side) + size_t(c)];
+                        if (v != clear) row[ux0 + c] = v;
+                    }
+                }
+                continue;
+            }
             for (int y = 0; y < 16; ++y) {
                 const int srcy = fy ? 15 - y : y;
                 // Native rows y0 + y*k .. +k: upright columns.
@@ -496,11 +511,14 @@ void PacMan::render_sprites_scaled(uint32_t* out, int k, const Places& place, in
 }
 
 void PacMan::sprite_upright(int slot, uint32_t* out, uint32_t clear) const {
-    const uint8_t* lut = rom_.data() + kLookup;
     const uint8_t attr = ram_[0xFF0 + size_t(slot) * 2];
-    const int colour = ram_[0xFF0 + size_t(slot) * 2 + 1] & 0x1F;
-    const bool fx = attr & 1, fy = attr & 2;
-    const uint8_t* px = &sprites_[size_t(attr >> 2) * 256];
+    picture_upright(attr >> 2, attr & 3, ram_[0xFF0 + size_t(slot) * 2 + 1] & 0x1F, out, clear);
+}
+
+void PacMan::picture_upright(int code, int flips, int colour, uint32_t* out, uint32_t clear) const {
+    const uint8_t* lut = rom_.data() + kLookup;
+    const bool fx = flips & 1, fy = flips & 2;
+    const uint8_t* px = &sprites_[size_t(code) * 256];
     // The native pixel (x, y) of the sprite is the upright row x, column 15 - y.
     for (int y = 0; y < 16; ++y) {
         const int srcy = fy ? 15 - y : y;

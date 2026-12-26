@@ -26,7 +26,9 @@ class GalagaMotion {
 public:
     static constexpr int kFactor = 4;    // sub-steps per pixel
     static constexpr int kMaxStep = 8;   // farther in one frame: a jump (a new sprite, a reused entry)
-    static constexpr int kMaxTurnFrames = 4; // a slower turn is shown over this many frames
+    static constexpr int kMaxTurnFrames = 4; // a turn that begins is shown over this many frames
+    static constexpr int kSlowTurnFrames = 12;  // a slow turn (a boss leaving, a captured fighter), at most
+    static constexpr int kStraightFrames = 24;  // a picture held longer: it was not turning
     static constexpr int kBeatFrames = 32;   // the game's wing beat: a picture shown this long
     static constexpr double kEmberFrames = 40.0; // the fighter's explosion dying out, at most
 
@@ -109,6 +111,7 @@ private:
     double turn_between(const Galaga& g, int code_a, int flips_a, int code_b, int flips_b);
 
     std::array<Turn, 64> turns_{};
+    double turn_left(size_t i, double t) const;
     std::array<Morph, 64> morphs_{};
     std::vector<Burst> bursts_;
     std::map<int, std::vector<Galaga::MorphPixel>> trips_;

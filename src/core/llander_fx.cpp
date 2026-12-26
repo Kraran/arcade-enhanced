@@ -309,10 +309,13 @@ void LunarLander::update_fx() {
         if (std::fabs(vx) > 12.0f || std::fabs(vy) > 12.0f) vx = vy = 0.0f; // a new view
     }
     if (f.found && f.level > 0.05f) {
+        // From the nozzle where it is drawn.
+        Flame n = f;
+        if (smoothed_) turn_flame(n, turn_);
         const float s = f.scale;
         const int count = fx_random() < 0.35f + 0.6f * f.level ? (fx_random() < f.level ? 2 : 1) : 0;
         for (int i = 0; i < count; ++i) {
-            const float mx = (f.ax + f.bx) / 2.0f, my = (f.ay + f.by) / 2.0f;
+            const float mx = (n.ax + n.bx) / 2.0f, my = (n.ay + n.by) / 2.0f;
             const float back = (8.0f + 16.0f * f.level) * s * (0.5f + 0.5f * fx_random());
             const float across = (fx_random() - 0.5f) * 5.0f * s;
             const float speed = (1.5f + 2.5f * fx_random()) * s, spread = (fx_random() - 0.5f) * 1.2f * s;
@@ -322,8 +325,8 @@ void LunarLander::update_fx() {
                 if (back >= f.ground) continue;
                 life = std::min(life, 1 + int((f.ground - back) / speed));
             }
-            sparks_.push_back({mx + f.fx * back - f.fy * across, my + f.fy * back + f.fx * across,
-                               vx + f.fx * speed - f.fy * spread, vy + f.fy * speed + f.fx * spread, 0.02f * s, 0, life,
+            sparks_.push_back({mx + n.fx * back - n.fy * across, my + n.fy * back + n.fx * across,
+                               vx + n.fx * speed - n.fy * spread, vy + n.fy * speed + n.fx * spread, 0.02f * s, 0, life,
                                kExhaustColor, true, false});
         }
     }
@@ -417,8 +420,22 @@ void draw_spark(VectorList& lines, float x, float y, float vx, float vy, bool st
 }
 } // namespace
 
+// The flame's nozzle and way, turned about the lander's place.
+void LunarLander::turn_flame(Flame& f, float turn) const {
+    if (turn == 0.0f) return;
+    const float cx = float((place_.x >> 6) - kLeftX), cy = float(kTopY - (place_.y >> 6));
+    const float c = std::cos(turn), s = std::sin(turn);
+    auto put = [&](float& x, float& y, float ox, float oy) {
+        const float px = x - ox, py = y - oy;
+        x = ox + px * c - py * s;
+        y = oy + px * s + py * c;
+    };
+    put(f.ax, f.ay, cx, cy);
+    put(f.bx, f.by, cx, cy);
+    put(f.fx, f.fy, 0.0f, 0.0f);
+}
+
 void LunarLander::add_thrust_flame(VectorList& lines, float alpha) const {
-    const Flame& f = flame_;
     alpha = std::clamp(alpha, 0.0f, 1.0f);
     for (const Spark& s : sparks_) {
         if (s.crash || s.dust) continue;
@@ -428,10 +445,15 @@ void LunarLander::add_thrust_flame(VectorList& lines, float alpha) const {
         draw_spark(lines, s.x + s.vx * t, s.y + s.vy * t, s.vx, s.vy, s.streak, k, l);
         paint(*l, s.rgb);
     }
-    if (!f.found || f.end > shown_.size() || f.end > lines.size() || f.game_b >= lines.size()) return;
-    // The lander's lines may be moved (smooth motion): the same move here.
-    if (lines[f.begin].origin != shown_[f.begin].origin) return;
-    const float dx = lines[f.begin].x0 - shown_[f.begin].x0, dy = lines[f.begin].y0 - shown_[f.begin].y0;
+    if (!flame_.found || flame_.end > shown_.size() || flame_.end > lines.size() || flame_.game_b >= lines.size()) return;
+    // The lander's lines may be moved and turned (smooth motion): the same here.
+    if (lines[flame_.begin].origin != shown_[flame_.begin].origin) return;
+    Flame f = flame_;
+    const VectorLine& drawn = lines[f.begin];
+    const VectorLine& own = shown_[f.begin];
+    const bool moved = drawn.x0 != own.x0 || drawn.y0 != own.y0 || drawn.x1 != own.x1 || drawn.y1 != own.y1;
+    if (moved) turn_flame(f, moved_.turn);
+    const float dx = moved ? moved_.dx : 0.0f, dy = moved ? moved_.dy : 0.0f;
     const float level = f.level_before + (f.level - f.level_before) * alpha;
     if (level <= 0.0f) return;
     lines[f.game_a].intensity = 0.0f;

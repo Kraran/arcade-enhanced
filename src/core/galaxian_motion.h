@@ -9,7 +9,7 @@
 // both frames, half its step each, also on a 60 Hz display: shown up to one
 // frame late, never beyond where the game has it.
 //
-// In-between poses (Moon Cresta, `turning`): an alien turns by steps of 15
+// In-between poses (`turning`; Galaxian's others: galaxian_poses.h): an alien turns by steps of 15
 // degrees (7 pictures for a quarter turn and their flips), a new picture
 // every 2 to 13 frames; and comes closer by growing pictures.
 // The new picture is drawn turned back toward the old one (or at the old
@@ -20,6 +20,7 @@
 #pragma once
 
 #include "galaxian.h"
+#include "galaxian_poses.h"
 
 #include <array>
 #include <cstdint>
@@ -40,6 +41,7 @@ public:
     void reset() {
         frames_ = 0;
         poses_ = {};
+        pictures_.reset();
     }
     // After every emulated frame.
     void update(const Galaxian& g);
@@ -57,8 +59,9 @@ public:
     // Factor of the picture compose() makes.
     static int factor(int level);
 
-    // Moon Cresta's aliens turning and coming closer smoothly (setting
-    // "in-between poses", with the smooth motion).
+    // The aliens turning smoothly, Moon Cresta's coming closer, Galaxian's
+    // swarm beating its wings and its explosions (setting "in-between
+    // poses", with the smooth motion).
     bool turning = false;
     // Pose changes seen as turns and as zooms (for tests).
     int turns_seen() const { return turns_seen_; }
@@ -67,8 +70,9 @@ public:
 
     // The heading of a turning alien's picture (shown code, flips: bit 0
     // x, bit 1 y), radians in the native picture, and its step; false for
-    // other pictures.
-    static bool heading(int shown, int flips, double& angle, double& step);
+    // other pictures. `moon`: Moon Cresta's pictures, else Galaxian's.
+    static bool heading(int shown, int flips, double& angle, double& step, bool moon = true);
+    const GalaxianPoses& pictures() const { return pictures_; }
 
 private:
     // A sprite moving every other frame (Moon Cresta's aliens, 3-5 pixels
@@ -83,6 +87,7 @@ private:
         double cx0 = 8, cy0 = 8, cx1 = 8, cy1 = 8; // middles of the old and new pictures
     };
     std::array<Pose, 8> poses_{};
+    GalaxianPoses pictures_;
     std::array<int, 8> shown_{}, flips_{};
     std::array<uint64_t, 8> changed_{}; // the frame each sprite's picture last changed
     int turns_seen_ = 0, zooms_seen_ = 0, big_turns_seen_ = 0;

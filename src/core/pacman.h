@@ -181,15 +181,27 @@ public:
     // corners, in 1/k pixels). With k = 1 and the sprites' own places, the
     // same picture as render_rgb().
     using Places = std::array<std::array<int, 2>, 8>;
+    // Pictures already k times larger (16 k x 16 k, upright, `clear`
+    // transparent) in place of the slots' own, null: the slot's own.
+    using Pictures = std::array<const std::vector<uint32_t>*, 8>;
     void render_tiles_scaled(uint32_t* out, int k) const;
     // `pose`: when not null, slot `pose_slot` is drawn from this upright
     // 16 x 16 picture (as sprite_upright() makes it, `clear` transparent)
     // instead of its code: an in-between pose.
     void render_sprites_scaled(uint32_t* out, int k, const Places& place, int pose_slot = -1,
-                               const uint32_t* pose = nullptr, uint32_t clear = 0) const;
+                               const uint32_t* pose = nullptr, uint32_t clear = 0,
+                               const Pictures* pictures = nullptr) const;
     // Sprite `slot` alone, upright, 16 x 16 (row r, column c of the picture
     // at the top-left corner): `clear` where it is transparent. For the pixel smoothing.
     void sprite_upright(int slot, uint32_t* out, uint32_t clear) const;
+    // The same for any picture (code, flips as the low bits of 4FF0, colour).
+    void picture_upright(int code, int flips, int colour, uint32_t* out, uint32_t clear) const;
+    // A tile's pixel (native): its colour in a colour set, and whether it is
+    // drawn at all (not pen 0).
+    uint32_t tile_colour(int code, int colour, int x, int y) const {
+        return palette_[rom_[kLookup + size_t(colour & 0x1F) * 4 + tiles_[size_t(code) * 64 + size_t(y * 8 + x)]] & 0x0F];
+    }
+    bool tile_lit(int code, int x, int y) const { return tiles_[size_t(code) * 64 + size_t(y * 8 + x)] != 0; }
 
 private:
     void render_tiles(uint32_t* native) const;

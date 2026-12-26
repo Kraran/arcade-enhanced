@@ -53,6 +53,7 @@ add_library(ae_core STATIC
     src/core/galaxian.cpp
     src/core/galaxian_sound.cpp
     src/core/galaxian_motion.cpp
+    src/core/galaxian_poses.cpp
     src/core/mooncrst_fx.cpp
     src/core/galaga_motion.cpp
     src/core/galaga_fx.cpp
@@ -98,6 +99,7 @@ add_library(ae_core STATIC
     src/core/layout.cpp
     src/core/motion.cpp
     src/core/pacman_motion.cpp
+    src/core/pacman_poses.cpp
     src/core/launcher.cpp
     src/core/attract_demo.cpp
     src/core/game_text.cpp

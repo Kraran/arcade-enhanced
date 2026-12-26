@@ -75,6 +75,8 @@ void LunarLander::reset() {
     before_.clear();
     before_ok_ = false;
     go_frame_ = go_frame_before_ = 0;
+    heading_ = -1;
+    turn_ = turn_before_ = 0.0f;
     sound_.reset();
     sound_left_ = 0.0;
     samples_.clear();
@@ -218,10 +220,60 @@ std::vector<LunarLander::Group> LunarLander::groups_of(const VectorList& lines) 
     return out;
 }
 
+// The lander's turn, after each frame: a new heading leaves it at the angle it
+// was shown at; it then goes to the new one, a step in the four frames the
+// game takes for one (faster when it is more than a step behind).
+void LunarLander::turn_lander() {
+    turn_before_ = turn_;
+    const bool here = booted_ && (peek(kPhase) & 0xC0) != 0 && !crash_.on;
+    if (!here) {
+        heading_ = -1;
+        turn_ = turn_before_ = 0.0f;
+        return;
+    }
+    if (go_frame_ == frames_) {
+        const int now = peek(kHeading) & 31;
+        if (heading_ >= 0 && now != heading_) {
+            const int steps = ((now - heading_ + 48) & 31) - 16;
+            // Heading up by one: the picture a step counterclockwise.
+            const float back = std::abs(steps) <= 2 ? float(steps) * kHeadingStep : 0.0f; // farther: another lander
+            turn_ = back != 0.0f ? turn_ + back : 0.0f;
+            turn_before_ = turn_;
+        }
+        heading_ = now;
+    }
+    const float pace = std::max(kHeadingStep, std::fabs(turn_)) / kHeadingFrames;
+    if (std::fabs(turn_) <= pace + 1e-4f) turn_ = 0.0f;
+    else turn_ -= turn_ > 0.0f ? pace : -pace;
+}
+
 const VectorList* LunarLander::smooth_vectors(float alpha) {
     smooth_ = shown_;
-    if (!booted_ || go_frame_ != frames_) return &smooth_; // nothing new this frame
+    moved_ = Moved{};
+    smoothed_ = true;
     alpha = std::clamp(alpha, 0.0f, 1.0f);
+    // The lander, moved (picture units), then turned about its place.
+    auto put_lander = [&](const Group& g, float dx, float dy) {
+        moved_ = {dx, dy, turn_at(alpha)};
+        const float cx = float(g.x - kLeftX), cy = float(kTopY - g.y);
+        const float c = std::cos(moved_.turn), s = std::sin(moved_.turn);
+        auto put = [&](float& x, float& y) {
+            const float px = x - cx, py = y - cy;
+            x = cx + dx + px * c - py * s;
+            y = cy + dy + px * s + py * c;
+        };
+        for (size_t j = g.begin; j < g.end; ++j) {
+            put(smooth_[j].x0, smooth_[j].y0);
+            put(smooth_[j].x1, smooth_[j].y1);
+        }
+    };
+    if (!booted_) return &smooth_;
+    if (go_frame_ != frames_) { // nothing new this frame: only the lander turns on
+        if (turn_ != 0.0f || turn_before_ != 0.0f)
+            for (const Group& g : groups_of(shown_))
+                if (g.x == place_.x >> 6 && g.y == place_.y >> 6) put_lander(g, 0.0f, 0.0f);
+        return &smooth_;
+    }
     constexpr int kMaxStep = 24; // farther in a frame: a jump, not glided
     const std::vector<Group> now = groups_of(shown_);
     const std::vector<Group> then = before_ok_ ? groups_of(before_) : std::vector<Group>{};
@@ -249,6 +301,8 @@ const VectorList* LunarLander::smooth_vectors(float alpha) {
             }
             dx = ex - float(lx);
             dy = ey - float(ly);
+            put_lander(g, dx, -dy);
+            continue;
         } else {
             bool same = false;
             int best = -1, best_d = kMaxStep * 2 + 1;
@@ -318,7 +372,10 @@ void LunarLander::run_frame() {
     }
     ++frames_;
     update_bonus();
+    turn_lander();
     update_fx();
+    smoothed_ = false;
+    if (crash_.on) turn_ = turn_before_ = 0.0f; // its pieces fly from where the game has them
 }
 
 void LunarLander::update_bonus() {
@@ -513,6 +570,8 @@ bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     dvg_done_ = done;
     before_ok_ = false; // no picture before: nothing glides
     go_frame_ = 0;
+    heading_ = -1;
+    turn_ = turn_before_ = 0.0f;
     booted_ = frames_ >= 3;
     bonus_phase_ = booted_ ? peek(kPhase) : 0;
     bonus_base_ = score(0);

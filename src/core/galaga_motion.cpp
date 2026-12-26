@@ -81,6 +81,7 @@ void GalagaMotion::update(const Galaga& g) {
         const bool prev_change = last_change_[i] != 0;
         const uint64_t since = prev_change ? f - last_change_[i] : kMaxTurnFrames;
         last_change_[i] = f;
+        const double left = turn_left(i, double(f) - 1.0); // of the turn before, when it is not over
         turns_[i] = {};
         morphs_[i] = {};
         // An explosion's next picture (or its first, from the sprite hit):
@@ -123,8 +124,18 @@ void GalagaMotion::update(const Galaga& g) {
         const double angle = turn_between(g, ca, prev_.flips[i], cb, cur_.flips[i]);
         if (angle == 0.0) continue;
         ++turns_matched_;
-        turns_[i] = {f, angle, double(std::clamp<uint64_t>(since, 1, kMaxTurnFrames))};
+        // A slow turn takes the time the picture was held; one held longer
+        // was not turning, and its turn begins at an ordinary pace. What is
+        // left of the turn before goes on into this one.
+        const uint64_t period = since > uint64_t(kStraightFrames) ? kMaxTurnFrames : std::min<uint64_t>(since, kSlowTurnFrames);
+        turns_[i] = {f, std::clamp(angle + left, -0.8, 0.8), double(std::max<uint64_t>(period, 1))};
     }
+}
+
+double GalagaMotion::turn_left(size_t i, double t) const {
+    const Turn& tr = turns_[i];
+    if (tr.angle == 0.0) return 0.0;
+    return tr.angle * (1.0 - std::clamp((t - (double(tr.frame) - 1.0)) / tr.period, 0.0, 1.0));
 }
 
 int GalagaMotion::blast_index(int code, int flips) {
@@ -230,12 +241,8 @@ Galaga::Placement GalagaMotion::placement(double t, double* star_shift) const {
     if (frames_ < 2) return p;
     // Turning sprites (a turn can last longer than a frame).
     if (turning)
-        for (size_t i = 0; i < 64; ++i) {
-            const Turn& tr = turns_[i];
-            if (tr.angle == 0.0) continue;
-            const double q = std::clamp((t - (double(tr.frame) - 1.0)) / tr.period, 0.0, 1.0);
-            p.angle[i] = tr.angle * (1.0 - q);
-        }
+        for (size_t i = 0; i < 64; ++i)
+            if (turns_[i].angle != 0.0) p.angle[i] = turn_left(i, t);
     const double a = std::clamp(t - (double(frame_) - 1.0), 0.0, 1.0);
     auto wrap = [](double d) { return d > 128 ? d - 256 : d < -128 ? d + 256 : d; };
     if (a < 1.0) {

@@ -220,8 +220,8 @@ void App::upload_colour_frame() {
     // embers, docking, glowing shots) on the smooth motion's grid, with or
     // without the motion; not in a screenshot, which shows the true frame.
     const bool mc_shot = capture_pending || !test_shot.empty();
-    // Moon Cresta's aliens turning and coming closer smoothly.
-    gal_motion.turning = mooncrst() && settings.smooth_motion && settings.invader_poses;
+    // The aliens turning smoothly, Galaxian's swarm and explosions too.
+    gal_motion.turning = gal_board() && settings.smooth_motion && settings.invader_poses;
     if (mooncrst() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.mc_flame) && !mc_shot) {
         const auto& gal = static_cast<const ae::Galaxian&>(*board);
         const int kg = ae::GalaxianMotion::factor(0);
@@ -435,13 +435,14 @@ void App::upload_colour_frame() {
         perf.image += t_end - t_img;
         return;
     }
-    // Pac-Man's in-between poses (its death), with the smooth motion, as
-    // Space Invaders': also at 60 Hz, one step per frame. Not in a screenshot.
+    // Pac-Man's in-between poses, with the smooth motion, as Space Invaders':
+    // also at 60 Hz, one step per frame. On the finer grid; with the pixel
+    // smoothing, only those of its death. Not in a screenshot.
     const bool true_frame = capture_pending || !test_shot.empty();
     const bool poses = pacman() && settings.smooth_motion && settings.invader_poses && !true_frame;
     const double t = true_frame ? double(board->frame_count()) : display_time();
-    const bool posing = poses && pac_motion.posing(t);
-    const int k = sf > 1 ? sf : gliding ? ae::PacManMotion::kFactor : 1;
+    const bool posing = poses && (sf == 1 || pac_motion.posing(t));
+    const int k = sf > 1 ? sf : gliding || posing ? ae::PacManMotion::kFactor : 1;
     if (!ensure_game_texture(k, sf > 1)) return;
     const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
     const size_t n1 = size_t(pic_w()) * size_t(pic_h());
