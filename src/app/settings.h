@@ -109,7 +109,7 @@ struct Settings {
     int vector_glow = 5;         // vector games: halo around the lines, 0 (off) to 10; set by the profile
     bool artwork = true;         // MAME artwork around the game, when one is found
     std::string artwork_view;    // view of the .lay file (empty: the first one)
-    int artwork_zoom = 2;        // 0 the whole view, 1 fit the screen opening, 2 fit the game (art just above and below)
+    int artwork_zoom = 1;        // 0 the whole view, 1 fit the screen opening, 2 fit the game (art just above and below)
     int artwork_screen_size = 88; // game size inside the artwork screen opening, 60..100 %
     int artwork_margin = 3;       // screen framing: art shown above and below the opening, 0..20 % per side
     int artwork_fill_sides = 1;   // empty space at the sides: 0 black, 1 blurred art, 2 mirrored edges

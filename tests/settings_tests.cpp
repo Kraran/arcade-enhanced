@@ -107,7 +107,7 @@ void test_round_trip() {
     a.persistence = 9;
     a.artwork = false;
     a.artwork_view = "Upright_Artwork";
-    a.artwork_zoom = 1;
+    a.artwork_zoom = 2;
     a.artwork_screen_size = 77;
     a.artwork_margin = 11;
     a.artwork_fill_sides = 2;
@@ -142,7 +142,7 @@ void test_round_trip() {
     check(b.integer_scale && b.smoothing == 2 && b.renderer == "direct3d11" && !b.smooth_motion && !b.invader_poses &&
               !b.invader_explosions && b.persistence == 9,
           "scaling and motion");
-    check(!b.artwork && b.artwork_view == "Upright_Artwork" && b.artwork_zoom == 1 && b.artwork_screen_size == 77 &&
+    check(!b.artwork && b.artwork_view == "Upright_Artwork" && b.artwork_zoom == 2 && b.artwork_screen_size == 77 &&
               b.artwork_margin == 11 && b.artwork_fill_sides == 2 && b.artwork_hidden == "Bezel|Overlay",
           "artwork");
     check(b.crt && b.crt_scanlines == 1 && b.crt_mask == 2 && b.crt_glow == 3 && b.crt_curve == 9 && b.crt_vignette == 10,
@@ -180,11 +180,11 @@ void test_old_keys() {
     s.select_game("pacman");
     s.select_game("digdug");
     check(s.artwork_view.empty() && s.state_slot == 1, "a game never played: defaults");
-    check(s.artwork_zoom == 2, "framing: the game by default");
+    check(s.artwork_zoom == 1, "framing: the screen by default");
     s.select_game("galaga");
-    check(s.artwork_zoom == 0, "Galaga: the whole view by default");
+    check(s.artwork_zoom == 1, "Galaga: the screen by default");
     s.select_game("llander");
-    check(s.artwork_zoom == 0 && s.artwork_fill_sides == 0, "Lunar Lander: the whole view, black sides by default");
+    check(s.artwork_zoom == 1 && s.artwork_fill_sides == 0, "Lunar Lander: the screen, black sides by default");
     s = load_text("llander.artwork_zoom=2\n");
     s.select_game("llander");
     check(s.artwork_zoom == 2, "Lunar Lander: the framing chosen is kept");
