@@ -170,7 +170,7 @@ bool App::artwork_active() const {
 }
 
 int App::effective_palette() const {
-    if (settings.palette != 0 || !artwork_active()) return settings.palette;
+    if (settings.shown_palette() != 0 || !artwork_active()) return settings.shown_palette();
     const std::vector<std::string> hidden = split_list(settings.artwork_hidden);
     for (const auto& it : artwork.view(settings.artwork_view)->items)
         if (it.blend == ae::layout::Blend::Multiply &&

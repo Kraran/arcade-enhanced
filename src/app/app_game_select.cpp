@@ -40,7 +40,7 @@ void App::select_board(const ae::GameEntry& g) {
     settings.select_game(g.info->id);
     settings.apply_profile(); // the profile of this game
     if (phoenix() && renderer) phoenix_sky_poll(); // overlap decoding with artwork and ROM setup
-    board->set_text_language(settings.game_language);
+    board->set_text_language(settings.shown_game_language());
     settings.last_game = g.info->id;
     scoreboard.set_max_score(g.info->max_score);
     load_scores();

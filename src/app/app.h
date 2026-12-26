@@ -797,8 +797,11 @@ struct App {
     // A 0..10 level: "Non" at 0.
     std::string level_text(int v) const;
     std::string profile_name(int p) const;
-    // Custom (ProfileManual) starts from the values of the profile it leaves.
+    // Custom (ProfileManual) finds its own values again; never tuned, it
+    // starts from those of the profile it leaves.
     void set_profile(int p);
+    // The board and the picture follow the profile.
+    void profile_changed();
     // One of the settings a profile decides was changed by hand: the profile
     // becomes Custom unless the values still are the profile's.
     void profile_touched();
@@ -977,6 +980,12 @@ struct App {
     void draw_controls_help(float x, float y, float w, float bottom);
 
     int hover_item = -100;
+    int hover_position = -1;  // the position of a switch under the pointer
+    // The profile switch of the menu: its thumb glides, with a little spring.
+    float switch_pos = 0.0f, switch_speed = 0.0f;
+    uint64_t switch_step_at = 0; // when it was last drawn
+    int switch_target = 0;
+    double switch_changed = -10.0; // seconds(): the thumb's flash
 
     // The ten best scores, from y; returns the height used.
     float draw_score_table(float x, float y, float w, float avail);
@@ -999,6 +1008,8 @@ struct App {
 
     // A grid of buttons (the languages), the last one (Back) across the width.
     void draw_menu_grid(MenuPage& p, float x, float y, float w, float bh, float gap);
+    // The switch at the bottom of a page (MenuItem::positions).
+    void draw_switch(const MenuItem& item, int index, bool focused, const SDL_FRect& r);
 
     void draw_confirm(float x, float y, float w);
 

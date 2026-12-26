@@ -271,6 +271,11 @@ struct MenuItem {
     std::string flag = {};                     // language id: a flag before the label
     std::function<std::string()> value_flag = {}; // language id: a flag before the value
     std::function<bool()> checked = {};        // the current choice among the page's lines
+    // A switch: its positions side by side, drawn at the bottom of the page,
+    // apart from the lines (the page's last item).
+    std::vector<std::string> positions = {};
+    std::function<int()> position = {};        // the current one
+    std::function<void(int)> pick = {};        // a click on one of them
     bool invaders_only = false;                // Options > Game: a Space Invaders setting, hidden for the other games
     bool explosions_only = false;              // Options > Game: animated explosions (Space Invaders, Asteroids Deluxe, Lunar Lander)
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
@@ -337,6 +342,7 @@ struct Hit {
     int item;          // menu item, or one of the codes below
     float minus_x0 = 0, minus_x1 = 0; // click there to decrease the value
     float slide_x0 = 0, slide_x1 = 0; // slider bar: press or drag there to set the value
+    int position = -1;                // a switch: the position under the pointer
 };
 constexpr int kHitConfirmYes = -10, kHitConfirmNo = -11, kHitOpenMenu = -12;
 constexpr int kHitInitialsSave = -20, kHitInitialsSkip = -21, kHitInitialsLetter = -30; // -30, -31, -32: the letters

@@ -97,6 +97,9 @@ public:
     // by cut pixels: filled with a vertical gradient, or outlined inside.
     void shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut);
     void shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut);
+    // Same with an explicit corner style.
+    void shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut, Corner style);
+    void shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut, Corner style);
     // A themed box (the theme's panel corners): fill, then a border of t
     // pixels (none when t is 0).
     void box(const SDL_FRect& r, Color fill, Color border, float t);
@@ -136,6 +139,16 @@ public:
     };
     void button(const SDL_FRect& r, const std::string& text, const std::string& value, const Glyph& glyph,
                 ButtonState s, double t);
+    // The profile switch: Original, Enhanced and Custom side by side in one
+    // track, a lit thumb gliding under the one chosen.
+    struct SwitchState {
+        bool focused = false;
+        int hovered = -1;          // the position under the pointer
+        float position = 0.0f;     // where the thumb is, between two positions while it glides
+        float speed = 0.0f;        // positions per second: the thumb stretches
+        float since_change = 10.0f; // seconds since another position was chosen
+    };
+    void profile_switch(const SDL_FRect& r, const std::vector<std::string>& labels, const SwitchState& s, double t);
     // Where a button's slider bar lies (the knob travels from x to x + w).
     SDL_FRect slider_track(const SDL_FRect& button);
     // Draws a glyph vertically centred on cy, returns its width.
@@ -155,6 +168,9 @@ private:
     void emblem_pixels(float cx, float cy, float size, const char* const* rows, int n, Color c);
     void emblem_crosshair(float cx, float cy, float size);
     void emblem_moon(float cx, float cy, float size);
+    // The small picture of a profile (0 a pixel invader, 1 a twinkling star,
+    // 2 three sliders), centred, size pixels high.
+    void profile_icon(int profile, float cx, float cy, float size, Color c, float lit, double t);
     void glow_text(TTF_Text* t, float x, float y, Color c);
 
     TTF_Text* cached(Font f, const std::string& s, int wrap = 0);
