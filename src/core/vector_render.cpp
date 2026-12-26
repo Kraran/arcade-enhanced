@@ -94,6 +94,11 @@ void VectorRenderer::line(float x0, float y0, float x1, float y1, const float* r
     }
 }
 
+// About a pixel and a half at 1080 lines: the beam's width on the tube.
+float VectorRenderer::half_width(const Style& style, int h) {
+    return style.width > 0.0f ? style.width * 0.5f : std::max(0.55f, float(h) / 1000.0f * 0.8f);
+}
+
 void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h,
                             const Style& style, std::vector<uint32_t>* trail) {
     if (w <= 0 || h <= 0) return;
@@ -128,8 +133,7 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
     };
 
     const float sx = float(w) / pic_w, sy = float(h) / pic_h;
-    // About a pixel and a half at 1080 lines: the beam's width on the tube.
-    const float hw = style.width > 0.0f ? style.width * 0.5f : std::max(0.55f, float(h) / 1000.0f * 0.8f);
+    const float hw = half_width(style, h);
     const float tint[3] = {float(style.tint >> 16 & 0xFF) / 255.0f, float(style.tint >> 8 & 0xFF) / 255.0f,
                            float(style.tint & 0xFF) / 255.0f};
     struct Scaled {
@@ -326,6 +330,44 @@ void VectorRenderer::render(const VectorList& lines, float pic_w, float pic_h, u
             }
         }
     });
+}
+
+bool VectorRenderer::render_spilt(const VectorList& lines, float pic_w, float pic_h, int w, int h, int margin, Style style,
+                                  std::vector<uint32_t>& out, SpillBox& box) {
+    box = {};
+    spilt_.clear();
+    const float sx = float(w) / pic_w, sy = float(h) / pic_h;
+    constexpr int kGlowReach = 24; // two blurs of 5 pixels each way, at a quarter of the size
+    for (VectorLine l : lines) {
+        if (!l.burst || l.intensity <= 0.0f) continue;
+        l.x0 *= sx;
+        l.x1 *= sx;
+        l.y0 *= sy;
+        l.y1 *= sy;
+        int x0 = int(std::floor(std::min(l.x0, l.x1))) - kGlowReach, x1 = int(std::ceil(std::max(l.x0, l.x1))) + kGlowReach;
+        int y0 = int(std::floor(std::min(l.y0, l.y1))) - kGlowReach, y1 = int(std::ceil(std::max(l.y0, l.y1))) + kGlowReach;
+        if (x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h) continue;
+        x0 = std::max(x0, 1 - margin);
+        y0 = std::max(y0, 1 - margin);
+        x1 = std::min(x1, w + margin - 1);
+        y1 = std::min(y1, h + margin - 1);
+        if (x0 >= x1 || y0 >= y1) continue;
+        box.add(x0, y0, x1, y1);
+        spilt_.push_back(l);
+    }
+    if (box.empty()) return false;
+    for (VectorLine& l : spilt_) {
+        l.x0 -= float(box.x0);
+        l.x1 -= float(box.x0);
+        l.y0 -= float(box.y0);
+        l.y1 -= float(box.y0);
+    }
+    style.width = 2.0f * half_width(style, h);
+    style.afterglow = 0; // the caller's (SpillGlow)
+    out.resize(size_t(box.width()) * size_t(box.height()));
+    render(spilt_, float(box.width()), float(box.height()), out.data(), box.width(), box.height(), style);
+    fade_spilt(out, box, w, h, margin);
+    return true;
 }
 
 } // namespace ae

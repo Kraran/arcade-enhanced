@@ -10,6 +10,7 @@
 
 #include "dkong.h"
 #include "dkong_motion.h"
+#include "spill.h"
 
 #include <array>
 #include <cstdint>
@@ -29,6 +30,10 @@ public:
     // upright picture k times larger, its sprites where `motion` draws them.
     void draw(const DonkeyKongMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
 
+    // What of the explosions (and of Kong's crash) leaves the picture at time t, as
+    // MoonCrestaFx::spill (the planks and the dust hide what is under them).
+    bool spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const;
+
     bool explosions = true; // what bursts, and Kong's crash
     bool lights = true;     // the lights, the dust as he lands and the heart (the motion then leaves the game's out)
 
@@ -40,13 +45,19 @@ public:
     int hearts_broken() const { return hearts_; }
     int lit() const { return int(lamps_.size()); } // lights shown now
 
-private:
     struct Spark { // a dot of the picture, or an ember
         float x, y, vx, vy, fall;
         uint32_t colour;
         double born;
         float life, size;
     };
+    struct Dust { // a cloud, spreading and fading
+        float x, y, vx, vy, size, life;
+        double born;
+    };
+
+private:
+    void draw_explosions(SpillCanvas& to, double t, int k) const;
     struct Plank { // a piece of wood, tumbling
         float x, y, vx, vy, angle, turn, length, width;
         uint32_t colour;
@@ -55,10 +66,6 @@ private:
     struct Blast {
         float x, y, scale;
         uint32_t colour;
-        double born;
-    };
-    struct Dust { // a cloud, spreading and fading
-        float x, y, vx, vy, size, life;
         double born;
     };
     struct Lamp { // a light, on the sprite of a slot

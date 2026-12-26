@@ -62,6 +62,7 @@ void App::cycle_palette(int dir) {
 }
 
 void App::upload_vector_frame(const ae::VectorList& lines) {
+    spill_box = {};
     const uint64_t t_img = SDL_GetTicksNS();
     int w = vec_target_w, h = vec_target_h;
     if (w <= 0 || h <= 0) {
@@ -83,6 +84,7 @@ void App::upload_vector_frame(const ae::VectorList& lines) {
         vec_tex_w = w;
         vec_tex_h = h;
         trail.clear();
+        spill_glow.clear();
     }
     const size_t n = size_t(w) * size_t(h);
     frame_rgb.resize(n);
@@ -94,6 +96,11 @@ void App::upload_vector_frame(const ae::VectorList& lines) {
     style.dt = vec_drawn_ns ? float(double(now_ns - vec_drawn_ns) * 1e-9) : 1.0f / 60.0f;
     vec_drawn_ns = now_ns;
     vec_renderer.render(lines, float(pic_w()), float(pic_h()), frame_rgb.data(), w, h, style, &trail);
+    // What of the explosions leaves it: the margin, a number of its pixels.
+    const int margin = int(std::ceil(float(ae::kSpillMargin) * float(w) / float(pic_w())));
+    ae::SpillBox box;
+    spill_renderer.render_spilt(lines, float(pic_w()), float(pic_h()), w, h, margin, style, spill_pixels, box);
+    if (spill_glow.apply(spill_pixels, box, w, h, margin, settings.persistence, style.dt)) show_spill(box, w, h, margin, 1);
     const uint64_t t_up = SDL_GetTicksNS();
     perf.img_colour += t_up - t_img;
     SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), w * int(sizeof(uint32_t)));
@@ -246,11 +253,7 @@ void App::upload_colour_frame() {
         mc_fx.glow = settings.gal_fx;
         mc_fx.flame = settings.mc_flame;
         mc_fx.draw(gal, pl, tg, kg, frame_rgb);
-        const size_t ng = frame_rgb.size();
-        if (trail.size() != ng) spill_glow.clear(); // as the picture's
-        const float glow_dt = settings.persistence > 0 ? afterglow_dt(ng) : 0.0f;
-        upload_spill(tg, kg, glow_dt);
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, glow_dt, trail_rest);
+        finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
@@ -269,8 +272,7 @@ void App::upload_colour_frame() {
         const int kg = ae::GalaxianMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
-        const size_t ng = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
@@ -295,8 +297,7 @@ void App::upload_colour_frame() {
         dk_fx.explosions = settings.invader_explosions;
         dk_fx.lights = settings.gal_fx;
         if (dk_fx.explosions || dk_fx.lights) dk_fx.draw(dk_motion, td, kd, frame_rgb);
-        const size_t nd = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nd, settings.persistence, trail, afterglow_dt(nd), trail_rest);
+        finish_colour_frame(td, kd);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kd * int(sizeof(uint32_t)));
@@ -319,9 +320,7 @@ void App::upload_colour_frame() {
         gorf_fx.explosions = settings.invader_explosions;
         gorf_fx.lights = settings.gal_fx;
         gorf_fx.draw(gorf_motion, tg, kg, frame_rgb);
-        upload_spill(tg, kg);
-        const size_t ng = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
@@ -342,14 +341,14 @@ void App::upload_colour_frame() {
     const bool bz_shot = capture_pending || !test_shot.empty();
     if (berzerk() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.bz_rooms || settings.smooth_motion) && !bz_shot) {
         if (!ensure_game_texture(ae::BerzerkFx::kFactor, false)) return;
+        const double bz_when = display_time();
         bz_fx.explosions = settings.invader_explosions;
         bz_fx.glow = settings.gal_fx;
         bz_fx.rooms = settings.bz_rooms;
         bz_fx.motion = settings.smooth_motion;
         bz_fx.poses = settings.invader_poses;
-        bz_fx.compose(static_cast<const ae::Berzerk&>(*board), display_time(), frame_rgb);
-        const size_t nb = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), nb, settings.persistence, trail, afterglow_dt(nb), trail_rest);
+        bz_fx.compose(static_cast<const ae::Berzerk&>(*board), bz_when, frame_rgb);
+        finish_colour_frame(bz_when, ae::BerzerkFx::kFactor);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::BerzerkFx::kFactor * int(sizeof(uint32_t)));
@@ -383,11 +382,15 @@ void App::upload_colour_frame() {
         constexpr int band = 32;
         const bool fade = settings.persistence > 0;
         uint32_t factor = 0;
+        float glow_dt = 0.0f;
+        if (trail.size() != nb) spill_glow.clear();
         if (fade) {
-            factor = ae::persistence_factor(settings.persistence, afterglow_dt(nb));
+            glow_dt = afterglow_dt(nb);
+            factor = ae::persistence_factor(settings.persistence, glow_dt);
             if (trail.size() != nb) trail.assign(nb, 0);
             if (trail_rest.size() != nb) trail_rest.assign(nb, 0);
         }
+        upload_spill(when, ae::PhoenixFx::kFactor, glow_dt);
         const double rows = ph_fx.sky_rows(when);
         static_assert(height % band == 0);
 #ifdef _WIN32
@@ -428,8 +431,7 @@ void App::upload_colour_frame() {
         galaga_motion.explosions = settings.smooth_motion && settings.invader_explosions;
         galaga_motion.effects = settings.gal_fx;
         galaga_motion.compose(static_cast<const ae::Galaga&>(*board), tg, frame_rgb, true_shot);
-        const size_t ng = frame_rgb.size();
-        if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), ng, settings.persistence, trail, afterglow_dt(ng), trail_rest);
+        finish_colour_frame(tg, ae::GalagaMotion::kFactor);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
         SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * ae::GalagaMotion::kFactor * int(sizeof(uint32_t)));
@@ -473,25 +475,52 @@ void App::upload_colour_frame() {
     perf.image += t_end - t_img;
 }
 
-// What of Gorf's or Moon Cresta's explosions leaves the picture, for draw_spill().
-// Moon Cresta's, light alone, fades with the picture's afterglow (glow_dt: the
-// time since the last picture).
+// The colour picture just made, t its time, k its fine pixels per game pixel:
+// what of its explosions leaves it goes to draw_spill(), then the afterglow.
+void App::finish_colour_frame(double t, int k) {
+    const size_t n = frame_rgb.size();
+    if (trail.size() != n) spill_glow.clear(); // as the picture's
+    const float glow_dt = settings.persistence > 0 ? afterglow_dt(n) : 0.0f;
+    upload_spill(t, k, glow_dt);
+    if (settings.persistence > 0) ae::apply_persistence(frame_rgb.data(), n, settings.persistence, trail, glow_dt, trail_rest);
+}
+
+// What of the explosions leaves the picture, for draw_spill(). It fades with
+// the picture's afterglow (glow_dt: the time since the last picture); Gorf's
+// does not.
 void App::upload_spill(double t, int k, float glow_dt) {
     ae::SpillBox box;
-    if (mooncrst()) {
-        mc_fx.spill(t, k, spill_pixels, box);
-        if (!spill_glow.apply(spill_pixels, box, pic_w() * k, pic_h() * k, k, settings.persistence, glow_dt)) return;
-    } else if (!gorf_fx.spill(t, k, spill_pixels, box)) return;
-    const int m = ae::kSpillMargin * k, w = pic_w() * k + 2 * m, h = pic_h() * k + 2 * m;
-    if (spill_texture && (spill_factor != k || spill_texture->w != w || spill_texture->h != h)) { // another game's picture
+    if (gorf()) {
+        if (gorf_fx.spill(t, k, spill_pixels, box)) show_spill(box, pic_w() * k, pic_h() * k, ae::kSpillMargin, k);
+        return;
+    }
+    if (mooncrst()) mc_fx.spill(t, k, spill_pixels, box);
+    else if (gal_board()) gal_motion.spill(static_cast<const ae::Galaxian&>(*board), spill_pixels, box);
+    else if (galaga()) galaga_motion.spill(static_cast<const ae::Galaga&>(*board), t, spill_pixels, box);
+    else if (phoenix()) ph_fx.spill(t, spill_pixels, box);
+    else if (dkong()) dk_fx.spill(t, k, spill_pixels, box);
+    else if (berzerk()) bz_fx.spill(t, spill_pixels, box);
+    else if (invaders()) motion.spill(settings.smoothing, palette_color, settings.shown_palette(), spill_pixels, box);
+    if (spill_glow.apply(spill_pixels, box, pic_w() * k, pic_h() * k, ae::kSpillMargin * k, settings.persistence, glow_dt))
+        show_spill(box, pic_w() * k, pic_h() * k, ae::kSpillMargin, k);
+}
+
+// spill_pixels, the part `box` around a picture of w x h pixels, to its
+// texture. The margin is in units of k pixels.
+void App::show_spill(const ae::SpillBox& box, int w, int h, int margin, int k) {
+    const int m = margin * k;
+    if (spill_texture && (spill_w != w || spill_h != h || spill_margin != margin || spill_factor != k)) { // another picture
         SDL_DestroyTexture(spill_texture);
         spill_texture = nullptr;
     }
     if (!spill_texture) {
-        spill_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        spill_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w + 2 * m, h + 2 * m);
         if (!spill_texture) return;
         SDL_SetTextureBlendMode(spill_texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
         SDL_SetTextureScaleMode(spill_texture, SDL_SCALEMODE_LINEAR);
+        spill_w = w;
+        spill_h = h;
+        spill_margin = margin;
         spill_factor = k;
     }
     const SDL_Rect at{box.x0 + m, box.y0 + m, box.width(), box.height()};
@@ -549,6 +578,8 @@ void App::upload_frame() {
     const float glow_dt = glow > 0 ? afterglow_dt(row * size_t(th)) : 0.0f;
     const uint32_t decay = glow > 0 ? ae::persistence_factor(glow, glow_dt) : 0;
     if (pixels_rest.size() != pixels.size() || fresh_pixels) pixels_rest.assign(pixels.size(), 0);
+    if (fresh_pixels) spill_glow.clear();
+    if (moving) upload_spill(display_time(), k, glow_dt);
     int y0 = th, y1 = -1;
     for (int y = 0; y < th; ++y) {
         if (y % k == 0) { // the colours of this game row, one per fine pixel

@@ -77,6 +77,8 @@ bool App::load_rom(const std::string& path, bool start) {
     pac_motion.reset();
     gal_motion.reset();
     mc_fx.reset();
+    spill_box = {};
+    spill_glow.clear();
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();

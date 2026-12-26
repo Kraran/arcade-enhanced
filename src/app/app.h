@@ -98,11 +98,12 @@ struct App {
     // Galaxian's parallax sky, drawn under the game at the screen's resolution.
     ae::ParallaxStars sky;
     SDL_Texture* sky_texture = nullptr;
-    SDL_Texture* spill_texture = nullptr; // Gorf's and Moon Cresta's explosions, with margins around the picture
-    int spill_factor = 0;                 // its fine pixels per game pixel
+    SDL_Texture* spill_texture = nullptr; // what leaves the picture of its explosions, with margins around it
+    int spill_w = 0, spill_h = 0;         // the picture's size there, in fine pixels
+    int spill_margin = 0, spill_factor = 0; // the margins, in units of so many fine pixels
     ae::SpillBox spill_box;               // the part of it in use; empty: nothing leaves the picture
     std::vector<uint32_t> spill_pixels;
-    ae::SpillGlow spill_glow;            // the afterglow of Moon Cresta's
+    ae::SpillGlow spill_glow;            // its afterglow
     int sky_w = 0, sky_h = 0;
     std::vector<uint32_t> sky_pixels;
     uint64_t sky_ticks = 0; // when the sky last followed the ship
@@ -269,6 +270,7 @@ struct App {
     int texture_factor = 1;         // the game texture is (W x H) times this
     // Vector games: the texture is the picture's size on the screen.
     ae::VectorRenderer vec_renderer;
+    ae::VectorRenderer spill_renderer{0}; // what leaves its picture
     bool vector_texture = false;
     int vec_tex_w = 0, vec_tex_h = 0;   // the texture's size
     int vec_target_w = 0, vec_target_h = 0; // the picture's size when last drawn
@@ -676,7 +678,9 @@ struct App {
     void upload_colour_frame();
 
     void upload_frame();
-    void upload_spill(double t, int k, float glow_dt = 0.0f);
+    void finish_colour_frame(double t, int k);
+    void upload_spill(double t, int k, float glow_dt);
+    void show_spill(const ae::SpillBox& box, int w, int h, int margin, int k);
 
     // ------------------------------------------------------------ game selection
     //

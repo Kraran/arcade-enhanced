@@ -12,6 +12,7 @@
 #include "phoenix.h"
 #include "phoenix_motion.h"
 #include "phoenix_sky.h"
+#include "spill.h"
 
 #include <cstdint>
 #include <vector>
@@ -47,6 +48,10 @@ public:
     // persistence: the trails over it let it through).
     void paint_sky(std::vector<uint32_t>& out, const std::vector<uint8_t>& mask, double t) const;
 
+    // What of the explosions leaves the picture at time t, as
+    // MoonCrestaFx::spill (the halves of a big bird hide what is under them).
+    bool spill(double t, std::vector<uint32_t>& out, SpillBox& box) const;
+
     size_t sparks() const { return sparks_.size(); }
     size_t blasts() const { return blasts_.size(); }
     size_t halves() const { return halves_.size(); } // big birds' halves parting
@@ -62,6 +67,7 @@ public:
     static bool hidden_tile(uint8_t code, int line, bool ship_dying);
 
 private:
+    void draw_explosions(SpillCanvas& to, double t) const;
     struct Spark {
         float x, y;   // start, game pixels
         float vx, vy; // pixels per frame at the start (slowing down)

@@ -13,6 +13,7 @@
 //   turn slowly and fade.
 
 #include "core/astdelux.h"
+#include "core/spill.h"
 #include <algorithm>
 #include <cmath>
 
@@ -71,8 +72,8 @@ void AsteroidsDeluxe::update_bursts() {
         ++s.age;
     }
     std::erase_if(shards_, [](const Shard& s) {
-        return s.age >= s.life || s.x < -60.0f || s.y < -60.0f || s.x > float(kScreenWidth) + 60.0f ||
-               s.y > float(kScreenHeight) + 60.0f;
+        constexpr float far = float(kSpillMargin);
+        return s.age >= s.life || s.x < -far || s.y < -far || s.x > float(kScreenWidth) + far || s.y > float(kScreenHeight) + far;
     });
     piece_lines_.clear();
     const Places& now = history_[0];
@@ -230,12 +231,16 @@ void AsteroidsDeluxe::draw_bursts(float alpha) {
         const uint8_t st = history_[size_t(g.k)].status[size_t(g.object)];
         if (!(st & 0x80) || !all_dots(smooth_, g.begin, g.end)) continue;
         const float fade = std::clamp(float(0x104 - int(st)) / 44.0f, 0.15f, 1.0f);
-        for (size_t j = g.begin; j < g.end; ++j) smooth_[j].intensity *= fade;
+        for (size_t j = g.begin; j < g.end; ++j) {
+            smooth_[j].intensity *= fade;
+            smooth_[j].burst = true;
+        }
     }
     // The ship's pieces on their straight lines.
     for (const auto& [line, k] : piece_lines_) {
         const Piece& p = pieces_[size_t(k)];
         VectorLine& l = smooth_[line];
+        l.burst = true;
         const double t = double(fx_clock_ - p.first) + double(a);
         float x = l.x0, y = l.y0;
         float fx = 0.0f, fy = 0.0f;
@@ -263,7 +268,7 @@ void AsteroidsDeluxe::draw_bursts(float alpha) {
         const float k = 1.0f - 0.45f * u;
         const float c = std::cos(ang) * k, sn = std::sin(ang) * k;
         const float hx = s.hx * c - s.hy * sn, hy = s.hx * sn + s.hy * c;
-        smooth_.push_back({x - hx, y - hy, x + hx, y + hy, s.intensity * fade, 0xFFFFFF, 0});
+        smooth_.push_back({x - hx, y - hy, x + hx, y + hy, s.intensity * fade, 0xFFFFFF, 0, true});
         paint(smooth_.back(), ember(u));
     }
 }

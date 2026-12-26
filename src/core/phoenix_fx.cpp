@@ -20,13 +20,12 @@ float rnd(uint64_t& s) {
     return float((s >> 33) & 0xFFFFFF) / float(0x1000000);
 }
 
-// Adds a soft round spot (centre and radius in fine pixels) to the picture,
-// saturating: weight (1 - d²/r²)², times strength, of colour rgb (0..255).
-void splat(std::vector<uint32_t>& out, float cx, float cy, float r, float red, float green, float blue, float strength) {
-    if (strength <= 0.0f || r <= 0.0f) return;
-    const int W = kW * kF, H = kH * kF;
-    const int x0 = std::max(0, int(std::floor(cx - r))), x1 = std::min(W - 1, int(std::ceil(cx + r)));
-    const int y0 = std::max(0, int(std::floor(cy - r))), y1 = std::min(H - 1, int(std::ceil(cy + r)));
+// Adds a soft round spot (centre and radius in fine pixels), saturating:
+// weight (1 - d²/r²)², times strength, of colour rgb (0..255). As
+// SpillCanvas::light, four pixels at a time.
+void splat(SpillCanvas& to, float cx, float cy, float r, float red, float green, float blue, float strength) {
+    int x0, y0, x1, y1;
+    if (strength <= 0.0f || r <= 0.0f || !to.cut(cx, cy, r, x0, y0, x1, y1)) return;
     const float inv = 1.0f / (r * r);
     for (int y = y0; y <= y1; ++y) {
         const float dy = float(y) + 0.5f - cy;
@@ -47,7 +46,7 @@ void splat(std::vector<uint32_t>& out, float cx, float cy, float r, float red, f
             };
             const auto bg = _mm_unpacklo_epi8(channel(blue), channel(green));
             const auto ra = _mm_unpacklo_epi8(channel(red), zero);
-            auto* dst = reinterpret_cast<__m128i*>(out.data() + size_t(y) * W + x);
+            auto* dst = reinterpret_cast<__m128i*>(&to.at(x, y));
             _mm_storeu_si128(dst, _mm_adds_epu8(_mm_loadu_si128(dst), _mm_unpacklo_epi16(bg, ra)));
         }
 #endif
@@ -56,11 +55,11 @@ void splat(std::vector<uint32_t>& out, float cx, float cy, float r, float red, f
             const float q = 1.0f - (dx * dx + dy * dy) * inv;
             if (q <= 0.0f) continue;
             const float w = q * q * strength;
-            uint32_t& p = out[size_t(y) * size_t(W) + size_t(x)];
+            uint32_t& p = to.at(x, y);
             const int pr = std::min(255, int((p >> 16) & 255) + int(red * w));
             const int pg = std::min(255, int((p >> 8) & 255) + int(green * w));
             const int pb = std::min(255, int(p & 255) + int(blue * w));
-            p = 0xFF000000u | uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
+            p = (p & 0xFF000000u) | uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
         }
     }
 }
@@ -79,12 +78,12 @@ uint32_t pack(float r, float g, float b) {
 bool lit(uint32_t c) { return (c & 0xFFFFFF) != 0; }
 
 // A ring of light (radius in game pixels) around (x, y).
-void ring(std::vector<uint32_t>& out, float x, float y, float radius, float r, float g, float b, float strength) {
+void ring(SpillCanvas& to, float x, float y, float radius, float r, float g, float b, float strength) {
     const float F = float(kF);
     const int n = std::max(16, int(radius * 5.0f));
     for (int k = 0; k < n; ++k) {
         const float a = 2.0f * kPi * float(k) / float(n);
-        splat(out, (x + radius * std::cos(a)) * F, (y + radius * std::sin(a)) * F, 2.2f * F, r, g, b, strength);
+        splat(to, (x + radius * std::cos(a)) * F, (y + radius * std::sin(a)) * F, 2.2f * F, r, g, b, strength);
     }
 }
 
@@ -426,7 +425,8 @@ void PhoenixFx::shield_bubble(std::vector<uint32_t>& out, double t) const {
             q = 0xFF000000u | uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
         }
     // The ship glows a little through it.
-    splat(out, cx, cy, 9.0f * F, 60.0f, 255.0f, 200.0f, 0.12f * strength);
+    SpillCanvas to{out, W, H};
+    splat(to, cx, cy, 9.0f * F, 60.0f, 255.0f, 200.0f, 0.12f * strength);
 }
 
 void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, std::vector<uint8_t>* sky_mask) const {
@@ -681,6 +681,7 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         }
     }
 
+    SpillCanvas to{out, W, H};
     // A bomb is a few pixels on their own (its tiles also hold pieces of
     // birds turning).
     auto small_thing = [&](int x0, int y0) {
@@ -698,17 +699,17 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
                 if (Phoenix::shot_tile(c)) {
                     // The player's shot: a bluish white halo, and a trail
                     // below it (it climbs 8 pixels a frame).
-                    splat(out, fx, fy, 2.6f * F, 170.0f, 200.0f, 255.0f, 0.30f);
+                    splat(to, fx, fy, 2.6f * F, 170.0f, 200.0f, 255.0f, 0.30f);
                     const bool tail = y + 1 >= kH || code[size_t(y + 1) * kW + size_t(x)] != c;
                     if (tail)
                         for (int k = 1; k <= 10; ++k) {
                             const float fade = 1.0f - float(k) / 11.0f;
-                            splat(out, fx, fy + float(k) * F, 1.4f * F, 150.0f, 190.0f, 255.0f, 0.35f * fade * fade);
+                            splat(to, fx, fy + float(k) * F, 1.4f * F, 150.0f, 190.0f, 255.0f, 0.35f * fade * fade);
                         }
                 } else if (bomb_tile(c) && small_thing(x, y)) {
                     float ox = 0.0f, oy = 0.0f; // with the bomb where it glides
                     if (motion) motion_.offset(x, y, t, ox, oy);
-                    splat(out, fx + ox * F, fy + oy * F, 3.0f * F, 255.0f, 110.0f, 60.0f, 0.16f);
+                    splat(to, fx + ox * F, fy + oy * F, 3.0f * F, 255.0f, 110.0f, 60.0f, 0.16f);
                 }
             }
         if (field) shield_bubble(out, t);
@@ -734,6 +735,26 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         }
 #endif
     }
+    draw_explosions(to, t);
+    // A big bird's points stay readable over its explosion.
+    for (const Half& h : halves_) {
+        const int y0 = std::max(0, int(h.y0) - 12), y1 = std::min(kH - 1, int(h.y0) + 12);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = 0; x < kW; ++x) {
+                const size_t i = size_t(y) * kW + size_t(x);
+                if (code[i] >= 0x20 && code[i] < 0x30) block(x * kF, y * kF, pic[i], 1.0f);
+            }
+    }
+}
+
+bool PhoenixFx::spill(double t, std::vector<uint32_t>& out, SpillBox& box) const {
+    box = {};
+    if (!explosions || (blasts_.empty() && halves_.empty() && sparks_.empty())) return false;
+    return draw_spilt(kW * kF, kH * kF, kF, out, box, [&](SpillCanvas& to) { draw_explosions(to, t); });
+}
+
+void PhoenixFx::draw_explosions(SpillCanvas& to, double t) const {
+    const float F = float(kF);
     for (const Blast& b : blasts_) {
         const double age = t - b.born;
         const double life = b.kind == 2 ? kShipFrames : kBlastFrames * double(b.scale);
@@ -751,14 +772,14 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
             // A white hot core, a fireball growing orange then red, two shock rings.
             const float fu = std::min(1.0f, float(age / 30.0));
             const float fk = (1.0f - fu) * (1.0f - fu);
-            splat(out, b.x * F, b.y * F, (4.0f + 10.0f * std::sqrt(fu)) * F, 255.0f, 255.0f, 230.0f, 1.3f * fk);
-            splat(out, b.x * F, b.y * F, (10.0f + 22.0f * std::sqrt(fu)) * F, 255.0f, 140.0f - 80.0f * fu, 40.0f,
+            splat(to, b.x * F, b.y * F, (4.0f + 10.0f * std::sqrt(fu)) * F, 255.0f, 255.0f, 230.0f, 1.3f * fk);
+            splat(to, b.x * F, b.y * F, (10.0f + 22.0f * std::sqrt(fu)) * F, 255.0f, 140.0f - 80.0f * fu, 40.0f,
                   0.75f * fk);
-            splat(out, b.x * F, b.y * F, (20.0f + 30.0f * u) * F, 200.0f, 40.0f, 20.0f, 0.25f * k);
+            splat(to, b.x * F, b.y * F, (20.0f + 30.0f * u) * F, 200.0f, 40.0f, 20.0f, 0.25f * k);
             const float r1 = 6.0f + 70.0f * std::sqrt(std::min(1.0f, float(age / 22.0)));
-            if (age < 22.0) ring(out, b.x, b.y, r1, 150.0f, 200.0f, 255.0f, 0.30f * (1.0f - float(age / 22.0)));
+            if (age < 22.0) ring(to, b.x, b.y, r1, 150.0f, 200.0f, 255.0f, 0.30f * (1.0f - float(age / 22.0)));
             const float r2 = 4.0f + 40.0f * std::sqrt(u);
-            ring(out, b.x, b.y, r2, 255.0f, 150.0f, 60.0f, 0.18f * k);
+            ring(to, b.x, b.y, r2, 255.0f, 150.0f, 60.0f, 0.18f * k);
             continue;
         }
         // A bird (or a burst of the mothership): a flash of its colours
@@ -766,16 +787,16 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         const float hot = std::max(0.0f, 1.0f - float(age) / 5.0f);
         const float fr = tr + (255.0f - tr) * (0.5f + 0.5f * hot), fg = tg + (255.0f - tg) * (0.5f + 0.5f * hot),
                     fb = tb + (255.0f - tb) * (0.5f + 0.5f * hot);
-        splat(out, b.x * F, b.y * F, (5.0f + 12.0f * std::sqrt(u)) * s * F, fr, fg, fb, 0.8f * k);
-        splat(out, b.x * F, b.y * F, 3.0f * s * F, 255.0f, 255.0f, 255.0f, 1.2f * k * hot);
+        splat(to, b.x * F, b.y * F, (5.0f + 12.0f * std::sqrt(u)) * s * F, fr, fg, fb, 0.8f * k);
+        splat(to, b.x * F, b.y * F, 3.0f * s * F, 255.0f, 255.0f, 255.0f, 1.2f * k * hot);
         if (b.kind == 1 && age < 24.0) {
             // The mothership: a wide shock wave with each burst.
             const float wu = float(age / 24.0);
-            ring(out, b.x, b.y, 8.0f + 60.0f * std::sqrt(wu), 255.0f, 200.0f, 140.0f, 0.22f * (1.0f - wu) * (1.0f - wu));
+            ring(to, b.x, b.y, 8.0f + 60.0f * std::sqrt(wu), 255.0f, 200.0f, 140.0f, 0.22f * (1.0f - wu) * (1.0f - wu));
         }
         if (age < 16.0 * s) {
             const float ru = float(age / (16.0 * s));
-            ring(out, b.x, b.y, (3.0f + 18.0f * std::sqrt(ru)) * s, fr, fg, fb, 0.22f * (1.0f - ru) * (1.0f - ru));
+            ring(to, b.x, b.y, (3.0f + 18.0f * std::sqrt(ru)) * s, fr, fg, fb, 0.22f * (1.0f - ru) * (1.0f - ru));
         }
     }
     for (const Half& h : halves_) {
@@ -786,10 +807,10 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         half_place(h, age, hx, hy, ha);
         const float c = std::cos(ha), sn = std::sin(ha);
         const float reach = std::hypot(float(h.w), float(h.h)) / 2.0f + 1.0f;
-        const int X0 = std::max(0, int((hx - reach) * F)), X1 = std::min(W - 1, int((hx + reach) * F));
-        const int Y0 = std::max(0, int((hy - reach) * F)), Y1 = std::min(H - 1, int((hy + reach) * F));
+        int X0, Y0, X1, Y1;
+        const bool seen = to.cut(hx * F, hy * F, reach * F, X0, Y0, X1, Y1);
         const float burn = std::max(0.0f, 1.0f - a / 30.0f);
-        for (int Y = Y0; Y <= Y1; ++Y)
+        for (int Y = Y0; seen && Y <= Y1; ++Y)
             for (int X = X0; X <= X1; ++X) {
                 // Back to the picture: turned the other way.
                 const float vx = (float(X) + 0.5f) / F - hx, vy = (float(Y) + 0.5f) / F - hy;
@@ -807,12 +828,12 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
                 r += (255.0f - r) * heat;
                 g += (std::max(g, 150.0f) - g) * heat + (255.0f - g) * heat * heat * 0.6f;
                 b += (60.0f - b) * heat * (1.0f - heat * 0.6f);
-                out[size_t(Y) * size_t(W) + size_t(X)] = pack(r, g, b);
+                to.set(X, Y, pack(r, g, b));
             }
         // The tear's glow.
         if (burn > 0.0f) {
             const float ex = hx - float(h.dir) * (float(h.w) / 2.0f) * c, ey = hy - float(h.dir) * (float(h.w) / 2.0f) * sn;
-            splat(out, ex * F, ey * F, 7.0f * F, 255.0f, 140.0f, 40.0f, 0.35f * burn);
+            splat(to, ex * F, ey * F, 7.0f * F, 255.0f, 140.0f, 40.0f, 0.35f * burn);
         }
     }
     // The flash of energy between the halves as they tear apart.
@@ -837,10 +858,10 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
                 jy += (rnd(s2) - 0.5f) * 3.0f;
                 jy *= 0.8f;
                 const float x = ax + (bx - ax) * u, y = my + jy * std::sin(kPi * u);
-                splat(out, x * F, y * F, 1.6f * F, 255.0f, 180.0f, 255.0f, 0.5f * fade);
+                splat(to, x * F, y * F, 1.6f * F, 255.0f, 180.0f, 255.0f, 0.5f * fade);
             }
         }
-        splat(out, (ax + bx) / 2.0f * F, my * F, (6.0f + 0.5f * (bx - ax)) * F, 255.0f, 120.0f, 230.0f, 0.35f * fade * fade);
+        splat(to, (ax + bx) / 2.0f * F, my * F, (6.0f + 0.5f * (bx - ax)) * F, 255.0f, 120.0f, 230.0f, 0.35f * fade * fade);
     }
     for (const Spark& sp : sparks_) {
         const double age = t - sp.born;
@@ -861,17 +882,8 @@ void PhoenixFx::compose(const Phoenix& p, double t, std::vector<uint32_t>& out, 
         g += (255.0f - g) * hot;
         b += (235.0f - b) * hot;
         const float fade = std::pow(1.0f - a / sp.life, 1.5f);
-        splat(out, x * F, y * F, (sp.size + 0.9f) * F, r, g, b, 1.0f * fade);
-        splat(out, x * F, y * F, (sp.size + 3.0f) * F, r, g, b, 0.10f * fade);
-    }
-    // A big bird's points stay readable over its explosion.
-    for (const Half& h : halves_) {
-        const int y0 = std::max(0, int(h.y0) - 12), y1 = std::min(kH - 1, int(h.y0) + 12);
-        for (int y = y0; y <= y1; ++y)
-            for (int x = 0; x < kW; ++x) {
-                const size_t i = size_t(y) * kW + size_t(x);
-                if (code[i] >= 0x20 && code[i] < 0x30) block(x * kF, y * kF, pic[i], 1.0f);
-            }
+        splat(to, x * F, y * F, (sp.size + 0.9f) * F, r, g, b, 1.0f * fade);
+        splat(to, x * F, y * F, (sp.size + 3.0f) * F, r, g, b, 0.10f * fade);
     }
 }
 

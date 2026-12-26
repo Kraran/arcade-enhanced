@@ -19,28 +19,10 @@ float rnd(uint64_t& s) {
     return float((s >> 33) & 0xFFFFFF) / float(0x1000000);
 }
 
-// Adds a soft round spot (centre and radius in fine pixels) to the picture,
-// saturating: weight (1 - d²/r²)², times strength, of colour rgb (0..255).
+// Adds a soft round spot (centre and radius in fine pixels) to the picture.
 void splat(std::vector<uint32_t>& out, float cx, float cy, float r, float red, float green, float blue, float strength) {
-    if (strength <= 0.0f || r <= 0.0f) return;
-    const int W = kW * kF, H = kH * kF;
-    const int x0 = std::max(0, int(std::floor(cx - r))), x1 = std::min(W - 1, int(std::ceil(cx + r)));
-    const int y0 = std::max(0, int(std::floor(cy - r))), y1 = std::min(H - 1, int(std::ceil(cy + r)));
-    const float inv = 1.0f / (r * r);
-    for (int y = y0; y <= y1; ++y) {
-        const float dy = (float(y) + 0.5f - cy);
-        for (int x = x0; x <= x1; ++x) {
-            const float dx = (float(x) + 0.5f - cx);
-            const float q = 1.0f - (dx * dx + dy * dy) * inv;
-            if (q <= 0.0f) continue;
-            const float w = q * q * strength;
-            uint32_t& p = out[size_t(y) * size_t(W) + size_t(x)];
-            const int pr = std::min(255, int((p >> 16) & 255) + int(red * w));
-            const int pg = std::min(255, int((p >> 8) & 255) + int(green * w));
-            const int pb = std::min(255, int(p & 255) + int(blue * w));
-            p = uint32_t(pr) << 16 | uint32_t(pg) << 8 | uint32_t(pb);
-        }
-    }
+    SpillCanvas to{out, kW * kF, kH * kF};
+    to.light(cx, cy, r, red, green, blue, strength);
 }
 
 void rgb(uint32_t c, float& r, float& g, float& b) {
@@ -611,29 +593,8 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
     }
 
     if (explosions) {
-        for (const Spark& s : sparks_) {
-            const double age = t - s.born;
-            if (age < 0.0 || age > s.life) continue;
-            const float a = float(age);
-            constexpr float drag = 0.09f;
-            const float d = (1.0f - std::exp(-drag * a)) / drag;
-            const float x = s.x + s.vx * d, y = s.y + s.vy * d;
-            float r, g, bl;
-            rgb(s.colour, r, g, bl);
-            // The robot's hue at full brightness (the dark robots would not show).
-            const float m = std::max({r, g, bl, 1.0f});
-            r *= 255.0f / m;
-            g *= 255.0f / m;
-            bl *= 255.0f / m;
-            // White hot at first, then the robot's colour, fading.
-            const float hot = std::max(0.0f, 1.0f - a / 6.0f);
-            r += (255.0f - r) * hot;
-            g += (255.0f - g) * hot;
-            bl += (230.0f - bl) * hot;
-            const float fade = std::pow(1.0f - a / s.life, 1.5f);
-            splat(out, x * F, y * F, 1.6f * F, r, g, bl, 1.1f * fade);
-            splat(out, x * F, y * F, 4.0f * F, r, g, bl, 0.12f * fade);
-        }
+        SpillCanvas to{out, W, H};
+        draw_explosions(to, t);
         // The walls crackling near the player: short bent sparks reaching out.
         for (const Zap& z : zaps_) {
             const double age = t - z.born;
@@ -668,11 +629,6 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
         for (const Flash& fl : flashes_) {
             const double age = t - fl.born;
             if (age < 0.0 || age > kFlashFrames) continue;
-            const float u = float(age / kFlashFrames);
-            const float radius = (6.0f + 24.0f * std::sqrt(u)) * F;
-            const float k = (1.0f - u) * (1.0f - u);
-            splat(out, fl.x * F, fl.y * F, radius, 190.0f, 225.0f, 255.0f, 0.9f * k);
-            splat(out, fl.x * F, fl.y * F, 3.0f * F, 255.0f, 255.0f, 255.0f, 1.2f * k);
             // The whole room lights up for a moment.
             if (age < 8.0) {
                 const int add = int(48.0 * (1.0 - age / 8.0));
@@ -684,6 +640,49 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
                 }
             }
         }
+    }
+}
+
+bool BerzerkFx::spill(double t, std::vector<uint32_t>& out, SpillBox& box) const {
+    box = {};
+    if (!explosions || (sparks_.empty() && flashes_.empty())) return false;
+    return draw_spilt(kW * kF, kH * kF, kF, out, box, [&](SpillCanvas& to) { draw_explosions(to, t); });
+}
+
+// The robots' sparks, the player's death flash.
+void BerzerkFx::draw_explosions(SpillCanvas& to, double t) const {
+    const float F = float(kF);
+    for (const Spark& s : sparks_) {
+        const double age = t - s.born;
+        if (age < 0.0 || age > s.life) continue;
+        const float a = float(age);
+        constexpr float drag = 0.09f;
+        const float d = (1.0f - std::exp(-drag * a)) / drag;
+        const float x = s.x + s.vx * d, y = s.y + s.vy * d;
+        float r, g, bl;
+        rgb(s.colour, r, g, bl);
+        // The robot's hue at full brightness (the dark robots would not show).
+        const float m = std::max({r, g, bl, 1.0f});
+        r *= 255.0f / m;
+        g *= 255.0f / m;
+        bl *= 255.0f / m;
+        // White hot at first, then the robot's colour, fading.
+        const float hot = std::max(0.0f, 1.0f - a / 6.0f);
+        r += (255.0f - r) * hot;
+        g += (255.0f - g) * hot;
+        bl += (230.0f - bl) * hot;
+        const float fade = std::pow(1.0f - a / s.life, 1.5f);
+        to.light(x * F, y * F, 1.6f * F, r, g, bl, 1.1f * fade);
+        to.light(x * F, y * F, 4.0f * F, r, g, bl, 0.12f * fade);
+    }
+    for (const Flash& fl : flashes_) {
+        const double age = t - fl.born;
+        if (age < 0.0 || age > kFlashFrames) continue;
+        const float u = float(age / kFlashFrames);
+        const float radius = (6.0f + 24.0f * std::sqrt(u)) * F;
+        const float k = (1.0f - u) * (1.0f - u);
+        to.light(fl.x * F, fl.y * F, radius, 190.0f, 225.0f, 255.0f, 0.9f * k);
+        to.light(fl.x * F, fl.y * F, 3.0f * F, 255.0f, 255.0f, 255.0f, 1.2f * k);
     }
 }
 

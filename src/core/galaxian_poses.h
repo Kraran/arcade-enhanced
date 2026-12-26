@@ -21,6 +21,7 @@ namespace ae {
 
 class GalaxianPoses {
 public:
+    static constexpr int kBoom = 0x1C, kLastBoom = 0x1F; // the aliens' explosion sprites
     static constexpr int kWingFrames = 16, kBoomFrames = 4, kShipBoomFrames = 10;
 
     void reset();
@@ -30,6 +31,9 @@ public:
     // Puts the pictures at display time t in `p` (they stay here, until the
     // next call), k times larger.
     void place(const Galaxian& g, double t, int k, Galaxian::Placement& p);
+
+    // The ship's explosion as place() left it, or as the game draws it (null: none).
+    const Galaxian::Placement::TilePicture* ship_boom(const Galaxian& g, int k);
 
     // Changes of picture seen (for the tests).
     int beats_seen() const { return beats_seen_; }
@@ -69,6 +73,8 @@ private:
     std::unique_ptr<const Made> made_;
     std::map<std::array<int, 4>, std::vector<uint32_t>> pictures_; // the wings at t: from, to, colour, how far
     std::vector<uint32_t> ship_picture_;
+    Galaxian::Placement::TilePicture ship_shown_{};
+    bool ship_between_ = false; // ship_picture_ is an in-between picture
     std::array<std::vector<uint32_t>, 8> boom_pictures_;
     int beats_seen_ = 0, booms_seen_ = 0, ship_booms_seen_ = 0;
 };

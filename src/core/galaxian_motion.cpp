@@ -247,6 +247,63 @@ void GalaxianMotion::compose(const Galaxian& g, double t, int level, std::vector
     p.hide_enemy_boom = hide_enemy_boom;
     if (current && turning && level == 0 && !g.moon_cresta()) pictures_.place(g, t, k, p);
     g.render_scaled(out.data(), k, p, level);
+    drawn_ = p;
+    drawn_ok_ = current && turning && level == 0 && !g.moon_cresta();
+}
+
+bool GalaxianMotion::spill(const Galaxian& g, std::vector<uint32_t>& out, SpillBox& box) {
+    box = {};
+    if (!drawn_ok_ || frame_ != g.frame_count()) return false;
+    const int k = factor(0), side = 16 * k, NH = Galaxian::kNativeHeight * k, lines = 256 * k;
+    // The first line of a thing, from the picture's: the ones past its last
+    // line that are nearer to its first are before it.
+    auto line = [&](double y) {
+        const int r = ((int(std::lround(y * k)) - Galaxian::kFirstLine * k) % lines + lines) % lines;
+        return r > lines - (lines - NH) / 2 - side ? r - lines : r;
+    };
+    struct Thing {
+        int row, col, w, h;
+        std::vector<uint32_t> own; // when it is not one of the in-between pictures
+        const std::vector<uint32_t>* picture;
+    };
+    std::vector<Thing> things;
+    for (size_t i = 0; i < 8; ++i) {
+        const uint8_t* s = &g.object_ram()[0x40 + i * 4];
+        const int code = s[1] & 0x3F;
+        if (code < GalaxianPoses::kBoom || code > GalaxianPoses::kLastBoom) continue;
+        Thing b{line(240.0 - drawn_.sprite_y[i] + (i < 3 ? 1 : 0)), int(std::lround(drawn_.sprite_x[i] * k)), side, side, {},
+                drawn_.sprite_picture[i]};
+        // One whose middle is out of the picture is only parked there.
+        if (b.row + side / 2 < 0 || b.row + side / 2 > NH) continue;
+        if (!b.picture) {
+            b.own.resize(size_t(side) * size_t(side), Galaxian::kClear);
+            const uint8_t* pens = g.sprite_pens(code);
+            for (int y = 0; y < side; ++y)
+                for (int x = 0; x < side; ++x) {
+                    const int px = x / k, py = y / k;
+                    const int pen = pens[(s[1] & 0x80 ? 15 - py : py) * 16 + (s[1] & 0x40 ? 15 - px : px)];
+                    if (pen) b.own[size_t(y) * size_t(side) + size_t(x)] = g.colour(s[2] & 7, pen);
+                }
+        }
+        things.push_back(std::move(b));
+    }
+    if (const Galaxian::Placement::TilePicture* ship = pictures_.ship_boom(g, k))
+        things.push_back({line(ship->row * 8 - drawn_.scroll[size_t(ship->col)]), ship->col * 8 * k, ship->w * 8 * k, ship->h * 8 * k,
+                          {}, ship->picture});
+    if (things.empty()) return false;
+    return draw_spilt(Galaxian::kScreenWidth * k, Galaxian::kScreenHeight * k, k, out, box, [&](SpillCanvas& to) {
+        for (const Thing& b : things) {
+            // Upright: x is the native picture's line, from the other side.
+            int x0 = NH - b.row - b.h, y0 = b.col, x1 = NH - 1 - b.row, y1 = b.col + b.w - 1;
+            if (!to.cut(x0, y0, x1, y1)) continue;
+            const std::vector<uint32_t>& picture = b.picture ? *b.picture : b.own;
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) {
+                    const uint32_t c = picture[size_t(NH - 1 - x - b.row) * size_t(b.w) + size_t(y - b.col)];
+                    if (c != Galaxian::kClear) to.set(x, y, c);
+                }
+        }
+    });
 }
 
 } // namespace ae

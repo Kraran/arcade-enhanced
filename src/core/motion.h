@@ -11,6 +11,7 @@
 #pragma once
 
 #include "machine.h"
+#include "spill.h"
 
 #include <array>
 #include <cstdint>
@@ -73,6 +74,13 @@ public:
     // canvas_factor(level) times larger than the game, one byte per pixel,
     // with the pixel smoothing `smooth_level` applied (see scale.h).
     void compose(const uint8_t* image, double t, int smooth_level, std::vector<uint8_t>& out);
+
+    // What of the explosions left the picture just composed, as
+    // MoonCrestaFx::spill (light only), for the same `smooth_level`.
+    // `colour` gives the light of the picture's pixel (x, y): a piece has
+    // that of the nearest one.
+    bool spill(int smooth_level, uint32_t (*colour)(int palette, int x, int y), int palette, std::vector<uint32_t>& out,
+               SpillBox& box) const;
 
     // Size of the composed picture: at least 3 to 4 sub-steps per game pixel.
     static int canvas_factor(int smooth_level);
@@ -156,7 +164,8 @@ private:
     void update_shields(const uint8_t* image, uint64_t frame);
     void draw_shield_debris(double t, int K, std::vector<uint8_t>& out);
     void stamp(const uint8_t* bits, int w, int h, Pos p, int smooth_level, std::vector<uint8_t>& out);
-    static void dot(double x, double y, int K, std::vector<uint8_t>& out);
+    void dot(double x, double y, int K, std::vector<uint8_t>& out);
+    std::vector<Pos> spilt_; // pieces that left the picture just composed
 
     std::array<Track, kSlots> tracks_{};
     bool morph_ = true;

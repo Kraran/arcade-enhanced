@@ -19,25 +19,25 @@ Rgb rgb(uint32_t c) { return {float(c >> 16 & 255), float(c >> 8 & 255), float(c
 Rgb mix(Rgb a, Rgb b, float u) { return {a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u, a.b + (b.b - a.b) * u}; }
 uint32_t clip(float v) { return uint32_t(std::clamp(v, 0.0f, 255.0f)); }
 
-struct Canvas {
-    std::vector<uint32_t>& out;
-    int w, h;
+struct Canvas : SpillCanvas {
     // Adds light.
     void light(int x, int y, Rgb c, float s) {
-        uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
+        uint32_t& p = at(x, y);
         const Rgb q = rgb(p);
-        p = clip(q.r + c.r * s) << 16 | clip(q.g + c.g * s) << 8 | clip(q.b + c.b * s);
+        p = (p & 0xFF000000u) | clip(q.r + c.r * s) << 16 | clip(q.g + c.g * s) << 8 | clip(q.b + c.b * s);
     }
     // Covers: s 1 hides what is under.
     void cover(int x, int y, Rgb c, float s) {
-        uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
-        const Rgb q = mix(rgb(p), c, std::clamp(s, 0.0f, 1.0f));
-        p = clip(q.r) << 16 | clip(q.g) << 8 | clip(q.b);
+        uint32_t& p = at(x, y);
+        s = std::clamp(s, 0.0f, 1.0f);
+        const Rgb q = mix(rgb(p), c, s);
+        const float hides = float(p >> 24);
+        p = (layer ? clip(hides + (255.0f - hides) * s) << 24 : 0u) | clip(q.r) << 16 | clip(q.g) << 8 | clip(q.b);
     }
     // Calls f(x, y, dx, dy) for each fine pixel of the square around a point.
     template <class F> void around(float cx, float cy, float r, F&& f) {
-        const int x0 = std::max(0, int(std::floor(cx - r))), x1 = std::min(w - 1, int(std::ceil(cx + r)));
-        const int y0 = std::max(0, int(std::floor(cy - r))), y1 = std::min(h - 1, int(std::ceil(cy + r)));
+        int x0, y0, x1, y1;
+        if (!cut(cx, cy, r, x0, y0, x1, y1)) return;
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) f(x, y, float(x) + 0.5f - cx, float(y) + 0.5f - cy);
     }
@@ -55,7 +55,7 @@ void shine(Canvas& c, float cx, float cy, float r, Rgb tint, float s) {
     c.around(cx, cy, r, [&](int x, int y, float dx, float dy) {
         const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
         if (q <= 0.0f) return;
-        const Rgb own = rgb(c.out[size_t(y) * size_t(c.w) + size_t(x)]);
+        const Rgb own = rgb(c.at(x, y));
         const float power = q * q * s;
         c.light(x, y, {tint.r * (0.30f + own.r / 420.0f), tint.g * (0.30f + own.g / 420.0f), tint.b * (0.30f + own.b / 420.0f)}, power);
     });
@@ -88,6 +88,29 @@ constexpr double kBeat = 44.0; // frames
 constexpr uint16_t kAlive = 0x6200;
 
 constexpr float kPlankFall = 0.075f, kPlankDrag = 0.03f, kSparkDrag = 0.07f;
+
+// A cloud of dust, or a spark, at time t, z fine pixels per game pixel.
+void cloud(Canvas& c, const DonkeyKongFx::Dust& d, double t, float z, float thick, Rgb tint) {
+    const float age = float(t - d.born);
+    if (age < 0.0f || age >= d.life) return;
+    const float u = age / d.life, far = thrown(age, 0.05f);
+    const float r = d.size * (0.6f + 1.3f * std::sqrt(u)) * z;
+    const float strength = thick * (1.0f - u) * std::min(1.0f, age / 3.0f);
+    c.around((d.x + d.vx * far) * z, (d.y + d.vy * far) * z, r, [&](int x, int y, float dx, float dy) {
+        const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
+        if (q > 0.0f) c.cover(x, y, {tint.r, tint.g, tint.b}, q * strength);
+    });
+}
+
+void spark(Canvas& c, const DonkeyKongFx::Spark& s, double t, float z) {
+    const float age = float(t - s.born);
+    if (age < 0.0f || age >= s.life) return;
+    const float u = age / s.life, far = thrown(age, kSparkDrag);
+    const Rgb own = rgb(s.colour), hot{255.0f, 250.0f, 230.0f};
+    const Rgb now = mix(hot, own, std::min(1.0f, u * 4.0f)); // white-hot, then its colour
+    c.glow((s.x + s.vx * far) * z, (s.y + s.vy * far + s.fall * age * age / 2.0f) * z,
+           s.size * z * (1.25f - 0.5f * u), now, 1.3f * (1.0f - u * u));
+}
 
 } // namespace
 
@@ -294,7 +317,7 @@ void DonkeyKongFx::update(const DonkeyKong& dk) {
 
 void DonkeyKongFx::draw_heart(double t, int k, std::vector<uint32_t>& out) const {
     if (!heart_) return;
-    Canvas c{out, kW * k, kH * k};
+    Canvas c{{out, kW * k, kH * k}};
     const float z = float(k), age = float(std::max(0.0, t - heart_born_)), cx = heart_x_ + 8.0f, cy = heart_y_ + 8.0f;
     const Rgb pink{240.0f, 87.0f, 232.0f};
     if (heart_ == 0x76) {
@@ -341,29 +364,9 @@ void DonkeyKongFx::draw_heart(double t, int k, std::vector<uint32_t>& out) const
 }
 
 void DonkeyKongFx::draw(const DonkeyKongMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
-    Canvas c{out, kW * k, kH * k};
+    Canvas c{{out, kW * k, kH * k}};
     if (out.size() != size_t(c.w) * size_t(c.h)) return;
     const float z = float(k);
-    auto cloud = [&](const Dust& d, float thick, Rgb tint) {
-        const float age = float(t - d.born);
-        if (age < 0.0f || age >= d.life) return;
-        const float u = age / d.life, far = thrown(age, 0.05f);
-        const float r = d.size * (0.6f + 1.3f * std::sqrt(u)) * z;
-        const float strength = thick * (1.0f - u) * std::min(1.0f, age / 3.0f);
-        c.around((d.x + d.vx * far) * z, (d.y + d.vy * far) * z, r, [&](int x, int y, float dx, float dy) {
-            const float q = 1.0f - (dx * dx + dy * dy) / (r * r);
-            if (q > 0.0f) c.cover(x, y, {tint.r, tint.g, tint.b}, q * strength);
-        });
-    };
-    auto spark = [&](const Spark& s) {
-        const float age = float(t - s.born);
-        if (age < 0.0f || age >= s.life) return;
-        const float u = age / s.life, far = thrown(age, kSparkDrag);
-        const Rgb own = rgb(s.colour), hot{255.0f, 250.0f, 230.0f};
-        const Rgb now = mix(hot, own, std::min(1.0f, u * 4.0f)); // white-hot, then its colour
-        c.glow((s.x + s.vx * far) * z, (s.y + s.vy * far + s.fall * age * age / 2.0f) * z,
-               s.size * z * (1.25f - 0.5f * u), now, 1.3f * (1.0f - u * u));
-    };
     if (lights) {
         for (const Lamp& l : lamps_) {
             DonkeyKongMotion::Place at = motion.place(l.slot, t);
@@ -382,12 +385,23 @@ void DonkeyKongFx::draw(const DonkeyKongMotion& motion, double t, int k, std::ve
             }
             shine(c, (float(at.x) + x) * z, (float(at.y) + y) * z, l.radius * z, rgb(l.colour), s);
         }
-        for (const Dust& d : puffs_) cloud(d, 0.46f, {205.0f, 196.0f, 188.0f});
+        for (const Dust& d : puffs_) cloud(c, d, t, z, 0.46f, {205.0f, 196.0f, 188.0f});
         draw_heart(t, k, out);
-        for (const Spark& s : motes_) spark(s);
+        for (const Spark& s : motes_) spark(c, s, t, z);
     }
-    if (!explosions) return;
-    for (const Dust& d : dust_) cloud(d, 0.42f, {190.0f, 170.0f, 150.0f});
+    if (explosions) draw_explosions(c, t, k);
+}
+
+bool DonkeyKongFx::spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const {
+    box = {};
+    if (!explosions || (dust_.empty() && planks_.empty() && sparks_.empty() && blasts_.empty())) return false;
+    return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& to) { draw_explosions(to, t, k); });
+}
+
+void DonkeyKongFx::draw_explosions(SpillCanvas& to, double t, int k) const {
+    Canvas c{to};
+    const float z = float(k);
+    for (const Dust& d : dust_) cloud(c, d, t, z, 0.42f, {190.0f, 170.0f, 150.0f});
     for (const Plank& p : planks_) {
         const float age = float(t - p.born);
         if (age < 0.0f || age >= float(kPlankFrames)) continue;
@@ -405,7 +419,7 @@ void DonkeyKongFx::draw(const DonkeyKongMotion& motion, double t, int k, std::ve
             c.cover(x, y, {wood.r * shade, wood.g * shade, wood.b * shade}, fade);
         });
     }
-    for (const Spark& s : sparks_) spark(s);
+    for (const Spark& s : sparks_) spark(c, s, t, z);
     for (const Blast& b : blasts_) {
         const float age = float(t - b.born);
         if (age < 0.0f) continue;

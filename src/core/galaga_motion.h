@@ -14,6 +14,7 @@
 #pragma once
 
 #include "galaga.h"
+#include "spill.h"
 
 #include <array>
 #include <cstdint>
@@ -51,6 +52,9 @@ public:
     // The picture at time t, upright, kFactor times larger.
     // exact: the game's own pictures, unturned (a screenshot).
     void compose(const Galaga& g, double t, std::vector<uint32_t>& out, bool exact = false) const;
+    // What of the explosions leaves the picture at time t, as
+    // MoonCrestaFx::spill (their dots hide what is under them).
+    bool spill(const Galaga& g, double t, std::vector<uint32_t>& out, SpillBox& box) const;
     // How many pose changes were turns, and how many of those were matched.
     int turns_seen() const { return turns_seen_; }
     int turns_matched() const { return turns_matched_; }
@@ -104,6 +108,7 @@ private:
         bool soft;       // the fighter's: glowing embers that slow, cool and fade
         std::vector<Dot> dots;
     };
+    void place_bursts(double t, std::vector<Galaga::Placement::Spark>& sparks) const;
     static int blast_index(int code, int flips);
     // The pixels' trips from one picture to the other, in a 32 x 32 frame (cached).
     const std::vector<Galaga::MorphPixel>* trips(const Galaga& g, int code_a, int flips_a, int code_b, int flips_b);

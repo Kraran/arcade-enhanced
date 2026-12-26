@@ -7,6 +7,7 @@
 #pragma once
 
 #include "core/parallel.h"
+#include "core/spill.h"
 #include "core/vector.h"
 
 #include <cstdint>
@@ -41,9 +42,17 @@ public:
     void render(const VectorList& lines, float pic_w, float pic_h, uint32_t* out, int w, int h, const Style& style,
                 std::vector<uint32_t>* trail = nullptr);
 
+    // Around the picture: the `burst` lines that leave it. The picture is
+    // w x h pixels, drawn in this style; as MoonCrestaFx::spill (light only),
+    // up to `margin` pixels away.
+    bool render_spilt(const VectorList& lines, float pic_w, float pic_h, int w, int h, int margin, Style style,
+                      std::vector<uint32_t>& out, SpillBox& box);
+
 private:
     void line(float x0, float y0, float x1, float y1, const float* rgb, float half_width, int row0, int row1);
+    static float half_width(const Style& style, int h);
     ParallelFor pool_;
+    VectorList spilt_;                     // render_spilt()'s
     std::vector<std::vector<float>> rows_; // a glow row per band
     std::vector<float> acc_;   // linear light, one value (all lines of one colour) or RGB per pixel
     std::vector<float> small_; // the glow, at a quarter of the size

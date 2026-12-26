@@ -37,6 +37,7 @@
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
 #include "core/mooncrst_fx.h"
+#include "core/spill.h"
 #include "core/galaga_motion.h"
 #include "core/starfield.h"
 #include "core/pacman_motion.h"
@@ -3080,7 +3081,7 @@ void test_mooncrst_synthetic() {
         bool lit = false;
         for (double t = end - 59.0; t < end + 60.0; t += 1.0) {
             fx.spill(t, k, spilt, box);
-            lit = glow.apply(spilt, box, w, h, k, 5, 1.0f / 60.0f);
+            lit = glow.apply(spilt, box, w, h, ae::kSpillMargin * k, 5, 1.0f / 60.0f);
             fine.assign(size_t(w) * size_t(h), 0);
             fx.draw(e, G::placement_of(e.object_ram()), t, k, fine);
             ae::apply_persistence(fine.data(), fine.size(), 5, trail, 1.0f / 60.0f, rest);
@@ -3104,6 +3105,192 @@ void test_mooncrst_synthetic() {
     ub.load_image(img);
     for (int f = 0; f < 300 && ub.booting(); ++f) ub.run_frame();
     check(!ub.booting(), "moon cresta: boot is bounded even if 8036h stays 0");
+}
+
+// What a game's explosions put out of its picture (the `spill` functions):
+// well formed, within the margin, and seen now and then as the game is played.
+struct SpillCheck {
+    int spilt = 0;
+    bool ok = true;
+    int out[4] = {}; // the farthest it goes: left, top, right, bottom, in fine pixels
+    void see(bool on, const std::vector<uint32_t>& light, const ae::SpillBox& box, int w, int h, int margin) {
+        if (!on) return;
+        ok = ok && !box.empty() && light.size() == size_t(box.width()) * size_t(box.height()) && box.x0 >= -margin &&
+             box.y0 >= -margin && box.x1 <= w + margin && box.y1 <= h + margin;
+        if (!ok) return;
+        bool lit = false;
+        for (int y = box.y0; y < box.y1; ++y)
+            for (int x = box.x0; x < box.x1; ++x) {
+                if ((x >= 0 && y >= 0 && x < w && y < h) || !light[size_t(y - box.y0) * size_t(box.width()) + size_t(x - box.x0)]) continue;
+                lit = true;
+                // The outermost pixels stay clear.
+                ok = ok && x > box.x0 && y > box.y0 && x < box.x1 - 1 && y < box.y1 - 1;
+                out[0] = std::max(out[0], -x);
+                out[1] = std::max(out[1], -y);
+                out[2] = std::max(out[2], x - w + 1);
+                out[3] = std::max(out[3], y - h + 1);
+            }
+        spilt += lit;
+    }
+    void done(const char* id, int k) {
+        std::printf("  explosions out of the picture %d times, up to %d %d %d %d pixels\n", spilt, out[0] / k, out[1] / k, out[2] / k, out[3] / k);
+        check(ok && spilt > 0, (std::string(id) + ": the explosions go on out of the picture").c_str());
+    }
+};
+
+// A vector picture's explosion lines go on out of it, the others stay cut;
+// and the afterglow out there, of what hides as of what lights, ends.
+void test_spill_synthetic() {
+    std::printf("explosions out of the picture\n");
+    constexpr int w = 400, h = 300, margin = 96;
+    ae::VectorRenderer r;
+    std::vector<uint32_t> out;
+    ae::SpillBox box;
+    const ae::VectorRenderer::Style style;
+    ae::VectorList lines{{-40.0f, 100.0f, 20.0f, 100.0f, 1.0f, 0xFFFFFF, 0}};
+    bool ok = !r.render_spilt(lines, w, h, w, h, margin, style, out, box);
+    lines = {{180.0f, 100.0f, 220.0f, 100.0f, 1.0f, 0xFFFFFF, 0, true}};
+    ok = ok && !r.render_spilt(lines, w, h, w, h, margin, style, out, box);
+    lines = {{-20.0f, 100.0f, 20.0f, 100.0f, 1.0f, 0xFFFFFF, 0, true}};
+    ok = ok && r.render_spilt(lines, w, h, w, h, margin, style, out, box) && box.x0 < -20 && box.x0 >= -margin && box.x1 > 0;
+    ok = ok && (out[size_t(100 - box.y0) * size_t(box.width()) + size_t(-10 - box.x0)] & 255) > 150;
+    lines = {{float(w + margin + 40), 100.0f, float(w + margin + 60), 100.0f, 1.0f, 0xFFFFFF, 0, true}};
+    ok = ok && !r.render_spilt(lines, w, h, w, h, margin, style, out, box);
+    check(ok, "vectors: only the explosions' lines go on out of the picture");
+
+    // A thing drawn over the edge by the canvas: left out when it is whole
+    // within the picture.
+    auto draw = [](int x) { return [x](ae::SpillCanvas& to) { to.block(x, 50, 10, 0x204060); }; };
+    ok = !ae::draw_spilt(w, h, 1, out, box, draw(100)) && ae::draw_spilt(w, h, 1, out, box, draw(-5)) && box.x0 == -6 && box.x1 == 6;
+    int hidden = 0;
+    for (const uint32_t p : out) hidden += p == 0xFF204060u;
+    ok = ok && hidden == 100;
+    ae::SpillGlow glow;
+    bool lit = glow.apply(out, box, w, h, margin, 2, 1.0f / 60.0f), falls = true;
+    uint32_t last = 0xFF;
+    int frames = 0;
+    for (; lit && frames < 600; ++frames) {
+        out.clear();
+        box = {};
+        lit = glow.apply(out, box, w, h, margin, 2, 1.0f / 60.0f);
+        if (!lit) break;
+        const uint32_t p = out[size_t(55 - box.y0) * size_t(box.width()) + size_t(-2 - box.x0)];
+        falls = falls && p >> 24 <= last;
+        last = p >> 24;
+    }
+    check(ok && falls && !lit && frames > 0, "what hides out of the picture fades with its afterglow");
+}
+
+// Each game played by a player moving about at random.
+void test_spill_rom(const std::string& id, const std::string& path) {
+    SpillCheck seen;
+    std::vector<uint32_t> fine, light;
+    ae::SpillBox box;
+    auto play = [&](auto& b, int frames, auto&& each) {
+        if (!b.load_roms(path).ok) return check(false, (id + ": ROM set loads").c_str());
+        b.reset();
+        ae::Launcher launcher;
+        uint32_t seed = 5;
+        int way = 0;
+        for (int f = 0; f < frames; ++f) {
+            if (!b.game_running() && f % 600 == 0) launcher.request(1);
+            if (f % 25 == 0) way = int((seed = seed * 1103515245u + 12345u) >> 16) % 5;
+            ae::Inputs in;
+            if (b.game_running()) {
+                in.p1_left = way == 0 || way == 3;
+                in.p1_right = way == 1;
+                in.p1_up = in.p1_button2 = way == 2;
+                in.p1_down = way == 4;
+                in.p1_fire = f % 8 < 4;
+                if (id == "llander") in.pedal = f / 90 % 3 ? 200 : 0;
+            }
+            launcher.drive(b, in);
+            b.inputs = in;
+            b.run_frame();
+            each(double(b.frame_count()), b.game_running() && f % 3 == 0);
+        }
+    };
+    constexpr int k = 4, m = ae::kSpillMargin * k;
+    auto vectors = [&](auto& b) {
+        ae::VectorRenderer r(0);
+        const int h = b.info().height;
+        play(b, 9000, [&](double, bool look) {
+            ae::VectorList lines = *b.smooth_vectors(1.0f);
+            if (!look) return;
+            if constexpr (requires { b.add_crash(lines, 1.0f); }) b.add_crash(lines, 1.0f);
+            seen.see(r.render_spilt(lines, 1044, float(h), 1044, h, ae::kSpillMargin, {}, light, box), light, box, 1044, h, ae::kSpillMargin);
+        });
+        seen.done(id.c_str(), 1);
+    };
+    if (id == "galaxian") {
+        ae::Galaxian b;
+        ae::GalaxianMotion motion;
+        motion.turning = true;
+        play(b, 9000, [&](double t, bool look) {
+            motion.update(b);
+            if (!look) return;
+            motion.compose(b, t, 0, fine);
+            seen.see(motion.spill(b, light, box), light, box, 224 * k, 256 * k, m);
+        });
+    } else if (id == "galaga") {
+        ae::Galaga b;
+        ae::GalagaMotion motion;
+        play(b, 9000, [&](double t, bool look) {
+            motion.update(b);
+            if (look) seen.see(motion.spill(b, t, light, box), light, box, 224 * k, 288 * k, m);
+        });
+    } else if (id == "phoenix") {
+        ae::Phoenix b;
+        ae::PhoenixFx fx;
+        play(b, 9000, [&](double t, bool look) {
+            fx.update(b);
+            if (look) seen.see(fx.spill(t, light, box), light, box, 208 * k, 256 * k, m);
+        });
+    } else if (id == "berzerk") {
+        ae::Berzerk b;
+        ae::BerzerkFx fx;
+        play(b, 9000, [&](double t, bool look) {
+            fx.update(b);
+            if (look) seen.see(fx.spill(t, light, box), light, box, 256 * k, 224 * k, m);
+        });
+    } else if (id == "dkong") {
+        // Mario by the oil drum, down on the left, a hammer in hand: the
+        // barrels he smashes there burst over the edge.
+        ae::DonkeyKong b;
+        ae::DonkeyKongFx fx;
+        play(b, 9000, [&](double t, bool look) {
+            fx.update(b);
+            if (look) seen.see(fx.spill(t, k, light, box), light, box, 224 * k, 256 * k, m);
+            if (b.peek(0x600A) != 0x0C || !b.peek(0x6200)) return;
+            if (b.peek(0x6217)) {
+                b.poke(0x6203, 0x18);
+                b.poke(0x6205, 0xF0);
+            } else if (b.peek(0x6216) == 1) {
+                b.poke(0x6203, b.peek(0x6693));
+                b.poke(0x6205, b.peek(0x6695));
+            }
+        });
+        std::printf("  %d barrels, %d others smashed\n", fx.barrels_burst(), fx.others_burst());
+    } else if (id == "invaders") {
+        ae::Machine b;
+        ae::MotionSmoother motion;
+        std::array<uint8_t, 224 * 256> mono{};
+        std::vector<uint8_t> covered;
+        play(b, 20000, [&](double t, bool look) {
+            b.render_mono(mono);
+            motion.update(b, mono.data());
+            if (!look) return;
+            motion.compose(mono.data(), t, 0, covered);
+            seen.see(motion.spill(0, [](int, int, int) { return 0xFFFFFFu; }, 0, light, box), light, box, 224 * k, 256 * k, m);
+        });
+    } else if (id == "astdelux") {
+        ae::AsteroidsDeluxe b;
+        return vectors(b);
+    } else if (id == "llander") {
+        ae::LunarLander b;
+        return vectors(b);
+    }
+    seen.done(id.c_str(), k);
 }
 
 void test_galaxian_rom(const std::string& path) {
@@ -8153,6 +8340,7 @@ int main(int argc, char** argv) {
     test_pacman_synthetic();
     test_galaxian_synthetic();
     test_mooncrst_synthetic();
+    test_spill_synthetic();
     test_galaxian_sound();
     test_mb88_synthetic();
     test_vector_synthetic();
@@ -8198,6 +8386,7 @@ int main(int argc, char** argv) {
         test_attract_demo("astdelux", args[1].substr(11));
         test_play_tracking("astdelux", args[1].substr(11));
         test_astdelux_rom(args[1].substr(11));
+        test_spill_rom("astdelux", args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
         test_astdelux_colors(args[1].substr(11));
@@ -8205,23 +8394,28 @@ int main(int argc, char** argv) {
         test_attract_demo("llander", args[1].substr(10));
         test_play_tracking("llander", args[1].substr(10));
         test_llander_rom(args[1].substr(10));
+        test_spill_rom("llander", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_attract_demo("galaga", args[1].substr(9));
         test_play_tracking("galaga", args[1].substr(9));
         test_galaga_rom(args[1].substr(9));
+        test_spill_rom("galaga", args[1].substr(9));
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
         test_attract_demo("berzerkf", args[1].substr(10));
         test_play_tracking("berzerkf", args[1].substr(10));
         test_berzerk_rom(args[1].substr(10));
+        test_spill_rom("berzerk", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
         test_attract_demo("phoenix", args[1].substr(10));
         test_play_tracking("phoenix", args[1].substr(10));
         test_phoenix_rom(args[1].substr(10));
+        test_spill_rom("phoenix", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--dkong=", 0) == 0) {
         test_attract_demo("dkong", args[1].substr(8));
         test_play_tracking("dkong", args[1].substr(8));
         test_dkong_rom(args[1].substr(8));
+        test_spill_rom("dkong", args[1].substr(8));
         test_tile_texts_rom("dkong", args[1].substr(8), 150);
     } else if (args.size() > 1 && args[1].rfind("--gorf=", 0) == 0) {
         test_attract_demo("gorf", args[1].substr(7));
@@ -8235,6 +8429,7 @@ int main(int argc, char** argv) {
         test_attract_demo("galaxian", args[1].substr(11));
         test_play_tracking("galaxian", args[1].substr(11));
         test_galaxian_rom(args[1].substr(11));
+        test_spill_rom("galaxian", args[1].substr(11));
         test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
     } else if (args.size() > 1) {
         test_rom(args[1]);
@@ -8242,6 +8437,7 @@ int main(int argc, char** argv) {
         test_play_tracking("invaders", args[1]);
         test_launcher_rom(args[1]);
         test_motion_rom(args[1]);
+        test_spill_rom("invaders", args[1]);
         test_motion_few_invaders(args[1]);
         test_motion_rack_wraps(args[1]);
         test_game_over_rom(args[1]);
