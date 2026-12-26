@@ -108,7 +108,37 @@ void Settings::apply_profile() {
     }
 }
 
-const std::array<const char*, 46> Settings::kGameKeys = {
+namespace {
+// The settings apply_profile() decides, by their names in the file.
+const char* const kLookKeys[] = {"smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
+                                 "gal_stars", "gal_fx",        "vector_glow",   "ast_halo",           "ast_flame",
+                                 "ast_colors", "ll_stars",     "ll_pads",       "bz_rooms"};
+} // namespace
+
+void Settings::switch_profile(int p) {
+    if (p == profile) return;
+    if (profile == ProfileManual) {
+        const auto values = game_values();
+        custom_look.clear();
+        for (const char* k : kLookKeys) custom_look += (custom_look.empty() ? "" : " ") + (k + (":" + values.at(k)));
+    }
+    profile = p;
+    if (p != ProfileManual) {
+        apply_profile();
+        return;
+    }
+    std::istringstream in(custom_look);
+    for (std::string item; in >> item;) {
+        const auto colon = item.find(':');
+        if (colon == std::string::npos) continue;
+        const std::string key = item.substr(0, colon);
+        // Only these: a file changed by hand sets nothing else from here.
+        if (std::any_of(std::begin(kLookKeys), std::end(kLookKeys), [&](const char* k) { return key == k; }))
+            set_game_value(key, item.substr(colon + 1));
+    }
+}
+
+const std::array<const char*, 47> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
@@ -117,6 +147,7 @@ const std::array<const char*, 46> Settings::kGameKeys = {
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
     "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads", "bz_rooms",
+    "custom_look",
 };
 
 std::map<std::string, std::string> Settings::game_values() const {
@@ -141,6 +172,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"dk_level22", dk_level22 ? "1" : "0"},
         {"dk_time_alert", dk_time_alert ? "1" : "0"},
         {"profile", profile_name(profile)},
+        {"custom_look", custom_look},
         {"smoothing", std::to_string(smoothing)},
         {"smooth_motion", smooth_motion ? "1" : "0"},
         {"invader_poses", invader_poses ? "1" : "0"},
@@ -192,6 +224,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "dk_gauge") dk_gauge = to_bool(v);
     else if (k == "dk_bonus") dk_bonus = n == 7000 || n == 10000 || n == 15000 || n == 20000 ? n : 7000;
     else if (k == "profile") profile = v == "original" ? ProfileOriginal : v == "enhanced" ? ProfileEnhanced : ProfileManual;
+    else if (k == "custom_look") custom_look = v;
     else if (k == "smoothing") smoothing = std::clamp(n, 0, 3);
     else if (k == "smooth_motion") smooth_motion = to_bool(v);
     else if (k == "invader_poses") invader_poses = to_bool(v);

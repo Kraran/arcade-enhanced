@@ -1,0 +1,29 @@
+# The profile switch at the bottom of Home: Up from the first line reaches
+# it, Left and Right move it and stop at its ends, Return goes round, a click
+# picks a position (here the last one, Custom). Each
+# game keeps its own position.
+# expect ITEMS page=0 title=Accueil n=13: Charger une ROM
+# expect Quitter | Profil
+# expect menu=1 page=0 cursor=12 confirm=0
+# filetext save/settings.ini pacman.profile=original
+# filetext save/settings.ini galaxian.profile=manual
+# filetext save/settings.ini galaxian.custom_look=smoothing:0
+# reject test input: unknown command
+# file switch.png
+1.0 game pacman
+1.3 menu home
+1.6 items
+1.9 key Up
+2.2 state
+2.3 key Left
+2.5 key Left
+2.9 shot switch.png
+3.2 game galaxian
+3.5 menu home
+3.8 key Up
+4.1 key Return
+4.3 key Left
+4.5 click 12
+4.7 menu options
+5.0 key Escape
+5.3 quit

@@ -90,6 +90,7 @@ void App::update_hover() {
     const SDL_FPoint p = to_canvas(mx * d, my * d);
     const Hit* h = SDL_GetMouseFocus() == window && !last_input_pad ? hit_at(p.x, p.y) : nullptr;
     hover_item = h ? h->item : -100;
+    hover_position = h ? h->position : -1;
     // A hand over what opens a web page or the About window.
     const bool link = hover_item == kHitAboutPhoto || hover_item == kHitAboutLink ||
                       (hover_item == kHitLogo && !about && !confirm && !initials_active());
@@ -230,6 +231,10 @@ void App::mouse_click(float x, float y, int button) {
     if (hit.item >= int(p.items.size())) return;
     p.cursor = hit.item;
     const MenuItem& it = p.items[size_t(hit.item)];
+    if (it.pick) {
+        it.pick(hit.position);
+        return;
+    }
     if (it.slide) {
         // Press anywhere from the bar (a knob's width before it) to the
         // value: the knob jumps there and follows the pointer until release.

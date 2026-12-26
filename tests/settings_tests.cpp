@@ -284,6 +284,33 @@ void test_profiles_per_game() {
     b.apply_profile();
     check(b.profile == ae::ProfileEnhanced && b.persistence == 2 && b.smooth_motion, "Pac-Man: Enhanced after a round trip");
     {
+        // The switch of the menu: Custom finds its own tuning again.
+        ae::Settings v;
+        v.switch_profile(ae::ProfileOriginal);
+        v.switch_profile(ae::ProfileManual);
+        check(!v.smooth_motion && v.persistence == 0, "Custom never tuned: starts from the profile it leaves");
+        v.smooth_motion = true;
+        v.persistence = 7;
+        v.smoothing = 2;
+        v.switch_profile(ae::ProfileEnhanced);
+        check(v.persistence == 2 && v.smoothing == 0 && v.profile_matches(), "Enhanced over a tuned Custom");
+        v.switch_profile(ae::ProfileOriginal);
+        v.select_game("galaxian");
+        v.apply_profile();
+        v.switch_profile(ae::ProfileManual);
+        check(v.persistence == 2, "Custom's tuning is each game's own");
+        v.select_game("invaders");
+        check(v.save(p), "saved");
+        ae::Settings r;
+        check(r.load(p) && r.profile == ae::ProfileOriginal && r.persistence == 0, "Original after a round trip");
+        r.switch_profile(ae::ProfileManual);
+        check(r.persistence == 7 && r.smoothing == 2 && r.smooth_motion && !r.invader_poses, "Custom's tuning back after a round trip");
+        r.custom_look = "volume:3 persistence:99 bad";
+        r.profile = ae::ProfileOriginal;
+        r.switch_profile(ae::ProfileManual);
+        check(r.persistence == 10 && r.volume != 3, "a file changed by hand sets only the picture, within its range");
+    }
+    {
         ae::Settings v;
         v.select_game("astdelux");
         v.profile = ae::ProfileEnhanced;

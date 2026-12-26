@@ -37,6 +37,7 @@ enum Profile { ProfileOriginal = 0, ProfileEnhanced = 1, ProfileManual = 2 };
 
 struct Settings {
     int profile = ProfileEnhanced; // a settings file from before profiles loads as Manual
+    std::string custom_look;       // Manual's values while another profile is on: "smoothing:0 persistence:3..." (empty: never tuned)
     bool fullscreen = false;
     int tate = 0;                // vertical screen, as the player turned it: 0 no, 1 to the right (clockwise), 2 to the left
     int display = 1;             // the screen chosen, from 1 in the system's order...
@@ -130,6 +131,10 @@ struct Settings {
     void reset_controls();
     // Sets the settings the profile decides (nothing for Manual).
     void apply_profile();
+    // Goes to another profile. Leaving Manual keeps its values aside, going
+    // back to it brings them back (the first time, it starts from the values
+    // of the profile it leaves).
+    void switch_profile(int p);
     // The current game is Pac-Man (its own explosions setting does not exist).
     bool profile_pacman() const { return active_game == "pacman"; }
     // True when the settings the profile decides are the profile's own values.
@@ -143,7 +148,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 46> kGameKeys;
+    static const std::array<const char*, 47> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

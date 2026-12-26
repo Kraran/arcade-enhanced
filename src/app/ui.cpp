@@ -461,7 +461,14 @@ SDL_FColor lerp(SDL_FColor a, SDL_FColor b, float k) {
 } // namespace
 
 void Ui::shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut) {
-    const Corner style = theme_->shape.corner;
+    shape_fill(r, top, bottom, skew, cut, theme_->shape.corner);
+}
+
+void Ui::shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut) {
+    shape_outline(r, c, t, skew, cut, theme_->shape.corner);
+}
+
+void Ui::shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, float cut, Corner style) {
     const SDL_FColor a = top.f(), b = bottom.f();
     auto colour_at = [&](float y) {
         return lerp(a, b, r.h > 0.0f ? std::clamp((y - r.y) / r.h, 0.0f, 1.0f) : 0.0f);
@@ -496,8 +503,7 @@ void Ui::shape_fill(const SDL_FRect& r, Color top, Color bottom, float skew, flo
     SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 }
 
-void Ui::shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut) {
-    const Corner style = theme_->shape.corner;
+void Ui::shape_outline(const SDL_FRect& r, Color c, float t, float skew, float cut, Corner style) {
     if (skew == 0.0f && cut <= 0.0f) {
         outline(r, c, t); // pixel-exact edges for plain rectangles
         return;
@@ -1287,6 +1293,122 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
         triangle({xr - arrow, cy - arrow}, {xr, cy}, {xr - arrow, cy + arrow}, vc);
         const float xl = right - arrows_r - vw - arrows_l;
         triangle({xl + arrow, cy - arrow}, {xl + arrow, cy + arrow}, {xl, cy}, vc);
+    }
+}
+
+void Ui::profile_icon(int profile, float cx, float cy, float size, Color c, float lit, double t) {
+    if (profile == 0) {
+        // Original: square pixels.
+        static const char* const kInvader[] = {"..X.....X..", "...X...X...", "..XXXXXXX..", ".XX.XXX.XX.",
+                                               "XXXXXXXXXXX", "X.XXXXXXX.X", "X.X.....X.X", "...XX.XX..."};
+        const float cell = std::max(1.0f, std::round(size / 11.0f));
+        pixels(kInvader, 8, std::round(cx - cell * 5.5f), std::round(cy - cell * 4.0f), cell, c);
+        return;
+    }
+    if (profile == 1) {
+        // Enhanced: a star and its small companion, twinkling once chosen.
+        auto star = [&](float x, float y, float rad) {
+            const float in = rad * 0.26f;
+            for (int i = 0; i < 4; ++i) {
+                const float a = kPi * 0.5f * float(i), b = a + kPi * 0.25f, e = a - kPi * 0.25f;
+                const SDL_FPoint q[4] = {{x, y}, {x + std::cos(e) * in, y + std::sin(e) * in},
+                                         {x + std::cos(a) * rad, y + std::sin(a) * rad},
+                                         {x + std::cos(b) * in, y + std::sin(b) * in}};
+                polygon(q, 4, c);
+            }
+        };
+        const float k = lit * float(std::sin(t * 3.2));
+        star(cx - size * 0.08f, cy + size * 0.06f, size * (0.46f + 0.05f * k));
+        star(cx + size * 0.36f, cy - size * 0.32f, size * (0.20f - 0.06f * k));
+        return;
+    }
+    // Custom: three sliders, their knobs moving once chosen.
+    static const float kRest[3] = {0.68f, 0.30f, 0.58f};
+    const float w = size * 0.92f, bar = std::max(1.0f, px(2.2f)), knob = size * 0.13f;
+    for (int i = 0; i < 3; ++i) {
+        const float y = cy + (float(i) - 1.0f) * size * 0.32f;
+        const float k = kRest[i] + lit * 0.16f * float(std::sin(t * 1.7 + 2.1 * i));
+        fill({cx - w / 2, y - bar / 2, w, bar}, c.alpha(0.55f));
+        circle(cx - w / 2 + w * k, y, knob, c);
+    }
+}
+
+void Ui::profile_switch(const SDL_FRect& r, const std::vector<std::string>& labels, const SwitchState& s, double t) {
+    const Theme& th = *theme_;
+    const ThemeShape& sh = th.shape;
+    const int n = int(labels.size());
+    if (n == 0) return;
+    // A pill, but for the themes made of pixel steps or of straight brackets.
+    const Corner style = sh.corner == Corner::Steps ? Corner::Steps : Corner::Round;
+    auto corner = [&](const SDL_FRect& b) {
+        return style == Corner::Steps ? px(sh.button_corner) : sh.panel_frame == Frame::Brackets ? 0.0f : b.h * 0.5f;
+    };
+    auto grown = [](const SDL_FRect& b, float d) { return SDL_FRect{b.x - d, b.y - d, b.w + 2 * d, b.h + 2 * d}; };
+    const float border = std::max(1.0f, px(sh.border));
+
+    // The track, hollow.
+    const Color well_top{0, 0, 0, 150}, well_bottom{0, 0, 0, 70};
+    shape_fill(r, well_top, well_bottom, 0.0f, corner(r), style);
+    shape_outline(r, s.focused ? th.accent : th.panel_border, border, 0.0f, corner(r), style);
+
+    // The thumb: longer and thinner while it runs, pressed against the ends
+    // of the track when its spring carries it past them.
+    const float pad = border + px(4), seg = (r.w - 2 * pad) / float(n);
+    const float run = std::min(1.0f, std::abs(s.speed) / 9.0f);
+    const float centre = r.x + pad + seg * (s.position + 0.5f), half = seg * (0.5f + 0.10f * run);
+    const float x0 = std::max(r.x + pad, centre - half), x1 = std::min(r.x + r.w - pad, centre + half);
+    const float thin = px(3) * run;
+    const SDL_FRect b{x0, r.y + pad + thin, std::max(1.0f, x1 - x0), r.h - 2 * (pad + thin)};
+    if (s.since_change < 0.5f) { // a ring of light spreads from it
+        const float k = s.since_change / 0.5f, d = px(16) * (1.0f - (1.0f - k) * (1.0f - k));
+        const SDL_FRect ring = grown(b, d);
+        shape_outline(ring, th.accent.alpha(0.7f * (1.0f - k)), std::max(1.0f, px(3) * (1.0f - k)), 0.0f, corner(ring), style);
+    }
+    const float breath = 0.5f + 0.5f * float(std::sin(t * 4.0));
+    for (int i = 3; i >= 1; --i) { // its glow, stronger when the switch has the focus
+        const SDL_FRect halo = grown(b, px(2.5f) * float(i));
+        const Color c = th.accent.alpha(s.focused ? 0.13f + 0.07f * breath : 0.07f);
+        shape_fill(halo, c, c, 0.0f, corner(halo), style);
+    }
+    // Some themes focus with a mere tint: under it the thumb needs a body.
+    const bool tint = th.focus_top.a < 200;
+    const Color top = tint ? th.accent : th.focus_top, bottom = tint ? th.accent.alpha(0.78f) : th.focus_bottom;
+    const Color on_thumb = tint ? th.panel.with_alpha(255) : th.focus_text;
+    shape_fill(b, top, bottom, 0.0f, corner(b), style);
+    if (style == Corner::Round) { // light on its upper half
+        const float g = std::max(1.0f, px(3));
+        const SDL_FRect shine{b.x + g, b.y + g, b.w - 2 * g, b.h * 0.42f};
+        shape_fill(shine, Color{255, 255, 255, 70}, Color{255, 255, 255, 10}, 0.0f, std::min(corner(shine), shine.h * 0.5f), style);
+    }
+    shape_outline(b, tint ? th.accent : th.focus_border, std::max(1.0f, px(1.5f)), 0.0f, corner(b), style);
+    // Enhanced: now and then a gleam runs along the thumb.
+    const float enhanced = std::clamp(1.0f - 2.0f * std::abs(s.position - 1.0f), 0.0f, 1.0f);
+    const float sweep = float(std::fmod(t, 3.0)) / 0.8f;
+    if (enhanced > 0.0f && sweep < 1.0f) {
+        const float gw = px(26), in = style == Corner::Round ? corner(b) * 0.6f : px(6);
+        const float gx = b.x + in + (b.w - 2 * in - 2 * gw) * sweep;
+        const Color hi = Color{255, 255, 255, 255}.alpha(0.5f * enhanced * std::sin(kPi * sweep));
+        const float gy = b.y + px(2), gh = b.h - px(4);
+        hgradient({gx, gy, gw, gh}, hi.with_alpha(0), hi);
+        hgradient({gx + gw, gy, gw, gh}, hi, hi.with_alpha(0));
+    }
+
+    const float lh = line_height(Font::Small), icon = std::min(px(23), b.h * 0.55f);
+    const float gap = px(8), room = seg - 2 * px(15) - icon - gap;
+    float fit = 1.0f; // one size for all the labels: the longest one's
+    for (const std::string& l : labels) fit = std::min(fit, room / std::max(1.0f, measure(Font::Small, label(l)).x));
+    for (int i = 0; i < n; ++i) {
+        // The colours cross as the thumb passes.
+        const float k = std::clamp(1.0f - std::abs(s.position - float(i)) * 1.6f, 0.0f, 1.0f);
+        const Color off = i == s.hovered ? th.text : th.muted;
+        auto mix = [k](uint8_t p, uint8_t q) { return uint8_t(float(p) + (float(q) - float(p)) * k); };
+        const Color c{mix(off.r, on_thumb.r), mix(off.g, on_thumb.g), mix(off.b, on_thumb.b), 255};
+        const std::string txt = label(labels[size_t(i)]);
+        const float sx = r.x + pad + seg * float(i);
+        const float tw = measure(Font::Small, txt).x * fit;
+        const float x = sx + (seg - icon - gap - tw) / 2;
+        profile_icon(i, x + icon / 2, r.y + r.h / 2, icon, c, k, t);
+        text_fit(Font::Small, x + icon + gap, r.y + (r.h - lh) / 2 + px(1), tw + 0.5f, txt, c, Align::Left, lh);
     }
 }
 

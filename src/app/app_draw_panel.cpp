@@ -368,6 +368,17 @@ void App::draw_menu_page(float x, float y, float w, float bottom) {
     }
     const float hh = ui.line_height(ae::Font::Small) + ui.px(8); // group title row
     int n = int(p.items.size());
+    if (n > 1 && !p.items.back().positions.empty()) {
+        // The switch keeps its place at the bottom, a line between it and the
+        // others, whatever the list scrolled above it.
+        --n;
+        const float sh = std::max(ui.px(60), ui.line_height(ae::Font::Small) + ui.px(28));
+        const float top = bottom - sh - ui.px(4);
+        ui.fill({x, top - ui.px(20), w, std::max(1.0f, ui.px(1.5f))}, th.panel_border);
+        draw_switch(p.items[size_t(n)], n, p.cursor == n && !confirm && !about, {x, top, w, sh});
+        bottom = top - ui.px(34);
+    }
+    const int cursor = p.cursor < n ? p.cursor : std::min(p.scroll, n - 1); // on the switch: the list stays put
     auto row_h = [&](int i) { return p.items[size_t(i)].header ? hh : bh; };
     // How many rows from first fit above bottom.
     auto fit_from = [&](int first) {
@@ -376,12 +387,12 @@ void App::draw_menu_page(float x, float y, float w, float bottom) {
         while (k < n && used + row_h(k) <= bottom - y + ui.px(1)) used += row_h(k++) + gap;
         return std::max(1, k - first);
     };
-    if (p.cursor < p.scroll) p.scroll = p.cursor;
+    if (cursor < p.scroll) p.scroll = cursor;
     // Keep the group title above the focused line in view.
-    if (p.scroll == p.cursor && p.scroll > 0 && p.items[size_t(p.scroll - 1)].header) --p.scroll;
-    while (p.scroll < n - 1 && p.cursor >= p.scroll + fit_from(p.scroll)) ++p.scroll;
+    if (p.scroll == cursor && p.scroll > 0 && p.items[size_t(p.scroll - 1)].header) --p.scroll;
+    while (p.scroll < n - 1 && cursor >= p.scroll + fit_from(p.scroll)) ++p.scroll;
     // Fill the panel when scrolled too far down.
-    while (p.scroll > 0 && fit_from(p.scroll - 1) >= n - (p.scroll - 1) && p.cursor >= p.scroll - 1) --p.scroll;
+    while (p.scroll > 0 && fit_from(p.scroll - 1) >= n - (p.scroll - 1) && cursor >= p.scroll - 1) --p.scroll;
     int visible = fit_from(p.scroll);
     // A group title is never the last line shown, away from its lines.
     while (visible > 1 && p.items[size_t(p.scroll + visible - 1)].header) --visible;
@@ -427,6 +438,42 @@ void App::draw_menu_page(float x, float y, float w, float bottom) {
     if (p.scroll + visible < n) {
         float yy = y - gap + ui.px(4);
         ui.triangle({mx - a, yy}, {mx + a, yy}, {mx, yy + a}, th.accent);
+    }
+}
+
+void App::draw_switch(const MenuItem& item, int index, bool focused, const SDL_FRect& r) {
+    const int count = int(item.positions.size()), target = item.position();
+    const uint64_t now = SDL_GetTicksNS();
+    const float dt = float(now - switch_step_at) * 1e-9f;
+    if (switch_step_at == 0 || dt > 0.3f) { // the page has just opened: no glide
+        switch_pos = float(target);
+        switch_speed = 0.0f;
+        switch_target = target;
+    } else {
+        if (target != switch_target) {
+            switch_target = target;
+            switch_changed = seconds();
+        }
+        constexpr float kStiff = 19.0f, kDamp = 0.72f; // goes a little past, then settles
+        for (float left = std::min(dt, 0.05f); left > 0.0f; left -= 0.004f) {
+            const float h = std::min(left, 0.004f);
+            switch_speed += (kStiff * kStiff * (float(target) - switch_pos) - 2.0f * kDamp * kStiff * switch_speed) * h;
+            switch_pos += switch_speed * h;
+        }
+    }
+    switch_step_at = now;
+    ae::Ui::SwitchState st;
+    st.focused = focused;
+    st.hovered = hover_item == index ? hover_position : -1;
+    st.position = switch_pos;
+    st.speed = switch_speed;
+    st.since_change = float(std::min(10.0, seconds() - switch_changed));
+    ui.profile_switch(r, item.positions, st, seconds());
+    const float seg = r.w / float(count);
+    for (int i = 0; i < count; ++i) {
+        Hit hit{{r.x + seg * float(i), r.y, seg, r.h}, index};
+        hit.position = i;
+        hits.push_back(hit);
     }
 }
 

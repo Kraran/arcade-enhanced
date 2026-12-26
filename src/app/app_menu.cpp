@@ -253,8 +253,8 @@ std::string App::profile_name(int p) const {
 }
 
 void App::set_profile(int p) {
-    settings.profile = p;
-    settings.apply_profile();
+    if (p == settings.profile) return;
+    settings.switch_profile(p);
     if (rom_loaded) upload_frame();
 }
 

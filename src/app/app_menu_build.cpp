@@ -102,6 +102,24 @@ void App::build_menus() {
         return m;
     };
 
+    // Home and Pause, apart at the bottom: Original, Enhanced or Custom at once.
+    auto profile_switch = [this] {
+        MenuItem m{fixed(T("Profil", "Profile")), nullptr,
+                   [this] {
+                       set_profile((settings.profile + 1) % 3);
+                       beep(UiSound::Toggle);
+                   },
+                   [this](int dir) { set_profile(std::clamp(settings.profile + dir, 0, 2)); }, nullptr, nullptr};
+        for (int p = 0; p < 3; ++p) m.positions.push_back(profile_name(p));
+        m.position = [this] { return settings.profile; };
+        m.pick = [this](int p) {
+            if (p == settings.profile) return;
+            set_profile(p);
+            beep(UiSound::Toggle);
+        };
+        return m;
+    };
+
     // Main menu, when no game is in progress.
     auto& m = pages[size_t(Page::Home)];
     m.title = T("Accueil", "Home");
@@ -149,6 +167,7 @@ void App::build_menus() {
          nullptr},
         sub("Options", "Options", Page::Options),
         {fixed(T("Quitter", "Quit")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
+        profile_switch(),
     });
     m.note = [this] {
         if (!rom_loaded) return std::string(T("Aucune ROM chargée", "No ROM loaded"));
@@ -184,6 +203,7 @@ void App::build_menus() {
          },
          nullptr, nullptr, nullptr},
         {fixed(T("Quitter…", "Quit…")), nullptr, [this] { quit_requested(); }, nullptr, nullptr, nullptr},
+        profile_switch(),
     };
     pa.note = nullptr;
 
