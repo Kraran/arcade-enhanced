@@ -30,6 +30,7 @@
 #include "../core/galaxian_motion.h"
 #include "../core/mooncrst_fx.h"
 #include "../core/mooncrst_plate.h"
+#include "../core/mooncrst_shade.h"
 #include "../core/spill.h"
 #include "../core/galaga_motion.h"
 #include "../core/starfield.h"
@@ -954,6 +955,14 @@ struct App {
     float plate_scale = 0.0f, plate_wanted = 0.0f; // the pictures' size, and the one of the last frame
     bool plate_narrow = false;
     std::string plate_label;
+    // Moon Cresta, the supplied 21:9 bezel: whether the view shown is it (its
+    // own places hold), and the frame's shadow on the glass behind the game: a light
+    // added after it, so a CRT look's dark corners leave the glass even.
+    bool cockpit_view() const;
+    void draw_screen_shade(const SDL_FRect& region);
+    void release_screen_shade();
+    SDL_Texture* shade_texture = nullptr;
+    int shade_w = 0, shade_h = 0;
     // Donkey Kong: the time left with the hammer, beside the game while he holds it.
     void draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds);
 

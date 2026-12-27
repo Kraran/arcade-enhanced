@@ -124,6 +124,7 @@ void App::draw_artwork() {
         artwork_screen = true;
         draw_game_texture();
         artwork_screen = false;
+        draw_screen_shade(region);
     });
     const bool plate = draw_stage_plate(region);
     draw_spill(shown, region);
@@ -350,15 +351,49 @@ void App::release_stage_plate() {
     plate_scale = plate_wanted = 0.0f;
 }
 
+bool App::cockpit_view() const {
+    if (!mooncrst() || settings.artwork_view != "Moon_Cresta_21:9") return false;
+    const auto* view = artwork.view(settings.artwork_view);
+    if (!view || artwork.placing().scale <= 0.0f) return false;
+    const auto all = ae::layout::extent(*view, {});
+    return std::fabs(all.w - ae::StagePlate::kBezelWidth) <= 1.0f && std::fabs(all.h - ae::StagePlate::kBezelHeight) <= 1.0f;
+}
+
+void App::release_screen_shade() {
+    if (shade_texture) SDL_DestroyTexture(shade_texture);
+    shade_texture = nullptr;
+    shade_w = shade_h = 0;
+}
+
+void App::draw_screen_shade(const SDL_FRect& region) {
+    using Shade = ae::ScreenShade;
+    if (!cockpit_view()) return;
+    const auto& at = artwork.placing();
+    // Its size with the side panel away, stretched while the panel slides.
+    const float k = at.scale * std::max(1.0f, layout.h / std::max(1.0f, region.h));
+    const int w = std::clamp(int(std::lround(Shade::kWidth * k)), 1, 4096), h = std::clamp(int(std::lround(Shade::kHeight * k)), 1, 4096);
+    // (a few pixels off do not show: not made again for them, frame after frame)
+    if (!shade_texture || std::abs(w - shade_w) > 4 || std::abs(h - shade_h) > 4) {
+        release_screen_shade();
+        shade_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
+        if (!shade_texture) return;
+        SDL_UpdateTexture(shade_texture, nullptr, Shade::render(w, h).data(), w * int(sizeof(uint32_t)));
+        SDL_SetTextureBlendMode(shade_texture, SDL_BLENDMODE_ADD);
+        SDL_SetTextureScaleMode(shade_texture, SDL_SCALEMODE_LINEAR);
+        shade_w = w;
+        shade_h = h;
+    }
+    const SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
+    SDL_SetRenderClipRect(renderer, &clip);
+    const SDL_FRect to{at.origin.x + Shade::kX * at.scale, at.origin.y + Shade::kY * at.scale, Shade::kWidth * at.scale, Shade::kHeight * at.scale};
+    SDL_RenderTexture(renderer, shade_texture, nullptr, &to);
+    SDL_SetRenderClipRect(renderer, nullptr);
+}
+
 bool App::draw_stage_plate(const SDL_FRect& region) {
     using Plate = ae::StagePlate;
-    if (!mooncrst() || !settings.mc_counter || settings.artwork_view != "Moon_Cresta_21:9") return false;
-    const auto* view = artwork.view(settings.artwork_view);
+    if (!settings.mc_counter || !cockpit_view()) return false;
     const auto& at = artwork.placing();
-    if (!view || at.scale <= 0.0f) return false;
-    // Its places are those of the supplied bezel.
-    const auto all = ae::layout::extent(*view, {});
-    if (std::fabs(all.w - Plate::kBezelWidth) > 1.0f || std::fabs(all.h - Plate::kBezelHeight) > 1.0f) return false;
     // What the window shows of the bezel once the side panel is away; now,
     // when that panel stays.
     const bool leaves = settings.menu_autohide || filming();
