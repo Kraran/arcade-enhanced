@@ -38,6 +38,12 @@ public:
     // Returns false when the view is missing (nothing drawn).
     bool draw(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
               const std::function<void(const SDL_FRect&)>& screen);
+    // Where the last view drawn is: view units to pixels, x = origin.x + units * scale.
+    struct Placing {
+        SDL_FPoint origin{0, 0};
+        float scale = 0.0f;
+    };
+    const Placing& placing() const { return placing_; }
     // The colour the view's multiply overlays lay over the middle of its
     // screen (1, 1, 1 when none): a vector game's colours go through it.
     std::array<float, 3> screen_tint(const Options& o) const;
@@ -60,6 +66,7 @@ private:
     SDL_Texture* blur1_ = nullptr; // left and right edges, reduced, for the blurred sides
     SDL_Texture* blur2_ = nullptr;
     std::string sides_key_;
+    Placing placing_;
     bool draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options& o,
                    const std::function<void(const SDL_FRect&)>* screen, SDL_FRect* drawn);
     void fill_sides(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const SDL_FRect& drawn);

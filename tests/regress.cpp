@@ -27,6 +27,7 @@
 #include "core/gorf_fx.h"
 #include "core/gorf_motion.h"
 #include "core/mcs48.h"
+#include "core/mooncrst_plate.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
@@ -918,6 +919,39 @@ void run(ae::Machine& m, uint64_t from, uint64_t to) {
 }
 
 // Interface languages: every line translated, lookups by French and English.
+// The rocket's stages on Moon Cresta's supplied bezel: where the plate is,
+// its lamps, and its label in every language.
+void test_stage_plate() {
+    using P = ae::StagePlate;
+    auto block = [](int w, int h, uint32_t c) { return P::Dots{w, h, std::vector<uint32_t>(size_t(w * h), c)}; };
+    const std::array<P::Dots, 3> stages{block(13, 8, 0x00FF00), block(21, 8, 0x00E0FF), block(31, 16, 0x6060FF)};
+    for (const bool narrow : {false, true}) {
+        const P plate(2.0f, narrow, stages);
+        const P::Picture base = plate.base("Fus\xC3\xA9" "e");
+        check(base.x >= 2 * 1394 - 3 && base.x + base.w <= int(2 * P::right(narrow)) + 3 && base.y >= 2 * 592 - 3 &&
+                  base.y + base.h <= int(2 * P::kBottom) + 3,
+              "stage plate: stays on the bare metal of the bezel");
+        // In the wall's perspective: its right side starts lower than its left one.
+        auto first = [&](int x) {
+            for (int y = 0; y < base.h; ++y)
+                if (base.argb[size_t(y * base.w + x)] >> 24) return y;
+            return base.h;
+        };
+        check(first(base.w - 20) - first(20) > 100, "stage plate: slants with the wall");
+        auto has = [](const P::Picture& p, uint32_t c) { return std::find(p.argb.begin(), p.argb.end(), 0xFF000000u | c) != p.argb.end(); };
+        const uint32_t green = 0x58C43E, red = 0xFF3E00;
+        for (int s = 0; s < 3; ++s) {
+            const auto docked = plate.stage(s, P::Look::Docked), wait = plate.stage(s, P::Look::Waiting), lost = plate.stage(s, P::Look::Lost);
+            check(has(docked, green) && has(docked, stages[size_t(s)].rgb[0]), "stage plate: a stage in play is lit, its lamp green");
+            check(!has(wait, green) && !has(wait, red) && !has(wait, stages[size_t(s)].rgb[0]), "stage plate: a stage to come is dim, its lamp off");
+            check(has(lost, red) && !has(lost, stages[size_t(s)].rgb[0]), "stage plate: a stage lost is dark, its lamp red");
+        }
+        check(has(plate.edge(), 0x96E1FF), "stage plate: the edge lit at a docking");
+    }
+    for (int l = 0; l < ae::kLanguageCount; ++l)
+        check(P::can_write(ae::translate(l, "Fusée", "Rocket")), (std::string("stage plate: label written in ") + ae::kLanguages[l].id).c_str());
+}
+
 void test_languages() {
     check(ae::kLanguageCount == 13, "13 languages, as in Swarm Attack");
     check(ae::translation_count() > 200 && ae::translation_gaps() == 0, "every line translated in every language");
@@ -8395,6 +8429,7 @@ int main(int argc, char** argv) {
     test_scoreboard();
     test_rewind_synthetic();
     test_languages();
+    test_stage_plate();
     test_score_format();
     test_achievements();
     test_game_texts();

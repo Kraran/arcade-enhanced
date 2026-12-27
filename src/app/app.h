@@ -29,6 +29,7 @@
 #include "../core/pacman_motion.h"
 #include "../core/galaxian_motion.h"
 #include "../core/mooncrst_fx.h"
+#include "../core/mooncrst_plate.h"
 #include "../core/spill.h"
 #include "../core/galaga_motion.h"
 #include "../core/starfield.h"
@@ -938,6 +939,21 @@ struct App {
     float hammer_shown = 0.0f, hammer_level = 0.0f; // Donkey Kong's gauge: how visible, how full
     std::array<ae::Galaxian::RocketStage, 3> stage_states{}; // kept after the game's end, while it fades out
     void draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds);
+    float step_stage_counter(); // once a frame: the states, and the fade (returned)
+    std::array<ae::StagePlate::Dots, 3> stage_pictures() const;
+    // The same on the supplied 21:9 bezel: an instrument of its right wall,
+    // in its perspective. False (nothing drawn) with another view, or when
+    // the window does not show that part of the bezel.
+    bool draw_stage_plate(const SDL_FRect& region);
+    void release_stage_plate();
+    struct PlateLayer {
+        SDL_Texture* texture = nullptr;
+        SDL_FRect rect{}; // from the bezel's corner, at plate_scale
+    };
+    std::array<PlateLayer, 11> plate_layers{}; // the plate, its lit edge, each stage in its three looks
+    float plate_scale = 0.0f, plate_wanted = 0.0f; // the pictures' size, and the one of the last frame
+    bool plate_narrow = false;
+    std::string plate_label;
     // Donkey Kong: the time left with the hammer, beside the game while he holds it.
     void draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds);
 
