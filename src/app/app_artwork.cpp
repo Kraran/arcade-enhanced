@@ -97,57 +97,57 @@ bool App::load_artwork(const std::string& path) {
     }
     if (!artwork.view(settings.artwork_view)) {
         const auto name = default_artwork_view();
-        // The supplied 21:9 bezels are framed on the game's screen (Franck).
+        // The supplied 21:9 bezels are framed on the game itself (Franck).
         // The Phoenix 21:9 opening already follows the entire game screen, and
         // is as tall as the art: a margin would only add black bands.
         if (phoenix() && name == "Phoenix_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 0;
         }
         // Moon Cresta 21:9: the game fills its opening.
         if (mooncrst() && name == "Moon_Cresta_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
         // Gorf 21:9: the same, its opening has the game's own shape.
         if (gorf() && name == "Gorf_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
         // Berzerk 21:9: the game is sized to clear the robot's and
         // the hero's arms, which reach into the opening.
         if (berzerk() && name == "Berzerk_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
         // Donkey Kong 21:9: the same, the game just clears the hammer and the
         // copyright line drawn at the bottom of the opening.
         if (dkong() && name == "Donkey_Kong_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
         // Lunar Lander 21:9: the lunar module panel, the game filling its opening
         // (the lit mission lamps, beside it, stay in the picture).
         if (llander() && name == "Lunar_Module_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
         // The other wide bezels supplied with the program, framed as Franck
         // set them: Galaxian's opening fits the game closely...
         if (galaxian() && name == "Upright_Artwork_Midway_Wide") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 98;
             settings.artwork_margin = 18;
         }
-        // ... Space Invaders is framed on its screen, a little art around it.
+        // ... Space Invaders is framed on the game, a little art around it.
         if (invaders() && name == "Upright_Artwork_Midway_Wide") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_margin = 6;
         }
         // Galaga 21:9: the game is as tall as its opening.
         if (galaga() && name == "Galaga_21:9") {
-            settings.artwork_zoom = 1;
+            settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
         select_artwork_view(name);
