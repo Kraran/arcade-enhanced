@@ -26,6 +26,7 @@ void App::start_game() {
     motion.reset();
     pac_motion.reset();
     gal_motion.reset();
+    galaxian_fx.reset();
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();
@@ -647,6 +648,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     motion.reset();
     pac_motion.reset();
     gal_motion.reset();
+    galaxian_fx.reset();
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();

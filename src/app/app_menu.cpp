@@ -298,6 +298,7 @@ void App::abandon_game() {
     motion.reset();
     pac_motion.reset();
     gal_motion.reset();
+    galaxian_fx.reset();
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();

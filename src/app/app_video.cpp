@@ -271,7 +271,11 @@ void App::upload_colour_frame() {
         const double tg = true_shot ? double(board->frame_count()) : display_time();
         const int kg = ae::GalaxianMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
-        gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb);
+        // Galaxian's explosions replace the game's (Moon Cresta's: above); a
+        // screenshot shows the true frame.
+        const bool booms = galaxian_booms() && !true_shot;
+        gal_motion.compose(static_cast<const ae::Galaxian&>(*board), tg, level, frame_rgb, false, booms, booms);
+        if (booms) galaxian_fx.draw(tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
@@ -475,6 +479,12 @@ void App::upload_colour_frame() {
     perf.image += t_end - t_img;
 }
 
+// Galaxian's explosions drawn by galaxian_fx in place of the game's.
+bool App::galaxian_booms() const {
+    return galaxian() && settings.smooth_motion && settings.invader_explosions &&
+           galaxian_fx.live(static_cast<const ae::Galaxian&>(*board));
+}
+
 // The colour picture just made, t its time, k its fine pixels per game pixel:
 // what of its explosions leaves it goes to draw_spill(), then the afterglow.
 void App::finish_colour_frame(double t, int k) {
@@ -495,6 +505,7 @@ void App::upload_spill(double t, int k, float glow_dt) {
         return;
     }
     if (mooncrst()) mc_fx.spill(t, k, spill_pixels, box);
+    else if (galaxian_booms()) galaxian_fx.spill(t, k, spill_pixels, box);
     else if (gal_board()) gal_motion.spill(static_cast<const ae::Galaxian&>(*board), spill_pixels, box);
     else if (galaga()) galaga_motion.spill(static_cast<const ae::Galaga&>(*board), t, spill_pixels, box);
     else if (phoenix()) ph_fx.spill(t, spill_pixels, box);

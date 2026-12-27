@@ -28,6 +28,7 @@
 #include "../core/motion.h"
 #include "../core/pacman_motion.h"
 #include "../core/galaxian_motion.h"
+#include "../core/galaxian_fx.h"
 #include "../core/mooncrst_fx.h"
 #include "../core/mooncrst_plate.h"
 #include "../core/spill.h"
@@ -283,6 +284,7 @@ struct App {
     ae::GorfMotion gorf_motion;     // and of what Gorf draws
     ae::GorfFx gorf_fx;             // and its explosions
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
+    ae::GalaxianFx galaxian_fx;     // Galaxian's explosions
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
     ae::BerzerkFx bz_fx;            // Berzerk's light effects
@@ -680,6 +682,7 @@ struct App {
 
     void upload_frame();
     void finish_colour_frame(double t, int k);
+    bool galaxian_booms() const;
     void upload_spill(double t, int k, float glow_dt);
     void show_spill(const ae::SpillBox& box, int w, int h, int margin, int k);
 

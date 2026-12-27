@@ -54,6 +54,7 @@ add_library(ae_core STATIC
     src/core/galaxian_sound.cpp
     src/core/galaxian_motion.cpp
     src/core/galaxian_poses.cpp
+    src/core/galaxian_fx.cpp
     src/core/mooncrst_fx.cpp
     src/core/mooncrst_plate.cpp
     src/core/spill.cpp
