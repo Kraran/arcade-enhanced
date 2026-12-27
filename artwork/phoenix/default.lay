@@ -4,7 +4,7 @@
     </element>
     <view name="Phoenix_21:9">
         <screen index="0">
-            <bounds x="1268" y="0" width="1200" height="1602" />
+            <bounds x="1314.5" y="62" width="1107" height="1478" />
         </screen>
         <bezel element="phoenix219">
             <bounds x="0" y="0" width="3738" height="1602" />
