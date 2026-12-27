@@ -1146,6 +1146,12 @@ int Galaxian::rocket_stage_mask() const {
     return m;
 }
 
+std::array<Galaxian::RocketStage, 3> Galaxian::rocket_stage_states() const {
+    std::array<RocketStage, 3> out;
+    for (size_t k = 0; k < out.size(); ++k) out[k] = RocketStage(std::min<uint8_t>(peek(kStageStates[k]), 3));
+    return out;
+}
+
 // The docking clunk: a short click, a low thud and the ringing of a metal
 // plate (inharmonic partials, the higher ones dying first, two beating).
 float Galaxian::clunk_sample(double t, uint32_t& noise) {

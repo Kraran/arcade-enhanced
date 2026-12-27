@@ -159,6 +159,16 @@ public:
     int rocket_stages() const;
     // Which stages (bit 0: the first, tiles 40-43; bit 1: 44-4B; bit 2: 4C-53).
     int rocket_stage_mask() const;
+    // What became of each stage (I, II, III) of the player up's rocket, as
+    // the game keeps it: right at any time, also when no tile shows the
+    // rocket (it blew up, arrives, docks).
+    enum class RocketStage : uint8_t {
+        Lost = 0,
+        InPlay = 1,  // in the rocket the player flies
+        Moving = 2,  // flying in or out, or coming down to dock
+        Waiting = 3, // not used yet, or left over from a rocket hit
+    };
+    std::array<RocketStage, 3> rocket_stage_states() const;
     // A sprite's picture, upright, 16 x 16 (kClear where none), in a colour
     // set: its pixels as the board draws it unflipped.
     std::array<uint32_t, 256> sprite_picture(int code, int colour) const;
@@ -337,6 +347,7 @@ private:
     float stereo_ = 1.0f;   // 0 mono, 1 full width
     bool docking_aligned() const;
     void skip_name_entry();
+    static constexpr std::array<uint16_t, 3> kStageStates = {0x8140, 0x8145, 0x814A}; // Moon Cresta: a RocketStage each
     static constexpr uint16_t kDockFlag = 0x8004; // Moon Cresta: 1 at a collision or a docking
     int dock_flag_ = -1;     // kDockFlag last frame (-1: not known, no docking seen on its rise)
     std::array<int, 8> dock_top_{-1, -1, -1, -1, -1, -1, -1, -1}; // docking sprites' tops last frame (-1: none)
