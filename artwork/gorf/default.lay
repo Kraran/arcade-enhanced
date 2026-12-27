@@ -24,7 +24,7 @@
 
 	<view name="Gorf_21:9">
 		<screen index="0">
-			<bounds x="2971.4" y="420.5" width="2054.2" height="2739.0" />
+			<bounds x="3022.5" y="479" width="1952" height="2602" />
 		</screen>
 		<element name="lamp0" ref="light_cadet">
 			<bounds x="5211.7" y="1994.7" width="249.9" height="351.9" />

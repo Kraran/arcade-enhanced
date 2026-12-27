@@ -110,10 +110,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
         }
-        // Gorf 21:9: the same, its opening has the game's own shape.
+        // Gorf 21:9: the same, at the bottom of a recess. The margin shows its
+        // walls and the copyright line just below.
         if (gorf() && name == "Gorf_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
+            settings.artwork_margin = 6;
         }
         // Berzerk 21:9: the game is sized to clear the robot's and
         // the hero's arms, which reach into the opening. The margin shows the
