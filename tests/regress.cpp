@@ -28,6 +28,7 @@
 #include "core/gorf_motion.h"
 #include "core/mcs48.h"
 #include "core/mooncrst_plate.h"
+#include "core/mooncrst_shade.h"
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
@@ -950,6 +951,25 @@ void test_stage_plate() {
     }
     for (int l = 0; l < ae::kLanguageCount; ++l)
         check(P::can_write(ae::translate(l, "Fusée", "Rocket")), (std::string("stage plate: label written in ") + ae::kLanguages[l].id).c_str());
+}
+
+// The supplied bezel's shadow on Moon Cresta's screen: from above and the left.
+void test_screen_shade() {
+    const int w = 1050, h = 1032;
+    const std::vector<uint32_t> px = ae::ScreenShade::render(w, h);
+    check(px.size() == size_t(w * h), "screen shade: the size asked for");
+    auto blue = [&](int x, int y) { // a small block's mean
+        int sum = 0;
+        for (int j = 0; j < 8; ++j)
+            for (int i = 0; i < 8; ++i) sum += int(px[size_t((y + j) * w + x + i)] & 0xFF);
+        return sum / 64;
+    };
+    const int middle = blue(520, 500), left = blue(20, 500), right = blue(w - 30, 500), top = blue(520, 20), bottom = blue(520, h - 30);
+    check(middle >= 70 && middle <= ae::ScreenShade::kBlue, "screen shade: a night blue glass");
+    check(left * 3 < middle && top * 3 < middle, "screen shade: dark under the frame's top and left");
+    check(right > 2 * left && bottom > 2 * top, "screen shade: no shadow at the right and the bottom");
+    check(std::all_of(px.begin(), px.end(), [](uint32_t c) { return c >> 24 == 0xFF; }), "screen shade: opaque");
+    check(ae::ScreenShade::render(0, 10).empty(), "screen shade: nothing for no size");
 }
 
 void test_languages() {
@@ -8430,6 +8450,7 @@ int main(int argc, char** argv) {
     test_rewind_synthetic();
     test_languages();
     test_stage_plate();
+    test_screen_shade();
     test_score_format();
     test_achievements();
     test_game_texts();
