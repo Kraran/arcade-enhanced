@@ -740,17 +740,20 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         uint64_t frame = ~uint64_t(0);
         uint64_t epoch = 0;
         int k = 0, level = -1, lang = 0;
-        bool stars_drawn = false, credits_hidden = true, flame_hidden = false;
+        bool stars_drawn = false, credits_hidden = true, flame_hidden = false, ship_boom_hidden = false;
         const std::vector<uint8_t>* hidden_cells = nullptr;
         std::vector<uint32_t> stars; // native k-times, kClear where none
         std::vector<Strip> strips;
     } cache;
+    // Galaxian: the ship blowing up, tiles C0-FF in its four columns.
+    const bool hide_ship_boom = pl.hide_rocket_boom && !moon_cresta() && booted_;
     std::vector<int> bounds; // first column of each group scrolling together
     for (int col = 0; col < 32; ++col)
         if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
     bool same = cache.board == this && cache.frame == frames_ && cache.epoch == picture_epoch_ && cache.k == k &&
                 cache.level == level && cache.lang == text_language_ && cache.credits_hidden == hide_credit_text &&
                 cache.stars_drawn == (stars_on_ && draw_stars) && cache.flame_hidden == pl.hide_flame &&
+                cache.ship_boom_hidden == hide_ship_boom &&
                 cache.hidden_cells == pl.hidden_cells &&
                 cache.strips.size() == bounds.size();
     for (size_t i = 0; same && i < bounds.size(); ++i) same = cache.strips[i].c0 == bounds[i];
@@ -764,6 +767,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         cache.stars_drawn = stars_on_ && draw_stars;
         cache.credits_hidden = hide_credit_text;
         cache.flame_hidden = pl.hide_flame;
+        cache.ship_boom_hidden = hide_ship_boom;
         cache.hidden_cells = pl.hidden_cells;
         cache.stars.clear();
         if (stars_on_ && draw_stars) {
@@ -804,6 +808,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
                         const uint8_t v = vram_[size_t(ty >> 3) * 32 + size_t(col)];
                         if (v >= 0x54 && v <= 0x5F) continue;
                     }
+                    if (hide_ship_boom && col >= kShipColumn && col < kShipColumn + 4 && vram_[size_t(ty >> 3) * 32 + size_t(col)] >= 0xC0) continue;
                     const uint16_t code = codes[size_t(ty >> 3) * 32 + size_t(col)];
                     const uint8_t* px = &tiles_[size_t(code) * 64 + size_t(ty & 7) * 8];
                     for (int x = 0; x < 8; ++x)
@@ -834,6 +839,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     }
 
     for (const Placement::TilePicture& tp : pl.tile_pictures) {
+        if (hide_ship_boom && tp.col == kShipColumn) continue;
         const int shift = int(std::lround(pl.scroll[size_t(tp.col)] * k)) + kFirstLine * k;
         const int wk = tp.w * 8 * k;
         for (int r = 0; r < tp.h * 8 * k; ++r) {
@@ -858,6 +864,8 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         if (pl.hide_enemy_boom && moon_cresta() && game_running() &&
             (((s[1] & 0x3F) >= 0x1C && (s[1] & 0x3F) <= 0x1F) || (shown_sprite(s[1] & 0x3F) & 0x78) == 0x60))
             continue;
+        // Galaxian's.
+        if (pl.hide_enemy_boom && !moon_cresta() && booted_ && (s[1] & 0x3F) >= 0x1C && (s[1] & 0x3F) <= 0x1F) continue;
         const int code = sprite_code(s[1] & 0x3F);
         const bool fx = s[1] & 0x40, fy = s[1] & 0x80;
         const int colour = s[2] & 7;

@@ -37,6 +37,7 @@
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
+#include "core/galaxian_fx.h"
 #include "core/mooncrst_fx.h"
 #include "core/spill.h"
 #include "core/galaga_motion.h"
@@ -3189,6 +3190,94 @@ void test_mooncrst_synthetic() {
     check(!ub.booting(), "moon cresta: boot is bounded even if 8036h stays 0");
 }
 
+// Galaxian's explosions, on an invented board (every pixel of its sprites
+// and tiles lit, but the empty one's): what sets them off, and the game's own hidden.
+void test_galaxian_fx_synthetic() {
+    std::printf("galaxian's explosions\n");
+    using G = ae::Galaxian;
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    // LD SP,4400h; LD A,1; LD (7001h),A (the frame's interrupt on); JR to itself
+    const uint8_t program[] = {0x31, 0x00, 0x44, 0x3E, 0x01, 0x32, 0x01, 0x70, 0x18, 0xFE};
+    std::copy(std::begin(program), std::end(program), img.begin() + G::kProgram);
+    img[G::kProgram + 0x66] = 0xED; // RETN
+    img[G::kProgram + 0x67] = 0x45;
+    std::fill_n(img.begin() + G::kGfx, 0x1000, uint8_t(0xFF));
+    for (const uint32_t plane : {0u, 0x800u}) std::fill_n(img.begin() + G::kGfx + plane + 0x10 * 8, 8, uint8_t(0)); // the empty tile
+    std::fill_n(img.begin() + G::kColours, 0x20, uint8_t(0x07));
+    G g;
+    g.load_image(img);
+    g.poke(G::kState, 3);
+    ae::GalaxianFx fx;
+    auto frame = [&] {
+        g.run_frame();
+        fx.update(g);
+    };
+    auto sprite = [&](int slot, int x, int y, int code) { // its middle, upright
+        const uint16_t at = uint16_t(0x5840 + 4 * slot);
+        g.poke(at, uint8_t(x + 8 + (slot < 3 ? 1 : 0)));
+        g.poke(uint16_t(at + 1), uint8_t(code));
+        g.poke(uint16_t(at + 3), uint8_t(y - 8));
+    };
+    auto cells = [&](int col, int line, int w, int h, int first, int step) {
+        for (int r = 0; r < h; ++r)
+            for (int c = 0; c < w; ++c) g.poke(uint16_t(0x5000 + (line + r) * 32 + col + c), uint8_t(first + step * (r * w + c)));
+    };
+    constexpr int k = 4;
+    std::vector<uint32_t> hidden(size_t(G::kScreenWidth * k) * size_t(G::kScreenHeight * k)), shown = hidden, light;
+    ae::SpillBox box;
+    auto hides = [&] {
+        auto p = G::placement_of(g.object_ram());
+        g.render_scaled(shown.data(), k, p, 0);
+        p.hide_rocket_boom = p.hide_enemy_boom = true;
+        g.render_scaled(hidden.data(), k, p, 0);
+        return shown != hidden;
+    };
+    cells(0, 0, 32, 32, 0x10, 0);
+    for (int i = 0; i < 8; ++i) sprite(i, 112, 0, 0x1F); // parked
+    for (int f = 0; f < 10; ++f) frame();
+    check(!g.booting() && fx.sparks() == 0, "a parked sprite is no explosion");
+    // An alien of the swarm, its tiles gone 3 frames before.
+    cells(12, 14, 1, 2, 0x41, 2);
+    for (int f = 0; f < 5; ++f) frame();
+    cells(12, 14, 1, 2, 0x2C, 2);
+    for (int f = 0; f < 3; ++f) frame();
+    const int x = 223 - (14 * 8 + 8 - 16);
+    sprite(0, x + 5, 100, 0x1C);
+    frame();
+    check(fx.swarm_hit() == 1 && fx.unknown() == 0 && fx.sparks() > 100, "an alien of the swarm bursts");
+    check(hides(), "the game's own picture of it is hidden");
+    check(!fx.spill(double(g.frame_count()) + 5.0, k, light, box), "in the middle, it stays in the picture");
+    fx.draw(double(g.frame_count()) + 1.0, k, hidden);
+    check(hidden[size_t(100 * k) * size_t(G::kScreenWidth * k) + size_t(x * k)] == 0xFFFFFFu, "ours is drawn where the alien was");
+    sprite(0, 112, 0, 0x1F);
+    // A diver, a flagship by the left edge.
+    sprite(3, 60, 150, 0x11);
+    sprite(4, 6, 150, 0x29);
+    frame();
+    sprite(3, 60, 150, 0x1C);
+    sprite(4, 6, 150, 0x1C);
+    frame();
+    check(fx.divers_hit() == 2 && fx.flagships_hit() == 1 && fx.unknown() == 0, "diving aliens burst, the flagship known");
+    check(fx.spill(double(g.frame_count()) + 5.0, k, light, box) && box.x0 < 0 && box.y0 >= 0, "by the edge, it goes on out of the picture");
+    for (int f = 0; f < 60; ++f) {
+        if (f == 4) sprite(3, 112, 0, 0x1F), sprite(4, 112, 0, 0x1F);
+        frame();
+    }
+    check(fx.sparks() == 0 && fx.divers_hit() == 2, "it ends, once each");
+    // The ship.
+    cells(26, 14, 4, 4, 0x60, 0);
+    frame();
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) g.poke(uint16_t(0x5000 + (14 + r) * 32 + 26 + c), uint8_t(0xC0 + r / 2 * 8 + c / 2 * 4 + r % 2 * 2 + c % 2));
+    frame();
+    check(fx.ships_lost() == 1 && hides(), "the ship bursts, the game's explosion hidden");
+    // Going back in time, the game's own explosion shows again.
+    const auto state = g.save_state();
+    check(fx.live(g) && g.load_state(state), "the state loads");
+    fx.reset();
+    check(!fx.live(g) && fx.sparks() == 0, "nothing of ours after a jump in time");
+}
+
 // What a game's explosions put out of its picture (the `spill` functions):
 // well formed, within the margin, and seen now and then as the game is played.
 struct SpillCheck {
@@ -3314,6 +3403,13 @@ void test_spill_rom(const std::string& id, const std::string& path) {
             motion.compose(b, t, 0, fine);
             seen.see(motion.spill(b, light, box), light, box, 224 * k, 256 * k, m);
         });
+        seen.done("galaxian, the game's own", k);
+        seen = {};
+        ae::GalaxianFx fx;
+        play(b, 9000, [&](double t, bool look) {
+            fx.update(b);
+            if (look) seen.see(fx.spill(t, k, light, box), light, box, 224 * k, 256 * k, m);
+        });
     } else if (id == "galaga") {
         ae::Galaga b;
         ae::GalagaMotion motion;
@@ -3391,6 +3487,8 @@ void test_galaxian_rom(const std::string& path) {
         // The application's touches: events, stereo, smooth motion.
         ae::GalaxianWatcher watch;
         ae::GalaxianMotion motion;
+        ae::GalaxianFx fx;
+        int booms_hidden = 0, booms_left = 0, hidden_else = 0;
         int shots = 0, deaths = 0, last_lives = 0, bonus = 0, ship_min = 999, ship_max = -999, mismatch = 0, glides = 0;
         double left_shot = 0.0, right_shot = 0.0;
         int whistle_left = 0, whistle_right = 0, boom_left = 0, boom_right = 0, tone_wrong = 0, in_between = 0;
@@ -3418,6 +3516,7 @@ void test_galaxian_rom(const std::string& path) {
                 last_lives += ev.last_life;
                 bonus += ev.extra_life;
                 motion.update(p);
+                fx.update(p);
                 if (p.game_running()) {
                     // The dive whistle where the diving aliens are; tunes in the middle.
                     const ae::Galaxian::SoundPlaces sp = p.sound_places();
@@ -3437,8 +3536,19 @@ void test_galaxian_rom(const std::string& path) {
                 }
                 if (f % 7 == 0 && started >= 0) {
                     p.render_rgb(pic_a.data());
-                    p.render_scaled(pic_b.data(), 1, ae::Galaxian::placement_of(p.object_ram()), 0);
+                    ae::Galaxian::Placement pl = ae::Galaxian::placement_of(p.object_ram());
+                    p.render_scaled(pic_b.data(), 1, pl, 0);
                     mismatch += pic_a != pic_b;
+                    // The game's explosions hidden for ours, and nothing else.
+                    pl.hide_rocket_boom = pl.hide_enemy_boom = true;
+                    p.render_scaled(pic_b.data(), 1, pl, 0);
+                    bool boom = false;
+                    for (int c = 0; c < 0x400; ++c) boom = boom || (c % 32 == ae::Galaxian::kShipColumn && p.cell_code(c) >= 0xC0);
+                    for (size_t s = 0x40; s < 0x60; s += 4) {
+                        const uint8_t* q = &p.object_ram()[s];
+                        boom = boom || ((q[1] & 0x3F) >= 0x1C && (q[1] & 0x3F) <= 0x1F && q[3] < 0xF8);
+                    }
+                    (boom ? (pic_a != pic_b ? booms_hidden : booms_left) : hidden_else) += boom || pic_a != pic_b;
                     if (f % 91 == 0) {
                         // The in-between pictures change the picture; without
                         // them, at the frame's time, it is the board's.
@@ -3534,6 +3644,11 @@ void test_galaxian_rom(const std::string& path) {
         check(motion.turns_seen() > 50 && motion.pictures().beats_seen() > 500, "the divers' turns and the swarm's wings between the game's pictures");
         check(motion.pictures().booms_seen() > 30 && motion.pictures().ship_booms_seen() >= 9 * players, "the explosions too");
         check(in_between > 10, "the in-between pictures are on the picture");
+        std::printf("  explosions: %d aliens in the swarm, %d diving (%d flagships), %d ships, %d unknown; the game's hidden %d times, not %d, else %d\n",
+                    fx.swarm_hit(), fx.divers_hit(), fx.flagships_hit(), fx.ships_lost(), fx.unknown(), booms_hidden, booms_left, hidden_else);
+        check(fx.swarm_hit() > 10 && fx.divers_hit() > 0 && fx.unknown() == 0, "every alien hit bursts into its own pixels");
+        check(fx.ships_lost() == deaths, "every ship lost bursts once");
+        check(booms_hidden > 5 && booms_left == 0 && hidden_else == 0, "the game's own explosions are hidden, and nothing else");
         if (players == 1) {
             if (left_shot <= 0.0 || right_shot <= 0.0) std::printf("  shot energy left %g right %g\n", left_shot, right_shot);
             check(left_shot > 0.0 && right_shot > 0.0, "the shot is heard on the ship's side");
@@ -8438,6 +8553,7 @@ int main(int argc, char** argv) {
     test_pacman_synthetic();
     test_galaxian_synthetic();
     test_mooncrst_synthetic();
+    test_galaxian_fx_synthetic();
     test_spill_synthetic();
     test_galaxian_sound();
     test_mb88_synthetic();
