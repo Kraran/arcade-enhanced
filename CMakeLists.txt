@@ -86,6 +86,7 @@ add_library(ae_core STATIC
     src/core/paced_axis.cpp
     src/core/dkong_fx.cpp
     src/core/dkong_belts.cpp
+    src/core/dkong_beat.cpp
     src/core/dkong_kong.cpp
     src/core/dkong_mario.cpp
     src/core/dkong_things.cpp

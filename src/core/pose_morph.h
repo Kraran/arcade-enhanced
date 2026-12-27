@@ -38,8 +38,8 @@ void pose_source(const PoseFlow& f, double u, double& x, double& y);
 
 // The picture between the two, u from 0 (a) to 1 (b), k times larger: both bent
 // to the same shape, one fading into the other around half way; its outline is
-// that of the nearer one.
+// that of the nearer one. fade: how long before and after half way (0: at once).
 void blend_poses(const PosePicture& a, const PosePicture& b, const PoseWays& ways, double u, uint32_t clear, int k,
-                 std::vector<uint32_t>& out);
+                 std::vector<uint32_t>& out, double fade = 0.2);
 
 } // namespace ae
