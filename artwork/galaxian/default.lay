@@ -4,9 +4,9 @@
 		<image file="galaxian_bezel_wide.png" />
 	</element>
 
-	<view name="Upright_Artwork_Midway_Wide">
+	<view name="Galaxian_21:9">
 		<screen index="0">
-			<bounds x="973" y="714" width="2070" height="2760" />
+			<bounds x="899" y="614.5" width="2219" height="2959" />
 		</screen>
 		<bezel element="bezel_wide">
 			<bounds x="-2262.2" y="0" width="8524.5" height="3652.4" />
