@@ -316,7 +316,6 @@ int main(int argc, char** argv) {
     if (app.upscaled) SDL_DestroyTexture(app.upscaled);
     app.artwork.close();
     app.release_stage_plate();
-    app.release_screen_shade();
     app.release_demo();
     app.demo.reset();
     app.release_emblems();

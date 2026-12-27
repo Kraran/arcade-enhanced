@@ -56,7 +56,6 @@ add_library(ae_core STATIC
     src/core/galaxian_poses.cpp
     src/core/mooncrst_fx.cpp
     src/core/mooncrst_plate.cpp
-    src/core/mooncrst_shade.cpp
     src/core/spill.cpp
     src/core/galaga_motion.cpp
     src/core/galaga_fx.cpp
