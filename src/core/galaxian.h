@@ -210,7 +210,8 @@ public:
 
     GalaxianDips dips;
     // The application handles the coins: "CREDIT n" at the bottom of the
-    // screen is not drawn.
+    // screen is not drawn, nor, while a game is played, "JEUTEL" beside it
+    // (Moon Cresta, mouncrst).
     bool hide_credit_text = true;
     // false: the board's star field is not drawn (the application draws its
     // own behind the picture); stars_on() still tells when the game shows it.
@@ -290,6 +291,8 @@ private:
     uint8_t in1() const;
     void render_native(uint32_t* native) const;
     uint32_t credit_rows() const; // tile rows of the last column holding "CREDIT n"
+    uint32_t maker_rows() const;  // ... and, during a Moon Cresta game, "JEUTEL"
+    uint32_t hidden_rows() const { return hide_credit_text ? credit_rows() | maker_rows() : 0; }
     void sound_event(int reg, uint8_t v);
 
     Variant variant_;

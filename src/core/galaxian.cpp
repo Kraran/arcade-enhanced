@@ -572,7 +572,6 @@ void Galaxian::run_frame() {
 // 'A' onwards, 0x10 is blank and the digits are 0x00-0x09 (Moon Cresta
 // below).
 uint32_t Galaxian::credit_rows() const {
-    if (!hide_credit_text) return 0;
     static constexpr uint8_t kWord[6] = {0x13, 0x22, 0x15, 0x14, 0x19, 0x24}; // C R E D I T
     // Moon Cresta's letters: 0x0A for 'A' onwards, 0x24 blank.
     static constexpr uint8_t kMoonWord[6] = {0x0C, 0x1B, 0x0E, 0x0D, 0x12, 0x1D};
@@ -588,6 +587,19 @@ uint32_t Galaxian::credit_rows() const {
         for (int n = 0; n < 2 && r >= 0 && vram_[size_t(r) * 32 + 31] == blank; ++n) --r; // the spaces
         for (int n = 0; n < 3 && r >= 0 && vram_[size_t(r) * 32 + 31] <= 9; ++n, --r) rows |= 1u << r;
         return rows;
+    }
+    return 0;
+}
+
+// "JEUTEL", at the bottom right, on the same line as "CREDIT" (mouncrst):
+// left out during a game, shown the rest of the time.
+uint32_t Galaxian::maker_rows() const {
+    if (!moon_cresta() || !game_running()) return 0;
+    static constexpr uint8_t kWord[6] = {0x13, 0x0E, 0x1E, 0x1D, 0x0E, 0x15}; // J E U T E L
+    for (int start = 31; start >= 5; --start) {
+        bool match = true;
+        for (int k = 0; k < 6 && match; ++k) match = vram_[size_t(start - k) * 32 + 31] == kWord[k];
+        if (match) return 0x3Fu << (start - 5);
     }
     return 0;
 }
@@ -617,7 +629,7 @@ void Galaxian::render_native(uint32_t* native) const {
 
     // Tiles: 32 x 32, each column scrolled vertically on its own, pen 0
     // transparent.
-    const uint32_t hidden = credit_rows();
+    const uint32_t hidden = hidden_rows();
     const std::vector<uint16_t>& codes = shown_codes();
     for (int col = 0; col < 32; ++col) {
         const int scroll = obj_[size_t(col) * 2];
@@ -775,7 +787,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         }
         // Tiles: the columns that scroll together (the swarm, the ship) as
         // one strip of all 256 lines.
-        const uint32_t hidden = credit_rows();
+        const uint32_t hidden = hidden_rows();
         const std::vector<uint16_t>& codes = shown_codes();
         cache.strips.clear();
         for (size_t g = 0; g < bounds.size(); ++g) {
