@@ -432,6 +432,7 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
     const float k = std::min(region.w / src.w, region.h / src.h);
     const float ox = region.x + (region.w - src.w * k) / 2 - src.x * k;
     const float oy = region.y + (region.h - src.h * k) / 2 - src.y * k;
+    placing_ = {{ox, oy}, k};
     auto map = [&](const layout::Rect& b) {
         return SDL_FRect{std::round(ox + b.x * k), std::round(oy + b.y * k), std::round(b.w * k), std::round(b.h * k)};
     };

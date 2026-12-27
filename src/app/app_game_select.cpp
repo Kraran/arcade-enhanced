@@ -44,6 +44,7 @@ void App::select_board(const ae::GameEntry& g) {
     settings.last_game = g.info->id;
     scoreboard.set_max_score(g.info->max_score);
     load_scores();
+    release_stage_plate();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);

@@ -125,10 +125,11 @@ void App::draw_artwork() {
         draw_game_texture();
         artwork_screen = false;
     });
+    const bool plate = draw_stage_plate(region);
     draw_spill(shown, region);
     draw_shield_gauge(shown, region);
     draw_robot_counter(shown, region);
-    draw_stage_counter(shown, region);
+    if (!plate) draw_stage_counter(shown, region);
     draw_hammer_gauge(shown, region);
     bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
     const bool halted = paused && !replaying();
@@ -292,17 +293,16 @@ void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
             ae::Align::Center);
 }
 
-void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
-    if (!mooncrst() || !settings.mc_counter) return;
-    const auto& mc = static_cast<const ae::Galaxian&>(*board);
+float App::step_stage_counter() {
     const bool on = board->game_running();
-    if (on) stage_states = mc.rocket_stage_states();
+    if (on) stage_states = static_cast<const ae::Galaxian&>(*board).rocket_stage_states();
     stages_shown += ((on ? 1.0f : 0.0f) - stages_shown) * 0.15f;
     if (std::fabs((on ? 1.0f : 0.0f) - stages_shown) < 0.01f) stages_shown = on ? 1.0f : 0.0f;
-    if (stages_shown <= 0.0f) return;
-    const GaugeSpot spot = gauge_spot(g, bounds);
-    const float band = spot.band;
-    if (band < ui.px(40)) return;
+    return stages_shown;
+}
+
+std::array<ae::StagePlate::Dots, 3> App::stage_pictures() const {
+    const auto& mc = static_cast<const ae::Galaxian&>(*board);
     // The stages' pictures (sprites, as when they fly in or dock): I alone,
     // II and III each two halves, left then right.
     struct Part {
@@ -310,27 +310,128 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     };
     static const std::array<std::array<Part, 2>, 3> kParts = {{{{{0x10, 8}, {-1, 0}}}, {{{0x12, 0}, {0x11, 16}}}, {{{0x14, 0}, {0x13, 16}}}}};
     static const std::array<int, 3> kColours = {3, 4, 5};
-    std::array<std::array<uint32_t, 32 * 16>, 3> pic{};
-    std::array<int, 3> y0{}, y1{};
-    for (int k = 0; k < 3; ++k) {
-        pic[size_t(k)].fill(ae::Galaxian::kClear);
-        for (const Part& part : kParts[size_t(k)]) {
+    std::array<ae::StagePlate::Dots, 3> out;
+    for (size_t k = 0; k < 3; ++k) {
+        std::array<uint32_t, 32 * 16> pic;
+        pic.fill(ae::Galaxian::kClear);
+        int x0 = 32, y0 = 16, x1 = -1, y1 = -1;
+        for (const Part& part : kParts[k]) {
             if (part.code < 0) continue;
-            const auto sp = mc.sprite_picture(part.code, kColours[size_t(k)]);
+            const auto sp = mc.sprite_picture(part.code, kColours[k]);
             for (int y = 0; y < 16; ++y)
-                for (int x = 0; x < 16; ++x)
-                    if (sp[size_t(y * 16 + x)] != ae::Galaxian::kClear) pic[size_t(k)][size_t(y * 32 + x + part.dx)] = sp[size_t(y * 16 + x)];
-        }
-        y0[size_t(k)] = 16;
-        y1[size_t(k)] = -1;
-        for (int y = 0; y < 16; ++y)
-            for (int x = 0; x < 32; ++x)
-                if (pic[size_t(k)][size_t(y * 32 + x)] != ae::Galaxian::kClear) {
-                    y0[size_t(k)] = std::min(y0[size_t(k)], y);
-                    y1[size_t(k)] = std::max(y1[size_t(k)], y);
+                for (int x = 0; x < 16; ++x) {
+                    const uint32_t v = sp[size_t(y * 16 + x)];
+                    if (v == ae::Galaxian::kClear) continue;
+                    pic[size_t(y * 32 + x + part.dx)] = v;
+                    x0 = std::min(x0, x + part.dx);
+                    x1 = std::max(x1, x + part.dx);
+                    y0 = std::min(y0, y);
+                    y1 = std::max(y1, y);
                 }
-        if (y1[size_t(k)] < 0) y0[size_t(k)] = y1[size_t(k)] = 0;
+        }
+        if (x1 < 0) continue;
+        ae::StagePlate::Dots& d = out[k];
+        d.w = x1 - x0 + 1;
+        d.h = y1 - y0 + 1;
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const uint32_t v = pic[size_t(y * 32 + x)];
+                d.rgb.push_back(v == ae::Galaxian::kClear ? ae::StagePlate::kNone : v & 0xFFFFFFu);
+            }
     }
+    return out;
+}
+
+void App::release_stage_plate() {
+    for (PlateLayer& l : plate_layers) {
+        if (l.texture) SDL_DestroyTexture(l.texture);
+        l.texture = nullptr;
+    }
+    plate_scale = plate_wanted = 0.0f;
+}
+
+bool App::draw_stage_plate(const SDL_FRect& region) {
+    using Plate = ae::StagePlate;
+    if (!mooncrst() || !settings.mc_counter || settings.artwork_view != "Moon_Cresta_21:9") return false;
+    const auto* view = artwork.view(settings.artwork_view);
+    const auto& at = artwork.placing();
+    if (!view || at.scale <= 0.0f) return false;
+    // Its places are those of the supplied bezel.
+    const auto all = ae::layout::extent(*view, {});
+    if (std::fabs(all.w - Plate::kBezelWidth) > 1.0f || std::fabs(all.h - Plate::kBezelHeight) > 1.0f) return false;
+    // What the window shows of the bezel once the side panel is away; now,
+    // when that panel stays.
+    const bool leaves = settings.menu_autohide || filming();
+    const float kw = leaves ? at.scale * layout.h / region.h : at.scale;
+    const float middle = (region.x + region.w / 2 - at.origin.x) / at.scale;
+    const float seen = middle + (leaves ? layout.w : region.w) / 2 / kw;
+    const float low = (region.y + region.h - at.origin.y) / at.scale;
+    const bool narrow = seen < Plate::right(false) + 3.0f;
+    if (seen < Plate::right(narrow) + 1.0f || low < Plate::kBottom) return false;
+    const float lit = step_stage_counter();
+
+    // The pictures are made again for another size, once it holds still (the
+    // side panel slides), and for another language.
+    const std::string label = T("Fusée", "Rocket");
+    const bool none = !plate_layers[0].texture, other = narrow != plate_narrow || label != plate_label;
+    if (none || other || (at.scale != plate_scale && at.scale == plate_wanted)) {
+        release_stage_plate();
+        const Plate plate(at.scale, narrow, stage_pictures());
+        auto make = [&](size_t i, const Plate::Picture& p) {
+            PlateLayer& l = plate_layers[i];
+            l.rect = {float(p.x), float(p.y), float(p.w), float(p.h)};
+            l.texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, p.w, p.h);
+            if (!l.texture) return;
+            SDL_UpdateTexture(l.texture, nullptr, p.argb.data(), p.w * int(sizeof(uint32_t)));
+            SDL_SetTextureBlendMode(l.texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+            SDL_SetTextureScaleMode(l.texture, SDL_SCALEMODE_LINEAR);
+        };
+        make(0, plate.base(label));
+        make(1, plate.edge());
+        for (int s = 0; s < 3; ++s)
+            for (int look = 0; look < 3; ++look) make(size_t(2 + s * 3 + look), plate.stage(s, Plate::Look(look)));
+        plate_scale = at.scale;
+        plate_narrow = narrow;
+        plate_label = label;
+    }
+    plate_wanted = at.scale;
+    if (!plate_layers[0].texture) return false;
+
+    const SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
+    SDL_SetRenderClipRect(renderer, &clip);
+    const float grown = at.scale / plate_scale;
+    auto lay = [&](size_t i, float amount) {
+        const PlateLayer& l = plate_layers[i];
+        if (!l.texture || amount <= 0.0f) return;
+        SDL_SetTextureColorModFloat(l.texture, amount, amount, amount); // premultiplied
+        SDL_SetTextureAlphaModFloat(l.texture, amount);
+        const SDL_FRect to{std::round(at.origin.x) + l.rect.x * grown, std::round(at.origin.y) + l.rect.y * grown, l.rect.w * grown,
+                           l.rect.h * grown};
+        SDL_RenderTexture(renderer, l.texture, nullptr, &to);
+    };
+    lay(0, 1.0f);
+    for (size_t s = 0; s < 3; ++s) {
+        const auto state = stage_states[s];
+        const auto look = state == ae::Galaxian::RocketStage::InPlay ? Plate::Look::Docked
+                          : state == ae::Galaxian::RocketStage::Lost ? Plate::Look::Lost
+                                                                     : Plate::Look::Waiting;
+        lay(2 + s * 3 + size_t(look), lit);
+    }
+    // The screen's edge is lit for two seconds after a docking.
+    const int since = static_cast<const ae::Galaxian&>(*board).frames_since_docking();
+    if (since >= 0 && since < 120) lay(1, lit * (0.5f + 0.5f * float(std::cos(double(since) / 60.0 * 2.0 * 6.2831853))));
+    SDL_SetRenderClipRect(renderer, nullptr);
+    return true;
+}
+
+void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
+    if (!mooncrst() || !settings.mc_counter) return;
+    const auto& mc = static_cast<const ae::Galaxian&>(*board);
+    if (step_stage_counter() <= 0.0f) return;
+    const GaugeSpot spot = gauge_spot(g, bounds);
+    const float band = spot.band;
+    if (band < ui.px(40)) return;
+    const auto pics = stage_pictures();
     const float k = stages_shown;
     const float cx = spot.cx;
     const float panel_w = std::min(band * 0.78f, ui.px(190));
@@ -338,7 +439,7 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     const float cell = std::max(1.0f, std::floor((panel_w - 2 * gap) / 32.0f));
     const float label_h = ui.line_height(ae::Font::Small), count_h = ui.line_height(ae::Font::Heading);
     float pics_h = 0.0f;
-    for (int s = 0; s < 3; ++s) pics_h += float(y1[size_t(s)] - y0[size_t(s)] + 1) * cell;
+    for (const auto& pic : pics) pics_h += float(pic.h) * cell;
     pics_h += 2.0f * gap * 0.8f;
     const float panel_h = gap + label_h + gap * 0.8f + pics_h + gap + count_h + gap;
     const float top = spot.y + (spot.h - panel_h) / 2;
@@ -359,17 +460,18 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
         const bool in = stage_states[size_t(s)] == ae::Galaxian::RocketStage::InPlay;
         const bool lost = stage_states[size_t(s)] == ae::Galaxian::RocketStage::Lost;
         docked += in;
-        const float x0 = cx - 16.0f * cell;
-        for (int py = y0[size_t(s)]; py <= y1[size_t(s)]; ++py)
-            for (int px = 0; px < 32; ++px) {
-                const uint32_t v = pic[size_t(s)][size_t(py * 32 + px)];
-                if (v == ae::Galaxian::kClear) continue;
+        const auto& pic = pics[size_t(s)];
+        const float x0 = cx - std::ceil(float(pic.w) / 2.0f) * cell;
+        for (int py = 0; py < pic.h; ++py)
+            for (int px = 0; px < pic.w; ++px) {
+                const uint32_t v = pic.rgb[size_t(py * pic.w + px)];
+                if (v == ae::StagePlate::kNone) continue;
                 ae::Color c{uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v), 255};
                 if (lost) c = ae::Color{44, 44, 54, 255};
                 else if (!in) c = c.alpha(0.32f);
-                ui.fill({x0 + float(px) * cell, y + float(py - y0[size_t(s)]) * cell, cell, cell}, c.alpha(k));
+                ui.fill({x0 + float(px) * cell, y + float(py) * cell, cell, cell}, c.alpha(k));
             }
-        y += float(y1[size_t(s)] - y0[size_t(s)] + 1) * cell + gap * 0.8f;
+        y += float(pic.h) * cell + gap * 0.8f;
     }
     y += gap * 0.2f;
     ui.text(ae::Font::Heading, cx, y, std::to_string(docked) + " / 3", ae::Color{255, 214, 72, 255}.alpha(k), ae::Align::Center);
