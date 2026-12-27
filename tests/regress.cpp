@@ -8417,7 +8417,9 @@ void test_play_tracking(const char* id, const std::string& rom) {
           "a rewound game counts its time only");
 }
 
-int main(int argc, char** argv) {
+// The tests that need no ROM: run without argument. With a ROM, only the tests
+// of its game, so that ctest does not repeat these once per game.
+void test_without_rom(int argc, char** argv) {
     test_games();
     test_pacman_dips();
     test_pacman_synthetic();
@@ -8460,6 +8462,9 @@ int main(int argc, char** argv) {
     test_dkong_synthetic();
     test_gorf_synthetic();
     test_attract_demo();
+}
+
+int main(int argc, char** argv) {
     // The ROM path comes in UTF-8 (the ANSI argv of Windows is not enough).
     const std::vector<std::string> args = ae::command_line_utf8(argc, argv);
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
@@ -8530,7 +8535,10 @@ int main(int argc, char** argv) {
         test_rewind_rom(args[1]);
         test_game_texts_rom(args[1]);
     }
-    else std::printf("(no ROM given: game tests skipped)\n");
+    else {
+        test_without_rom(argc, argv);
+        std::printf("(no ROM given: game tests skipped)\n");
+    }
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

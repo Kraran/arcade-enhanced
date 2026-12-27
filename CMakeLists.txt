@@ -19,6 +19,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(AE_BUILD_APP "Build the SDL3 application" ON)
 option(AE_BUILD_TOOLS "Build the headless runner and CPU tests" ON)
 
+# Visual Studio builds the projects in parallel (--parallel), but the files of
+# one project one after the other, unless the compiler is given /MP. Before the
+# dependencies, so that SDL gets it too.
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+    set(AE_PCH_DEFAULT ON)
+else()
+    set(AE_PCH_DEFAULT OFF) # Ninja is quick enough, and checks our includes
+endif()
+option(AE_PCH "Precompile the standard and SDL headers" ${AE_PCH_DEFAULT})
+
 include(FetchContent)
 # miniz 3.0.2 asks for CMake 3.0, which CMake 4 no longer accepts: keep the old
 # policies for it (read by CMake 3.31 and later only).
@@ -121,6 +132,9 @@ target_link_libraries(ae_core PRIVATE miniz)
 target_link_libraries(ae_core PUBLIC Threads::Threads) # the vector renderer's workers
 if(WIN32)
     target_link_libraries(ae_core PUBLIC shell32) # CommandLineToArgvW
+endif()
+if(AE_PCH)
+    target_precompile_headers(ae_core PRIVATE src/core/pch.h)
 endif()
 if(MSVC)
     target_compile_options(ae_core PRIVATE /W4 /utf-8)
@@ -302,6 +316,9 @@ if(AE_BUILD_APP)
     target_compile_definitions(arcade_enhanced PRIVATE AE_VERSION="${PROJECT_VERSION}")
     target_link_libraries(arcade_enhanced PRIVATE ae_core SDL3_ttf::SDL3_ttf SDL3::SDL3 ${AE_VIDEO_LIBS})
     target_link_options(arcade_enhanced PRIVATE ${AE_VIDEO_LINK})
+    if(AE_PCH)
+        target_precompile_headers(arcade_enhanced PRIVATE src/app/pch.h)
+    endif()
     if(MSVC)
         target_compile_options(arcade_enhanced PRIVATE /W4 /utf-8)
     else()
@@ -345,7 +362,7 @@ if(AE_BUILD_APP)
                 COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:arcade_enhanced> -DSCRIPT=${script}
                         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/ui_tests/${name}
                         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run_ui_test.cmake)
-            set_tests_properties(ui_${name} PROPERTIES TIMEOUT 120 LABELS ui)
+            set_tests_properties(ui_${name} PROPERTIES TIMEOUT 120 LABELS ui RUN_SERIAL ON) # one window at a time
         endforeach()
     endif()
 endif()
