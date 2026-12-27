@@ -10,8 +10,8 @@ namespace ae {
 
 namespace {
 
-constexpr int kWide = 64, kHigh = 56;       // the picture of him whole
-constexpr int kBodyX = 24, kBodyY = 20;     // his body sprite in it, seen from the front
+constexpr int kWide = DonkeyKongBeat::kWide, kHigh = DonkeyKongBeat::kHigh;     // the picture of him whole
+constexpr int kBodyX = DonkeyKongBeat::kBodyX, kBodyY = DonkeyKongBeat::kBodyY; // his body sprite in it, seen from the front
 constexpr double kOtherColour = 30.0, kOtherLimb = 150.0;
 constexpr int kNear = 12;                   // farther between two poses: put elsewhere, not a motion
 constexpr double kHalfTurn = 3.14159265358979;
@@ -38,17 +38,14 @@ const std::vector<Table>& tables() {
         {1, {{0x2C, 16, 0}, {0x2E, 0, 0}, {0x2F, 0, -16}, {0x30, -16, -16}, {0x2D, -16, 0}}},
         {2, {{0x27, 12, 0}, {0xA7, -12, 0}, {0x25, 0, 0}, {0x23, 0, -16}, {0x2A, 16, -16}, {0x2B, 16, 0}, {0xAA, -16, -16}, {0xAB, -16, 0}}},
         {1, {{0xAC, -16, 0}, {0xAE, 0, 0}, {0xAF, 0, -16}, {0xB0, 16, -16}, {0xAD, 16, 0}}},
-        /* 7, 8: beating his chest */
-        {2, {{0x27, 12, 0}, {0x26, -14, 0}, {0x25, 0, 0}, {0x24, 0, -16}, {0x28, 16, -16}, {0x29, -11, -12}}},
-        {2, {{0xA6, 14, 0}, {0xA7, -12, 0}, {0x25, 0, 0}, {0x24, 0, -16}, {0xA9, 11, -12}, {0xA8, -16, -16}}},
-        /* 9, 10: climbing alone */
+        /* 7, 8: climbing alone */
         {2, {{0x34, -3, -4}, {0x35, 19, -4}, {0x32, 0, 0}, {0x33, 16, 0}, {0x36, 0, 16}, {0x37, 16, 16}}},
         {2, {{0xB5, -3, -4}, {0xB4, 19, -4}, {0x32, 0, 0}, {0x33, 16, 0}, {0xB7, 0, 16}, {0xB6, 16, 16}}},
     };
     return all;
 }
-constexpr std::pair<int, int> kUsual[] = {{2, 4}, {4, 5}, {5, 6}, {6, 2}, {5, 2}, {4, 2}, {2, 6}, {2, 7}, {7, 8}, {8, 7},
-                                          {7, 2}, {8, 2}, {2, 3}, {3, 2}, {0, 1}, {1, 0}, {2, 9}, {9, 10}, {10, 9}, {10, 0}, {9, 1}, {1, 2}, {0, 2}};
+constexpr std::pair<int, int> kUsual[] = {{2, 4}, {4, 5}, {5, 6}, {6, 2}, {5, 2}, {4, 2}, {2, 6}, {2, 3}, {3, 2},
+                                          {0, 1}, {1, 0}, {2, 7}, {7, 8}, {8, 7}, {8, 0}, {7, 1}, {1, 2}, {0, 2}};
 
 // A key: 5 bytes a part (code, colours, upside down, x, y in the picture).
 void add_part(std::string& key, int code, int colour, bool upside_down, int x, int y) {
@@ -129,6 +126,7 @@ const PoseWays& DonkeyKongKong::ways(const Pose& a, const Pose& b) {
 void DonkeyKongKong::prepare(const DonkeyKong& dk) {
     if (dk.booting() || prepared_) return;
     prepared_ = true;
+    beat_.prepare(dk);
     auto pose = [&](int n) {
         const Table& table = tables()[size_t(n)];
         const Part& body = table.parts[size_t(table.body)];
@@ -159,6 +157,7 @@ void DonkeyKongKong::update(const DonkeyKong& dk, const DonkeyKong::SpriteList& 
     const uint8_t* body = &list[size_t(kBody) * 4];
     const Kind was = kind_;
     kind_ = kind_of(body);
+    beat_.update(dk, kind_ == Kind::Front);
     if (kind_ == Kind::None) return;
     int cx = 0, cy = 0, count = 0;
     corner(kind_, cx, cy);
@@ -187,7 +186,8 @@ void DonkeyKongKong::update(const DonkeyKong& dk, const DonkeyKong::SpriteList& 
         return;
     }
     const bool tumble = kind_ == Kind::Fall && was == Kind::Front;
-    const bool cut = was == Kind::None || (!tumble && (kind_ == Kind::Fall || std::abs(x - from_x) > kNear || std::abs(y - from_y) > kNear));
+    // (Beating his chest, he goes from one of these poses to the other on his own.)
+    const bool cut = was == Kind::None || beating() || beat_.ended() || (!tumble && (kind_ == Kind::Fall || std::abs(x - from_x) > kNear || std::abs(y - from_y) > kNear));
     Pose next{key, picture(dk, key)};
     ways_ = nullptr;
     barrel_.slot = -1;
@@ -243,7 +243,8 @@ bool DonkeyKongKong::carry(int i, double t, double& x, double& y, const uint8_t*
 
 void DonkeyKongKong::draw(double x, double y, double t, int k, std::vector<uint32_t>& out) const {
     const int w = DonkeyKong::kScreenWidth * k, h = DonkeyKong::kScreenHeight * k;
-    const double u = eased(t);
+    const bool beats = beating();
+    const double u = beats ? 1.0 : eased(t);
     int cx = 0, cy = 0;
     corner(kind_, cx, cy);
     const int x0 = int(std::lround((x + cx + slide_x_ * (1.0 - u)) * k)), y0 = int(std::lround((y + cy + slide_y_ * (1.0 - u)) * k));
@@ -251,6 +252,13 @@ void DonkeyKongKong::draw(double x, double y, double t, int k, std::vector<uint3
         const int px = x0 + fx, py = ((y0 + fy) % h + h) % h;
         if (v != kClear && px >= 0 && px < w) out[size_t(py) * size_t(w) + size_t(px)] = v;
     };
+    if (beats) {
+        std::vector<uint32_t> him;
+        beat_.draw(beat_.count(t), k, him);
+        for (int fy = 0; fy < kHigh * k; ++fy)
+            for (int fx = 0; fx < kWide * k; ++fx) dot(fx, fy, him[size_t(fy) * size_t(kWide * k) + size_t(fx)]);
+        return;
+    }
     if (u >= 1.0 || (!ways_ && kind_ != Kind::Fall)) { // the game's own picture
         for (int fy = 0; fy < kHigh * k; ++fy)
             for (int fx = 0; fx < kWide * k; ++fx) dot(fx, fy, to_.picture.at(fx / k, fy / k));

@@ -229,9 +229,8 @@ void bend(const PosePicture& p, const PoseFlow& flow, double u, uint32_t clear, 
 } // namespace
 
 void blend_poses(const PosePicture& a, const PosePicture& b, const PoseWays& ways, double u, uint32_t clear, int k,
-                 std::vector<uint32_t>& out) {
-    constexpr double kFade = 0.2; // each side of half way
-    const double mix = std::clamp((u - 0.5 + kFade) / (2.0 * kFade), 0.0, 1.0);
+                 std::vector<uint32_t>& out, double fade) {
+    const double mix = fade > 0.0 ? std::clamp((u - 0.5 + fade) / (2.0 * fade), 0.0, 1.0) : u < 0.5 ? 0.0 : 1.0;
     if (mix >= 1.0) return bend(b, ways.back, 1.0 - u, clear, k, out);
     bend(a, ways.there, u, clear, k, out);
     if (mix <= 0.0) return;

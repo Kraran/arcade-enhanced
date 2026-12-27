@@ -1,12 +1,13 @@
 // Kong's in-between pictures, for Donkey Kong's smooth motion. The game makes
 // him of six or eight sprites and has a dozen poses, held from 8 to 32 frames.
 // From one to the next, the whole of him is bent (pose_morph.h): he turns to
-// his barrels and back, swings his arms as he beats his chest, climbs hand
-// over hand. The barrel in his hands goes with them. Falling from the rivets,
+// his barrels and back, climbs hand over hand; beating his chest, his arms are
+// jointed (dkong_beat.h). The barrel in his hands goes with them. Falling from the rivets,
 // he tumbles over instead of being upside down at once.
 #pragma once
 
 #include "dkong.h"
+#include "dkong_beat.h"
 #include "pose_morph.h"
 
 #include <array>
@@ -25,7 +26,10 @@ public:
     static constexpr int kBody = 4;              // the one that holds the others
     static constexpr uint32_t kClear = 0x01000000u;
 
-    void restart() { kind_ = Kind::None; }
+    void restart() {
+        kind_ = Kind::None;
+        beat_.restart();
+    }
     // After every emulated frame, with the frame's sprites and those of the one before.
     void update(const DonkeyKong& dk, const DonkeyKong::SpriteList& list, const DonkeyKong::SpriteList& before);
 
@@ -38,7 +42,9 @@ public:
     bool carry(int i, double t, double& x, double& y, const uint8_t*& sprite) const;
 
     // Between two poses at time t (for the tests).
-    bool between(double t) const { return kind_ != Kind::None && way(t) < 1.0; }
+    bool between(double t) const { return kind_ != Kind::None && (way(t) < 1.0 || beating()); }
+    bool beating() const { return kind_ == Kind::Front && beat_.active(); }
+    const DonkeyKongBeat& beat() const { return beat_; }
 
 private:
     enum class Kind { None, Front, Side, Climb, Fall };
@@ -68,6 +74,7 @@ private:
     double slide_x_ = 0.0, slide_y_ = 0.0; // from the new place to the old one
     int at_x_ = 0, at_y_ = 0;              // his picture's corner, in the game
     Barrel barrel_;
+    DonkeyKongBeat beat_;
     Ways known_;
     bool prepared_ = false;
     std::future<Ways> making_;

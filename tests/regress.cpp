@@ -7373,6 +7373,58 @@ void test_dkong_rom(const std::string& path) {
         check(state_ok, "dkong: a state gives the same picture and sound again, a damaged one is refused");
     }
     {
+        // The rivets' screen: Kong beats his chest. A fist lands with each of
+        // the game's thumps, and what he holds is the game's own drawing.
+        D d;
+        d.load_roms(path);
+        ae::Launcher launcher;
+        ae::DonkeyKongMotion motion;
+        std::vector<uint32_t> with, without;
+        int started = -1, thumps = 0, struck = 0, held = 0, held_wrong = 0, after = 0, after_wrong = 0, moving = 0, moving_same = 0;
+        bool beaten = false;
+        for (int f = 0; f < 4000 && (started < 0 || f < started + 300); ++f) {
+            if (f == 150) launcher.request(1);
+            ae::Inputs in;
+            launcher.drive(d, in);
+            d.inputs = in;
+            if (started < 0 && d.game_running()) d.poke(0x6227, 4);
+            const int stomp = d.peek(0x6082);
+            d.run_frame();
+            motion.update(d);
+            if (started < 0 && d.game_running() && d.peek(0x600A) == 0x0C) started = f;
+            if (started < 0) continue;
+            const double t = double(d.frame_count());
+            const auto& kong = motion.kong();
+            const double count = kong.beat().count(t);
+            if (kong.beating() && d.peek(0x6082) > stomp) {
+                ++thumps;
+                const auto s = ae::DonkeyKongBeat::stance(count), before = ae::DonkeyKongBeat::stance(count - 4.0);
+                for (int i = 0; i < 2; ++i) struck += s.arms[i].up == 0.0 && s.arms[i].fist == 1.0 && before.arms[i].up > 0.5;
+            }
+            beaten |= kong.beating();
+            const bool holds = count == 50.0 || count == 80.0, rests = beaten && !kong.beating();
+            const bool moves = count == 28.0 || count == 60.0 || count == 92.0;
+            if (!holds && !rests && !moves) continue;
+            motion.poses = true;
+            motion.compose(d, t, 0, with);
+            motion.poses = false;
+            motion.compose(d, t, 0, without);
+            motion.poses = true;
+            const int k = ae::DonkeyKongMotion::kFactor; // (the lines he is on: not the fireballs)
+            const bool same = std::equal(with.begin() + 52 * k * k * D::kScreenWidth, with.begin() + 92 * k * k * D::kScreenWidth,
+                                         without.begin() + 52 * k * k * D::kScreenWidth);
+            held += holds;
+            held_wrong += holds && !same;
+            after += rests;
+            after_wrong += rests && !same;
+            moving += moves;
+            moving_same += moves && same;
+        }
+        check(thumps == 3 && struck == 3, "dkong: Kong's fist lands on his chest with each thump");
+        check(held == 2 && held_wrong == 0 && after > 5 && after_wrong == 0, "dkong: Kong's own drawings, a fist held up, then standing");
+        check(moving == 3 && moving_same == 0, "dkong: Kong's arms swing between them");
+    }
+    {
         // The hammer in hand (Mario put on it as he jumps): what it smashes
         // bursts, over a picture without the game's ring, then nothing is left.
         D d;
