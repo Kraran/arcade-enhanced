@@ -111,7 +111,7 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
         }
         // Gorf 21:9: the same, at the bottom of a recess. The margin shows its
-        // walls and the copyright line just below.
+        // walls.
         if (gorf() && name == "Gorf_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
