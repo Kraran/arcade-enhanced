@@ -28,7 +28,7 @@ GAME = (976.0, 1301.0)              # its size, in default.lay too (there at ful
 HOLE = (1088.0, 1378.0)             # the recess, at the level of the dashboard
 CORNER, BOW = 120.0, 26.0           # the tube: its corners' radius, how much its sides bulge
 OLD = (1445, 196, 2553, 1581)       # the flat drawing's opening, filled in black first
-NOTICE = (2215, 1579, 2520, 1592)   # the copyright line, kept clear of the shadow
+NOTICE = (2215, 1579, 2520, 1594)   # the copyright line below the screen, removed
 KEY = 9.0                           # width of the keys' bevel
 
 flat = Image.open(BEZEL).convert('RGBA')
@@ -36,7 +36,8 @@ if flat.size != FULL:
     sys.exit(f'{BEZEL}: expected {FULL[0]} x {FULL[1]}, got {flat.size[0]} x {flat.size[1]}')
 half = np.asarray(flat.resize((W, H), Image.LANCZOS)).astype(np.float32)
 art = half[..., :3] * half[..., 3:] / 255
-art[OLD[1]:OLD[3], OLD[0]:OLD[2]] = 0
+for x0, y0, x1, y1 in (OLD, NOTICE):
+    art[y0:y1, x0:x1] = 0
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32) + .5
 gain = np.ones((H, W), np.float32)
 add = np.zeros((H, W, 3), np.float32)
@@ -146,8 +147,6 @@ for x0, y0 in hidden:
 # --- The recess: from the screen (near 0) to the dashboard (near 1) ---
 screen, rim = tube(GAME, CORNER, BOW), tube(HOLE, CORNER + 30, BOW * .8)
 shade = .45 + .55 * smooth(0, 60, rim)
-x0, y0, x1, y1 = NOTICE
-shade[y0:y1, x0:x1] = np.maximum(shade[y0:y1, x0:x1], .9)
 gain, add = gain * shade, add * shade[..., None]
 gy, gx = np.gradient(nd.gaussian_filter(screen, 1.5))
 ln = np.maximum(np.hypot(gx, gy), 1e-3)
@@ -166,9 +165,10 @@ def enlarge(a):
 
 big = np.asarray(flat)
 A = big[..., 3].astype(np.float32) / 255
-A[2 * OLD[1]:2 * OLD[3], 2 * OLD[0]:2 * OLD[2]] = 1
 ink_left = np.ones_like(A)
-ink_left[2 * OLD[1]:2 * OLD[3], 2 * OLD[0]:2 * OLD[2]] = 0
+for x0, y0, x1, y1 in (OLD, NOTICE):
+    A[2 * y0:2 * y1, 2 * x0:2 * x1] = 1
+    ink_left[2 * y0:2 * y1, 2 * x0:2 * x1] = 0
 S = 1 - enlarge(veil)
 cover = 1 - (1 - A) * S             # a shadow is black that hides part of the light behind
 hole = np.clip(.5 - 2 * enlarge(rim), 0, 1)
