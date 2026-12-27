@@ -3003,6 +3003,41 @@ void test_mooncrst_synthetic() {
     g.run_frame();
     check(!g.booting(), "moon cresta: boot ends once 8036h is set");
 
+    // "JEUTEL" at the bottom right: drawn out of a game, not during one.
+    {
+        std::vector<uint8_t> letters = img;
+        for (int code : {0x13, 0x0E, 0x1E, 0x1D, 0x15})
+            for (int i = 0; i < 8; ++i) letters[G::kGfx + size_t(code * 8 + i)] = 0xFF;
+        G j(G::Variant::MoonCresta);
+        j.load_image(letters);
+        for (int f = 0; f < 10; ++f) j.run_frame();
+        j.poke(0x8036, 1);
+        j.run_frame();
+        const uint8_t word[6] = {0x13, 0x0E, 0x1E, 0x1D, 0x0E, 0x15};
+        for (int k = 0; k < 6; ++k) j.poke(uint16_t(0x9000 + (11 - k) * 32 + 31), word[k]);
+        // Lit pixels in the native picture and in the enlarged one (k = 2).
+        auto lit = [&] {
+            std::vector<uint32_t> px(size_t(G::kScreenWidth) * G::kScreenHeight), big(px.size() * 4);
+            j.render_rgb(px.data());
+            j.render_scaled(big.data(), 2, G::placement_of(j.object_ram()), 0);
+            const auto dark = [](uint32_t c) { return (c & 0xFFFFFFu) == 0; };
+            return std::pair<int, int>{int(px.size()) - int(std::count_if(px.begin(), px.end(), dark)),
+                                       int(big.size()) - int(std::count_if(big.begin(), big.end(), dark))};
+        };
+        const auto idle = lit();
+        j.poke(0x8034, 1);
+        j.poke(0x8035, 1);
+        j.run_frame();
+        const bool playing = j.game_running();
+        const auto game = lit();
+        j.poke(0x8035, 0);
+        j.run_frame();
+        const auto after = lit();
+        check(playing && idle.first >= 6 * 64 && idle.second == idle.first * 4, "moon cresta: JEUTEL shown out of a game");
+        check(game.first == idle.first - 6 * 64 && game.second == idle.second - 6 * 256, "moon cresta: JEUTEL not drawn during a game");
+        check(after == idle, "moon cresta: JEUTEL back after the game");
+    }
+
     // The stage counter: each stage's state as the game keeps it, whatever is on the screen.
     {
         using S = G::RocketStage;
