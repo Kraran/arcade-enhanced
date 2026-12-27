@@ -217,7 +217,7 @@ Pilote `src/core/dkong.cpp`, d'après MAME (`dkong.cpp`, `dkong_v.cpp`, `dkong_a
 
 **Jauge du marteau** (`App::draw_hammer_gauge`, Options > Jeu) : tant que Mario tient le marteau (`6217`), le temps qui lui reste s'affiche à droite du jeu. Le jeu le compte en `6394` sur 512 images (8,4 s) et arrête ce compte pendant qu'un objet éclate.
 
-**Cadre 21:9** : si l'artwork contient la vue `Donkey_Kong_21:9` (le cadre élargi de Franck, `dkong_bezel_21x9.png`), elle est prise par défaut, montrée en entier. Le jeu remplit la hauteur de l'ouverture, juste au-dessus du marteau et de la ligne de copyright dessinés en bas, qui ne cachent donc rien.
+**Cadre 21:9** : si l'artwork contient la vue `Donkey_Kong_21:9` (le cadre élargi de Franck, `dkong_bezel_21x9.png`), elle est prise par défaut, montrée en entier. Le jeu est au fond d'un creux noir, vers lequel les rayures descendent en marches ; le marteau et la ligne de copyright dessinés en bas passent devant les parois et ne cachent rien.
 
 ### Gorf
 
@@ -497,6 +497,8 @@ Une option inconnue (ou une deuxième ROM) est signalée dans le journal et sur 
   **Relief du cadre de Berzerk** : `tools/relief_berzerk.py dessin_plat.png sortie.png` transforme la bande noire autour du jeu en parois d'un creux, avec l'écran au fond, et bombe les personnages, avec leur ombre sur le dessin. Les bras du robot et du héros passent devant les parois. Le jeu ne change ni de taille ni de place. À lancer lui aussi sur le dessin plat (le `berzerk_bezel_21x9.png` d'avant). Demande scipy en plus.
 
   **Relief du cadre de Gorf** : `tools/relief_gorf.py dessin_plat.png sortie.png` donne à l'écran la forme d'un tube bombé (quatre bords courbes, coins ronds) au fond d'un creux noir, et met le tableau de bord en relief : touches biseautées, cadrans sous verre, fenêtres des grades enfoncées, toujours éclairées par l'arrière. Il redécoupe l'ouverture : `artwork/gorf/default.lay` y place le jeu, à 95 % de sa taille d'avant. À lancer lui aussi sur le dessin plat (le `gorf_bezel_21x9.png` d'avant). Demande scipy en plus.
+
+  **Relief du cadre de Donkey Kong** : `tools/relief_dkong.py dessin_plat.png sortie.png` fait descendre les rayures en marches vers l'écran, au fond d'un creux noir, et met en relief les médaillons, les personnages et les échafaudages, avec leur ombre sur le dessin. Le marteau et la tête de Kong passent devant les parois. `artwork/dkong/default.lay` place le jeu dans le creux, à 94 % de sa taille d'avant. À lancer lui aussi sur le dessin plat (le `dkong_bezel_21x9.png` d'avant). Demande scipy en plus.
 - Chaque ligne de la mémoire vidéo est lue au moment où le faisceau y passe, comme sur la borne : pas de sprite à moitié redessiné.
 - **Écran 60 Hz (ou 120, 240 Hz)** : une image émulée par rafraîchissement (ou une sur 2 / 4). Le jeu tourne 0,77 % plus vite que les 59,54 Hz de la borne, ce qui est imperceptible, et chaque image est affichée exactement une fois.
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Avec les mouvements fluides, chaque rafraîchissement est dessiné et placé entre deux images du jeu. Sans eux, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.

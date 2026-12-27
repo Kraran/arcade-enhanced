@@ -125,11 +125,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 14;
         }
-        // Donkey Kong 21:9: the same, the game just clears the hammer and the
-        // copyright line drawn at the bottom of the opening.
+        // Donkey Kong 21:9: the same, at the bottom of a recess. The margin
+        // shows its walls and the first of the stripes that go down to it.
         if (dkong() && name == "Donkey_Kong_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
+            settings.artwork_margin = 10;
         }
         // Lunar Lander 21:9: the lunar module panel, the game filling its opening
         // (the lit mission lamps, beside it, stay in the picture).
