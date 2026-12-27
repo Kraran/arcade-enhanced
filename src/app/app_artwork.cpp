@@ -116,10 +116,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
         }
         // Berzerk 21:9: the game is sized to clear the robot's and
-        // the hero's arms, which reach into the opening.
+        // the hero's arms, which reach into the opening. The margin shows the
+        // walls of the recess above and below it.
         if (berzerk() && name == "Berzerk_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
+            settings.artwork_margin = 14;
         }
         // Donkey Kong 21:9: the same, the game just clears the hammer and the
         // copyright line drawn at the bottom of the opening.
