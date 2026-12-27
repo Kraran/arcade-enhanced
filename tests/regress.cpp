@@ -953,9 +953,9 @@ void test_stage_plate() {
         check(P::can_write(ae::translate(l, "Fusée", "Rocket")), (std::string("stage plate: label written in ") + ae::kLanguages[l].id).c_str());
 }
 
-// The supplied bezel's shadow on Moon Cresta's screen: from above and the left.
+// The supplied bezel's shadow on Moon Cresta's screen: the same on every side.
 void test_screen_shade() {
-    const int w = 1050, h = 1032;
+    const int w = 1052, h = 1032;
     const std::vector<uint32_t> px = ae::ScreenShade::render(w, h);
     check(px.size() == size_t(w * h), "screen shade: the size asked for");
     auto blue = [&](int x, int y) { // a small block's mean
@@ -967,7 +967,17 @@ void test_screen_shade() {
     const int middle = blue(520, 500), left = blue(20, 500), right = blue(w - 30, 500), top = blue(520, 20), bottom = blue(520, h - 30);
     check(middle >= 70 && middle <= ae::ScreenShade::kBlue, "screen shade: a night blue glass");
     check(left * 3 < middle && top * 3 < middle, "screen shade: dark under the frame's top and left");
-    check(right > 2 * left && bottom > 2 * top, "screen shade: no shadow at the right and the bottom");
+    check(right * 3 < middle && bottom * 3 < middle, "screen shade: dark under the frame's right and bottom");
+    // The lit part is centred, and so is the opening on the game (its place in the view).
+    auto lit = [&](int x, int y) { return int(px[size_t(y * w + x)] & 0xFF) >= 40; };
+    int x0 = 0, x1 = w - 1, y0 = 0, y1 = h - 1;
+    while (x0 < x1 && !lit(x0, h / 2)) ++x0;
+    while (x1 > x0 && !lit(x1, h / 2)) --x1;
+    while (y0 < y1 && !lit(w / 2, y0)) ++y0;
+    while (y1 > y0 && !lit(w / 2, y1)) --y1;
+    check(x1 > x0 && y1 > y0 && std::abs(x0 - (w - 1 - x1)) <= 1 && std::abs(y0 - (h - 1 - y1)) <= 1, "screen shade: the lit glass is centred");
+    using S = ae::ScreenShade;
+    check(S::kX + S::kWidth / 2 == 872 + 384 / 2 && S::kY + S::kHeight / 2 == 374 + 512 / 2, "screen shade: centred on the game");
     check(std::all_of(px.begin(), px.end(), [](uint32_t c) { return c >> 24 == 0xFF; }), "screen shade: opaque");
     check(ae::ScreenShade::render(0, 10).empty(), "screen shade: nothing for no size");
 }
