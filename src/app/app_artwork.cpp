@@ -148,10 +148,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_zoom = 2;
             settings.artwork_margin = 6;
         }
-        // Galaga 21:9: the game is as tall as its opening.
+        // Galaga 21:9: the game is as tall as its opening. The margin shows the
+        // recess around it and the copyright line just below.
         if (galaga() && name == "Galaga_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
+            settings.artwork_margin = 4;
         }
         select_artwork_view(name);
     }
