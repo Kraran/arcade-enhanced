@@ -98,12 +98,12 @@ bool App::load_artwork(const std::string& path) {
     if (!artwork.view(settings.artwork_view)) {
         const auto name = default_artwork_view();
         // The supplied 21:9 bezels are framed on the game itself (Franck).
-        // The Phoenix 21:9 opening already follows the entire game screen, and
-        // is as tall as the art: a margin would only add black bands.
+        // Phoenix 21:9: the game is at the bottom of a recess. The margin shows
+        // its walls and stops at the edge of the art: more would add black bands.
         if (phoenix() && name == "Phoenix_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
-            settings.artwork_margin = 0;
+            settings.artwork_margin = 4;
         }
         // Moon Cresta 21:9: the game fills its opening.
         if (mooncrst() && name == "Moon_Cresta_21:9") {
