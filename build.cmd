@@ -2,7 +2,7 @@
 rem Arcade Enhanced : compilation Windows en une commande.
 rem
 rem   .\build.cmd            configure si besoin, compile en Release, lance les tests
-rem   .\build.cmd notests    sans les tests
+rem   .\build.cmd notests    compile seulement le jeu, sans les tests (le plus rapide)
 rem   .\build.cmd run        lance le jeu apres une compilation reussie
 rem   .\build.cmd package    fabrique aussi le ZIP portable
 rem   .\build.cmd reconfig   relance la configuration CMake (sans rien effacer)
@@ -168,14 +168,20 @@ rem --- 3. Compiler en Release ---
 :build
 echo.
 echo === Compilation (Release) ===
-"%CMAKE_EXE%" --build build --config Release --parallel
+rem Sans les tests, leurs programmes ne sont pas compiles non plus.
+set "AE_TARGET_ARG="
+if "%AE_TESTS%"=="0" set "AE_TARGET_ARG=--target arcade_enhanced"
+"%CMAKE_EXE%" --build build --config Release --parallel %AE_TARGET_ARG%
 if errorlevel 1 goto failed
 
 rem --- 4. Tests ---
 if "%AE_TESTS%"=="0" goto after_tests
 echo.
 echo === Tests ===
-"%CTEST_EXE%" --test-dir build -C Release --output-on-failure
+rem Plusieurs tests a la fois, sur la moitie des coeurs : certains attendent un
+rem fil d'execution de basse priorite, qui n'avancerait pas sur un PC sature.
+set /a AE_JOBS=(NUMBER_OF_PROCESSORS + 1) / 2
+"%CTEST_EXE%" --test-dir build -C Release --output-on-failure --parallel %AE_JOBS%
 if errorlevel 1 goto failed
 :after_tests
 
@@ -209,7 +215,7 @@ endlocal & exit /b 1
 
 :usage
 echo Usage : .\build.cmd [notests] [run] [package] [reconfig]
-echo   notests   ne lance pas les tests
+echo   notests   compile seulement le jeu, sans les tests
 echo   run       lance le jeu apres la compilation
 echo   package   fabrique aussi le ZIP portable
 echo   reconfig  relance la configuration CMake (rien n'est efface)

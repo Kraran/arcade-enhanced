@@ -162,7 +162,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: |
-          call build.cmd notests || exit /b 1
+          rem Avec les tests, sauf ceux de l'interface, deja passes plus haut.
+          cmake -S . -B build -DAE_UI_TESTS=OFF || exit /b 1
+          call build.cmd || exit /b 1
           findstr /b /c:"AE_PACMAN_ROM:FILEPATH=" build\CMakeCache.txt
           if not exist build\Release\roms mkdir build\Release\roms
           echo fausse ROM> build\Release\roms\pacman.zip

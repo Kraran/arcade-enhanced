@@ -18,7 +18,7 @@ Ces captures sont produites par le programme lui-même, sans ROM : elles ne mont
 Prérequis : CMake 3.20+, un compilateur C++20 (Visual Studio 2022, GCC 11+, Clang 14+) et Git.
 SDL3, SDL3_ttf (avec FreeType) et miniz sont téléchargés automatiquement au premier configure. Les polices du menu sont intégrées à l'exécutable : il n'y a rien d'autre à copier.
 
-Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests`, `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip`, `puckman.zip`, `galaxian.zip`, `galaga.zip` ou `astdelux.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`, `-DAE_GALAXIAN_ROM`, `-DAE_GALAGA_ROM`, `-DAE_ASTDELUX_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
+Windows, le plus simple : lance `.\build.cmd` depuis PowerShell (ou l'invite de commandes) à la racine du dépôt. Il trouve tout seul CMake et Visual Studio 2022 (ou ses Build Tools), configure au premier lancement, compile en Release puis lance les tests. Options cumulables : `notests` (compile seulement le jeu, le plus rapide), `run` (lance le jeu ensuite), `package` (fabrique aussi le ZIP portable), `reconfig` (relance la configuration). Le dossier `build` n'est jamais effacé, donc `build\Release\roms` et `build\Release\save` restent intacts. Si `build\Release\roms` contient `invaders.zip`, `pacman.zip`, `puckman.zip`, `galaxian.zip`, `galaga.zip` ou `astdelux.zip`, les tests de ces jeux sont ajoutés (`-DAE_ROM`, `-DAE_PACMAN_ROM`, `-DAE_GALAXIAN_ROM`, `-DAE_GALAGA_ROM`, `-DAE_ASTDELUX_ROM`) ; une ROM ajoutée après coup relance la configuration toute seule.
 
 À la main (invite de commandes « Developer Command Prompt for VS 2022 ») :
 
@@ -526,7 +526,7 @@ produit `build\ArcadeEnhanced-<version>-windows-x64.zip` : l'exécutable (sans d
 
 ```
 ae_regress                     # sans ROM, ~1 s
-ae_regress roms/invaders.zip   # avec la partie
+ae_regress roms/invaders.zip   # seulement les tests de la partie
 ctest --test-dir build -C Release   # les mêmes, via CTest (option -DAE_ROM=chemin pour la partie)
 ```
 
