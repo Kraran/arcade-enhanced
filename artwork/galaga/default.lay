@@ -6,7 +6,7 @@
 
 	<view name="Galaga_21:9">
 		<screen index="0">
-			<bounds x="3028" y="651" width="1926" height="2568" />
+			<bounds x="3047" y="676" width="1888" height="2518" />
 		</screen>
 		<bezel element="bezel_21x9">
 			<bounds x="0" y="0" width="8000" height="3429" />
