@@ -74,6 +74,7 @@ struct Settings {
     bool ast_halo = true;    // Asteroids Deluxe: pulsing halo around the shield; set by the profile
     bool ast_colors = true;  // Asteroids Deluxe: coloured ship, shots, saucer, mines, explosions; set by the profile
     bool ast_flame = true;   // Asteroids Deluxe: a livelier thrust flame; set by the profile
+    bool ast_rocks = true;   // Asteroids Deluxe: rocks of eight shapes, each turning its own way; set by the profile
     bool ast_gauge = true;   // Asteroids Deluxe: the shield's energy shown beside the game
     bool ll_stars = true;    // Lunar Lander: a faint starry sky behind the relief; set by the profile
     bool ll_pads = true;     // Lunar Lander: the landing sites lit (glow, beacons); set by the profile
@@ -158,7 +159,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 48> kGameKeys;
+    static const std::array<const char*, 49> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

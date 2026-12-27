@@ -115,18 +115,20 @@ const ae::VectorList* App::vector_lines() {
         if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).explosions = settings.invader_explosions;
         lines = board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
     }
-    // Asteroids Deluxe: colours, a pulsing halo around the shield, a livelier thrust flame.
+    // Asteroids Deluxe: varied rocks, colours, a pulsing halo around the shield, a livelier thrust flame.
     if (astdelux() && game_started) {
         auto& ast = static_cast<ae::AsteroidsDeluxe&>(*board);
         ast.colors = settings.ast_colors;
+        ast.varied_rocks = settings.ast_rocks;
         std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
         if (artwork_active()) tint = artwork.screen_tint(artwork_options());
         ast.set_screen_tint(tint[0], tint[1], tint[2]);
     }
-    if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame || settings.ast_colors)) {
+    if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame || settings.ast_colors || settings.ast_rocks)) {
         const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
         halo_lines = *lines;
         ast.colorize(halo_lines);
+        ast.vary_rocks(halo_lines, interpolating() ? float(frame_alpha) : 1.0f, settings.smooth_motion);
         if (settings.ast_flame)
             ast.add_thrust_flame(halo_lines, interpolating() && settings.smooth_motion ? float(frame_alpha) : 1.0f);
         if (settings.ast_halo && ast.shield_on())

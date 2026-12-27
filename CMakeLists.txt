@@ -57,6 +57,7 @@ add_library(ae_core STATIC
     src/core/asteroids_sound.cpp
     src/core/astdelux.cpp
     src/core/astdelux_fx.cpp
+    src/core/astdelux_rocks.cpp
     src/core/lander_sound.cpp
     src/core/llander.cpp
     src/core/llander_fx.cpp

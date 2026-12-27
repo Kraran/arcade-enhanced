@@ -254,6 +254,14 @@ void App::build_menus() {
              profile_touched();
          },
          [this] { return settings.smooth_motion; }, nullptr}),
+        // Asteroids Deluxe: rocks of several shapes, each turning its own way (profile).
+        astdelux_only({fixed(T("Astéroïdes", "Asteroids")),
+         [this] { return std::string(settings.ast_rocks ? T("Variés", "Varied") : T("Originaux", "Original")); }, nullptr,
+         [this](int) {
+             settings.ast_rocks = !settings.ast_rocks;
+             profile_touched();
+         },
+         nullptr, nullptr}),
         // Asteroids Deluxe's shield: a pulsing halo (profile), its energy beside the game.
         astdelux_only({fixed(T("Halo du bouclier", "Shield halo")), [this] { return on_off(settings.ast_halo); }, nullptr,
          [this](int) {
@@ -618,10 +626,10 @@ void App::build_menus() {
                              "Enhanced: sharp lines at the screen's resolution, smooth motion, colours, lively flame and dust, animated "
                              "crash, starry sky, lit landing sites, glow, no afterglow. Change a line to switch to Custom.");
                 if (settings.profile == ae::ProfileEnhanced)
-                    return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, explosions animées, halo du bouclier, halo, sans "
-                             "rémanence. Change une ligne pour passer en Personnalisé.",
-                             "Enhanced: sharp lines at the screen's resolution, smooth motion, animated explosions, shield halo, glow, no "
-                             "afterglow. Change a line to switch to Custom.");
+                    return T("Enhanced : lignes nettes à la résolution de l'écran, mouvements fluides, astéroïdes variés, explosions animées, halo du "
+                             "bouclier, halo, sans rémanence. Change une ligne pour passer en Personnalisé.",
+                             "Enhanced: sharp lines at the screen's resolution, smooth motion, varied asteroids, animated explosions, shield halo, "
+                             "glow, no afterglow. Change a line to switch to Custom.");
                 return T("Personnalisé : réglé à ta main. Choisis Original ou Enhanced pour revenir à un profil.",
                          "Custom: tuned by hand. Pick Original or Enhanced to go back to a profile.");
             };

@@ -4361,6 +4361,128 @@ void test_astdelux_colors(const std::string& path) {
     check(dimmer == 0, "a coloured line is never dimmer than the white one");
 }
 
+void test_astdelux_rocks(const std::string& path) {
+    std::printf("asteroids deluxe varied rocks (ROM)\n");
+    using A = ae::AsteroidsDeluxe;
+    A a, plain;
+    if (!a.load_roms(path).ok || !plain.load_roms(path).ok) return;
+    ae::Launcher l;
+    // The game's lines still lit in `lines`, those added after them.
+    struct Seen {
+        int lit = 0;
+        ae::VectorList added;
+    };
+    const auto look = [](const A& g, const ae::VectorList& from, bool smooth) {
+        ae::VectorList v = from;
+        const size_t n = g.vectors()->size();
+        g.vary_rocks(v, 1.0f, smooth);
+        Seen s;
+        for (size_t j = 0; j < n; ++j) s.lit += v[j].intensity > 0.0f;
+        s.added.assign(v.begin() + std::ptrdiff_t(from.size()), v.end());
+        return s;
+    };
+    int shapes[A::kRockShapes] = {}, clockwise = 0, counter = 0, born = 0, off_changes = 0, changed = 0, far = 0, together = 0;
+    float slowest = 1e9f, fastest = 0.0f;
+    int shape[A::kSaucer] = {}, drawn = 0, left = 0;
+    float turn[A::kSaucer] = {};
+    uint8_t status[A::kSaucer] = {};
+    std::vector<std::vector<uint8_t>> states;
+    std::vector<Seen> seen;
+    a.varied_rocks = true;
+    for (int f = 0; f < 6000; ++f) {
+        if (f == 300) l.request(1);
+        l.drive(a, a.inputs);
+        if (f > 640 && a.game_running()) {
+            a.inputs.p1_fire = f % 8 < 2;
+            a.inputs.p1_left = (f / 40) % 2 == 1;
+        }
+        plain.inputs = a.inputs;
+        a.run_frame();
+        plain.run_frame();
+        if (!a.game_running()) continue;
+        // Off: nothing changed. On: the game goes on the same.
+        const ae::VectorList raw = *a.vectors();
+        ae::VectorList off = *plain.vectors();
+        plain.vary_rocks(off, 1.0f, true);
+        off_changes += off.size() != raw.size();
+        for (size_t j = 0; j < off.size() && j < raw.size(); ++j)
+            off_changes += off[j].x0 != raw[j].x0 || off[j].y1 != raw[j].y1 || off[j].intensity != raw[j].intensity;
+        ae::VectorList v = raw;
+        a.vary_rocks(v, 1.0f, true);
+        // The game's rocks (12 lines, closed) are all replaced.
+        for (size_t i = 0; i < raw.size();) {
+            size_t end = i;
+            while (end < raw.size() && raw[end].origin == raw[i].origin) ++end;
+            const uint32_t ship = uint32_t(raw[i].origin);
+            const bool closed = end - i == 12 && std::hypot(raw[i].x0 - raw[end - 1].x1, raw[i].y0 - raw[end - 1].y1) < 2.0f &&
+                                (raw[i].x0 != raw[i].x1 || raw[i].y0 != raw[i].y1) && ship != (524u << 16 | 524u);
+            if (closed) {
+                ++drawn;
+                left += v[i].intensity > 0.0f;
+            }
+            i = end;
+        }
+        // The outlines stay within a rock's reach of the game's place for it.
+        for (size_t j = raw.size(); j < v.size(); ++j) {
+            const float cx = float(int(v[j].origin & 0xFFFF) - A::kLeftX), cy = float(A::kTopY - int(v[j].origin >> 16));
+            far += std::hypot(v[j].x0 - cx, v[j].y0 - cy) > 48.5f;
+        }
+        int last = -1;
+        for (int r = 0; r < A::kShip; ++r) {
+            const uint8_t st = a.peek(uint16_t(A::kStatus + r));
+            const int s = a.rock_shape(r);
+            if (st == 0 || (st & 0xC0) || s < 0) {
+                status[r] = 0;
+                continue;
+            }
+            if (status[r] != st) {
+                ++born;
+                ++shapes[s];
+                ++(a.rock_turn(r) > 0.0f ? counter : clockwise);
+                slowest = std::min(slowest, std::fabs(a.rock_turn(r)));
+                fastest = std::max(fastest, std::fabs(a.rock_turn(r)));
+                together += last == r - 1 && s == shape[r - 1];
+                last = r;
+            } else {
+                changed += s != shape[r] || a.rock_turn(r) != turn[r];
+            }
+            status[r] = st;
+            shape[r] = s;
+            turn[r] = a.rock_turn(r);
+        }
+        if (f % 5 == 0) {
+            states.push_back(a.save_state());
+            seen.push_back(look(a, raw, true));
+        }
+    }
+    int kinds = 0;
+    for (int n : shapes) kinds += n > 0;
+    const float degrees = 57.29578f * float(A::kRefreshHz);
+    std::printf("  %d rocks, %d shapes, %d clockwise and %d counterclockwise, %.0f to %.0f degrees a second\n", born, kinds,
+                clockwise, counter, slowest * degrees, fastest * degrees);
+    std::printf("  %d of the game's outlines, %d left; %d looks changed in flight\n", drawn, left, changed);
+    check(kinds == A::kRockShapes, "varied rocks: the eight shapes seen");
+    check(clockwise >= born / 4 && counter >= born / 4, "varied rocks: turning both ways");
+    check(fastest > 2.5f * slowest, "varied rocks: slow ones and fast ones");
+    check(together == 0, "varied rocks: two rocks born side by side have two shapes");
+    check(changed <= born / 20, "varied rocks: a rock keeps its shape and its turn");
+    check(drawn > 1000 && left <= drawn / 1000, "varied rocks: the game's own outlines are gone");
+    check(far == 0, "varied rocks: no farther than the game's rocks reach");
+    check(off_changes == 0, "varied rocks off: the game's picture; on: the same game");
+    // Rewinding shows the same rocks, at the same angles.
+    int same = 0;
+    for (size_t i = states.size(); i-- > 0;) {
+        a.load_state(states[i]);
+        const Seen s = look(a, *a.vectors(), true);
+        bool ok = s.lit == seen[i].lit && s.added.size() == seen[i].added.size();
+        for (size_t j = 0; j < s.added.size() && ok; ++j)
+            ok = std::hypot(s.added[j].x0 - seen[i].added[j].x0, s.added[j].y0 - seen[i].added[j].y0) < 1.5f;
+        same += ok;
+    }
+    std::printf("  rewound: %d of %zu pictures the same\n", same, states.size());
+    check(same >= int(states.size()) * 9 / 10, "varied rocks: a rewound game shows the same rocks");
+}
+
 void test_llander_rom(const std::string& path) {
     std::printf("lunar lander (ROM)\n");
     ae::LunarLander a;
@@ -8610,6 +8732,7 @@ int main(int argc, char** argv) {
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
         test_astdelux_colors(args[1].substr(11));
+        test_astdelux_rocks(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--llander=", 0) == 0) {
         test_attract_demo("llander", args[1].substr(10));
         test_play_tracking("llander", args[1].substr(10));

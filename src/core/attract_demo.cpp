@@ -175,6 +175,10 @@ void AttractDemo::draw(const Request& r, Frame& f) {
         f.w = std::max(16, int(std::lround(double(f.h) * info.width / info.height)));
         f.pixels.resize(size_t(f.w) * size_t(f.h));
         VectorList lines = *v;
+        if (auto* a = dynamic_cast<AsteroidsDeluxe*>(board_.get())) {
+            a->varied_rocks = r.varied_rocks;
+            a->vary_rocks(lines, 1.0f, true);
+        }
         if (r.vector_colors) {
             if (auto* a = dynamic_cast<AsteroidsDeluxe*>(board_.get())) {
                 a->colors = true;

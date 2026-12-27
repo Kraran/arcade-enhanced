@@ -33,6 +33,7 @@ public:
         int vector_height = 480;          // vector games are drawn at this height
         float vector_glow = 0.35f;
         bool vector_colors = true;
+        bool varied_rocks = true;         // Asteroids Deluxe
         std::string start1, start2;       // the keys shown by the games that name them
     };
     // The picture seen from afar, for a soft light around it.

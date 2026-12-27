@@ -86,6 +86,7 @@ public:
     static constexpr uint16_t kStatus = 0x200;
     static constexpr int kObjects = 0x21;
     static constexpr int kShip = 0x19, kSaucer = 0x1A, kSaucerShot = 0x1B, kShipShot = 0x1D; // indices
+    static constexpr uint16_t kXSpeed = 0x221, kYSpeed = 0x242; // signed, 1/8 unit a frame
     static constexpr uint16_t kXHigh = 0x263, kYHigh = 0x284, kXLow = 0x2A5, kYLow = 0x2C6;
     // The EAROM holds the high score table: entries of 7 bytes (score BCD
     // low byte first, three letters, a check byte), best first.
@@ -151,6 +152,21 @@ public:
     // Colours the game's lines of `lines` (vectors() or smooth_vectors()),
     // before anything else is added to it.
     void colorize(VectorList& lines) const;
+    // Varied rocks (astdelux_rocks.cpp): in place of the game's single
+    // outline and two speeds, one of eight outlines for each rock, turning
+    // its own way at its own speed. The game's rocks are hidden in `lines`
+    // (the list vectors() or smooth_vectors() gave, alpha its place between
+    // frames; smooth: as smooth_vectors places the objects, else at the
+    // game's whole units and by its steps of 1/32 of a turn), the others
+    // added after them. Its shards too, when a rock blows up. The game's hits
+    // are the same.
+    static constexpr int kRockShapes = 8;
+    bool varied_rocks = false;
+    void vary_rocks(VectorList& lines, float alpha, bool smooth) const;
+    // A rock as it is drawn then (for the tests): its outline (-1: no rock),
+    // and its turn, radians a frame, counterclockwise if positive.
+    int rock_shape(int rock) const { return looks_[size_t(rock)].status ? looks_[size_t(rock)].shape : -1; }
+    float rock_turn(int rock) const { return looks_[size_t(rock)].turn; }
     int pieces_smoothed() const { return pieces_smoothed_; }
     // Pictures of the ship drawn at its exact heading (for the tests).
     int ships_turned() const { return ships_turned_; }
@@ -281,6 +297,9 @@ private:
     };
     std::vector<Group> groups_;
     void match_groups();
+    // An object's place in DVG units, from a group's: the exact one, between
+    // the last two frames. Unchanged for a group matched inexactly.
+    void group_place(const Group& g, float alpha, float& x, float& y) const;
     // A rock's turn between two of the game's pictures (update_spins): line
     // ends relative to its place (x0 y0 x1 y1 per line), picture units.
     static constexpr int kRocks = 0x19;
@@ -298,6 +317,21 @@ private:
         float target = 0.0f, step = 0.0f, shown = 0.0f, shown_before = 0.0f, frames = 0.0f;
         int missing = 0; // display lists in a row without it
     };
+    // A rock's own look: outline, mirrored or not, turn (radians a frame) and
+    // angle at frame 0. status 0: no rock there.
+    struct RockLook {
+        uint8_t status = 0;
+        int player = -1, age = 0;
+        int shape = 0;
+        bool mirror = false;
+        float turn = 0.0f, phase = 0.0f;
+    };
+    std::array<RockLook, kRocks> looks_{};
+    static bool plain_rock(int object, uint8_t status);
+    RockLook make_look(int object) const;
+    void update_looks();
+    float rock_angle(int rock, float alpha) const;
+    void add_rock(VectorList& out, int rock, float x, float y, float angle, float intensity, uint32_t origin) const;
     static constexpr float kSpinPi = 3.14159265f;
     static constexpr float kSpinStep = 2.0f * kSpinPi / 32.0f;
     std::array<Spin, kSpins> spins_{};

@@ -91,6 +91,7 @@ void AsteroidsDeluxe::load_image(const std::vector<uint8_t>& image) {
 void AsteroidsDeluxe::reset() {
     prev_ok_ = false;
     spins_.fill(Spin{});
+    looks_.fill(RockLook{});
     groups_.clear();
     clear_bursts();
     moved_ = Moved{};
@@ -321,6 +322,7 @@ void AsteroidsDeluxe::run_frame() {
     match_groups();
     learn_hull();
     update_spins();
+    update_looks();
     update_bursts();
     update_flame();
 }
@@ -372,14 +374,24 @@ void AsteroidsDeluxe::match_groups() {
             for (size_t j = i; j < end; ++j)
                 reach = std::max({reach, std::hypot(shown_[j].x0 - cx, shown_[j].y0 - cy),
                                   std::hypot(shown_[j].x1 - cx, shown_[j].y1 - cy)});
+            // A closed outline, or open where the screen's edge cuts it: a
+            // rock's, even if another part of its picture was cut so far.
+            const auto cut = [](float x) { return x < 1.0f - float(kLeftX) || x > 1022.0f - float(kLeftX); };
+            bool closed = end - i >= 6;
+            for (size_t j = i; j < end && closed; ++j) {
+                const VectorLine& a = shown_[j];
+                const VectorLine& b = shown_[j + 1 < end ? j + 1 : i];
+                closed = std::hypot(a.x1 - b.x0, a.y1 - b.y0) < 1.5f || (cut(a.x1) && cut(b.x0));
+            }
             int best = -1, best_d = 9;
             for (int k : {1, 0}) {
                 const Places& p = history_[size_t(k)];
                 if (p.player < 0) continue;
                 for (int obj = 0; obj < kRocks; ++obj) {
                     const std::vector<float>& ref = spins_[size_t(obj)].ref;
-                    if (!p.on[size_t(obj)] || ref.size() != (end - i) * 4) continue;
-                    float size = 0.0f;
+                    const bool same = ref.size() == (end - i) * 4;
+                    if (!p.on[size_t(obj)] || (!same && !(closed && plain_rock(obj, p.status[size_t(obj)])))) continue;
+                    float size = same ? 0.0f : 11.0f * float(p.status[size_t(obj)] & 7); // 12, 22, 43
                     for (size_t j = 0; j + 1 < ref.size(); j += 2) size = std::max(size, std::hypot(ref[j], ref[j + 1]));
                     if (reach > size * 1.2f + 2.0f) continue;
                     const int d = std::max(std::abs((p.x[size_t(obj)] >> 3) - ox), std::abs((p.y[size_t(obj)] >> 3) + 128 - oy));
@@ -603,30 +615,35 @@ float AsteroidsDeluxe::ship_heading(const Group& g, float alpha) const {
     return float(p.heading) - float(step) * (1.0f - alpha);
 }
 
+void AsteroidsDeluxe::group_place(const Group& g, float alpha, float& x, float& y) const {
+    if (!g.exact) return; // drawn where the game drew it
+    constexpr int32_t kMaxStep = 8 * 24; // farther in a frame: a jump (1/8 units)
+    const Places& p = history_[size_t(g.k)];
+    const size_t obj = size_t(g.object);
+    x = float(p.x[obj]) / 8.0f;
+    y = float(p.y[obj]) / 8.0f + 128.0f;
+    if (alpha >= 1.0f || g.k + 1 >= int(history_.size())) return;
+    const Places& q = history_[size_t(g.k + 1)];
+    const int32_t sx = p.x[obj] - q.x[obj], sy = p.y[obj] - q.y[obj];
+    if (q.player != p.player || !q.on[obj] || std::abs(sx) > kMaxStep || std::abs(sy) > kMaxStep) return;
+    x = (float(q.x[obj]) + float(sx) * alpha) / 8.0f;
+    y = (float(q.y[obj]) + float(sy) * alpha) / 8.0f + 128.0f;
+}
+
 const VectorList* AsteroidsDeluxe::smooth_vectors(float alpha) {
     smooth_ = shown_;
     moved_ = Moved{};
     if (!booted_) return &smooth_;
     alpha = std::clamp(alpha, 0.0f, 1.0f);
-    constexpr int32_t kMaxStep = 8 * 24; // farther in a frame: a jump (1/8 units)
     std::vector<float> pts;
     for (const Group& g : groups_) {
         const uint32_t origin = smooth_[g.begin].origin;
         const int ox = int(origin & 0xFFFF), oy = int(origin >> 16);
         const Places& p = history_[size_t(g.k)];
         const size_t obj = size_t(g.object);
-        const int32_t x = p.x[obj], y = p.y[obj];
-        float ex = float(x) / 8.0f, ey = float(y) / 8.0f + 128.0f;
-        if (alpha < 1.0f && g.k + 1 < int(history_.size())) {
-            const Places& q = history_[size_t(g.k + 1)];
-            const int32_t px = q.x[obj], py = q.y[obj];
-            if (q.player == p.player && q.on[obj] && std::abs(px - x) <= kMaxStep && std::abs(py - y) <= kMaxStep) {
-                ex = (float(px) + float(x - px) * alpha) / 8.0f;
-                ey = (float(py) + float(y - py) * alpha) / 8.0f + 128.0f;
-            }
-        }
-        // Inexact match: drawn where the game drew it.
-        const float dx = g.exact ? ex - float(ox) : 0.0f, dy = g.exact ? ey - float(oy) : 0.0f;
+        float ex = float(ox), ey = float(oy);
+        group_place(g, alpha, ex, ey);
+        const float dx = ex - float(ox), dy = ey - float(oy);
         if (g.object < kRocks && !spins_[obj].ref.empty() && spins_[obj].changed >= 0 &&
             spins_[obj].ref.size() == (g.end - g.begin) * 4) {
             // The rock's first picture, turned to its shown angle.
@@ -1036,7 +1053,20 @@ bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     dvg_done_ = done;
     booted_ = frames_ >= 3; // a state saved during the RAM test
     spins_.fill(Spin{});
+    looks_.fill(RockLook{});
     clear_bursts();
+    // Which lines are which object: the picture shows the places of the frame
+    // before, a step of each object's speed back.
+    history_.fill(Places{});
+    keep_positions();
+    Places& before = history_[1] = history_[0];
+    for (int i = 0; i < kObjects; ++i) {
+        before.x[size_t(i)] = (before.x[size_t(i)] - int8_t(peek(uint16_t(kXSpeed + i)))) & 0x1FFF;
+        const int y = before.y[size_t(i)] - int8_t(peek(uint16_t(kYSpeed + i)));
+        before.y[size_t(i)] = y < 0 ? y + 0x1800 : y >= 0x1800 ? y - 0x1800 : y;
+    }
+    match_groups();
+    update_looks();
     return true;
 }
 
