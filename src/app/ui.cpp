@@ -1299,10 +1299,10 @@ void Ui::button(const SDL_FRect& r, const std::string& txt, const std::string& v
 void Ui::profile_icon(int profile, float cx, float cy, float size, Color c, float lit, double t) {
     if (profile == 0) {
         // Original: square pixels.
-        static const char* const kInvader[] = {"..X.....X..", "...X...X...", "..XXXXXXX..", ".XX.XXX.XX.",
-                                               "XXXXXXXXXXX", "X.XXXXXXX.X", "X.X.....X.X", "...XX.XX..."};
+        static const char* const kPixels[] = {"..X.....X..", "...X...X...", "..XXXXXXX..", ".XX.XXX.XX.",
+                                              "XXXXXXXXXXX", "X.XXXXXXX.X", "X.X.....X.X", "...XX.XX..."};
         const float cell = std::max(1.0f, std::round(size / 11.0f));
-        pixels(kInvader, 8, std::round(cx - cell * 5.5f), std::round(cy - cell * 4.0f), cell, c);
+        pixels(kPixels, 8, std::round(cx - cell * 5.5f), std::round(cy - cell * 4.0f), cell, c);
         return;
     }
     if (profile == 1) {
