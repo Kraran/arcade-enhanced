@@ -60,7 +60,7 @@ namespace {
 // The settings the profiles decide, by their names in the file.
 const char* const kLookKeys[] = {"smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence",
                                  "gal_stars", "gal_fx",        "vector_glow",   "ast_halo",           "ast_flame",
-                                 "ast_colors", "ll_stars",     "ll_pads",       "bz_rooms"};
+                                 "ast_colors", "ast_rocks",    "ll_stars",      "ll_pads",            "bz_rooms"};
 // Those Original alone decides, and their values on the cabinet.
 const std::pair<const char*, const char*> kExtras[] = {
     {"ast_gauge", "0"},  {"ll_fuel_alert", "0"}, {"ll_fuel_bonus", "0"}, {"bz_voice", "0"},      {"bz_counter", "0"},
@@ -101,7 +101,7 @@ bool Settings::profile_matches() const {
            ref.persistence == persistence && (profile_pacman() || ref.invader_explosions == invader_explosions) &&
            ((active_game != "galaxian" && active_game != "mouncrst" && active_game != "galaga" && active_game != "phoenix" && active_game != "gorf") || ref.gal_stars == gal_stars) &&
            ((active_game != "galaga" && active_game != "berzerkf" && active_game != "mouncrst" && active_game != "phoenix" && active_game != "dkong" && active_game != "gorf") || ref.gal_fx == gal_fx) && ref.vector_glow == vector_glow &&
-           (active_game != "astdelux" || ref.ast_halo == ast_halo) &&
+           (active_game != "astdelux" || (ref.ast_halo == ast_halo && ref.ast_rocks == ast_rocks)) &&
            ((active_game != "astdelux" && active_game != "llander") || (ref.ast_flame == ast_flame && ref.ast_colors == ast_colors)) &&
            (active_game != "llander" || (ref.ll_stars == ll_stars && ref.ll_pads == ll_pads)) &&
            (active_game != "berzerkf" || ref.bz_rooms == bz_rooms);
@@ -124,6 +124,7 @@ void Settings::apply_profile() {
         ast_halo = false;
         ast_flame = false;
         ast_colors = false;
+        ast_rocks = false;
         ll_stars = false;
         ll_pads = false;
         bz_rooms = false;
@@ -144,6 +145,7 @@ void Settings::apply_profile() {
         ast_halo = true;
         ast_flame = true;
         ast_colors = true;
+        ast_rocks = true;
         ll_stars = true;
         ll_pads = true;
         bz_rooms = true;
@@ -160,7 +162,7 @@ void Settings::switch_profile(int p) {
     if (p == ProfileManual && !custom_look.empty()) unpack(custom_look, custom);
 }
 
-const std::array<const char*, 48> Settings::kGameKeys = {
+const std::array<const char*, 49> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
@@ -168,7 +170,7 @@ const std::array<const char*, 48> Settings::kGameKeys = {
     "ll_fuel_bonus", "dk_lives", "dk_bonus", "dk_gauge", "dk_level22", "dk_time_alert",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
-    "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ll_stars", "ll_pads", "bz_rooms",
+    "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ast_rocks", "ll_stars", "ll_pads", "bz_rooms",
     "custom_look", "kept_extras",
 };
 
@@ -207,6 +209,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"ast_halo", ast_halo ? "1" : "0"},
         {"ast_flame", ast_flame ? "1" : "0"},
         {"ast_colors", ast_colors ? "1" : "0"},
+        {"ast_rocks", ast_rocks ? "1" : "0"},
         {"ast_gauge", ast_gauge ? "1" : "0"},
         {"ll_stars", ll_stars ? "1" : "0"},
         {"ll_pads", ll_pads ? "1" : "0"},
@@ -260,6 +263,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "ast_halo") ast_halo = to_bool(v);
     else if (k == "ast_flame") ast_flame = to_bool(v);
     else if (k == "ast_colors") ast_colors = to_bool(v);
+    else if (k == "ast_rocks") ast_rocks = to_bool(v);
     else if (k == "ast_gauge") ast_gauge = to_bool(v);
     else if (k == "ll_stars") ll_stars = to_bool(v);
     else if (k == "ll_pads") ll_pads = to_bool(v);

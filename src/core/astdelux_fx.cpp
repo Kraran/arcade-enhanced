@@ -106,6 +106,11 @@ void AsteroidsDeluxe::update_bursts() {
             vy = -float(before.y[size_t(obj)] - older.y[size_t(obj)]) / 8.0f;
             if (std::fabs(vx) > 8.0f || std::fabs(vy) > 8.0f) vx = vy = 0.0f; // wrapped around
         }
+        if (varied_rocks && plain_rock(obj, was) && looks_[size_t(obj)].status == was) {
+            // The rock as it was drawn (astdelux_rocks.cpp).
+            outline_[size_t(obj)].clear();
+            add_rock(outline_[size_t(obj)], obj, cx, cy, rock_angle(obj, 0.0f), 1.0f, 0);
+        }
         if (obj != kShip) {
             for (const VectorLine& l : outline_[size_t(obj)]) {
                 if (l.x0 == l.x1 && l.y0 == l.y1) continue;

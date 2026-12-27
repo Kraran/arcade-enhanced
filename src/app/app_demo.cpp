@@ -33,6 +33,7 @@ void App::start_demo(int card, int w, int h) {
     r.vector_height = std::min(h, w * g.info->height / g.info->width);
     r.vector_glow = float(settings.vector_glow) * 0.07f;
     r.vector_colors = settings.ast_colors;
+    r.varied_rocks = settings.ast_rocks;
     const bool fr = settings.shown_game_language() == ae::GlFr;
     r.start1 = prompt_label(ae::Action::Start1, ae::JoyRole::Start1, fr);
     r.start2 = prompt_label(ae::Action::Start2, ae::JoyRole::Start2, fr);
