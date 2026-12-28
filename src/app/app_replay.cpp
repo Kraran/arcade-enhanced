@@ -39,6 +39,7 @@ ae::ReplayRules App::current_rules() const {
     r.dk_level22 = settings.dk_level22;
     r.gorf_quick = settings.gorf_quick;
     r.gorf_clock = true;
+    r.gorf_texts = true;
     r.quick = settings.quick;
     r.scores = scoreboard.entries();
     return r;
@@ -63,6 +64,7 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
         auto& g = static_cast<ae::Gorf&>(*board);
         g.quick = r.gorf_quick;
         g.cabinet_clock = r.gorf_clock;
+        g.set_translated(r.gorf_texts);
     }
     set_quick(r.quick);
     if (dkong()) {

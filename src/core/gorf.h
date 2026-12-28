@@ -145,6 +145,17 @@ public:
     // 7 demo sounds.
     uint8_t dips = 0xEF;
 
+    // The texts (gorf_text.h) in the language set, and how to start instead of
+    // "INSERT COIN": the game reads them on its foreign ROM's socket. False:
+    // its own table, as in every recording made before them. The game rubs a
+    // text out by printing it again: a change waits for an empty screen.
+    void set_translated(bool on);
+    void set_text_language(int lang) override;
+    // The key or button that starts a game, in capitals (GorfTexts::start_text).
+    void set_start_key(const std::string& name);
+    // The language of the texts in place now, -1 for the game's own table.
+    int texts_in_place() const { return texts_; }
+
     // What the last frame brought (nothing out of a game).
     const GorfEvents& events() const { return events_; }
     int mission_number() const; // of the player up, from 1; 0 out of a game
@@ -264,6 +275,12 @@ private:
 
     Z80 cpu_;
     std::vector<uint8_t> rom_;
+    bool translated_ = true;
+    int8_t texts_ = -1;    // in place, saved with the state
+    bool foreign_ = false; // the made-up ROM is in its socket
+    std::string start_key_ = "START", start_in_place_;
+    void place_texts(int8_t lang);
+    void change_texts(); // to those asked for, once the screen is empty
     std::array<uint8_t, 0x4000> video_{}; // 4000-7FFF
     std::array<uint8_t, 0x1000> ram_{};   // D000-DFFF, the first 64 bytes protected
     bool ram_unlocked_ = false;

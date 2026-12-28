@@ -34,6 +34,7 @@ struct ReplayRules {
     bool dk_level22 = true;
     bool gorf_quick = false; // the recordings made before it have the cabinet's pace
     bool gorf_clock = false; // Gorf::cabinet_clock: the same
+    bool gorf_texts = false; // Gorf::set_translated: the same
     bool quick = false;      // the same for Asteroids Deluxe and Moon Cresta
     int ll_fuel_bonus = 2;
     std::vector<ScoreEntry> scores; // the table, for the games that show one

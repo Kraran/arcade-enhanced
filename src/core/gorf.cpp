@@ -1,5 +1,6 @@
 #include "core/gorf.h"
 
+#include "core/gorf_text.h"
 #include "core/path_utf8.h"
 #include "core/stereo.h"
 
@@ -185,6 +186,40 @@ void Gorf::load_image(const std::vector<uint8_t>& image, bool voice_rom) {
     reset();
 }
 
+void Gorf::place_texts(int8_t lang) {
+    const auto socket = rom_.begin() + GorfTexts::kRom;
+    const std::vector<uint8_t> rom =
+        lang >= 0 ? GorfTexts::rom(rom_, lang, GorfTexts::start_text(lang, start_key_)) : std::vector<uint8_t>{};
+    foreign_ = !rom.empty();
+    if (foreign_) std::copy(rom.begin(), rom.end(), socket);
+    else std::fill(socket, rom_.end(), uint8_t(0));
+    texts_ = lang;
+    start_in_place_ = start_key_;
+}
+
+void Gorf::change_texts() {
+    const int8_t lang = translated_ ? int8_t(text_language_) : int8_t(-1);
+    if (texts_ == lang && (lang < 0 || start_in_place_ == start_key_)) return;
+    const auto end = video_.begin() + kBitmapRows * (kBitmapPixels / 4);
+    if (std::all_of(video_.begin(), end, [](uint8_t v) { return v == 0; })) place_texts(lang);
+}
+
+void Gorf::set_translated(bool on) {
+    translated_ = on;
+    change_texts();
+}
+
+void Gorf::set_text_language(int lang) {
+    Board::set_text_language(lang);
+    change_texts();
+}
+
+void Gorf::set_start_key(const std::string& name) {
+    if (name.empty() || name == start_key_) return;
+    start_key_ = name;
+    change_texts();
+}
+
 void Gorf::reset() {
     cpu_.reset();
     video_.fill(0);
@@ -230,6 +265,7 @@ void Gorf::reset() {
     sound_t_ = 0;
     part_ = upper_sum_ = lower_sum_ = 0;
     samples_.clear();
+    place_texts(translated_ ? int8_t(text_language_) : int8_t(-1));
 }
 
 // ---------------------------------------------------------------- memory
@@ -404,6 +440,8 @@ void Gorf::move_pattern() {
         int width = pm_width_;
         do {
             uint8_t v = read(back ? pm_dest_ : pm_source_);
+            if (foreign_ && !back)
+                if (const int letter = GorfTexts::letter_byte(pm_source_); letter >= 0) v = uint8_t(letter);
             if (width == 0 && (pm_mode_ & 0x08)) v = 0; // a row's last byte flushes the shifter
             auto source_on = [&] {
                 if (step && (pm_mode_ & 0x04) && (width != 0 || !(pm_mode_ & 0x08))) ++pm_source_;
@@ -533,7 +571,7 @@ uint8_t Gorf::in(uint16_t port) {
                                i.p1_right || i.p2_right, i.p1_fire || i.p2_fire);
         return uint8_t((~held & 0x7F) | (voice_.request() ? 0x80 : 0));
     }
-    default: return dips;
+    default: return foreign_ ? uint8_t(dips & ~0x08) : dips; // "Language" on "Foreign"
     }
 }
 
@@ -703,6 +741,7 @@ void Gorf::run_frame() {
     sound_t_ -= kPixelsPerFrame;
     voice_.rebase(int64_t(kPixelsPerFrame) << Sc01::kTimeShift);
     ++frames_;
+    change_texts();
     watch();
     place_sounds();
 }
@@ -1009,6 +1048,8 @@ std::vector<uint8_t> Gorf::save_state() const {
     s.number(job);
     s.number(beam_job);
     s.number(last_pass);
+    int8_t texts = texts_;
+    s.number(texts);
     return out;
 }
 
@@ -1016,14 +1057,16 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
     // A state holds every field: the board now is kept, and put back when the
     // one given turns out to be damaged.
     const std::vector<uint8_t> before = save_state();
-    // The states made before the clock's ticks, and before the pace, were there.
-    const size_t old_size = before.size() - sizeof owed_ - sizeof job_ - sizeof beam_job_ - sizeof last_pass_;
+    // The states made before the texts, the clock's ticks, and the pace, were there.
+    const size_t untranslated_size = before.size() - sizeof texts_;
+    const size_t old_size = untranslated_size - sizeof owed_ - sizeof job_ - sizeof beam_job_ - sizeof last_pass_;
     const size_t oldest_size = old_size - sizeof next_pass_;
+    int8_t texts = -1;
     auto take = [&](const std::vector<uint8_t>& from) {
         Loader l{from.data(), from.data() + from.size()};
         uint32_t magic = 0;
         l.number(magic);
-        if (!l.ok || magic != kStateMagic ) return false;
+        if (!l.ok || magic != kStateMagic) return false;
         visit(l);
         next_pass_ = 0;
         owed_ = 0.0;
@@ -1031,19 +1074,23 @@ bool Gorf::load_state(const std::vector<uint8_t>& data) {
         beam_job_ = 0;
         last_pass_ = int64_t(frames_) * kPixelsPerFrame;
         if (from.size() != oldest_size) l.number(next_pass_);
-        if (from.size() == before.size()) {
+        if (from.size() >= untranslated_size) {
             l.number(owed_);
             l.number(job_);
             l.number(beam_job_);
             l.number(last_pass_);
         }
+        texts = -1;
+        if (from.size() == before.size()) l.number(texts);
+        if (texts < -1 || texts >= kGameLanguageCount) return false;
         return l.ok && l.p == l.end && possible() && voice_.restored();
     };
-    if (data.size() != before.size() && data.size() != old_size && data.size() != oldest_size) return false;
+    if (data.size() != before.size() && data.size() != untranslated_size && data.size() != old_size && data.size() != oldest_size) return false;
     if (!take(data)) {
         take(before);
         return false;
     }
+    if (texts != texts_) place_texts(texts); // the program may be in the middle of one
     samples_.clear();
     blits_.clear();
     blit_bytes_.clear();

@@ -92,7 +92,8 @@ void App::apply_settings_to_machine() {
         g.clear_voice = settings.gorf_voice;
         if (!replaying()) {
             g.quick = settings.gorf_quick;
-            g.cabinet_clock = true; // a replay made before it may have turned it off
+            g.cabinet_clock = true; // a replay made before them may have turned them off
+            g.set_translated(true);
         }
     }
     if (!replaying()) set_quick(settings.quick);
