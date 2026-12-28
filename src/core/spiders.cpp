@@ -678,13 +678,18 @@ Spiders::WebBar Spiders::web_bar() const {
 void WebAlarm::update(const Spiders& s) {
     const int left = s.web_steps_left();
     const bool on = left > 0 && left <= kSteps;
+    beat_ = false;
     if (!on && level_ <= 0.0f) {
         turn_ = 0.0f;
         return;
     }
+    if (on) strength_ = float(kSteps - left) / float(kSteps - 1);
     // Never more than three flashes a second.
     if (on) rate_ = left == 1 ? 2.5f : left == 2 ? 1.7f : 1.0f;
+    const float before = turn_;
     turn_ = std::fmod(turn_ + rate_ / float(Spiders::kRefreshHz), 1.0f);
+    constexpr float kBright = 0.4f; // just before the brightest: a motor takes a moment to start
+    beat_ = on && before < kBright && turn_ >= kBright;
     level_ = std::clamp(level_ + (on ? 0.05f : -0.05f), 0.0f, 1.0f);
 }
 

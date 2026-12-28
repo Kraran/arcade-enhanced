@@ -422,16 +422,25 @@ void App::on_gorf_events() {
 
 void App::on_spiders_events() {
     const auto& ev = static_cast<const ae::Spiders&>(*board).events();
+    // The web nearly closed: a pulse with each flash of the bezel's red panels
+    // (with any bezel, or none), harder at each step.
+    const double now = seconds();
+    if (settings.sp_web_alert && web_alarm.beat() && !ev.blown && !ev.wave && now >= web_pulse_after) {
+        rumble(Rumble::Hurry, web_alarm.strength());
+        web_pulse_until = rumble_busy_until;
+    }
     if (!ev.any()) return;
     if (!test_lines.empty())
         SDL_Log("SPIDERS f=%llu shot=%d hit=%d blown=%d last=%d death=%d wave=%d bonus=%d", (unsigned long long)board->frame_count(),
                 int(ev.shot), int(ev.hit), int(ev.blown), int(ev.last_life), int(ev.death), int(ev.wave), int(ev.extra_life));
     if (ev.blown) { // as the ship starts to blow up: the game counts it long after
         rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        web_pulse_after = rumble_busy_until;
         flash_light(ev.last_life ? 1.6 : 0.8);
     } else if (ev.wave) {
         rumble(Rumble::Landing);
-    } else if (ev.shot || ev.hit) {
+        web_pulse_after = rumble_busy_until;
+    } else if ((ev.shot || ev.hit) && now >= web_pulse_until) {
         rumble(Rumble::Shot);
     }
     if (ev.extra_life) flash = 1.0f;

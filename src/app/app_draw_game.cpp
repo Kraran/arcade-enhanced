@@ -125,6 +125,7 @@ void App::draw_artwork() {
         draw_game_texture();
         artwork_screen = false;
     });
+    draw_corridor_glow(region, o);
     draw_web_alarm(region, o);
     const bool plate = draw_stage_plate(region);
     draw_spill(shown, region);
@@ -428,16 +429,35 @@ bool App::draw_stage_plate(const SDL_FRect& region) {
     return true;
 }
 
+// The 21:9 bezel supplied for Spiders is there, not another drawing under its name.
+bool App::spiders_corridor(const ae::Artwork::Options& o) const {
+    if (!spiders() || o.view != "Spiders_21:9") return false;
+    const auto* view = artwork.view(o.view);
+    if (!view) return false;
+    const auto all = ae::layout::extent(*view, {});
+    return std::fabs(all.w - 8684.0f) <= 1.0f && std::fabs(all.h - 3722.0f) <= 1.0f;
+}
+
 // Spiders: the bezel's inner red panels, round the screen, light up and beat
 // when the web is nearly closed (that ends the game, whatever the ships left).
 void App::draw_web_alarm(const SDL_FRect& region, const ae::Artwork::Options& o) {
-    if (!spiders() || !settings.sp_web_alert || o.view != "Spiders_21:9") return;
-    const auto* view = artwork.view(o.view);
-    if (!view) return;
-    const auto all = ae::layout::extent(*view, {});
-    if (std::fabs(all.w - 8684.0f) > 1.0f || std::fabs(all.h - 3722.0f) > 1.0f) return; // another drawing
+    if (!settings.sp_web_alert || !spiders_corridor(o)) return;
     // Nothing but them, black and the recess, which takes their reflection.
     artwork.light(renderer, region, o, {2818, 421, 3052, 3059}, 1.9f * web_alarm.light(), {1.0f, 0.4f, 0.35f});
+}
+
+// Spiders: the explosions light the walls in relief round the screen, the
+// nearest most.
+void App::draw_corridor_glow(const SDL_FRect& region, const ae::Artwork::Options& o) {
+    if (!spiders_corridor(o)) return;
+    const auto glows = spiders_fx.glows(display_time());
+    if (glows.empty()) return;
+    const ae::layout::Rect glass = artwork.view(o.view)->screen;
+    artwork.light(renderer, region, o, {2512, 112, 3660, 3534}, 40, 40, [&](float x, float y) {
+        auto c = ae::SpidersFx::lit(glows, (x - glass.x) * float(pic_w()) / glass.w, (y - glass.y) * float(pic_h()) / glass.h);
+        for (float& v : c) v = std::min(2.0f, 3.0f * v);
+        return c;
+    });
 }
 
 void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {

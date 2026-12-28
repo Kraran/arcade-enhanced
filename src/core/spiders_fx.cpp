@@ -133,7 +133,7 @@ void SpidersFx::draw(const SpidersMotion& motion, double t, int k, std::vector<u
     const float s = float(k);
     if (lights)
         for (const SpidersMotion::Thing& th : motion.things()) {
-            float radius = 0.0f, power = 0.42f;
+            float radius = 0.0f;
             switch (th.kind) {
             case Spiders::Thing::Shot: radius = 9.0f; break;
             case Spiders::Thing::Bomb: radius = 4.0f + 0.8f * float(std::max(th.now.w, th.now.h)); break;
@@ -145,7 +145,10 @@ void SpidersFx::draw(const SpidersMotion& motion, double t, int k, std::vector<u
             for (uint8_t v : th.now.v) colour |= v;
             const Rgb own = mix(rgb(Spiders::shade(colour)), {255.0f, 255.0f, 255.0f}, 0.2f);
             const SpidersMotion::Place p = motion.place(th, t);
-            c.light(float(p.x) * s, float(p.y) * s, radius * s, own.r, own.g, own.b, power);
+            // Bright close to it, then a wide glow that fades without an edge.
+            const float wide = 1.5f * radius + 8.0f;
+            c.light(float(p.x) * s, float(p.y) * s, radius * s, own.r, own.g, own.b, 0.34f);
+            c.light(float(p.x) * s, float(p.y) * s, wide * s, own.r, own.g, own.b, 0.24f);
         }
     draw_explosions(c, t, s);
 }
@@ -156,6 +159,34 @@ bool SpidersFx::spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box
         return false;
     }
     return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& c) { draw_explosions(c, t, float(k)); });
+}
+
+std::vector<SpidersFx::Glow> SpidersFx::glows(double t) const {
+    std::vector<Glow> out;
+    if (!lights || !explosions) return out;
+    for (const Blast& b : blasts_) {
+        const float age = float(t - b.born) + 1.0f, lasts = b.fire ? 2.0f * kFireFrames : 1.4f * kRingFrames * std::max(1.0f, b.scale);
+        if (age < 0.0f || age >= lasts) continue;
+        // Up in three frames, then it dies down; the ship's fire flickers a little.
+        const float left = 1.0f - age / lasts, up = std::min(1.0f, (age + 1.0f) / 3.0f);
+        const Rgb own = b.fire ? Rgb{255.0f, 190.0f, 110.0f} : mix(rgb(b.colour), {255.0f, 255.0f, 255.0f}, 0.35f);
+        const float size = std::sqrt(b.scale), power = up * left * left * (b.fire ? 1.0f - 0.08f * std::sin(0.9f * age) : std::min(1.0f, size));
+        out.push_back({b.x, b.y, 60.0f * size, own.r / 255.0f, own.g / 255.0f, own.b / 255.0f, power});
+    }
+    return out;
+}
+
+std::array<float, 3> SpidersFx::lit(const std::vector<Glow>& glows, float x, float y) {
+    std::array<float, 3> sum{};
+    for (const Glow& g : glows) {
+        const float dx = x - g.x, dy = y - g.y, far = (dx * dx + dy * dy) / (g.reach * g.reach);
+        // As a lamp's, brought down to nothing at five times its reach.
+        const float w = g.power * std::max(0.0f, 1.0f / (1.0f + far) - 1.0f / 26.0f);
+        sum[0] += w * g.r;
+        sum[1] += w * g.g;
+        sum[2] += w * g.b;
+    }
+    return sum;
 }
 
 void SpidersFx::draw_explosions(SpillCanvas& c, double t, float s) const {

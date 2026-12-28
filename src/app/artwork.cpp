@@ -492,10 +492,10 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
     return true;
 }
 
-void Artwork::light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, float amount,
-                    const std::array<float, 3>& color) {
+void Artwork::each_picture(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part,
+                           const std::function<void(SDL_Texture*, const SDL_FRect&, const SDL_FRect&)>& draw) {
     const layout::View* v = lay_.view(o.view);
-    if (!v || amount <= 0.0f) return;
+    if (!v) return;
     const SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
     SDL_SetRenderClipRect(r, &clip);
     const float k = placing_.scale;
@@ -511,17 +511,58 @@ void Artwork::light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, 
         // Placed as draw_view() does, to the pixel.
         const SDL_FRect all{std::round(placing_.origin.x + b.x * k), std::round(placing_.origin.y + b.y * k), std::round(b.w * k), std::round(b.h * k)};
         const float x = (part.x - b.x) / b.w, y = (part.y - b.y) / b.h, w = part.w / b.w, h = part.h / b.h;
-        const SDL_FRect from{x * float(t->w), y * float(t->h), w * float(t->w), h * float(t->h)};
-        const SDL_FRect to{all.x + x * all.w, all.y + y * all.h, w * all.w, h * all.h};
         SDL_SetTextureBlendMode(t, SDL_BLENDMODE_ADD);
         SDL_SetTextureAlphaModFloat(t, 1.0f);
+        draw(t, {x, y, w, h}, {all.x + x * all.w, all.y + y * all.h, w * all.w, h * all.h});
+    }
+    SDL_SetRenderClipRect(r, nullptr);
+}
+
+void Artwork::light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, float amount,
+                    const std::array<float, 3>& color) {
+    if (amount <= 0.0f) return;
+    each_picture(r, region, o, part, [&](SDL_Texture* t, const SDL_FRect& in, const SDL_FRect& to) {
+        const SDL_FRect from{in.x * float(t->w), in.y * float(t->h), in.w * float(t->w), in.h * float(t->h)};
         for (float left = amount; left > 0.0f; left -= 1.0f) {
             const float a = std::min(left, 1.0f);
             SDL_SetTextureColorModFloat(t, a * color[0], a * color[1], a * color[2]);
             SDL_RenderTexture(r, t, &from, &to);
         }
-    }
-    SDL_SetRenderClipRect(r, nullptr);
+    });
+}
+
+void Artwork::light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, int columns, int rows,
+                    const std::function<std::array<float, 3>(float, float)>& color) {
+    if (columns < 1 || rows < 1) return;
+    std::vector<std::array<float, 3>> lit;
+    float most = 0.0f;
+    for (int j = 0; j <= rows; ++j)
+        for (int i = 0; i <= columns; ++i) {
+            lit.push_back(color(part.x + part.w * float(i) / float(columns), part.y + part.h * float(j) / float(rows)));
+            for (float v : lit.back()) most = std::max(most, v);
+        }
+    if (most < 1.0f / 255.0f) return;
+    std::vector<int> corners;
+    for (int j = 0; j < rows; ++j)
+        for (int i = 0; i < columns; ++i) {
+            const int a = j * (columns + 1) + i, b = a + 1, c = a + columns + 1, d = c + 1;
+            corners.insert(corners.end(), {a, b, c, b, d, c});
+        }
+    each_picture(r, region, o, part, [&](SDL_Texture* t, const SDL_FRect& in, const SDL_FRect& to) {
+        SDL_SetTextureColorModFloat(t, 1.0f, 1.0f, 1.0f);
+        std::vector<SDL_Vertex> mesh(lit.size());
+        // A colour goes up to 1: what is over it in more passes.
+        for (float done = 0.0f; done < most; done += 1.0f) {
+            for (size_t n = 0; n < mesh.size(); ++n) {
+                const float u = float(n % size_t(columns + 1)) / float(columns), v = float(n / size_t(columns + 1)) / float(rows);
+                auto part_of = [&](float c) { return std::clamp(c - done, 0.0f, 1.0f); };
+                mesh[n].position = {to.x + u * to.w, to.y + v * to.h};
+                mesh[n].tex_coord = {in.x + u * in.w, in.y + v * in.h};
+                mesh[n].color = {part_of(lit[n][0]), part_of(lit[n][1]), part_of(lit[n][2]), 1.0f};
+            }
+            SDL_RenderGeometry(r, t, mesh.data(), int(mesh.size()), corners.data(), int(corners.size()));
+        }
+    });
 }
 
 } // namespace ae
