@@ -18,6 +18,7 @@ struct CrtParams {
     int vignette = 4; // darker edges
     bool additive = false; // add the picture over what is already drawn (a background)
     int factor = 0;        // working copy at this multiple of the picture; 0: 3 to 8, from the screen
+    int fineness = 1;      // picture lines to a line of the tube
 };
 
 class Crt {
@@ -35,7 +36,7 @@ public:
     void release();
 
 private:
-    bool ensure(SDL_Renderer* r, int game_w, int game_h, int factor);
+    bool ensure(SDL_Renderer* r, int game_w, int game_h, int factor, int one);
 
     SDL_Texture* big_ = nullptr;   // game upscaled by an integer factor, scanlines and mask applied
     SDL_Texture* half_ = nullptr;  // blurred copies for the glow
@@ -47,7 +48,7 @@ private:
     SDL_Texture* around_quarter_ = nullptr;
     int around_margin_ = 0, around_k_ = 0;
     int mask_level_ = -1;
-    int factor_ = 0, w_ = 0, h_ = 0;
+    int factor_ = 0, w_ = 0, h_ = 0, one_ = 1;
 
     // Kept from one draw to the next: the scanlines and the curved mesh only
     // change with their inputs.

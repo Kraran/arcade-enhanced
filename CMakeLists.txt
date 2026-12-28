@@ -101,6 +101,8 @@ add_library(ae_core STATIC
     src/core/gorf_text.cpp
     src/core/m6809.cpp
     src/core/m6800.cpp
+    src/core/ay8910.cpp
+    src/core/shollow.cpp
     src/core/spiders_sound.cpp
     src/core/spiders_motion.cpp
     src/core/spiders_fx.cpp
@@ -227,6 +229,10 @@ if(AE_BUILD_TOOLS)
     if(AE_SPIDERS_ROM)
         add_test(NAME regress_spiders COMMAND ae_regress --spiders=${AE_SPIDERS_ROM})
     endif()
+    set(AE_SHOLLOW_ROM "" CACHE FILEPATH "The user's shollow.zip, for the Satan's Hollow tests (never committed)")
+    if(AE_SHOLLOW_ROM)
+        add_test(NAME regress_shollow COMMAND ae_regress --shollow=${AE_SHOLLOW_ROM})
+    endif()
     set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
     if(AE_LLANDER_ROM)
         add_test(NAME regress_llander COMMAND ae_regress --llander=${AE_LLANDER_ROM})
@@ -234,7 +240,7 @@ if(AE_BUILD_TOOLS)
     # Replays: an invented board always, then every game whose ROM is given.
     add_test(NAME replay COMMAND ae_replay_tests)
     foreach(game ROM=invaders PACMAN_ROM=pacman GALAXIAN_ROM=galaxian GALAGA_ROM=galaga ASTDELUX_ROM=astdelux
-                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong GORF_ROM=gorf SPIDERS_ROM=spiders LLANDER_ROM=llander)
+                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong GORF_ROM=gorf SPIDERS_ROM=spiders SHOLLOW_ROM=shollow LLANDER_ROM=llander)
         string(REPLACE "=" ";" game ${game})
         list(GET game 0 var)
         list(GET game 1 id)

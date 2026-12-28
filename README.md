@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -287,6 +287,18 @@ Le meilleur score de l'appli s'affiche dans « TOP SCORE ». Avec la ROM, `cmake
 
 **Effets** (`src/core/spiders_fx.cpp`) : avec « Explosions animées », ce que tu touches éclate en étincelles de ses couleurs, avec un éclair et une onde de choc, à la place du petit nuage du jeu. Le vaisseau part en boule de feu avec des morceaux enflammés, puis la grande explosion d'origine prend la suite. Une explosion près du bord continue par-dessus ce qui entoure l'image. Avec « Effets lumineux », un halo doux entoure les tirs et ce qui descend, et chaque explosion éclaire les parois en relief du cadre 21:9, surtout les plus proches (`SpidersFx::glows`) : c'est le dessin du cadre ajouté à lui-même, donc son relief et ses couleurs restent.
 
+### Satan's Hollow
+
+Pilote `src/core/shollow.cpp`, d'après MAME (`mcr.cpp`, `mcr_v.cpp`, `midway.cpp`), carte MCR II de Bally Midway : un Z80 à 2,5 MHz dont les interruptions passent par un CTC (`src/core/z80_ctc.h`), un fond de 32 × 30 tuiles, des sprites de 32 × 32 deux fois plus fins et 64 couleurs en 9 bits. L'image fait 480 × 512 à la verticale, quatre fois plus de pixels que celle des autres bornes ; l'effet CRT y trace une ligne pour deux pixels, pour garder la même trame. La borne la dessine en deux demi-images : une image de l'appli vaut une demi-image, à 60 Hz, et le jeu avance toutes les deux.
+
+**Son** : la carte « Super Sound I/O » a son propre Z80 à 2 MHz et deux AY-3-8910 (`src/core/ay8910.cpp`). Chacune des six voix passe par une porte dont une PROM fixe la durée d'ouverture, donc le volume. En stéréo, une puce est à gauche, l'autre à droite.
+
+**Comparé à MAME** avec les mêmes commandes et le même tirage au sort (le jeu lit le registre R du Z80, forcé des deux côtés) : image identique au pixel près sur les 8 images de démo comparées, mémoire de travail, sprites et tuiles identiques pendant 5 minutes de jeu, à un et à deux joueurs, hors pile. Le son est au même niveau à 2,5 % près, et ses bandes à 0,3 dB près entre 100 Hz et 8 kHz.
+
+**Commandes** : gauche, droite, tir et bouclier ; à deux, chacun son tour avec les mêmes commandes, comme sur la borne droite. **Mémoire du jeu** (vérifiée sur la vraie ROM) : joueurs encore en jeu `C46F` (0 : pas de partie), démo `C06F`, crédits `C615`, joueur en cours `C470`, partie à deux `C471`, scores `C43D` et `C443` et record `C609` (6 chiffres, un par octet), vaisseau `C393` (80 : en jeu, 1 : il explose), réserve `C39D`, canons gagnés `C3A8`, scène `C3BD` (1 et 2 les démons, 3 Satan au-dessus de la vallée, 5 sa terre au bout du pont), victoires sur sa terre `C3BF`, drapeaux gagnés `C3D4` (16 bits). Les démons abattus sont comptés à l'appel de la routine des points (`6F61`).
+
+Le classement de la borne garde 100 scores (`C636`) et les deux initiales des dix premiers (`C618`) : l'appli y écrit les siens, à leur rang parmi ceux d'usine. Le jeu ne demande plus d'initiales (`4492`), c'est l'appli qui le fait. Avec la ROM, `cmake -DAE_SHOLLOW_ROM=<chemin>` ajoute `regress_shollow` à ctest.
+
 ### Phoenix
 
 Pilote `src/core/phoenix.cpp`, d'après MAME (`phoenix.cpp`, `phoenix_v.cpp`) : un 8085 à 2,75 MHz (le cœur 8080 du projet avec les cycles du 8085 et ses instructions en plus), sans interruption : le programme attend le retour de trame en lisant le bit 7 des DIP (lignes 208 à 255), 61,04 images/s. Image de 256 × 208 tournée à la verticale : deux plans de tuiles 8 × 8 à 4 couleurs, le décor qui défile de côté sous le premier plan, deux pages de mémoire vidéo (une par joueur) et deux bancs de couleurs, palette des deux PROM à travers les résistances de la carte. **Son** : les deux générateurs d'effets discrets, le bruit et le MM6221AA des mélodies (« Lettre à Élise » et « Jeux interdits »), d'après `phoenix_a.cpp` et `tms36xx.cpp`, mélangés comme MAME. Image identique pixel par pixel à celle de MAME, mêmes numéros d'image ; son au même niveau (0,1 %), bandes à 0,1 dB près. Jeu accepté : `phoenix.zip` (MAME `phoenix`, Amstar).
@@ -427,7 +439,7 @@ Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'or
 
 ### Statistiques et succès
 
-L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante-douze en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
+L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante-dix-huit en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
 
 Comme pour les records, une partie où le retour arrière a servi, ou jouée avec des règles autres que celles d'usine, ne compte que pour le temps de jeu ; l'avance rapide ne change rien. À la première utilisation, les succès de score déjà mérités par le tableau des meilleurs scores sont donnés, sans annonce ni date. Les compteurs de la partie en cours sont gardés dans les sauvegardes d'état : une partie reprise continue là où elle en était. « Effacer les statistiques… » ne touche pas aux meilleurs scores.
 

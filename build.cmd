@@ -58,6 +58,7 @@ rem pacman.zip ou puckman.zip pour Pac-Man, galaxian.zip pour Galaxian,
 rem astdelux.zip pour Asteroids Deluxe, galaga.zip pour Galaga, berzerkf.zip pour Berzerk,
 rem mouncrst.zip (ou mooncrst.zip) pour Moon Cresta, phoenix.zip pour Phoenix,
 rem dkong.zip pour Donkey Kong, gorf.zip pour Gorf, spiders.zip pour Spiders,
+rem shollow.zip pour Satan's Hollow,
 rem dans build\Release\roms.
 set "AE_ROM_FILE="
 if exist "build\Release\roms\invaders.zip" set "AE_ROM_FILE=%CD%\build\Release\roms\invaders.zip"
@@ -84,6 +85,8 @@ set "AE_GORF_FILE="
 if exist "build\Release\roms\gorf.zip" set "AE_GORF_FILE=%CD%\build\Release\roms\gorf.zip"
 set "AE_SPIDERS_FILE="
 if exist "build\Release\roms\spiders.zip" set "AE_SPIDERS_FILE=%CD%\build\Release\roms\spiders.zip"
+set "AE_SHOLLOW_FILE="
+if exist "build\Release\roms\shollow.zip" set "AE_SHOLLOW_FILE=%CD%\build\Release\roms\shollow.zip"
 set "AE_LLANDER_FILE="
 if exist "build\Release\roms\llander.zip" set "AE_LLANDER_FILE=%CD%\build\Release\roms\llander.zip"
 
@@ -134,9 +137,13 @@ if not defined AE_GORF_FILE goto check_spiders
 findstr /b /r /c:"AE_GORF_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Gorf trouvee : reconfiguration pour ses tests.& goto configure
 :check_spiders
-if not defined AE_SPIDERS_FILE goto build
+if not defined AE_SPIDERS_FILE goto check_shollow
 findstr /b /r /c:"AE_SPIDERS_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
 if errorlevel 1 echo ROM Spiders trouvee : reconfiguration pour ses tests.& goto configure
+:check_shollow
+if not defined AE_SHOLLOW_FILE goto build
+findstr /b /r /c:"AE_SHOLLOW_ROM:FILEPATH=.." "build\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 echo ROM Satan's Hollow trouvee : reconfiguration pour ses tests.& goto configure
 goto build
 
 :configure
@@ -164,12 +171,14 @@ set "AE_GORF_ARG="
 if defined AE_GORF_FILE set AE_GORF_ARG="-DAE_GORF_ROM=%AE_GORF_FILE%"
 set "AE_SPIDERS_ARG="
 if defined AE_SPIDERS_FILE set AE_SPIDERS_ARG="-DAE_SPIDERS_ROM=%AE_SPIDERS_FILE%"
+set "AE_SHOLLOW_ARG="
+if defined AE_SHOLLOW_FILE set AE_SHOLLOW_ARG="-DAE_SHOLLOW_ROM=%AE_SHOLLOW_FILE%"
 rem -A x64 seulement au premier configure : CMake refuse de changer de plateforme ensuite.
 set "AE_ARCH_ARG="
 if not exist "build\CMakeCache.txt" set "AE_ARCH_ARG=-A x64"
 echo.
 echo === Configuration ===
-"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG% %AE_BERZERK_ARG% %AE_MOONCRST_ARG% %AE_PHOENIX_ARG% %AE_DKONG_ARG% %AE_GORF_ARG% %AE_SPIDERS_ARG%
+"%CMAKE_EXE%" -S . -B build %AE_ARCH_ARG% %AE_ROM_ARG% %AE_PACMAN_ARG% %AE_GALAXIAN_ARG% %AE_ASTDELUX_ARG% %AE_LLANDER_ARG% %AE_GALAGA_ARG% %AE_BERZERK_ARG% %AE_MOONCRST_ARG% %AE_PHOENIX_ARG% %AE_DKONG_ARG% %AE_GORF_ARG% %AE_SPIDERS_ARG% %AE_SHOLLOW_ARG%
 if errorlevel 1 goto failed
 
 rem --- 3. Compiler en Release ---

@@ -45,15 +45,16 @@ void Crt::release() {
     factor_ = w_ = h_ = 0;
 }
 
-bool Crt::ensure(SDL_Renderer* r, int game_w, int game_h, int factor) {
-    if (big_ && factor == factor_ && game_w == w_ && game_h == h_) return true;
+bool Crt::ensure(SDL_Renderer* r, int game_w, int game_h, int factor, int one) {
+    if (big_ && factor == factor_ && game_w == w_ && game_h == h_ && one == one_) return true;
     release();
+    one_ = one;
     factor_ = factor;
     w_ = game_w;
     h_ = game_h;
     big_ = make_target(r, game_w * factor, game_h * factor, SDL_SCALEMODE_LINEAR);
-    half_ = make_target(r, game_w / 2, game_h / 2, SDL_SCALEMODE_LINEAR);
-    quarter_ = make_target(r, game_w / 4, game_h / 4, SDL_SCALEMODE_LINEAR);
+    half_ = make_target(r, game_w / 2 / one_, game_h / 2 / one_, SDL_SCALEMODE_LINEAR);
+    quarter_ = make_target(r, game_w / 4 / one_, game_h / 4 / one_, SDL_SCALEMODE_LINEAR);
     // A tile of many stripes: drawn tiled over the picture, a 3x1 texture
     // made one quad per 3 pixels (millions on a large picture).
     mask_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STATIC, kMaskW, kMaskH);
@@ -68,7 +69,7 @@ bool Crt::ensure(SDL_Renderer* r, int game_w, int game_h, int factor) {
 void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const SDL_FRect& dst,
                const CrtParams& p) {
     const int factor = p.factor > 0 ? p.factor : std::clamp(int(std::ceil(dst.h / float(game_h))), 3, 8);
-    if (!ensure(r, game_w, game_h, factor)) {
+    if (!ensure(r, game_w, game_h, factor, std::max(p.fineness, 1))) {
         SDL_RenderTexture(r, game, nullptr, &dst);
         return;
     }
@@ -94,11 +95,12 @@ void Crt::draw(SDL_Renderer* r, SDL_Texture* game, int game_w, int game_h, const
 
     // Scanlines: the lower part of every game line is darkened.
     if (scan > 0.0f) {
-        const float dark = dark_part(factor, scan);
-        if (lines_h_ != game_h || lines_w_ != game_w || lines_factor_ != factor || lines_dark_ != dark) {
-            lines_.resize(static_cast<size_t>(game_h));
-            for (int y = 0; y < game_h; ++y) lines_[size_t(y)] = {0, float((y + 1) * factor) - dark, float(bw), dark};
-            lines_h_ = game_h;
+        const int count = game_h / one_, tall = factor * one_;
+        const float dark = dark_part(tall, scan);
+        if (lines_h_ != count || lines_w_ != game_w || lines_factor_ != factor || lines_dark_ != dark) {
+            lines_.resize(static_cast<size_t>(count));
+            for (int y = 0; y < count; ++y) lines_[size_t(y)] = {0, float((y + 1) * tall) - dark, float(bw), dark};
+            lines_h_ = count;
             lines_w_ = game_w;
             lines_factor_ = factor;
             lines_dark_ = dark;

@@ -628,6 +628,8 @@ ae::CrtParams App::crt_params() const {
     if (vector_texture) {
         p.scanlines = p.mask = p.glow = 0;
         p.factor = 1;
+    } else if (pic_h() > 400) {
+        p.fineness = 2; // Satan's Hollow: a line for each would be too thin to be seen
     }
     return p;
 }

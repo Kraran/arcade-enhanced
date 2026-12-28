@@ -36,6 +36,7 @@
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
+#include "core/shollow.h"
 #include "core/berzerk_fx.h"
 #include "core/berzerk_poses.h"
 #include "core/s14001a.h"
@@ -8748,6 +8749,174 @@ void test_gorf_rom(const std::string& path) {
     }
 }
 
+// Satan's Hollow without its ROM: the two chips it brings, then the board on
+// a small program of our own.
+void test_shollow_synthetic() {
+    std::printf("shollow (synthetic)\n");
+    using S = ae::SatansHollow;
+    {
+        ae::Ay8910 c;
+        c.reset();
+        auto set = [&](int r, int v) {
+            c.select(uint8_t(r));
+            c.write(uint8_t(v));
+        };
+        set(0, 100);  // voice A: a square of 2 x 100 samples
+        set(7, 0x3E); // nothing else but it
+        set(8, 15);
+        int rises = 0;
+        float last = 0.0f, top = 0.0f, others = 0.0f;
+        for (int k = 0; k < 20000; ++k) {
+            const auto l = c.sample();
+            rises += l[0] > last;
+            last = l[0];
+            top = std::max(top, l[0]);
+            others = std::max({others, l[1], l[2]});
+        }
+        check(rises >= 99 && rises <= 101 && top == ae::Ay8910::level(15), "ay8910: a tone at its pitch, at its volume");
+        check(others == 0.0f, "ay8910: the other voices silent");
+        bool louder = true;
+        for (int v = 1; v < 16; ++v) louder = louder && ae::Ay8910::level(v) > ae::Ay8910::level(v - 1);
+        check(louder && ae::Ay8910::level(0) == 0.0f, "ay8910: each volume louder than the one before");
+        set(7, 0x3F); // no tone nor noise: the volume itself
+        set(8, 0x10); // which the envelope sets
+        set(11, 10);
+        set(12, 0);
+        set(13, 0x0D); // up once, then held
+        float before = -1.0f;
+        bool up = true;
+        for (int k = 0; k < 2000; ++k) {
+            const float l = c.sample()[0];
+            up = up && l >= before;
+            before = l;
+        }
+        check(up && before == ae::Ay8910::level(15), "ay8910: an envelope rises and holds");
+        set(14, 0x5A);
+        const bool in = c.port_a() == 0xFF;
+        set(7, 0x7F);
+        check(in && c.port_a() == 0x5A && c.port_b() == 0xFF, "ay8910: its ports, once they put out");
+        std::vector<uint8_t> st, again;
+        c.save(st);
+        ae::Ay8910 d;
+        const bool taken = d.load(st.data(), st.size());
+        d.save(again);
+        check(taken && st.size() == ae::Ay8910::kStateSize && again == st && d.sample() == c.sample(), "ay8910: state round trip");
+    }
+    {
+        ae::Z80Ctc c;
+        c.reset();
+        c.write(0, 0x40, 0); // the vector
+        c.write(2, 0xD5, 0); // channel 2 counts what comes, and interrupts...
+        c.write(2, 3, 0);    // ...every third
+        c.write(3, 0xD5, 0);
+        c.write(3, 1, 0);
+        auto pulse = [&](int k) {
+            c.trigger(k, true, 0);
+            c.trigger(k, false, 0);
+        };
+        pulse(2);
+        pulse(2);
+        const bool quiet = !c.irq();
+        pulse(3);
+        const bool lower = c.irq() && c.acknowledge() == 0x46;
+        pulse(3);
+        const bool held = !c.irq(); // the first is still being answered
+        pulse(2);
+        const bool above = c.irq() && c.acknowledge() == 0x44; // the channel before goes first
+        c.reti();
+        const bool still = !c.irq();
+        c.reti();
+        check(quiet && lower && held && above && still && c.irq(), "z80 ctc: counts, and answers the first channel first");
+        ae::Z80Ctc t;
+        t.reset();
+        t.write(1, 0x85, 1000); // a timer: 16 cycles x 10
+        t.write(1, 10, 1000);
+        t.run_to(1159);
+        const bool early = t.irq();
+        t.run_to(1160);
+        check(!early && t.irq() && t.read(1, 1240) == 6, "z80 ctc: a timer ends on time");
+    }
+    // The background's colours 0 and 1, a tile, a sprite over it, an order to
+    // the sound board, then the watchdog kept quiet.
+    const std::vector<uint8_t> program = {
+        0x31, 0x00, 0xC8,                   // LD SP,C800
+        0x21, 0x82, 0xFF, 0x36, 0xC0,       // LD HL,FF82: LD (HL),C0: colour 1
+        0x21, 0x00, 0xF8, 0x36, 0x01,       // the first tile: number 1
+        0x21, 0x00, 0xF0, 0x36, 0xF0,       // a sprite: line 0
+        0x2C, 0x36, 0x01, 0x2C, 0x36, 0x24, // number 1, 64 pixels along
+        0x3E, 0x55, 0xD3, 0x1C,             // LD A,55; OUT (1C),A
+        0x3E, 0x12, 0x32, 0x00, 0xC0,       // LD (C000),A
+        0xD3, 0xE0, 0x18, 0xFC,             // OUT (E0),A; JR
+    };
+    std::vector<uint8_t> image(S::kImageSize, 0);
+    std::copy(program.begin(), program.end(), image.begin());
+    // The sound board: both chips play a tone, one a fifth over the other.
+    const std::vector<uint8_t> sound = {
+        0x31, 0x00, 0x84,                               // LD SP,8400
+        0x21, 0x1A, 0x00,                               // LD HL,table
+        0x06, 0x05,                                     // LD B,5
+        0x7E, 0x32, 0x00, 0xA0, 0x23,                   // LD A,(HL); LD (A000),A; INC HL
+        0x7E, 0x32, 0x02, 0xA0, 0x23, 0x10, 0xF4,       // LD A,(HL); LD (A002),A; INC HL; DJNZ
+        0x18, 0xFE, 0x00, 0x00, 0x00, 0x00,             // JR $
+        0x00, 0x7D, 0x01, 0x00, 0x07, 0x3E, 0x08, 0x0F, 0x09, 0x00,
+    };
+    std::copy(sound.begin(), sound.end(), image.begin() + S::kSoundRom);
+    for (uint32_t k = 0; k < 16; ++k) image[S::kTiles + 16 + k] = 0x55;     // tile 1: colour 1 everywhere
+    for (uint32_t k = 0; k < 0x20; ++k) image[S::kTiming + k] = uint8_t(k);
+    S g;
+    g.load_image(image);
+    for (int f = 0; f < 4; ++f) g.run_frame();
+    std::vector<uint32_t> a(size_t(S::kScreenWidth) * S::kScreenHeight), b(a.size());
+    g.render_rgb(a.data());
+    const uint32_t shown = a[size_t(S::kScreenWidth) - 1];
+    int lit = 0;
+    bool corner = shown != a[0];
+    for (int y = 0; y < S::kScreenHeight; ++y)
+        for (int x = 0; x < S::kScreenWidth; ++x) {
+            const bool on = a[size_t(y * S::kScreenWidth + x)] == shown;
+            lit += on;
+            corner = corner && on == (y < 16 && x >= S::kScreenWidth - 16);
+        }
+    check(lit == 256 && corner, "shollow: a tile at its place, upright");
+    check(g.peek(0xC000) == 0x12 && g.booting() && !g.game_running() && g.lives() == 0 && g.credits() == 0 && g.score(0) == 0,
+          "shollow: nothing taken for a game");
+    g.set_high_score(1230);
+    g.set_score_list({{"AAA", 500}});
+    check(g.peek(0xC636) == 0xFF && g.peek(0xC609) == 0xFF, "shollow: nothing written before the program is ready");
+
+    const auto st = g.save_state();
+    S h;
+    h.load_image(image);
+    check(h.load_state(st) && h.save_state() == st, "shollow: board state round trip");
+    for (int f = 0; f < 3; ++f) {
+        g.run_frame();
+        h.run_frame();
+    }
+    g.render_rgb(a.data());
+    h.render_rgb(b.data());
+    check(a == b && g.save_state() == h.save_state() && g.samples() == h.samples(), "shollow: the same frames after it");
+    const auto kept = h.save_state();
+    auto cut = st;
+    cut.pop_back();
+    check(!h.load_state(cut) && !h.load_state({}) && h.save_state() == kept, "shollow: short states refused, nothing changed");
+    std::mt19937 rng(5);
+    int refused = 0;
+    bool whole = true;
+    for (int k = 0; k < 300; ++k) {
+        auto bad = st;
+        const size_t near = k % 3 == 0 ? 0 : k % 3 == 1 ? bad.size() - 60 : rng() % (bad.size() - 200);
+        bad[near + rng() % 60] = uint8_t(rng());
+        const auto was = h.save_state();
+        if (!h.load_state(bad)) {
+            ++refused;
+            whole = whole && h.save_state() == was;
+            continue;
+        }
+        h.run_frame();
+    }
+    check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "shollow: damaged states never stop the board");
+}
+
 // Spiders without its ROM: the two processors, the PIA, the sound circuit and
 // the board on a small program.
 void test_spiders_synthetic() {
@@ -10060,6 +10229,180 @@ void test_spiders_rom(const std::string& path) {
     }
 }
 
+void test_shollow_rom(const std::string& path) {
+    std::printf("shollow (ROM)\n");
+    using S = ae::SatansHollow;
+    check(ae::game_for_rom_name("shollow.zip") == ae::find_game("shollow") && ae::find_game("shollow")->available(),
+          "shollow.zip is Satan's Hollow's set");
+    {
+        S s, own;
+        const ae::RomLoadResult r = s.load_roms(path);
+        check(r.ok && r.verified && own.load_roms(path).ok, "Satan's Hollow ROM loads, every chip known");
+        if (!r.ok) return;
+        int booted = 0;
+        for (; s.booting() && booted < 2000; ++booted) {
+            s.run_frame();
+            own.run_frame();
+        }
+        check(booted > 100 && booted < 400, "shollow: boots");
+        check(own.high_score() == 10000 && own.peek(0xC636) == 0x01 && own.peek(0xC618) == 'J', "shollow: its factory ranking");
+        s.set_score_list({{"FRK", 123450}, {"-A-", 10000}, {"ZOE", 40}});
+        s.set_high_score(123450);
+        check(s.high_score() == 123450, "shollow: the application's best score");
+        const uint8_t first[6] = {0x12, 0x34, 0x50, 0x01, 0x00, 0x00};
+        bool listed = true;
+        for (int k = 0; k < 6; ++k) listed = listed && s.peek(uint16_t(0xC636 + k)) == first[k];
+        // Equal to the factory's scores, it goes before them; 40 is twelfth hence without a name.
+        listed = listed && s.peek(0xC618) == 'F' && s.peek(0xC619) == 'R' && s.peek(0xC61A) == ' ' && s.peek(0xC61B) == 'A' &&
+                 s.peek(0xC61C) == 'J' && s.peek(0xC636 + 3 * 12 + 2) == 0x40 && s.peek(0xC636 + 3 * 13 + 2) == 0;
+        check(listed, "shollow: the application's scores in the game's ranking");
+        for (int f = 0; f < 600; ++f) s.run_frame();
+        check(s.high_score() == 123450 && !s.game_running(), "shollow: kept in the attract mode");
+    }
+    std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), other(px.size());
+    for (int players = 1; players <= 2; ++players) {
+        S s, m;
+        s.load_roms(path);
+        m.load_roms(path);
+        m.set_stereo(0.0f);
+        while (s.booting()) {
+            s.run_frame();
+            m.run_frame();
+        }
+        ae::Launcher l;
+        ae::GameOverWatch watch;
+        watch.reset(s);
+        l.request(players);
+        int started = -1, over = -1, deaths = 0, demons = 0, flags = 0, swaps = 0, last_player = 0, wrong = 0, last_score = 0, best = 0;
+        bool ready = false, same = true, alike = true, middle = true;
+        double left = 0.0, right = 0.0;
+        float peak = 0.0f;
+        std::vector<float> snd, mono;
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) {
+                started = f;
+                ready = s.lives() == 3 && s.players() == players && s.current_player() == 0 && s.credits() == 0;
+            }
+            s.inputs.p1_left = f % 560 < 270;
+            s.inputs.p1_right = !s.inputs.p1_left;
+            s.inputs.p1_fire = f % 8 < 4;
+            s.inputs.p1_button3 = f % 200 < 12;
+            m.inputs = s.inputs;
+            // The best of the factory's scores is beaten, for a bonus ship: the game would ask for initials.
+            if (started >= 0 && f == started + 400 && players == 1) {
+                s.poke(0xC43E, 5);
+                m.poke(0xC43E, 5);
+                last_score = 0;
+            }
+            s.run_frame();
+            m.run_frame();
+            const int n = 800;
+            snd.assign(size_t(n) * 2, 0.0f);
+            mono.assign(size_t(n) * 2, 0.0f);
+            s.mix_sound(snd.data(), n, 48000);
+            m.mix_sound(mono.data(), n, 48000);
+            for (size_t k = 0; k < snd.size(); k += 2) {
+                left += double(snd[k]) * snd[k];
+                right += double(snd[k + 1]) * snd[k + 1];
+                peak = std::max({peak, std::abs(snd[k]), std::abs(snd[k + 1])});
+                middle = middle && mono[k] == mono[k + 1];
+            }
+            if (started >= 0 && f == started + 900) {
+                S t;
+                t.load_roms(path);
+                same = t.load_state(s.save_state()) && !t.events().any();
+                S u;
+                u.load_roms(path);
+                same = same && u.load_state(s.save_state());
+                for (int k = 0; k < 300; ++k)
+                    for (S* x : {&t, &u}) {
+                        x->inputs = s.inputs;
+                        x->run_frame();
+                    }
+                t.render_rgb(px.data());
+                u.render_rgb(other.data());
+                same = same && t.save_state() == u.save_state() && px == other;
+            }
+            const auto& e = s.events();
+            deaths += e.death;
+            flags += e.flag;
+            demons += e.demons;
+            if (s.game_running() && started >= 0) {
+                const int player = s.current_player(), now = s.score(player), gain = now - last_score;
+                // A gargoyle is worth 120 points, a bridge bomber 225...
+                if (player == last_player && last_score > 0 && e.satans == 0 && gain < 2000)
+                    wrong += e.demons ? gain < 120 * e.demons || gain > 1000 * e.demons : gain != 0;
+                swaps += player != last_player;
+                last_player = player;
+                last_score = now;
+                best = std::max(best, now);
+            }
+            if (watch.update(s)) over = f;
+        }
+        alike = m.save_state() == s.save_state();
+        std::printf("  %d players: started at %d, over at %d, %d ships lost, %d demons, %d flags, %d turns, best %d, %d wrong, peak %.2f, left %.0f, right %.0f\n",
+                    players, started, over, deaths, demons, flags, swaps, best, wrong, double(peak), left, right);
+        check(started > 0 && ready, "shollow: the launcher starts a game, 3 ships, no credit left");
+        check(over > 0 && deaths == 3 * players + (players == 1), "shollow: every ship lost is told, and the end of the game");
+        check(demons > 5 && wrong == 0, "shollow: each demon shot down is told with its points");
+        check(players == 1 ? swaps == 0 : swaps >= 2, "shollow: the two players take turns");
+        check(same, "shollow: the same game after a saved state");
+        check(alike && middle, "shollow: the stereo changes nothing in the game, without it both sides are the same");
+        check(peak > 0.05f && peak <= 1.0f && left > 1.0 && right > 1.0 && left != right, "shollow: heard on both sides");
+        if (players == 1) {
+            // The game shows its ranking, then its title, with no hand on the controls.
+            s.inputs = {};
+            int quiet = -1;
+            for (int f = 0; f < 60 * 25 && quiet < 0; ++f) {
+                s.run_frame();
+                if (s.peek(0xC06F) == 1) quiet = f;
+            }
+            check(best > 50000 && quiet > 0, "shollow: no initials asked by the game");
+        }
+    }
+    {
+        // Sweeping the valley with ships to spare, piece after piece, the
+        // bridge gets finished: Satan's land, then a second gun.
+        S s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        l.request(1);
+        ae::PlayTracker t;
+        ae::GameRecord rec;
+        int crossed = 0, castle = 0, satans = 0, flags = 0, bonus = 0, guns = 1;
+        bool land = false, counted = true;
+        for (int f = 0; f < 60 * 150 && !castle; ++f) {
+            l.drive(s, s.inputs);
+            s.inputs.p1_left = f % 600 < 290;
+            s.inputs.p1_right = !s.inputs.p1_left;
+            s.inputs.p1_fire = f % 8 < 4;
+            s.inputs.p1_button3 = f % 60 < 25;
+            s.run_frame();
+            t.update(s, true, "2026-12-28", rec);
+            const auto& e = s.events();
+            crossed += e.crossed;
+            castle += e.castle;
+            satans += e.satans;
+            flags += e.flag;
+            if (e.flag) counted = counted && s.flags() == flags;
+            land = land || s.scene() == S::Scene::Land;
+            if (s.game_running() && s.peek(0xC39D) < 2) s.poke(0xC39D, 2);
+        }
+        for (int f = 0; f < 600; ++f) {
+            s.run_frame();
+            bonus += s.events().extra_life;
+            guns = std::max(guns, s.barrels());
+        }
+        std::printf("  %d flags, %d bridges, %d Satans, %d wins in his land, %d guns, %d bonus ships\n", flags, crossed, satans, castle, guns, bonus);
+        check(flags >= 3 && counted, "shollow: each battle won is told, as many as the flags");
+        check(crossed == 1 && land && castle == 1 && satans >= 1 && guns == 2, "shollow: the bridge, Satan's land and its reward");
+        check(rec.total[size_t(ae::Metric::Feat)] == 1 && rec.total[size_t(ae::Metric::Levels)] == flags &&
+                  rec.total[size_t(ae::Metric::Special)] == satans && rec.done.count("sh_bridge") && rec.done.count("sh_satan"),
+              "shollow: they reach the statistics and the achievements");
+    }
+}
+
 // A game played at random to its end with the player's ROM: what the
 // statistics count agrees with the game.
 void test_play_tracking(const char* id, const std::string& rom) {
@@ -10178,6 +10521,7 @@ void test_without_rom(int argc, char** argv) {
     test_dkong_synthetic();
     test_gorf_synthetic();
     test_gorf_texts();
+    test_shollow_synthetic();
     test_spiders_synthetic();
     test_spiders_glow();
     test_spiders_poses();
@@ -10235,6 +10579,10 @@ int main(int argc, char** argv) {
         test_attract_demo("gorf", args[1].substr(7));
         test_play_tracking("gorf", args[1].substr(7));
         test_gorf_rom(args[1].substr(7));
+    } else if (args.size() > 1 && args[1].rfind("--shollow=", 0) == 0) {
+        test_attract_demo("shollow", args[1].substr(10));
+        test_play_tracking("shollow", args[1].substr(10));
+        test_shollow_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--spiders=", 0) == 0) {
         test_attract_demo("spiders", args[1].substr(10));
         test_play_tracking("spiders", args[1].substr(10));
