@@ -39,7 +39,8 @@ ae::ReplayRules App::current_rules() const {
     r.dk_level22 = settings.dk_level22;
     r.gorf_quick = settings.gorf_quick;
     r.gorf_clock = true;
-    r.gorf_texts = r.spiders_texts = r.spiders_skip = true;
+    r.gorf_texts = r.spiders_texts = true;
+    r.spiders_skip = int(ae::Spiders::Skip::All);
     r.quick = r.spiders_quick = settings.quick;
     r.scores = scoreboard.entries();
     return r;
@@ -69,7 +70,7 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
     if (spiders()) {
         auto& s = static_cast<ae::Spiders&>(*board);
         s.set_translated(r.spiders_texts);
-        s.set_skipping(r.spiders_skip);
+        s.set_skipping(ae::Spiders::Skip(r.spiders_skip));
     }
     set_quick(spiders() ? r.spiders_quick : r.quick);
     if (dkong()) {

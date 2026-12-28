@@ -9249,21 +9249,20 @@ void test_spiders_skip_rom(const std::string& path) {
         int intro = 0, wave = -1, shots = 0, first_shot = -1, wrong = 0;
         S s;
     };
-    // `press`: how many frames after the intro starts, held for `hold`; -1: never.
-    auto play = [&](Run& r, int press, int hold, bool may, bool two = false, bool reload = false) {
+    // `press`: how many frames after the players' page is there, held for `hold`; -1: never.
+    auto play = [&](Run& r, int press, int hold, S::Skip may, bool two = false, bool reload = false) {
         S& s = r.s;
         s.load_roms(path);
         s.quick = true;
         s.set_skipping(may);
-        int from = -1;
+        constexpr int from = 1330;
         for (int f = 0; f < 4000; ++f) {
             s.inputs = {};
             s.inputs.coin = (f >= 1000 && f < 1006) || (two && f >= 1030 && f < 1036);
             (two ? s.inputs.start2 : s.inputs.start1) = f >= 1300 && f < 1310;
-            if (from < 0 && f > 1300 && s.intro()) from = f;
             r.intro += s.intro();
             r.wrong += s.intro() && f < 1300;
-            const bool down = from >= 0 && press >= 0 && f >= from + press && f < from + press + hold;
+            const bool down = press >= 0 && f >= from + press && f < from + press + hold;
             s.inputs.p1_fire = down;
             if (reload && down) s.load_state(s.save_state());
             s.run_frame();
@@ -9276,13 +9275,13 @@ void test_spiders_skip_rom(const std::string& path) {
         }
     };
     Run whole, first, late, off, held, again, two;
-    play(whole, -1, 0, true);
-    play(first, 5, 4, true);
-    play(late, 400, 4, true);
-    play(off, 5, 4, false);
-    play(held, 5, 2000, true);
-    play(again, 5, 4, true, false, true);
-    play(two, 5, 4, true, true);
+    play(whole, -1, 0, S::Skip::All);
+    play(first, 5, 4, S::Skip::All);
+    play(late, 400, 4, S::Skip::All);
+    play(off, 5, 4, S::Skip::Cabinet);
+    play(held, 5, 2000, S::Skip::All);
+    play(again, 5, 4, S::Skip::All, false, true);
+    play(two, 5, 4, S::Skip::All, true);
     std::printf("  frames: whole %d, from the players' page %d, from the instructions %d, two players %d\n", whole.wave, first.wave, late.wave, two.wave);
     check(whole.wave > 700 && !whole.wrong && whole.intro > 600, "spiders: without a press, the instructions last as on the cabinet");
     check(first.wave > 0 && first.wave < 5 + 20 && late.wave > 400 && late.wave < 420, "spiders: a press goes to the first wave at once");
@@ -9296,7 +9295,53 @@ void test_spiders_skip_rom(const std::string& path) {
     for (size_t k = 0; k < whole.s.picture().size(); ++k) differ += first.s.picture()[k] != whole.s.picture()[k];
     std::printf("  %d pixels differ at the first wave\n", int(differ));
     check(same && differ < 200 && !first.s.intro(), "spiders: the same game begins");
+
+    // A whole game, a wave cleared now and then: the pages before each ship
+    // and each wave, all of them left at a press; as before with FirstOnly.
+    struct Game {
+        int pages = 0, longest = 0, waves = 0, ships = 0;
+    };
+    auto whole_game = [&](S::Skip skip) {
+        Game g;
+        S s;
+        s.load_roms(path);
+        s.quick = true;
+        s.set_skipping(skip);
+        uint32_t seed = 11;
+        int dir = 0, shown = 0;
+        for (int f = 0; f < 14000; ++f) {
+            s.inputs = {};
+            s.inputs.coin = f >= 1000 && f < 1006;
+            s.inputs.start1 = f >= 1300 && f < 1310;
+            if (f % 25 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            const bool play = s.game_running() && s.peek(S::kStep) > 2;
+            if (play && f % 1500 == 0) s.poke(S::kKilled, uint8_t(s.peek(0x1C4C) - 1));
+            if (play && s.peek(S::kPlayer + S::kReserve) < 2) s.poke(S::kPlayer + S::kReserve, 2);
+            s.inputs.p1_left = dir == 0;
+            s.inputs.p1_right = dir == 1;
+            // In a page: a press after half a second; nothing held as it comes.
+            s.inputs.p1_fire = s.intro() ? shown >= 28 && shown < 32 : f % 12 < 6 && shown == 0;
+            s.run_frame();
+            g.waves += s.events().wave;
+            g.ships += s.events().death;
+            if (s.intro()) {
+                if (++shown == 1) ++g.pages;
+                g.longest = std::max(g.longest, shown);
+            } else {
+                shown = 0;
+            }
+        }
+        return g;
+    };
+    const Game all = whole_game(S::Skip::All), old = whole_game(S::Skip::FirstOnly);
+    std::printf("  a game: %d pages for %d ships and %d waves, %d frames at most; before, %d page\n", all.pages, all.ships, all.waves, all.longest, old.pages);
+    check(all.ships > 2 && all.waves > 1 && all.pages == 1 + all.ships + all.waves && all.longest < 60, "spiders: the pages before each ship and each wave are skipped too");
+    check(old.pages <= 2 && old.ships + old.waves > 3, "spiders: older recordings skip the first ones only");
 }
+
 
 void test_spiders_texts_rom(const std::string& path) {
     using S = ae::Spiders;
@@ -9709,7 +9754,7 @@ void test_spiders_rom(const std::string& path) {
     for (int players = 1; players <= 2; ++players) {
         S s;
         s.load_roms(path);
-        s.set_skipping(false); // the whole instructions, whatever is pressed
+        s.set_skipping(S::Skip::Cabinet); // the whole instructions, whatever is pressed
         while (s.booting()) s.run_frame();
         ae::Launcher l;
         ae::GameOverWatch watch;
@@ -9722,7 +9767,7 @@ void test_spiders_rom(const std::string& path) {
         S w;
         w.load_roms(path);
         w.set_stereo(1.0f);
-        w.set_skipping(false);
+        w.set_skipping(S::Skip::Cabinet);
         ae::SpidersMotion motion;
         ae::SpidersFx fx;
         int shots = 0, blown = 0, last = 0, blasts = 0, seen = 0, sampled = 0, wrong = 0;
@@ -9796,12 +9841,15 @@ void test_spiders_rom(const std::string& path) {
                 };
                 t.load_state(st);
                 t.quick = true;
+                t.set_skipping(S::Skip::Cabinet); // a page left at a press would look like a stop
                 std::array<bool, 2> lost{};
                 std::array<int, 2> still{};
                 S cabinet, twin;
                 cabinet.load_roms(path);
                 twin.load_roms(path);
                 twin.quick = true;
+                cabinet.set_skipping(S::Skip::Cabinet);
+                twin.set_skipping(S::Skip::Cabinet);
                 for (int k = 0; k < 6000 && t.game_running(); ++k) {
                     if (k % 500 == 0) {
                         const auto from = t.save_state();

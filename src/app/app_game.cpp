@@ -102,7 +102,7 @@ void App::apply_settings_to_machine() {
     if (spiders() && !replaying()) {
         auto& s = static_cast<ae::Spiders&>(*board);
         s.set_translated(true);
-        s.set_skipping(true);
+        s.set_skipping(ae::Spiders::Skip::All);
     }
     if (!replaying()) set_quick(settings.quick);
     if (berzerk()) {
