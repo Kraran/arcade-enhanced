@@ -105,6 +105,7 @@ add_library(ae_core STATIC
     src/core/spiders_motion.cpp
     src/core/spiders_fx.cpp
     src/core/spiders_poses.cpp
+    src/core/spiders_text.cpp
     src/core/spiders.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp

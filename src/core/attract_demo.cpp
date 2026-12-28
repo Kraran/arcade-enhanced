@@ -4,6 +4,7 @@
 #include "core/astdelux.h"
 #include "core/dkong.h"
 #include "core/gorf.h"
+#include "core/spiders.h"
 #include "core/game_text.h"
 #include "core/launcher.h"
 #include "core/llander.h"
@@ -117,6 +118,7 @@ bool AttractDemo::load(const Request& r, unsigned job) {
     if (!board_->load_roms(r.rom).ok) return false;
     board_->set_text_language(r.language);
     if (auto* g = dynamic_cast<Gorf*>(board_.get())) g->set_start_key(r.start1);
+    if (auto* s = dynamic_cast<Spiders*>(board_.get())) s->set_start_key(r.start1);
     board_->reset();
     for (int i = 0; i < 60 * 30 && board_->booting(); ++i) {
         if (dropped(job)) return false;

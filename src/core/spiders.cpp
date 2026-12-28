@@ -32,8 +32,9 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
-constexpr uint32_t kStateMagic = 0x32495053;     // "SPI2"
-constexpr std::array<uint8_t, 4> kFirstMagic = {'S', 'P', 'I', '1'}; // the same without the last bytes, about `quick`
+constexpr uint32_t kStateMagic = 0x33495053;     // "SPI3"
+// "SPI1": the same without the last bytes, about `quick`; "SPI2": without the texts'.
+constexpr std::array<uint8_t, 3> kMagicStart = {'S', 'P', 'I'};
 constexpr size_t kQuickBytes = 7;
 
 // When the beam leaves the last visible line, seen by the program through a
@@ -82,6 +83,7 @@ RomLoadResult Spiders::load_roms(const std::string& path) {
 }
 
 void Spiders::load_image(const std::vector<uint8_t>& image) {
+    lines_ = {}; // they were in the ROMs before
     rom_ = image;
     rom_.resize(kImageSize, 0);
     reset();
@@ -116,6 +118,7 @@ void Spiders::reset() {
     owed_ = since_held_ = 0;
     stuck_ = kFree;
     held_ = 0;
+    place_texts(-1); // the program checks its ROMs first
     cpu_.reset();
     sound_cpu_.reset();
     update_lines();
@@ -460,7 +463,8 @@ const std::array<bool, 0x4000>& watched() {
     static const std::array<bool, 0x4000> table = [] {
         std::array<bool, 0x4000> t{};
         for (int pc : {0xF329, 0xF393, 0xEEE9, 0xE4E3, 0xE4FD, 0xE52B, 0xE555, 0xE585, 0xE5AF, 0xE605, 0xE7DF, 0xE813, 0xE84D, 0xE8A1,
-                       0xE8CA, 0xE8EC, 0xE917, 0xF217, 0xF61F, 0xF4CD, 0xF69E, 0xF6C2})
+                       0xE8CA, 0xE8EC, 0xE917, 0xF217, 0xF61F, 0xF4CD, 0xF69E, 0xF6C2, int(SpidersTexts::kPrint), int(SpidersTexts::kPrintGauge),
+                       int(SpidersTexts::kPrintList), int(SpidersTexts::kPrices), int(SpidersTexts::kLetter), int(SpidersTexts::kLetterGauge)})
             t[size_t(pc - 0xC000)] = true;
         return t;
     }();
@@ -480,6 +484,44 @@ void Spiders::step_main() {
     const int cycles = cpu_.step();
     t_ += cycles;
     if (idle) late_ = std::max(0, late_ - cycles); // the cabinet catches up here
+}
+
+void Spiders::set_start_key(const std::string& name) {
+    if (!name.empty()) start_key_ = name;
+}
+
+void Spiders::place_texts(int8_t lang) {
+    if (rom_.size() < 0x4000) return;
+    const auto free = rom_.begin() + (SpidersTexts::kFree - 0xC000);
+    if (!lines_.empty()) std::fill(free, free + SpidersTexts::kFreeSize, uint8_t(0xFF));
+    lines_ = SpidersTexts::make(rom_, lang, start_key_);
+    std::copy(lines_.bytes().begin(), lines_.bytes().end(), free);
+    texts_ = lang;
+    start_in_place_ = start_key_;
+}
+
+// The program is about to print: a line of ours (spiders_text.h).
+void Spiders::print() {
+    using T = SpidersTexts;
+    const uint16_t pc = cpu_.pc;
+    if (pc == T::kLetter || pc == T::kLetterGauge) {
+        cpu_.x = lines_.picture(cpu_.x);
+        return;
+    }
+    // Another language asked for: between two lines of its own.
+    const int8_t lang = translated_ ? int8_t(text_language_) : int8_t(-1);
+    const bool ours = cpu_.u >= T::kFree;
+    if (!ours && pc != T::kPrices && (texts_ != lang || (lang >= 0 && start_in_place_ != start_key_))) place_texts(lang);
+    if (lines_.empty()) return;
+    if (pc == T::kPrices) {
+        cpu_.pc = T::kPricesEnd;
+    } else if (pc == T::kPrintList) {
+        if (cpu_.u == T::kListAt) cpu_.u = lines_.list();
+    } else if (const T::Line* l = lines_.find(cpu_.u, cpu_.y)) {
+        cpu_.u = l->text;
+        cpu_.b = l->length;
+        if (l->place) cpu_.y = l->place;
+    }
 }
 
 // `rows` lines of the beam, `bytes` wide, the first ones left out; `pairs`: a
@@ -510,6 +552,10 @@ Spiders::Copy* Spiders::copy(Thing thing, uint16_t owner, uint16_t to, uint16_t 
 }
 
 void Spiders::note() {
+    if (cpu_.pc < 0xDB00) { // its texts: all it draws else comes after
+        print();
+        return;
+    }
     const uint16_t x = cpu_.x, y = cpu_.y, u = cpu_.u;
     const int rows = cpu_.b;
     auto twice = [&](Thing thing, uint16_t from, uint16_t to, uint16_t picture, int lines, Planes planes, uint16_t owner) {
@@ -701,11 +747,12 @@ template <class Ar> void Spiders::visit(Ar& ar) {
     ar.number(owed_, 1);
     ar.number(since_held_, 1);
     ar.number(stuck_, 1);
+    ar.number(texts_, 1);
 }
 
 bool Spiders::possible() const {
     constexpr int64_t kLong = 256; // more than any instruction
-    return late_ >= 0 && late_ < kCyclesPerFrame && t_ >= 0 && t_ <= kLong && sound_t_ >= 0 && sound_t_ <= kLong * 14 * kSoundDenominator;
+    return texts_ >= -1 && texts_ < kGameLanguageCount && late_ >= 0 && late_ < kCyclesPerFrame && t_ >= 0 && t_ <= kLong && sound_t_ >= 0 && sound_t_ <= kLong * 14 * kSoundDenominator;
 }
 
 std::vector<uint8_t> Spiders::save_state() const {
@@ -719,12 +766,14 @@ std::vector<uint8_t> Spiders::save_state() const {
 
 bool Spiders::load_state(const std::vector<uint8_t>& given) {
     std::vector<uint8_t> data = given;
-    if (data.size() >= 4 && std::equal(kFirstMagic.begin(), kFirstMagic.end(), data.begin())) {
-        data[3] = '2';
-        data.resize(data.size() + kQuickBytes, 0);
+    if (data.size() >= 4 && std::equal(kMagicStart.begin(), kMagicStart.end(), data.begin()) && (data[3] == '1' || data[3] == '2')) {
+        if (data[3] == '1') data.resize(data.size() + kQuickBytes, 0);
+        data.push_back(0xFF); // the game's own texts
+        data[3] = '3';
     }
     // The board now is kept, and put back when the state given is damaged.
     const std::vector<uint8_t> before = save_state();
+    const int8_t in_place = texts_;
     if (data.size() != before.size()) return false;
     auto take = [&](const std::vector<uint8_t>& from) {
         Loader l{from.data()};
@@ -738,6 +787,7 @@ bool Spiders::load_state(const std::vector<uint8_t>& given) {
         take(before);
         return false;
     }
+    if (texts_ != in_place) place_texts(texts_); // the program may be in the middle of one
     samples_.clear();
     draw();
     // What was there before is not news.

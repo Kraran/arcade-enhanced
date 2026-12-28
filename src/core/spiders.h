@@ -15,6 +15,7 @@
 #include "m6809.h"
 #include "pia6821.h"
 #include "spiders_sound.h"
+#include "spiders_text.h"
 
 #include <array>
 #include <cstdint>
@@ -131,6 +132,15 @@ public:
     bool quick = false;
     int held() const { return held_; } // frames waited for so, for the tests
 
+    // The texts (spiders_text.h) in the language set, and how to start instead
+    // of the prices. False: the game's own, as in every recording made before
+    // them. What is on the screen stays until the game prints it again.
+    void set_translated(bool on) { translated_ = on; }
+    // The key or button that starts a game, in capitals (GorfTexts::start_text).
+    void set_start_key(const std::string& name);
+    // The language of the texts in place now, -1 for the game's own.
+    int texts_in_place() const { return texts_; }
+
     // The cocoons and their threads, in the game's memory.
     static constexpr int kCocoons = 36, kThreads = 4;
     struct CocoonPlace {
@@ -179,6 +189,8 @@ private:
     void step_main();
     bool waiting() const { return cpu_.pc >= 0xC496 && cpu_.pc < 0xC49B; } // for the vertical blank
     void catch_up();
+    void print();
+    void place_texts(int8_t lang);
     void place_effects(uint8_t fresh);
     void place_note(uint8_t command);
     void note();
@@ -223,6 +235,10 @@ private:
     enum : uint8_t { kFree, kStuck, kExploding };
     uint8_t stuck_ = kFree; // on something longer than a turn: left alone
     int held_ = 0;
+    bool translated_ = true;
+    int8_t texts_ = -1; // in place, saved with the state
+    SpidersTexts lines_;
+    std::string start_key_ = "START", start_in_place_;
     uint8_t effects_ = 0;  // on now
     uint16_t ship_at_ = 0; // where the ship is drawn
     struct Seen { // what the last frame left in the game's memory
