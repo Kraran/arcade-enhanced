@@ -9445,6 +9445,67 @@ void test_bezel_spider() {
             same = same && s.kind() == ae::SpiderKind::Widow;
         }
         check(same, "bezel spider: the same one as long as no other is asked for");
+        // The game: a flash close by makes it run away, a weaker one start, and
+        // it gets used to them; the web's alarm makes it restless.
+        {
+            bool runs = true, starts = true, used = true, falls = true, restless = true, clean = true;
+            for (int k = 0; k < ae::kSpiderKinds; ++k) {
+                const float units = ae::spider_build(ae::SpiderKind(k)).units;
+                ae::BezelSpider b(uint32_t(70 + k));
+                b.want(ae::SpiderKind(k));
+                const auto go = [&](int frames, float flash, float alarm) {
+                    float gone = 0;
+                    for (int f = 0; f < frames; ++f) {
+                        const auto was = b.pose().at;
+                        b.feel(flash, 4350, 2000, alarm);
+                        b.step(1 / 60.0f, area);
+                        const float d = length(b.pose().at - was);
+                        if (d * units < 4000) gone += d;
+                        for (const auto& foot : b.pose().foot) clean = clean && (foot.x * units < area.hole_left || foot.x * units > area.hole_right);
+                    }
+                    return gone;
+                };
+                // On the bezel, well inside: neither coming in nor on its thread.
+                const auto settle = [&](bool thread) {
+                    go(60 * 20, 0, 0);
+                    for (int f = 0; f < 60 * 600; ++f) {
+                        const float x = b.pose().at.x * units;
+                        if (b.on_thread() == thread && (thread || (x > 1300 && x < 2800) || (x > 5900 && x < 7400))) break;
+                        go(1, 0, 0);
+                    }
+                    if (thread) go(150, 0, 0);
+                };
+                settle(false);
+                const auto from = b.pose().at;
+                int n = b.bolts();
+                go(10, 0.9f, 0);
+                go(80, 0, 0);
+                runs = runs && b.bolts() == n + 1 && length(b.pose().at - from) > 25;
+                settle(false);
+                n = b.starts();
+                go(10, 0.25f, 0);
+                starts = starts && b.starts() == n + 1;
+                go(60 * 20, 0.25f, 0);
+                n = b.starts() + b.bolts();
+                go(60 * 20, 0.25f, 0);
+                used = used && b.starts() + b.bolts() == n;
+                settle(true);
+                if (b.on_thread()) {
+                    n = b.starts();
+                    go(10, 0.6f, 0);
+                    falls = falls && b.starts() == n + 1 && b.on_thread();
+                }
+                settle(false);
+                const float quiet = go(60 * 300, 0, 0), uneasy = go(60 * 300, 0, 1);
+                restless = restless && uneasy > 1.5f * quiet;
+            }
+            check(runs, "bezel spider: runs from a big flash");
+            check(starts, "bezel spider: starts at a smaller one");
+            check(used, "bezel spider: gets used to a light that stays");
+            check(falls, "bezel spider: a flash makes it drop on its thread");
+            check(restless, "bezel spider: restless during the web's alarm");
+            check(clean, "bezel spider: never over the game, however frightened");
+        }
         // Its picture: opaque in the middle, clear at the corners, colours within their alpha.
         ae::SpiderBody body;
         ae::SpiderBody::Image pic;

@@ -12,6 +12,8 @@ using namespace spider;
 
 namespace {
 constexpr float kDown = kPi / 2; // the heading, y down
+constexpr float kStart = 0.15f, kBolt = 0.32f; // the light, over what it is used to, that makes it start, or run
+constexpr float kHop = 0.09f;     // seconds
 constexpr float kPast = 2.0f;     // mm beyond its feet: hairs and shadow
 
 float turned(float from, float to) { // the short way
@@ -110,14 +112,14 @@ void BezelSpider::leave() {
 void BezelSpider::plan() {
     const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
     const Side s = side(right);
-    const float walk = build().walk * (0.8f + 0.5f * random_());
+    const float walk = build().walk * (0.8f + 0.5f * random_()) * (1 + restless_);
     const float dice = random_();
     if (++calm_ > 3 && dice < 0.12f) { // the other side, rarely
         calm_ = 0;
         leave();
         return;
     }
-    if (calm_ > 2 && dice < 0.42f) {
+    if (calm_ > 2 && dice < 0.42f && restless_ < 0.3f) {
         // Down a thread: from high enough, over a clear drop.
         calm_ = 0;
         const float sway = 3.0f, x = mix(s.x0 + sway, std::max(s.x0 + sway, s.x1 - sway), random_());
@@ -139,6 +141,14 @@ void BezelSpider::plan() {
         begin_next();
         return;
     }
+    if (restless_ >= 0.3f) { // to and fro, never still for long
+        const float far = 35 + 55 * random_();
+        const auto near = [&](float at, float a, float b) { return std::clamp(at + far * random_.spread(), a, std::max(a, b)); };
+        steps_.push_back({Act::Walk, near(at_.x, s.x0, s.x1), near(at_.y, s.y0, s.y1), walk});
+        steps_.push_back({Act::Wait, 0.15f + 0.9f * random_() * (1.2f - restless_)});
+        begin_next();
+        return;
+    }
     steps_.push_back({Act::Walk, mix(s.x0, s.x1, random_()), mix(s.y0, s.y1, random_()), walk});
     if (random_() < 0.35f) steps_.push_back({Act::Groom, 1.6f + 3.0f * random_()});
     // Real ones hardly move most of the time.
@@ -148,6 +158,83 @@ void BezelSpider::plan() {
 }
 
 void BezelSpider::begin_next() { since_ = 0; }
+
+void BezelSpider::feel(float flash, float from_x, float from_y, float alarm) {
+    const float mm = 1 / build().units;
+    flash_ = std::max(0.0f, flash);
+    if (flash_ > 0) flash_from_ = {from_x * mm, from_y * mm, 0};
+    alarm_ = sat(alarm);
+}
+
+// It gets used to the light: what counts is how sudden it is.
+void BezelSpider::watch(float dt) {
+    restless_ += (alarm_ - restless_) * std::min(1.0f, dt * 2);
+    calm_in_ = std::max(0.0f, calm_in_ - dt);
+    const float over = flash_ - used_to_;
+    used_to_ += over * std::min(1.0f, dt * (over > 0 ? 0.9f : 0.25f));
+    if (peak_ <= 0 && (over < kStart || calm_in_ > 0)) return;
+    peak_ = std::max(peak_, over);
+    seen_for_ += dt;
+    if (seen_for_ < 0.06f) return; // as long as a real one takes to react
+    startle(peak_);
+    used_to_ = std::max(used_to_, peak_ * 0.6f);
+    peak_ = seen_for_ = 0;
+}
+
+void BezelSpider::startle(float surprise) {
+    const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
+    const Side s = side(right);
+    if (!attached_) {
+        if (free_ < 1 || steps_.empty()) return;
+        const Act act = steps_.front().act;
+        if (act != Act::Down && act != Act::Hang && act != Act::Up) return;
+        calm_in_ = 1.5f;
+        ++starts_;
+        tuck_ = 1;
+        spin_v_ += random_() < 0.5f ? -3.0f : 3.0f;
+        steps_.push_front({Act::Hang, 0.8f + 1.2f * random_()});
+        if (act != Act::Up) { // lets itself fall, as they do
+            const float room = s.y1 - anchor_.y - build().belly_l - build().head_l, to = std::min(room, out_ + 14 + 30 * surprise);
+            if (to > out_ + 4) steps_.push_front({Act::Down, to, 150, 1});
+        }
+        begin_next();
+        return;
+    }
+    if (leaving_ || coming_ || at_.x < s.x0 - 1 || at_.x > s.x1 + 1 || at_.y < s.y0 - 1 || at_.y > s.y1 + 1) return;
+    calm_in_ = 1.5f;
+    // All its legs at once, drawn in, and a jump back.
+    Vec back = at_ - flash_from_;
+    back.z = 0;
+    kick_ = back * (75 / std::max(1.0f, length(back)));
+    hop_ = kHop;
+    tuck_ = 1;
+    speed_ = turning_ = groom_ = 0;
+    for (size_t i = 0; i < 8; ++i) {
+        lifted_[i] = true;
+        swing_[i] = 0;
+        from_[i] = foot_[i];
+    }
+    if (surprise < kBolt) {
+        ++starts_;
+        steps_.push_front({Act::Wait, 0.7f + 1.3f * random_()}); // then goes on with what it did
+        begin_next();
+        return;
+    }
+    // Runs, as far from it as it finds, and stays there a while.
+    ++bolts_;
+    float x = at_.x, y = at_.y, best = -1e9f;
+    for (int i = 0; i < 10; ++i) {
+        const float tx = mix(s.x0, s.x1, random_()), ty = mix(s.y0, s.y1, random_());
+        const float gone = std::hypot(tx - at_.x, ty - at_.y);
+        const float good = std::hypot(tx - flash_from_.x, ty - flash_from_.y) + 0.5f * std::min(gone, 90.0f) - (gone < 40 ? 200.0f : 0.0f);
+        if (good > best) best = good, x = tx, y = ty;
+    }
+    steps_.clear();
+    steps_.push_back({Act::Wait, kHop});
+    steps_.push_back({Act::Walk, x, y, build().walk * 5, 1});
+    steps_.push_back({Act::Wait, 1.5f + 2.5f * random_()});
+    begin_next();
+}
 
 // The first step of the list: what it asks from the legs, or the thread's state.
 void BezelSpider::follow(float dt, float& speed, float& turn) {
@@ -163,17 +250,20 @@ void BezelSpider::follow(float dt, float& speed, float& turn) {
         const float off = std::remainder(std::atan2(dy, dx) - heading_ + 0.30f * wander(time_ * 0.55f, 3) * std::min(1.0f, d / 25), 2 * kPi);
         burst_left_ -= dt;
         if (leaving_ || coming_) burst_ = std::max(burst_, 0.8f); // no dawdling at the edge
+        const bool runs = s.d > 0;
+        if (runs) burst_ = 1;
         if (burst_left_ < 0) {
-            if (burst_ > 0 && !leaving_ && !coming_ && random_() < 0.22f) {
+            if (burst_ > 0 && !leaving_ && !coming_ && random_() < 0.22f + 0.25f * restless_) {
                 burst_ = 0; // hesitates
                 burst_left_ = 0.12f + 0.5f * random_();
             } else {
                 burst_ = 0.65f + 0.75f * random_();
-                burst_left_ = 0.5f + 1.4f * random_();
+                burst_left_ = (0.5f + 1.4f * random_()) * (1 - 0.6f * restless_);
             }
         }
-        speed = s.c * burst_ * sat(1.25f - std::fabs(off) * 1.1f) * sat(d / 4 + 0.25f);
-        turn = burst_ > 0 ? std::clamp(off * 3.2f, -3.0f, 3.0f) : 0;
+        speed = s.c * burst_ * sat(1.25f - std::fabs(off) * 1.1f) * sat(d / (runs ? 14.0f : 4.0f + 6.0f * restless_) + (runs ? 0.1f : 0.25f));
+        const float quick = runs ? 7.5f : 3.0f + 2.0f * restless_;
+        turn = burst_ > 0 ? std::clamp(off * (runs ? 9.0f : 3.2f), -quick, quick) : 0;
         if (d < 2.5f) done();
         break;
     }
@@ -202,9 +292,11 @@ void BezelSpider::follow(float dt, float& speed, float& turn) {
         break;
     case Act::Down: { // in spurts
         free_ = std::min(1.0f, free_ + dt * 1.1f);
+        const bool falls = s.c > 0;
         float r = 0.55f + 0.6f * noise({time_ * 1.6f, 2, 2});
         if (noise({time_ * 0.8f, 8, 8}) < 0.30f) r *= 0.12f;
-        pay_ += (s.b * r * sat((s.a - out_) / 5 + 0.05f) * ease(0.35f, 1, free_) - pay_) * std::min(1.0f, dt * 6);
+        if (falls) r = 1;
+        pay_ += (s.b * r * sat((s.a - out_) / 5 + 0.05f) * ease(0.35f, 1, free_) - pay_) * std::min(1.0f, dt * (falls ? 14.0f : 6.0f));
         out_ += pay_ * dt;
         if (s.a - out_ < 1 && free_ >= 1) done();
         break;
@@ -212,7 +304,7 @@ void BezelSpider::follow(float dt, float& speed, float& turn) {
     case Act::Hang:
         pay_ *= std::exp(-dt * 5);
         out_ += pay_ * dt;
-        if (since_ > s.a) done();
+        if (since_ > s.a * (1 - 0.7f * restless_)) done();
         break;
     case Act::Flip:
         flip_ = std::min(1.0f, since_ / 1.25f);
@@ -245,6 +337,16 @@ void BezelSpider::walk(float dt) {
     heading_ += turning_ * dt;
     at_.x += std::cos(heading_) * speed_ * dt;
     at_.y += std::sin(heading_) * speed_ * dt;
+    if (hop_ > 0) { // thrown back, never past where it may be
+        const Side s = side(at_.x > (area_.hole_left + area_.hole_right) / 2);
+        const float x = at_.x + kick_.x * dt, y = at_.y + kick_.y * dt;
+        if (x > s.x0 && x < s.x1) at_.x = x;
+        if (y > s.y0 && y < s.y1) at_.y = y;
+        hop_ -= dt;
+    }
+    // However fast, never closer to the game than its legs are long.
+    if (at_.x > (area_.hole_left + area_.hole_right) / 2) at_.x = std::max(at_.x, side(true).x0);
+    else at_.x = std::min(at_.x, side(false).x1);
     // Each foot stays where it is until its turn comes.
     const float mid = b.leg[1], stride = mid * 0.44f;
     const float rate = 0.62f * std::max(std::fabs(speed_), std::fabs(turning_) * mid * 0.6f) / stride; // steps a second
@@ -270,8 +372,11 @@ void BezelSpider::walk(float dt) {
             }
         }
         if (!lifted_[i]) continue;
-        const Vec to = planted(l, std::min(0.5f, air * (1 - swing_[i]) + cycle * 0.31f * sat(rate * 3.2f)));
-        swing_[i] = std::min(1.0f, swing_[i] + dt / air);
+        Vec to = planted(l, std::min(0.5f, air * (1 - swing_[i]) + cycle * 0.31f * sat(rate * 3.2f)));
+        if (hop_ > 0) to = {mix(to.x, at_.x, 0.22f), mix(to.y, at_.y, 0.22f), to.z};
+        if (at_.x > area_.hole_right) to.x = std::max(to.x, area_.hole_right + 1);
+        else if (at_.x < area_.hole_left) to.x = std::min(to.x, area_.hole_left - 1);
+        swing_[i] = std::min(1.0f, swing_[i] + dt / (hop_ > 0 ? kHop * 0.8f : air));
         foot_[i] = mix(from_[i], to, ease(0, 1, swing_[i]));
         foot_[i].z = 0.12f + std::sin(kPi * swing_[i]) * b.leg[i % 4] * 0.10f;
         if (swing_[i] >= 1) {
@@ -285,7 +390,8 @@ void BezelSpider::walk(float dt) {
     carried = carried * (0.10f / 8);
     const float beat = gait_ * 2 * kPi, moving = sat(speed_ / 15);
     pose_.at = {at_.x + carried.x, at_.y + carried.y,
-                b.stands + 0.12f + 0.06f * std::sin(time_ * 2.1f) + 0.12f * std::sin(beat * 2) * moving - dip_ * 0.3f};
+                b.stands + 0.12f + 0.06f * std::sin(time_ * 2.1f) + 0.12f * std::sin(beat * 2) * moving - dip_ * 0.3f - b.stands * 0.30f * tuck_ +
+                    0.10f * restless_ * std::sin(time_ * 19)};
     pose_.frame = turn_z(heading_ + 0.03f * std::sin(beat) * moving) * turn_x(0.03f * std::sin(beat) * moving) * turn_y(-0.22f * dip_);
     pose_.foot = foot_;
     pose_.bend.fill(0);
@@ -297,6 +403,13 @@ void BezelSpider::walk(float dt) {
         pose_.foot[l] = mix(pose_.foot[l], pose_.at + pose_.frame * mouth, w);
         pose_.foot[l].z += std::sin(kPi * w) * 2;
         pose_.bend[l] = w;
+    }
+    for (size_t i = 0; i < 2; ++i) { // restless, its front legs feel the air when it stops
+        const size_t l = i * 4;
+        const float to = lifted_[l] || groom_ > 0 ? 0 : restless_ * (1 - moving) * (1 - tuck_) * sat(2.5f * wander(time_ * 1.4f, 80 + int(i)));
+        feels_[i] += std::clamp(to - feels_[i], -dt * 7, dt * 7);
+        const Vec up = pose_.frame * Vec{-b.leg[0] * 0.06f, 0, b.leg[0] * (0.17f + 0.05f * std::sin(time_ * 13 + float(i)))};
+        pose_.foot[l] = pose_.foot[l] + up * feels_[i];
     }
     pose_.belly_up = 0.05f + 0.02f * std::sin(time_ * 1.7f) - 0.42f * dip_ + 0.03f * std::sin(beat * 2) * moving;
     pose_.belly_side = -0.07f * turning_ + 0.035f * std::sin(beat + 0.8f) * moving;
@@ -355,6 +468,7 @@ void BezelSpider::hang(float dt) {
             up_foot = {b.head_l * 0.4f + b.leg[k] * mix(k ? 0.22f : 0.36f, k ? 0.50f : 0.70f, along), sd * (0.10f + 1.5f * off), -0.9f + 1.2f * off};
         }
         Vec f = mix(down_foot, up_foot, up);
+        if (!holds) f = mix(f, {f.x * 0.55f, f.y * 0.5f, f.z - 1.5f}, tuck_ * 0.7f * (1 - up));
         f = mix(f, {f.x * 0.55f, f.y * 0.5f, f.z - 2.5f}, curl * 0.8f);
         const float w = ease(0, 1, sat((free_ - 0.09f * float((l * 3) % 8)) / 0.36f)); // one leg after the other
         pose_.foot[i] = mix(foot_[i], pose_.at + pose_.frame * f, w);
@@ -411,12 +525,15 @@ void BezelSpider::step(float seconds, const Area& area) {
                 }
             }
         }
+        watch(dt);
+        const bool still = !steps_.empty() && (steps_.front().act == Act::Wait || (!attached_ && steps_.front().act != Act::Up));
+        tuck_ = std::max(0.0f, tuck_ - dt * (still ? 0.6f : 5.0f));
         float speed = 0, turn = 0;
         groom_ = std::max(0.0f, groom_ - dt * 3);
         dip_ = std::max(0.0f, dip_ - dt * 2);
         follow(dt, speed, turn);
-        speed_ += (speed - speed_) * std::min(1.0f, dt * (speed > speed_ ? 7.0f : 12.0f));
-        turning_ += (turn - turning_) * std::min(1.0f, dt * 9);
+        speed_ += (speed - speed_) * std::min(1.0f, dt * (speed > speed_ ? 7.0f + 5.0f * sat(speed / build().walk - 3) : 12.0f));
+        turning_ += (turn - turning_) * std::min(1.0f, dt * (std::fabs(turn) > 5 ? 18.0f : 9.0f));
         for (int i = 0; i < 2; ++i)
             pose_.palp[size_t(i)] = {0.35f * wander(time_ * 3.3f, 40 + i), 0.35f * wander(time_ * 2.7f, 44 + i),
                                      0.55f * wander(time_ * 4.1f, 47 + i) + groom_ * 0.6f * std::sin(time_ * 14 + float(i) * 3)};

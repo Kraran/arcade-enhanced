@@ -5,7 +5,9 @@
 // their joints, hairs), drawn by this program with its shadow on the bezel.
 // BezelSpider is what it does: it plants its legs one after the other, stops,
 // grooms, goes down a thread and up again, and now and then leaves by the left
-// or right edge to come back by the other. Neither needs SDL.
+// or right edge to come back by the other. What the game throws on the bezel
+// reaches it: a flash makes it start or bolt, the web's alarm makes it restless.
+// Neither needs SDL.
 #pragma once
 
 #include "core/bezel_spider_math.h"
@@ -88,17 +90,23 @@ public:
     // Asks for this kind: the one there leaves first, by the nearest edge.
     void want(SpiderKind k) { wanted_ = k; }
     SpiderKind kind() const { return pose_.kind; }
+    // What reaches it from the game, before each step(): the light of the
+    // explosions where it is (0 to about 1) and the place they come from, in
+    // the bezel's units; the web's alarm, 0 to 1.
+    void feel(float flash, float from_x, float from_y, float alarm);
     void step(float seconds, const Area& area);
     bool visible() const { return room_ && !away_; }
     // The place its pose's 0, 0 has on the bezel is the bezel's own 0, 0.
     const SpiderPose& pose() const { return pose_; }
     bool on_thread() const { return !attached_; }
+    int starts() const { return starts_; } // for the tests: it froze, or dropped on its thread
+    int bolts() const { return bolts_; }   // it ran away
 
 private:
     enum class Act { Walk, Turn, Wait, Groom, Fasten, Down, Hang, Flip, Up, Land };
     struct Step {
         Act act;
-        float a = 0, b = 0, c = 0;
+        float a = 0, b = 0, c = 0, d = 0;
     };
     struct Side { // where the body may be, in mm
         float x0, x1, y0, y1;
@@ -113,6 +121,8 @@ private:
     void plan();
     void leave();
     void begin_next();
+    void watch(float dt);
+    void startle(float surprise);
     void follow(float dt, float& speed, float& turn);
     void walk(float dt);
     void hang(float dt);
@@ -139,6 +149,12 @@ private:
     std::array<spider::Vec, 8> foot_{}, from_{};
     std::array<float, 8> swing_{}; // of the leg in the air, 0 to 1
     std::array<bool, 8> lifted_{};
+    // Of the game: the light, what it is used to, the most of a flash that has just begun.
+    float flash_ = 0, used_to_ = 0, peak_ = 0, seen_for_ = 0, calm_in_ = 0;
+    spider::Vec flash_from_, kick_; // where from (mm); thrown back (mm/s)
+    float alarm_ = 0, restless_ = 0, tuck_ = 0, hop_ = 0; // restless_ follows alarm_; legs drawn in; all in the air
+    std::array<float, 2> feels_{}; // a front leg held up, left and right
+    int starts_ = 0, bolts_ = 0;
     float groom_ = 0, dip_ = 0; // cleaning a leg; the abdomen lowered to fasten the thread
     // On its thread.
     bool attached_ = true;

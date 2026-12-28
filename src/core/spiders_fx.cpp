@@ -189,6 +189,19 @@ std::array<float, 3> SpidersFx::lit(const std::vector<Glow>& glows, float x, flo
     return sum;
 }
 
+float SpidersFx::alarming(const std::vector<Glow>& glows, float x, float y, float& from_x, float& from_y) {
+    float most = 0.0f;
+    for (const Glow& g : glows) {
+        const float dx = x - g.x, dy = y - g.y;
+        const float w = g.power / (1.0f + (dx * dx + dy * dy) / (g.reach * g.reach)) * (g.reach > 90.0f ? 5.0f : 1.0f);
+        if (w <= most) continue;
+        most = w;
+        from_x = g.x;
+        from_y = g.y;
+    }
+    return most;
+}
+
 void SpidersFx::draw_explosions(SpillCanvas& c, double t, float s) const {
     for (const Blast& b : blasts_) {
         const float age = float(t - b.born) + 1.0f;
