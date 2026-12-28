@@ -11,6 +11,7 @@ Mets ici tes ROM, au format MAME, sous leur nom MAME :
   dkong.zip     (Donkey Kong, version américaine)
   gorf.zip      (Gorf, Midway ; voix exacte avec votrsc01.zip à côté)
   spiders.zip   (Spiders, Sigma)
+  shollow.zip   (Satan's Hollow, Bally Midway)
 Les jeux présents sont « Prêts à jouer » sur l'écran de choix.
 
 Put your ROMs here, in MAME format, under their MAME names (see above).

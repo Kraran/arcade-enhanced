@@ -11,6 +11,7 @@
 #include "core/berzerk.h"
 #include "core/phoenix.h"
 #include "core/spiders.h"
+#include "core/shollow.h"
 #include "core/dkong.h"
 #include "core/gorf.h"
 
@@ -35,6 +36,7 @@ std::unique_ptr<Board> make_phoenix() { return std::make_unique<Phoenix>(); }
 std::unique_ptr<Board> make_dkong() { return std::make_unique<DonkeyKong>(); }
 std::unique_ptr<Board> make_gorf() { return std::make_unique<Gorf>(); }
 std::unique_ptr<Board> make_spiders() { return std::make_unique<Spiders>(); }
+std::unique_ptr<Board> make_shollow() { return std::make_unique<SatansHollow>(); }
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -59,6 +61,7 @@ const std::vector<GameEntry>& game_catalogue() {
         {&DonkeyKong::kInfo, {"dkong"}, &make_dkong},
         {&Galaga::kInfo, {"galaga"}, &make_galaga},
         {&Spiders::kInfo, {"spiders"}, &make_spiders},
+        {&SatansHollow::kInfo, {"shollow"}, &make_shollow},
     };
     return games;
 }

@@ -320,6 +320,69 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "shollow") {
+        // A horned demon flies over a river of fire, the bridge half built,
+        // the castle and its flags on the far side, the cannon below.
+        const ae::Color violet = ae::Color{150, 70, 230, 255}.alpha(vis);
+        const ae::Color red = ae::Color{235, 60, 60, 255}.alpha(vis);
+        const ae::Color fire = ae::Color{255, 150, 50, 255}.alpha(vis);
+        const ae::Color stone = ae::Color{150, 140, 175, 255}.alpha(vis);
+        const float time = lit ? float(t) : 0.0f;
+        const float ground = r.y + r.h - u * 1.3f;
+        // The castle: a keep between two towers with pointed roofs.
+        const float kx = r.x + r.w * 0.8f;
+        ui.fill({kx - u * 0.9f, ground - u * 2.0f, u * 1.8f, u * 2.0f}, stone);
+        for (int side = -1; side <= 1; side += 2) {
+            const float tx = kx + float(side) * u * 1.0f;
+            ui.fill({tx - u * 0.4f, ground - u * 2.9f, u * 0.8f, u * 2.9f}, stone);
+            ui.triangle({tx - u * 0.6f, ground - u * 2.9f}, {tx + u * 0.6f, ground - u * 2.9f}, {tx, ground - u * 4.1f}, violet);
+            ui.fill({tx - u * 0.12f, ground - u * 2.4f, u * 0.24f, u * 0.45f}, fire);
+        }
+        const float mast = ground - u * 3.8f, wave = std::sin(time * 4.0f) * u * 0.1f;
+        ui.line({kx, ground - u * 2.0f}, {kx, mast}, std::max(1.0f, u * 0.08f), hi);
+        ui.triangle({kx, mast}, {kx, mast + u * 0.6f}, {kx - u * 0.9f, mast + u * 0.3f + wave}, hi);
+        // The river of fire, and what is built of the bridge.
+        const float left = r.x + r.w * 0.12f, bank = r.x + r.w * 0.36f, shore = r.x + r.w * 0.64f, right = r.x + r.w * 0.94f;
+        ui.fill({left, ground, bank - left, u * 0.35f}, violet);
+        ui.fill({shore, ground, right - shore, u * 0.35f}, violet);
+        constexpr int kFlames = 7;
+        for (int i = 0; i < kFlames; ++i) {
+            const float w = (shore - bank) / float(kFlames), x = bank + w * float(i);
+            const float h = u * (0.55f + 0.25f * std::sin(time * 6.0f + float(i) * 2.3f));
+            ui.triangle({x, ground + u * 0.95f}, {x + w, ground + u * 0.95f}, {x + w * 0.5f, ground + u * 0.95f - h}, i % 2 ? fire : red);
+        }
+        const float built = (shore - bank) * 0.55f, thin = std::max(1.0f, u * 0.09f);
+        ui.line({bank, ground + u * 0.05f}, {bank + built, ground + u * 0.05f}, thin, hi);
+        ui.line({bank, ground + u * 0.35f}, {bank + built, ground + u * 0.35f}, thin, hi);
+        for (int i = 0; i < 4; ++i) {
+            const float w = built / 4.0f, x = bank + w * float(i);
+            ui.line({x, ground + u * 0.35f}, {x + w * 0.5f, ground + u * 0.05f}, thin, hi);
+            ui.line({x + w * 0.5f, ground + u * 0.05f}, {x + w, ground + u * 0.35f}, thin, hi);
+        }
+        // The demon: bat's wings, two horns, burning eyes.
+        const float dx = r.x + r.w * 0.36f + std::sin(time * 0.9f) * r.w * 0.09f, dy = r.y + u * 2.0f + std::cos(time * 1.3f) * u * 0.3f;
+        const float flap = u * (0.75f + 0.45f * std::sin(time * 7.0f));
+        for (int side = -1; side <= 1; side += 2) {
+            const float d = float(side);
+            const SDL_FPoint tip{dx + d * u * 2.5f, dy - flap}, elbow{dx + d * u * 1.3f, dy - flap * 0.75f - u * 0.2f};
+            ui.triangle({dx + d * u * 0.3f, dy - u * 0.1f}, elbow, {dx + d * u * 1.0f, dy + u * 0.55f}, red);
+            ui.triangle(elbow, tip, {dx + d * u * 1.0f, dy + u * 0.55f}, red);
+            ui.triangle({dx + d * u * 0.12f, dy - u * 0.55f}, {dx + d * u * 0.5f, dy - u * 0.35f}, {dx + d * u * 0.7f, dy - u * 1.15f}, hi);
+        }
+        ui.circle(dx, dy, u * 0.65f, red);
+        ui.circle(dx - u * 0.24f, dy - u * 0.08f, u * 0.14f, hi);
+        ui.circle(dx + u * 0.24f, dy - u * 0.08f, u * 0.14f, hi);
+        // The cannon and its shot.
+        const float px = left + u * 0.9f + (lit ? (std::sin(time * 1.2f) + 1.0f) * 0.5f * std::max(0.0f, bank - left - u * 1.8f) : 0.0f);
+        ui.fill({px - u * 0.7f, ground - u * 0.4f, u * 1.4f, u * 0.4f}, fire);
+        ui.triangle({px - u * 0.4f, ground - u * 0.4f}, {px + u * 0.4f, ground - u * 0.4f}, {px, ground - u * 1.15f}, fire);
+        if (lit) {
+            const float sy = ground - u * 1.4f - float(std::fmod(t * 2.2, 1.0)) * u * 2.0f;
+            ui.fill({px - u * 0.07f, sy, u * 0.14f, u * 0.5f}, hi);
+        }
+        return;
+    }
+
     if (id == "spiders") {
         // A web across the sky, spiders hanging from it by their thread, the
         // cannon below.

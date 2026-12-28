@@ -36,11 +36,14 @@ Boris, Mirko Buffoni, Aaron Giles and Couriersud), the Gorf board
 (src/core/gorf.cpp and astrocade.cpp, after MAME's astrocde.cpp,
 astrocde_v.cpp and astrocde_a.cpp by Nicola Salmoria, Mike Coates, Frank
 Palazzolo and Aaron Giles; src/core/sc01.cpp, after votrax.cpp by Olivier
-Galibert), and the Spiders board (src/core/spiders.cpp, spiders_sound.cpp and
+Galibert), the Spiders board (src/core/spiders.cpp, spiders_sound.cpp and
 pia6821.h, after MAME's spiders.cpp by K.Wilkins and Zsolt Vasvari,
 spiders_a.cpp by Derrick Renaud and Hans Andersson, 6821pia.cpp by Couriersud
 and others, and its discrete sound core by K.Wilkins, D.Renaud and
-Couriersud), same licence:
+Couriersud), and the Satan's Hollow board (src/core/shollow.cpp, after MAME's
+mcr.cpp, mcr_v.cpp and midway.cpp by Aaron Giles; src/core/ay8910.cpp, after
+ay8910.cpp by Couriersud; src/core/z80_ctc.h, after z80ctc.cpp by Wilbert
+Pol), same licence:
   Redistribution and use in source and binary forms, with or without
   modification, are permitted provided that the following conditions are met:
   1. Redistributions of source code must retain the above copyright notice,

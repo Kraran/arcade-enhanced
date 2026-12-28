@@ -7,7 +7,7 @@
 # expect ITEMS page=3 title=Jeu n=15: Version du jeu | Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
 # expect GAME galaxian
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
-# Every game has the language of its own texts.
+# Every game but Satan's Hollow has the language of its own texts.
 # Options > Sound: Galaxian places its sounds, so it has the stereo.
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # Moon Cresta: its own effects (docking sound, engine flame, stage counter) and extra-life rule (30000 / 50000).
@@ -32,6 +32,10 @@
 # Spiders: the picture settings, the pace of its program.
 # expect GAME spiders
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Alerte de toile | Araignée du cadre | Cadence du jeu | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
+# Satan's Hollow: the picture and time settings, and the stereo.
+# expect GAME shollow
+# expect ITEMS page=3 title=Jeu n=7: Profil | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman
@@ -76,4 +80,9 @@
 12.7 items
 13.0 menu sound
 13.3 items
-13.6 quit
+13.6 game shollow
+13.9 menu game
+14.2 items
+14.5 menu sound
+14.8 items
+15.1 quit

@@ -6,6 +6,7 @@
 #include "core/gorf.h"
 #include "core/machine.h"
 #include "core/phoenix.h"
+#include "core/shollow.h"
 #include "core/spiders.h"
 
 #include <algorithm>
@@ -136,6 +137,19 @@ const std::vector<Achievement>& achievements() {
         {"sp_total", "spiders", M::Special, kTotal, 1000, "Arachnophobe", "Arachnophobe",
          "Abats 1 000 araignées au total", "Shoot down 1,000 spiders in all"},
 
+        {"sh_satan", "shollow", M::Special, kRun, 1, "Vade retro", "Get behind me",
+         "Abats Satan", "Shoot down Satan"},
+        {"sh_flags", "shollow", M::Levels, kRun, 5, "Drapeaux au vent", "Flags in the wind",
+         "Gagne 5 drapeaux en une partie", "Win 5 flags in one game"},
+        {"sh_bridge", "shollow", M::Feat, kRun, 1, "Le pont du diable", "The devil's bridge",
+         "Termine le pont et passe chez Satan", "Finish the bridge and cross into Satan's land"},
+        {"sh_flawless", "shollow", M::Flawless, kRun, 3, "À l'épreuve du feu", "Fireproof",
+         "Gagne 3 drapeaux de suite sans perdre de vaisseau", "Win 3 flags in a row without losing a ship"},
+        {"sh_score", "shollow", M::Score, kRun, 25000, "Un feu d'enfer", "Hell for leather",
+         "Marque 25 000 points en une partie", "Score 25,000 points in one game"},
+        {"sh_total", "shollow", M::Kills, kTotal, 1000, "Exorciste", "Exorcist",
+         "Abats 1 000 démons au total", "Shoot down 1,000 demons in all"},
+
         {"bz_rooms", "berzerkf", M::Levels, kRun, 5, "Évasion", "Escape",
          "Traverse 5 salles en une partie", "Get through 5 rooms in one game"},
         {"bz_robots", "berzerkf", M::Kills, kRun, 40, "Tas de ferraille", "Scrap heap",
@@ -214,6 +228,10 @@ bool metric_label(std::string_view game, Metric m, const char*& fr, const char*&
         {"spiders", Metric::Kills, "Cocons détruits", "Cocoons destroyed"},
         {"spiders", Metric::Special, "Araignées abattues", "Spiders shot down"},
         {"spiders", Metric::Levels, "Vagues nettoyées", "Waves cleared"},
+        {"shollow", Metric::Kills, "Démons abattus", "Demons shot down"},
+        {"shollow", Metric::Special, "Victoires sur Satan", "Wins over Satan"},
+        {"shollow", Metric::Levels, "Drapeaux gagnés", "Flags won"},
+        {"shollow", Metric::Feat, "Ponts franchis", "Bridges crossed"},
         {"berzerkf", Metric::Kills, "Robots détruits", "Robots destroyed"},
         {"berzerkf", Metric::Levels, "Salles traversées", "Rooms crossed"},
         {"astdelux", Metric::Kills, "Astéroïdes détruits", "Asteroids destroyed"},
@@ -433,6 +451,14 @@ PlayTracker::Events PlayTracker::watch(const Board& b) {
         add(Metric::Kills, e.cocoons);
         add(Metric::Special, e.spiders);
         if (e.wave) add(Metric::Levels);
+        if (e.extra_life) add(Metric::Extra);
+    } else if (id == "shollow") {
+        const auto& e = static_cast<const SatansHollow&>(b).events();
+        ev.death = e.death;
+        add(Metric::Kills, e.demons);
+        add(Metric::Special, e.satans);
+        if (e.flag) add(Metric::Levels);
+        if (e.crossed) add(Metric::Feat);
         if (e.extra_life) add(Metric::Extra);
     } else if (id == "berzerkf") {
         const auto& z = static_cast<const Berzerk&>(b);
