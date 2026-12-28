@@ -12,6 +12,7 @@ using namespace spider;
 
 namespace {
 constexpr float kDown = kPi / 2; // the heading, y down
+constexpr float kPast = 2.0f;     // mm beyond its feet: hairs and shadow
 
 float turned(float from, float to) { // the short way
     return std::remainder(to - from, 2 * kPi);
@@ -25,13 +26,8 @@ BezelSpider::BezelSpider(uint32_t seed) {
     random_.state = seed;
     time_ = random_() * 500.0f;
     swing_.fill(1.0f);
-    back_in_ = 1.5f + 3.0f * random_();
+    back_in_ = 0.5f + random_();
     back_right_ = random_() < 0.5f;
-}
-
-void BezelSpider::want_another() {
-    const int now = int(wanted_);
-    wanted_ = SpiderKind((now + 1 + std::min(kSpiderKinds - 2, int(random_() * float(kSpiderKinds - 1)))) % kSpiderKinds);
 }
 
 // Where its body may be on one side of the game: no leg passes the edges.
@@ -46,35 +42,66 @@ Vec BezelSpider::planted(int leg, float ahead) const {
             at_.y + std::sin(heading_) * speed_ * ahead + r.y + 0.8f * wander(time_ * 3 + float(leg) * 5, leg + 20), 0.12f};
 }
 
-// From beyond the left or right edge.
-void BezelSpider::enter(bool right) {
+// The box round its feet and its body: left, top, right, bottom.
+std::array<float, 4> BezelSpider::reach() const {
+    const Vec along{std::cos(heading_), std::sin(heading_), 0};
+    const Vec front = at_ + along * build().head_l, tail = at_ - along * (build().head_l * 0.5f + build().belly_l);
+    std::array<float, 4> box{std::min(front.x, tail.x), std::min(front.y, tail.y), std::max(front.x, tail.x), std::max(front.y, tail.y)};
+    for (const Vec& f : foot_) box = {std::min(box[0], f.x), std::min(box[1], f.y), std::max(box[2], f.x), std::max(box[3], f.y)};
+    return box;
+}
+
+bool BezelSpider::in_sight() const {
+    const auto [x0, y0, x1, y1] = reach();
+    return x1 > area_.left - kPast && x0 < area_.right + kPast && y1 > area_.top - kPast && y0 < area_.bottom + kPast;
+}
+
+// Puts it, as it stands, just beyond the left or right edge, on its way in.
+void BezelSpider::come_in(bool right) {
+    const auto box = reach();
+    const float by = right ? area_.right + kPast - box[0] : area_.left - kPast - box[2];
+    at_.x += by;
+    for (size_t i = 0; i < 8; ++i) {
+        foot_[i].x += by;
+        from_[i].x += by;
+    }
+    pose_.thread = false;
+    leaving_ = false;
+    coming_ = true;
+    const Side s = side(right);
+    const float in = mix(s.x0, s.x1, right ? 0.8f - 0.5f * random_() : 0.2f + 0.5f * random_());
+    steps_.clear();
+    steps_.push_back({Act::Walk, in, std::clamp(at_.y + 25 * random_.spread(), s.y0, s.y1), build().walk * 1.3f});
+    begin_next();
+    walk(0); // its pose there, at once
+}
+
+// One that was not there.
+void BezelSpider::enter(bool right, float y) {
     if (pose_.kind != wanted_) {
         const float grown = build().units / spider_build(wanted_).units;
         for (float* v : {&area_.left, &area_.top, &area_.right, &area_.bottom, &area_.hole_left, &area_.hole_right}) *v *= grown;
+        y *= grown;
         pose_.kind = wanted_;
     }
     const Side s = side(right);
-    at_ = {right ? area_.right + build().span() * 1.2f : area_.left - build().span() * 1.2f, mix(s.y0, s.y1, 0.1f + 0.8f * random_()), 0};
+    at_ = {0, std::clamp(y, s.y0, s.y1), 0};
     heading_ = right ? kPi : 0;
-    speed_ = turning_ = groom_ = dip_ = free_ = flip_ = 0;
+    speed_ = build().walk;
+    turning_ = groom_ = dip_ = free_ = flip_ = 0;
     attached_ = true;
-    away_ = leaving_ = false;
-    pose_.thread = false;
+    away_ = false;
     lifted_.fill(false);
     swing_.fill(1.0f);
     for (int l = 0; l < 8; ++l) foot_[size_t(l)] = planted(l, 0);
-    steps_.clear();
-    const float in = mix(s.x0, s.x1, right ? 0.8f - 0.5f * random_() : 0.2f + 0.5f * random_());
-    steps_.push_back({Act::Walk, in, mix(s.y0, s.y1, random_()), build().walk});
-    begin_next();
-    walk(0); // its pose there, at once
+    come_in(right);
 }
 
 void BezelSpider::leave() {
     const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
     const Side s = side(right);
     steps_.clear();
-    steps_.push_back({Act::Walk, right ? area_.right + build().span() * 1.25f : area_.left - build().span() * 1.25f,
+    steps_.push_back({Act::Walk, right ? area_.right + build().span() * 2 : area_.left - build().span() * 2,
                       std::clamp(at_.y + 20 * random_.spread(), s.y0, s.y1), build().walk * 1.5f});
     leaving_ = true;
     begin_next();
@@ -135,8 +162,9 @@ void BezelSpider::follow(float dt, float& speed, float& turn) {
         const float dx = s.a - at_.x, dy = s.b - at_.y, d = std::hypot(dx, dy);
         const float off = std::remainder(std::atan2(dy, dx) - heading_ + 0.30f * wander(time_ * 0.55f, 3) * std::min(1.0f, d / 25), 2 * kPi);
         burst_left_ -= dt;
+        if (leaving_ || coming_) burst_ = std::max(burst_, 0.8f); // no dawdling at the edge
         if (burst_left_ < 0) {
-            if (burst_ > 0 && random_() < 0.22f) {
+            if (burst_ > 0 && !leaving_ && !coming_ && random_() < 0.22f) {
                 burst_ = 0; // hesitates
                 burst_left_ = 0.12f + 0.5f * random_();
             } else {
@@ -346,13 +374,13 @@ void BezelSpider::step(float seconds, const Area& area) {
     room_ = area_.hole_left - area_.left >= need && area_.right - area_.hole_right >= need && area_.bottom - area_.top >= 2 * need;
     if (!room_) {
         away_ = true;
-        back_in_ = 1;
+        back_in_ = 0.3f;
         return;
     }
     seconds = std::clamp(seconds, 0.0f, 0.1f);
     if (away_) {
         back_in_ -= seconds;
-        if (back_in_ <= 0) enter(back_right_);
+        if (back_in_ <= 0) enter(back_right_, mix(area_.top, area_.bottom, random_()));
         return;
     }
     while (seconds > 1e-5f && !away_) {
@@ -362,21 +390,20 @@ void BezelSpider::step(float seconds, const Area& area) {
         since_ += dt;
         if (attached_) {
             const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
-            const float beyond = build().span() * 1.1f; // short of where leave() sends it
-            if (at_.x < area_.left - beyond || at_.x > area_.right + beyond) {
-                // Out: another kind comes back anywhere, the same by the other side.
-                if (leaving_ || at_.x < area_.left - beyond * 1.5f || at_.x > area_.right + beyond * 1.5f) {
-                    away_ = true;
-                    back_right_ = pose_.kind != wanted_ ? random_() < 0.5f : !right;
-                    back_in_ = pose_.kind != wanted_ ? 2.0f + 3.0f * random_() : 0.3f + 0.7f * random_();
-                    break;
-                }
-            } else if (!leaving_) {
-                if (wanted_ != pose_.kind) {
+            const Side s = side(right);
+            if (in_sight()) {
+                coming_ = false;
+            } else if (!coming_) {
+                // Out: at once by the other side, at the same height.
+                if (wanted_ == pose_.kind && at_.y > s.y0 && at_.y < s.y1) come_in(!right);
+                else enter(!right, at_.y);
+                break;
+            }
+            if (!leaving_) {
+                if (wanted_ != pose_.kind && !coming_) {
                     leave();
                 } else {
                     // The window shows less of the bezel than it did: back in sight.
-                    const Side s = side(right);
                     const bool walks = !steps_.empty() && steps_.front().act == Act::Walk;
                     if (walks && (steps_.front().a < s.x0 - 1 || steps_.front().a > s.x1 + 1 || steps_.front().b < s.y0 - 1 || steps_.front().b > s.y1 + 1))
                         steps_.clear();

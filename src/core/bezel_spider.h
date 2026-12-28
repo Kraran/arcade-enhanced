@@ -87,8 +87,6 @@ public:
     explicit BezelSpider(uint32_t seed = 1);
     // Asks for this kind: the one there leaves first, by the nearest edge.
     void want(SpiderKind k) { wanted_ = k; }
-    // Another kind than the last, by chance.
-    void want_another();
     SpiderKind kind() const { return pose_.kind; }
     void step(float seconds, const Area& area);
     bool visible() const { return room_ && !away_; }
@@ -108,7 +106,10 @@ private:
 
     const SpiderBuild& build() const { return spider_build(pose_.kind); }
     Side side(bool right) const;
-    void enter(bool right);
+    void enter(bool right, float y);
+    void come_in(bool right);
+    std::array<float, 4> reach() const;
+    bool in_sight() const;
     void plan();
     void leave();
     void begin_next();
@@ -122,9 +123,10 @@ private:
     Area area_{};      // in mm
     bool room_ = false; // enough of the bezel is shown
     bool away_ = true;  // off the bezel
-    float back_in_ = 2.0f; // seconds, when away
+    float back_in_ = 1.0f; // seconds, when away
     bool back_right_ = false;
     bool leaving_ = false;
+    bool coming_ = false; // from beyond an edge, not in sight yet
     int calm_ = 0;      // plans since the last thread or edge
 
     SpiderPose pose_;

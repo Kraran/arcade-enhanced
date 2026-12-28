@@ -291,6 +291,8 @@ struct App {
     ae::SpidersFx spiders_fx;
     ae::WebAlarm web_alarm;
     std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
+    int bezel_spider_kind = -1;    // the one chance gave
+    bool bezel_spider_met = false; // since Spiders was opened
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::GalaxianFx galaxian_fx;     // Galaxian's explosions
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
