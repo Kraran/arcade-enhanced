@@ -6,6 +6,7 @@
 #include "core/gorf.h"
 #include "core/machine.h"
 #include "core/phoenix.h"
+#include "core/spiders.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -122,6 +123,19 @@ const std::vector<Achievement>& achievements() {
         {"gorf_total", "gorf", M::Levels, kTotal, 100, "Longue carrière", "Long career",
          "Réussis 100 missions au total", "Complete 100 missions in all"},
 
+        {"sp_kills", "spiders", M::Kills, kRun, 50, "Coup de balai", "Clean sweep",
+         "Abats 50 araignées en une partie", "Shoot down 50 spiders in one game"},
+        {"sp_waves", "spiders", M::Levels, kRun, 3, "Nettoyage de printemps", "Spring cleaning",
+         "Nettoie 3 vagues en une partie", "Clear 3 waves in one game"},
+        {"sp_extra", "spiders", M::Extra, kRun, 1, "Renfort", "Reinforcements",
+         "Gagne un canon bonus", "Earn a bonus cannon"},
+        {"sp_flawless", "spiders", M::Flawless, kRun, 3, "Sans se faire piquer", "Not a single bite",
+         "Nettoie 3 vagues de suite sans perdre de canon", "Clear 3 waves in a row without losing a cannon"},
+        {"sp_score", "spiders", M::Score, kRun, 10000, "Même pas peur", "Not even scared",
+         "Marque 10 000 points en une partie", "Score 10,000 points in one game"},
+        {"sp_total", "spiders", M::Kills, kTotal, 1000, "Arachnophobe", "Arachnophobe",
+         "Abats 1 000 araignées au total", "Shoot down 1,000 spiders in all"},
+
         {"bz_rooms", "berzerkf", M::Levels, kRun, 5, "Évasion", "Escape",
          "Traverse 5 salles en une partie", "Get through 5 rooms in one game"},
         {"bz_robots", "berzerkf", M::Kills, kRun, 40, "Tas de ferraille", "Scrap heap",
@@ -196,6 +210,8 @@ bool metric_label(std::string_view game, Metric m, const char*& fr, const char*&
         {"phoenix", Metric::Special, "Vaisseaux mères détruits", "Motherships destroyed"},
         {"gorf", Metric::Levels, "Missions accomplies", "Missions completed"},
         {"gorf", Metric::Special, "Vaisseaux amiraux détruits", "Flagships destroyed"},
+        {"spiders", Metric::Kills, "Araignées abattues", "Spiders shot down"},
+        {"spiders", Metric::Levels, "Vagues nettoyées", "Waves cleared"},
         {"berzerkf", Metric::Kills, "Robots détruits", "Robots destroyed"},
         {"berzerkf", Metric::Levels, "Salles traversées", "Rooms crossed"},
         {"astdelux", Metric::Kills, "Astéroïdes détruits", "Asteroids destroyed"},
@@ -408,6 +424,12 @@ PlayTracker::Events PlayTracker::watch(const Board& b) {
         ev.death = e.death;
         if (e.mission_won) add(Metric::Levels);
         if (e.flagship) add(Metric::Special);
+        if (e.extra_life) add(Metric::Extra);
+    } else if (id == "spiders") {
+        const auto& e = static_cast<const Spiders&>(b).events();
+        ev.death = e.death;
+        for (int k = 0; k < e.spiders; ++k) add(Metric::Kills);
+        if (e.wave) add(Metric::Levels);
         if (e.extra_life) add(Metric::Extra);
     } else if (id == "berzerkf") {
         const auto& z = static_cast<const Berzerk&>(b);

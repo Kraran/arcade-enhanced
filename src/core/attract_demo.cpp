@@ -147,7 +147,7 @@ void AttractDemo::find_action(unsigned job) {
     board_->render_rgb(before.data());
     for (int b = 0; b < kBlocks && std::chrono::steady_clock::now() - begin < kPatience; ++b) {
         states.push_back(board_->save_state());
-        size_t moved = 0;
+        size_t moved = 0, steps = 0;
         for (int s = 0; s < kBlock; ++s) {
             if (dropped(job)) return;
             for (int i = 0; i < kStep; ++i) board_->run_frame();
@@ -155,9 +155,10 @@ void AttractDemo::find_action(unsigned job) {
             size_t changed = 0;
             for (size_t i = 0; i < n; ++i) changed += now[i] != before[i];
             moved += std::min(changed, n / 25); // a page being changed is not action
+            steps += changed > 0;
             std::swap(now, before);
         }
-        moves.push_back(moved);
+        moves.push_back(moved * steps / kBlock); // nor is a title that comes, then stands still
     }
     // Two blocks in a row, so that the action lasts, then back to where it began.
     size_t best = 0, most = 0;

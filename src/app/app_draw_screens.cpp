@@ -320,6 +320,54 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "spiders") {
+        // A web across the sky, spiders hanging from it by their thread, the
+        // cannon below.
+        const ae::Color silk = ae::Color{150, 200, 255, 255}.alpha(vis);
+        const ae::Color violet = ae::Color{220, 90, 255, 255}.alpha(vis);
+        const ae::Color green = ae::Color{96, 230, 120, 255}.alpha(vis);
+        const ae::Color red = ae::Color{255, 84, 84, 255}.alpha(vis);
+        const float wx = cx, wy = r.y + u * 0.6f, thin = std::max(1.0f, u * 0.07f);
+        constexpr int kSpokes = 9, kTurns = 4;
+        auto spoke = [&](int i, float reach) {
+            const float a = 3.14159f * float(i) / float(kSpokes - 1);
+            return SDL_FPoint{wx + std::cos(a) * reach * 1.35f, wy + std::sin(a) * reach};
+        };
+        for (int i = 0; i < kSpokes; ++i) ui.line({wx, wy}, spoke(i, u * 5.0f), thin, silk.alpha(0.55f));
+        for (int k = 1; k <= kTurns; ++k)
+            for (int i = 0; i + 1 < kSpokes; ++i)
+                ui.line(spoke(i, u * 1.2f * float(k)), spoke(i + 1, u * 1.2f * float(k)), thin, silk.alpha(0.7f));
+        auto spider = [&](float x, float y, float s, ae::Color body, float step) {
+            for (int side = -1; side <= 1; side += 2)
+                for (int leg = 0; leg < 4; ++leg) {
+                    const float d = float(side), up = (float(leg) - 1.5f) * 0.55f + std::sin(step + float(leg) * 1.7f) * 0.14f;
+                    const SDL_FPoint knee{x + d * s * 1.05f, y + s * (up - 0.35f)};
+                    ui.line({x + d * s * 0.3f, y + s * up * 0.3f}, knee, s * 0.16f, body);
+                    ui.line(knee, {x + d * s * 1.55f, y + s * (up + 0.35f)}, s * 0.16f, body);
+                }
+            ui.circle(x, y - s * 0.25f, s * 0.6f, body);
+            ui.circle(x, y + s * 0.42f, s * 0.36f, body);
+            ui.circle(x - s * 0.15f, y + s * 0.5f, s * 0.1f, hi);
+            ui.circle(x + s * 0.15f, y + s * 0.5f, s * 0.1f, hi);
+        };
+        const float time = lit ? float(t) : 0.0f;
+        const ae::Color colours[3] = {violet, green, red};
+        for (int k = 0; k < 3; ++k) {
+            const float x = cx + (float(k) - 1.0f) * r.w * 0.27f;
+            const float y = wy + u * (k == 1 ? 3.9f : 2.6f) + std::sin(time * 1.1f + float(k) * 2.1f) * u * 0.55f;
+            ui.line({x, wy}, {x, y - u * 0.5f}, thin, silk);
+            spider(x, y, u * 0.72f, colours[k], time * 5.0f + float(k));
+        }
+        const float px = cx + std::sin(time * 1.2f) * r.w * 0.2f, base = r.y + r.h - u * 0.8f;
+        ui.fill({px - u * 0.95f, base - u * 0.45f, u * 1.9f, u * 0.45f}, hi);
+        ui.triangle({px - u * 0.6f, base - u * 0.45f}, {px + u * 0.6f, base - u * 0.45f}, {px, base - u * 1.35f}, hi);
+        if (lit) {
+            const float sy = base - u * 1.6f - float(std::fmod(t * 2.2, 1.0)) * u * 2.4f;
+            ui.fill({px - u * 0.07f, sy, u * 0.14f, u * 0.5f}, red);
+        }
+        return;
+    }
+
     if (id == "gorf") {
         // A space warp: rings of light opening out from a far point, a small
         // dart of a ship below, five lamps lit one mission after the other.
