@@ -9109,10 +9109,13 @@ void test_spiders_texts() {
     check(ae::SpidersTexts::make(other, ae::GlFr, "START").empty(), "spiders: another program keeps its texts");
 }
 
+// The game's letters, by their codes (as in spiders_text.cpp).
+constexpr std::u32string_view kSpidersCodes = U"0123456789ACDEWGHIOPRSTUY-KN MLBVF©.~!X'";
+static_assert(kSpidersCodes.size() == size_t(ae::SpidersTexts::kOwnLetters), "this file must be read as UTF-8");
+
 // What the picture says, a line of 28 letters; '?' for the letters that the
 // game's font lacks. `half`: the lines that start half a letter further.
 std::u32string spiders_line(const ae::Spiders& s, int row, bool half = false) {
-    static constexpr std::u32string_view kCodes = U"0123456789ACDEWGHIOPRSTUY-KN MLBVF©.~!X'";
     std::u32string line;
     for (int column = 0; column < (half ? 27 : 28); ++column) {
         std::array<uint8_t, 8> cell{};
@@ -9120,10 +9123,10 @@ std::u32string spiders_line(const ae::Spiders& s, int row, bool half = false) {
             for (int y = 0; y < 8; ++y)
                 if (s.picture()[size_t((ae::Spiders::kScreenHeight - 8 * (row + 1) + y) * ae::Spiders::kScreenWidth + column * 8 + x + (half ? 4 : 0))]) cell[size_t(x)] |= uint8_t(0x80 >> y);
         char32_t is = U'?';
-        for (size_t code = 0; code < kCodes.size() && is == U'?'; ++code) {
+        for (size_t code = 0; code < kSpidersCodes.size() && is == U'?'; ++code) {
             bool same = true;
             for (int x = 0; x < 8; ++x) same = same && s.peek(uint16_t(ae::SpidersTexts::kFont + code * 8 + size_t(x))) == cell[size_t(x)];
-            if (same) is = kCodes[code];
+            if (same) is = kSpidersCodes[code];
         }
         line.push_back(is);
     }
@@ -9132,10 +9135,9 @@ std::u32string spiders_line(const ae::Spiders& s, int row, bool half = false) {
 
 // The same text as the picture gives it.
 std::u32string spiders_shown(std::u32string text) {
-    static constexpr std::u32string_view kCodes = U"0123456789ACDEWGHIOPRSTUY-KN MLBVF©.~!X'";
     for (char32_t& c : text) {
         c = ae::latin_twin(c);
-        if (kCodes.find(c) == kCodes.npos) c = U'?';
+        if (kSpidersCodes.find(c) == kSpidersCodes.npos) c = U'?';
     }
     return text;
 }
