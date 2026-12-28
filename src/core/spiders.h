@@ -287,6 +287,7 @@ public:
     // True for the frame when a flash gets bright: the gamepad's pulse goes with it.
     bool beat() const { return beat_; }
     float strength() const { return strength_; } // 0 at the first step to 1 at the last
+    float alert() const { return level_ * (0.5f + 0.5f * strength_); } // without the beat: 0 off to 1
 
 private:
     float level_ = 0.0f, rate_ = 1.0f, turn_ = 0.0f, strength_ = 0.0f;

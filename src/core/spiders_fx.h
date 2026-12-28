@@ -39,6 +39,9 @@ public:
     std::vector<Glow> glows(double t) const;
     // What they give together at a point, in game pixels (inside the picture or not).
     static std::array<float, 3> lit(const std::vector<Glow>& glows, float x, float y);
+    // How a living thing there takes it, 0 to about 1, and the place of the one
+    // it notices most: the ship's fireball counts for more than it lights.
+    static float alarming(const std::vector<Glow>& glows, float x, float y, float& from_x, float& from_y);
 
     bool active() const { return !sparks_.empty() || !pieces_.empty() || !blasts_.empty(); }
     int hits() const { return hits_; } // blown up since the start, for the tests
