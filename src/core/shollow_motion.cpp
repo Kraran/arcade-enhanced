@@ -150,8 +150,9 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
         const bool resized = back_level_ != level || back_k_ != k;
         s.background(colours_, banks_);
         const auto palette = s.palette();
-        if (resized) seen_colours_.clear();
-        if (!painted && (palette != palette_ || colours_ != seen_colours_)) {
+        if (resized || palette != palette_) seen_colours_.clear();
+        palette_ = palette; // the sprites' too, whatever is behind them
+        if (!painted && colours_ != seen_colours_) {
             small_.resize(colours_.size());
             for (size_t i = 0; i < colours_.size(); ++i) small_[i] = palette[colours_[i]];
             if (level > 0) {
@@ -162,7 +163,6 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
                     for (int x = 0; x < w; ++x) back_[size_t(y) * size_t(w) + size_t(x)] = small_[size_t(y / k) * kW + size_t(x / k)];
             }
             seen_colours_ = colours_;
-            palette_ = palette;
         }
         if (resized || banks_ != seen_banks_) {
             back_banks_.resize(size_t(w) * size_t(h));
