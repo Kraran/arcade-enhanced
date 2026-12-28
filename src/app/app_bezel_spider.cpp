@@ -125,8 +125,8 @@ void App::draw_bezel_spider(const SDL_FRect& region, const ae::Artwork::Options&
         const float units = ae::spider_build(show.spider.kind()).units, kx = float(pic_w()) / glass.w, ky = float(pic_h()) / glass.h;
         const ae::spider::Vec it = show.spider.pose().at;
         float x = 0, y = 0;
-        const float flash = ae::SpidersFx::alarming(spiders_fx.glows(display_time()), (it.x * units - glass.x) * kx, (it.y * units - glass.y) * ky, x, y);
-        show.spider.feel(flash, glass.x + x / kx, glass.y + y / ky, settings.sp_web_alert ? web_alarm.alert() : 0.0f);
+        const float glare = ae::SpidersFx::alarming(spiders_fx.glows(display_time()), (it.x * units - glass.x) * kx, (it.y * units - glass.y) * ky, x, y);
+        show.spider.feel(glare, glass.x + x / kx, glass.y + y / ky, settings.sp_web_alert ? web_alarm.alert() : 0.0f);
     }
     const double now = seconds(), gone = now - show.stepped;
     show.spider.step(show.stepped < 0 || gone < 0 || gone > 0.5 ? 0.0f : float(gone), area);
