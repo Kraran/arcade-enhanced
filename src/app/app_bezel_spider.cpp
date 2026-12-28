@@ -83,7 +83,10 @@ std::array<float, 3> tone_at(const std::vector<uint32_t>& tones, float x, float 
 }
 } // namespace
 
-void App::release_bezel_spider() { bezel_spider.reset(); }
+void App::release_bezel_spider() {
+    bezel_spider.reset();
+    bezel_spider_met = false;
+}
 
 void App::draw_bezel_spider(const SDL_FRect& region, const ae::Artwork::Options& o) {
     if (settings.sp_spider == 0 || !spiders_corridor(o)) {
@@ -95,14 +98,16 @@ void App::draw_bezel_spider(const SDL_FRect& region, const ae::Artwork::Options&
     if (!bezel_spider) {
         const uint32_t seed = uint32_t(SDL_GetTicksNS() >> 10) | 1u;
         bezel_spider = std::make_unique<BezelSpiderShow>(seed);
-        bezel_spider->spider.want(ae::SpiderKind(ae::spider::scramble(seed) % uint32_t(ae::kSpiderKinds)));
+        // The same one until Spiders is opened again, whatever is shown meanwhile;
+        // then another than the last.
+        if (!bezel_spider_met) {
+            const uint32_t n = uint32_t(ae::kSpiderKinds), chance = ae::spider::scramble(seed);
+            bezel_spider_kind = int(bezel_spider_kind < 0 ? chance % n : (uint32_t(bezel_spider_kind) + 1 + chance % (n - 1)) % n);
+            bezel_spider_met = true;
+        }
     }
     BezelSpiderShow& show = *bezel_spider;
-    // Another one at each game, unless the player chose which.
-    const bool in_game = game_running();
-    if (settings.sp_spider >= 2) show.spider.want(ae::SpiderKind(settings.sp_spider - 2));
-    else if (in_game && !show.in_game) show.spider.want_another();
-    show.in_game = in_game;
+    show.spider.want(ae::SpiderKind(settings.sp_spider >= 2 ? settings.sp_spider - 2 : bezel_spider_kind));
 
     // The recess the screen is in (tools/relief_spiders.py), and what the window shows.
     const SDL_FRect hole{3246, 666, 2208, 2812};

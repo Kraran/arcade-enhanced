@@ -9364,14 +9364,15 @@ void test_bezel_spider() {
     std::printf("bezel spider\n");
     using ae::spider::length;
     const ae::BezelSpider::Area area{605, 490, 8095, 3650, 3246, 5454};
-    bool smooth = true, clear = true, framed = true, planted = true, seen = true, threads = true, sides = true;
+    bool smooth = true, clear = true, framed = true, planted = true, seen = true, threads = true, sides = true, crossed = true, quick = true;
+    int crossings = 0;
     for (int k = 0; k < ae::kSpiderKinds; ++k) {
         ae::BezelSpider s(uint32_t(40 + k));
         s.want(ae::SpiderKind(k));
         const float units = ae::spider_build(ae::SpiderKind(k)).units;
         ae::SpiderPose old;
         bool had = false;
-        int shown = 0, hung = 0, left = 0, right = 0, slipping = 0;
+        int shown = 0, hung = 0, left = 0, right = 0, slipping = 0, unseen = 0, longest = 0;
         constexpr int kFrames = 30 * 60 * 60;
         for (int f = 0; f < kFrames; ++f) {
             s.step(1 / 60.0f, area);
@@ -9383,6 +9384,16 @@ void test_bezel_spider() {
             ++shown;
             hung += s.on_thread();
             ++(p.at.x * units < 4350 ? left : right);
+            // Out by one side, in by the other: nothing of it is in sight then.
+            bool in = p.at.x * units > area.left && p.at.x * units < area.right;
+            for (const auto& foot : p.foot) in = in || (foot.x * units > area.left && foot.x * units < area.right);
+            unseen = in ? 0 : unseen + 1;
+            if (f > 5 * 60) longest = std::max(longest, unseen);
+            if (had && std::fabs(p.at.x - old.at.x) * units > 4000) {
+                crossed = crossed && !in && std::fabs(p.at.y - old.at.y) < 1.8f;
+                ++crossings;
+                had = false;
+            }
             int moving = 0;
             for (size_t i = 0; i < 8; ++i) {
                 const float x = p.foot[i].x * units, y = p.foot[i].y * units;
@@ -9403,9 +9414,12 @@ void test_bezel_spider() {
         threads = threads && hung > kFrames / 20 && hung < kFrames / 2;
         sides = sides && left > kFrames / 10 && right > kFrames / 10;
         planted = planted && slipping < shown / 100;
+        quick = quick && longest < 45;
     }
     check(seen && threads && sides, "bezel spider: there most of the time, on both sides, now and then on its thread");
     check(smooth, "bezel spider: never jumps");
+    check(crossed && crossings > 3, "bezel spider: out by one side, in by the other at the same height");
+    check(quick, "bezel spider: never out of sight for long");
     check(clear, "bezel spider: never a foot over the game");
     check(framed, "bezel spider: stays on the part shown");
     check(planted, "bezel spider: walks on feet that stay in place");
@@ -9425,14 +9439,12 @@ void test_bezel_spider() {
         check(!s.visible(), "bezel spider: none when the window shows too little of the bezel");
         live(30, area);
         check(s.visible(), "bezel spider: back when there is room");
-        bool others = true;
-        for (int i = 0; i < 20; ++i) {
-            const auto was = s.kind();
-            s.want_another();
-            live(120, area);
-            others = others && s.kind() != was;
+        bool same = true;
+        for (int i = 0; i < 40; ++i) {
+            live(60, area);
+            same = same && s.kind() == ae::SpiderKind::Widow;
         }
-        check(others, "bezel spider: by chance, never the same twice in a row");
+        check(same, "bezel spider: the same one as long as no other is asked for");
         // Its picture: opaque in the middle, clear at the corners, colours within their alpha.
         ae::SpiderBody body;
         ae::SpiderBody::Image pic;

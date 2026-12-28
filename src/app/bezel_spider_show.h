@@ -35,7 +35,6 @@ struct BezelSpiderShow {
 
     ae::BezelSpider spider;
     double stepped = -1.0; // App::seconds() at the last step
-    bool in_game = false;
     std::vector<uint32_t> tones; // the bezel's colours, reduced
     std::string tones_of;        // the artwork they come from
 
