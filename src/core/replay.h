@@ -36,7 +36,7 @@ struct ReplayRules {
     bool gorf_clock = false; // Gorf::cabinet_clock: the same
     bool gorf_texts = false; // Gorf::set_translated: the same
     bool spiders_texts = false; // Spiders::set_translated: the same
-    bool spiders_skip = false; // Spiders::set_skipping: the same
+    int spiders_skip = 0;    // Spiders::Skip: how much of its instructions a press skipped then
     bool quick = false;      // the same for Asteroids Deluxe and Moon Cresta
     bool spiders_quick = false; // and for Spiders
     int ll_fuel_bonus = 2;

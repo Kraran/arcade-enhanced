@@ -1096,7 +1096,7 @@ struct App {
     // (joystick). In the attract mode the same button starts a game instead
     // (read_inputs).
     void start_pressed();
-    bool spiders_intro() const; // its instructions, before the first wave: fire or start skips them
+    bool spiders_intro() const; // its pages before a ship or a wave: fire or start skips them
     // The gamepad or joystick playing a game was unplugged, ran out of battery
     // or went out of range: the game stops on the Pause menu. Plugging it back
     // in does not resume it, the player picks Continue.

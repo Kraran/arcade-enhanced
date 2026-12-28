@@ -136,12 +136,14 @@ public:
     // of the prices. False: the game's own, as in every recording made before
     // them. What is on the screen stays until the game prints it again.
     void set_translated(bool on) { translated_ = on; }
-    // Before a player's first wave, the game shows whose turn it is, then its
-    // instructions: 16 seconds. A press of fire then runs through all of it at
-    // once: the program does all it has to, without its waits. False: the
-    // cabinet, as in every recording made before.
-    void set_skipping(bool on) { may_skip_ = on; }
-    bool intro() const; // being shown
+    // Before each ship the game shows whose turn it is, and before each wave
+    // its instructions too: 4 to 16 seconds. A press of fire then runs through
+    // all of it at once: the program does all it has to, without its waits.
+    // Cabinet and FirstOnly (a player's first wave) are for the recordings
+    // made before.
+    enum class Skip : uint8_t { Cabinet, FirstOnly, All };
+    void set_skipping(Skip s) { skip_ = s; }
+    bool intro() const; // one of these pages is shown, and a press skips it
     // The key or button that starts a game, in capitals (GorfTexts::start_text).
     void set_start_key(const std::string& name);
     // The language of the texts in place now, -1 for the game's own.
@@ -213,6 +215,7 @@ private:
     bool waiting() const { return cpu_.pc >= 0xC496 && cpu_.pc < 0xC49B; } // for the vertical blank
     void catch_up();
     void skip_intro();
+    bool first_intro() const;
     void print();
     void place_texts(int8_t lang);
     void place_effects(uint8_t fresh);
@@ -259,8 +262,11 @@ private:
     enum : uint8_t { kFree, kStuck, kExploding };
     uint8_t stuck_ = kFree; // on something longer than a turn: left alone
     int held_ = 0;
-    bool translated_ = true, may_skip_ = true;
-    bool fire_held_ = false, skipping_ = false; // saved with the state
+    bool translated_ = true;
+    Skip skip_ = Skip::All;
+    bool fire_held_ = false; // saved with the state, as the next ones
+    enum : uint8_t { kSkipping = 1, kPages = 2 }; // on their way out, shown
+    uint8_t pages_ = 0;
     bool fire_eaten_ = false; // the press that skipped is no shot, saved too
     int8_t texts_ = -1; // in place, saved with the state
     SpidersTexts lines_;

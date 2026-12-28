@@ -60,6 +60,7 @@ constexpr int kApart = 8, kLongestTurn = 20;
 // of it in a frame when it is skipped, a player's mark once they have seen it.
 constexpr uint16_t kWait = 0xDE2F, kWaitFrom = 0xDE2B, kWaitTurn = 0xFB77, kSeenIntro = 4;
 constexpr int kSkipFrames = 24;
+constexpr int kPagesStart = 0xFB62, kLoopStart = 0xC496; // clears the picture for them; the main loop is back
 
 constexpr int64_t kSoundNumerator = 196, kSoundDenominator = 15;
 
@@ -122,7 +123,8 @@ void Spiders::reset() {
     place_ = heard_ = {};
     late_ = 0;
     owed_ = since_held_ = 0;
-    fire_held_ = skipping_ = fire_eaten_ = false;
+    fire_held_ = fire_eaten_ = false;
+    pages_ = 0;
     stuck_ = kFree;
     held_ = 0;
     place_texts(-1); // the program checks its ROMs first
@@ -392,7 +394,10 @@ void Spiders::run_frame() {
     copy_bytes_.clear();
     sampled_ = 0;
     const bool fire = inputs.p1_fire || inputs.p2_fire;
-    if (may_skip_ && fire && !fire_held_ && intro()) skipping_ = fire_eaten_ = true;
+    if (fire && !fire_held_ && intro()) {
+        pages_ |= kSkipping;
+        fire_eaten_ = true;
+    }
     if (!fire) fire_eaten_ = false;
     fire_held_ = fire;
     Pia6821::set_c1(inputs_pia_.a, inputs.coin);
@@ -421,7 +426,7 @@ void Spiders::run_frame() {
         samples_.push_back(sound_.sample());
         ++sampled_;
     }
-    if (skipping_) skip_intro();
+    if (pages_ & kSkipping) skip_intro();
     if (quick) catch_up();
     t_ -= kCyclesPerFrame;
     sound_t_ -= int64_t(kCyclesPerFrame) * 14 * kSoundDenominator;
@@ -431,17 +436,22 @@ void Spiders::run_frame() {
 }
 
 bool Spiders::intro() const {
+    if (skip_ == Skip::All) return pages_ & kPages;
+    return skip_ == Skip::FirstOnly && first_intro();
+}
+
+bool Spiders::first_intro() const {
     const auto word = [this](int at) { return uint16_t(peek(uint16_t(cpu_.s + at)) << 8 | peek(uint16_t(cpu_.s + at + 1))); };
     if (ram_[kStep] == 1) return cpu_.pc >= kWait && cpu_.pc < kWait + 4 && word(0) == kWaitFrom && word(2) == kWaitTurn;
     return ram_[kStep] == 2 && !over_ && !ram_[size_t(record(current_player()) + kSeenIntro)];
 }
 
-// The program goes on fast, its waits cut short, until the wave begins.
+// The program goes on fast, its waits cut short, until the ship may play.
 void Spiders::skip_intro() {
     const int64_t at = t_;
     for (int64_t spent = 0; spent < kSkipFrames * int64_t(kCyclesPerFrame);) {
-        if (ram_[kStep] < 1 || ram_[kStep] > 2) {
-            skipping_ = false;
+        if (skip_ == Skip::All ? !(pages_ & kPages) : ram_[kStep] < 1 || ram_[kStep] > 2) {
+            pages_ &= uint8_t(~kSkipping);
             break;
         }
         if (cpu_.pc == kWait) cpu_.x = 1;
@@ -504,7 +514,7 @@ const std::array<bool, 0x4000>& watched() {
         for (int pc : {0xF329, 0xF393, 0xEEE9, 0xE4E3, 0xE4FD, 0xE52B, 0xE555, 0xE585, 0xE5AF, 0xE605, 0xE7DF, 0xE813, 0xE84D, 0xE8A1,
                        0xE8CA, 0xE8EC, 0xE917, 0xF217, 0xF61F, 0xF4CD, 0xF69E, 0xF6C2, int(SpidersTexts::kPrint), int(SpidersTexts::kPrintGauge),
                        int(SpidersTexts::kPrintList), int(SpidersTexts::kPrices), int(SpidersTexts::kLetter), int(SpidersTexts::kLetterGauge),
-                       kCocoonPoints, kFlyerPoints, kWhiteShot})
+                       kCocoonPoints, kFlyerPoints, kWhiteShot, kPagesStart, kLoopStart})
             t[size_t(pc - 0xC000)] = true;
         return t;
     }();
@@ -592,6 +602,10 @@ Spiders::Copy* Spiders::copy(Thing thing, uint16_t owner, uint16_t to, uint16_t 
 }
 
 void Spiders::note() {
+    if (cpu_.pc == kLoopStart) {
+        pages_ &= uint8_t(~kPages);
+        return;
+    }
     if (cpu_.pc < 0xDB00) { // its texts: all it draws else comes after
         print();
         return;
@@ -654,6 +668,9 @@ void Spiders::note() {
     case 0xF6C2:
         copy_bytes_.push_back({y, 1, cpu_.a});
         copies_.push_back({Thing::Hatchling, u, cpu_.pc == 0xF69E, uint32_t(copy_bytes_.size() - 1), 1});
+        break;
+    case kPagesStart:
+        if (ram_[kStep]) pages_ |= kPages; // not in the attract mode
         break;
     case kCocoonPoints: events_.cocoons += game_running(); break;
     case kFlyerPoints: events_.spiders += game_running() && (cpu_.a & kHatched); break;
@@ -827,13 +844,13 @@ template <class Ar> void Spiders::visit(Ar& ar) {
     ar.number(stuck_, 1);
     ar.number(texts_, 1);
     ar.number(fire_held_, 1);
-    ar.number(skipping_, 1);
+    ar.number(pages_, 1);
     ar.number(fire_eaten_, 1);
 }
 
 bool Spiders::possible() const {
     constexpr int64_t kLong = 256; // more than any instruction
-    return texts_ >= -1 && texts_ < kGameLanguageCount && late_ >= 0 && late_ < kCyclesPerFrame && t_ >= 0 && t_ <= kLong && sound_t_ >= 0 && sound_t_ <= kLong * 14 * kSoundDenominator;
+    return pages_ <= (kSkipping | kPages) && texts_ >= -1 && texts_ < kGameLanguageCount && late_ >= 0 && late_ < kCyclesPerFrame && t_ >= 0 && t_ <= kLong && sound_t_ >= 0 && sound_t_ <= kLong * 14 * kSoundDenominator;
 }
 
 std::vector<uint8_t> Spiders::save_state() const {
