@@ -285,7 +285,6 @@ struct MenuItem {
     bool dkong_only = false;                   // Options > Game: a Donkey Kong setting
     bool gorf_only = false;                    // Options > Game: a Gorf setting
     bool quick_only = false;                   // Options > Game: the pace of Asteroids Deluxe, Moon Cresta
-    bool translated_only = false;              // Options > Game: the language of the texts, for the games that have translations
     bool berzerk_only = false;                 // Options > Game: a Berzerk setting
     bool galaga_only = false;                  // Options > Game: a Galaga setting, hidden for the other games
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games

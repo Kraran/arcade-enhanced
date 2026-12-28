@@ -26,6 +26,7 @@
 #include "core/gorf.h"
 #include "core/gorf_fx.h"
 #include "core/gorf_motion.h"
+#include "core/gorf_text.h"
 #include "core/mcs48.h"
 #include "core/mooncrst_plate.h"
 #include "core/phoenix.h"
@@ -8054,7 +8055,7 @@ void test_gorf_synthetic() {
         check(a == b && g.save_state() == h.save_state(), "gorf: the same frame after it");
         const auto kept = h.save_state();
         auto cut = st;
-        cut.pop_back();
+        cut.resize(cut.size() - 2); // one less would be a state made before the texts
         // Any byte damaged: refused, or a state that still runs.
         std::mt19937 rng(5);
         bool safe = !h.load_state(cut) && !h.load_state({}) && h.save_state() == kept;
@@ -8138,12 +8139,104 @@ void test_gorf_synthetic() {
     }
 }
 
+// Gorf's translated texts, on a table of texts made up like the game's.
+void test_gorf_texts() {
+    std::printf("gorf (texts)\n");
+    using T = ae::GorfTexts;
+    for (const auto& p : T::problems()) std::printf("  %s\n", p.c_str());
+    check(T::problems().empty(), "gorf: every translation fits and has its letters");
+    bool fits = true;
+    for (int l = 0; l < ae::kGameLanguageCount; ++l)
+        for (const char* key : {"KEY 1", "BUTTON10", "ENTER", "SPACE", "START", "Left Shift", "OPTIONS"}) {
+            const auto t = T::start_text(l, key);
+            fits = fits && t.size() > 5 && t.size() <= size_t(T::kColumns) && std::all_of(t.begin(), t.end(), [](char32_t c) { return T::code(c) >= 0; });
+        }
+    check(fits, "gorf: how to start fits in every language");
+    check(T::start_text(ae::GlFr, "KEY 1") == U"APPUYEZ SUR LA TOUCHE 1" && T::start_text(ae::GlEn, "START") == U"PRESS START" &&
+              T::start_text(ae::GlFr, "BUTTON10") == U"APPUYEZ SUR LE BOUTON 10",
+          "gorf: the key or the button that starts");
+
+    // Every text of the table, then lists of numbers up to 52.
+    std::vector<uint8_t> image(ae::Gorf::kImageSize, 0);
+    size_t at = 0x3CD9;
+    int count = 0, coin = -1, over = -1;
+    auto put = [&](const std::vector<uint8_t>& text) {
+        image[at++] = uint8_t(text.size());
+        for (uint8_t c : text) image[at++] = c;
+        ++count;
+    };
+    for (const ae::GamePhrase& p : ae::gorf_phrases()) {
+        std::vector<uint8_t> text;
+        for (char32_t c : ae::utf8_to_u32(p.pattern)) text.push_back(uint8_t(T::code(c)));
+        if (std::string_view(p.pattern) == "INSERT COIN") coin = count;
+        if (std::string_view(p.pattern) == "GAME OVER") over = count;
+        put(text);
+    }
+    while (count < 52) put({0x0A, 0x0B, 0x09});
+    auto text_at = [](auto&& byte, int n) { // as the program walks through it
+        int from = 0xC003;
+        while (n--) from += 1 + byte(from);
+        std::string t;
+        for (int k = 1; k <= byte(from); ++k) t.push_back(char(byte(from + k)));
+        return t;
+    };
+    image[0] = 0x18; // 0000 JR 0000
+    image[1] = 0xFE;
+    ae::Gorf g;
+    g.set_text_language(ae::GlFr);
+    g.set_start_key("KEY 1");
+    g.load_image(image, false);
+    auto shown = [&](int n) { return text_at([&](int a) { return int(g.peek(uint16_t(a))); }, n); };
+    check(g.texts_in_place() == ae::GlFr && shown(over) == "FIN DE PARTIE" && shown(coin) == "APPUYEZ SUR LA TOUCHE 1" &&
+              shown(51) == "\x0A\x0B\x09",
+          "gorf: the texts in French, the rest as it was");
+    check(g.peek(0xC000) == 0xC3 && g.peek(0xCC00) == 0xC3, "gorf: the made-up ROM goes back to the program");
+    // A text on the screen: the next ones wait until it is gone.
+    g.poke(0x4000 + 1000, 0xFF);
+    g.set_text_language(ae::GlDe);
+    g.set_start_key("START");
+    g.run_frame();
+    const auto kept = g.save_state();
+    const bool waited = g.texts_in_place() == ae::GlFr && shown(over) == "FIN DE PARTIE";
+    g.poke(0x4000 + 1000, 0);
+    g.run_frame();
+    check(waited && g.texts_in_place() == ae::GlDe && shown(over) == "SPIELENDE" && shown(coin) == "DRUECKE START",
+          "gorf: another language waits for an empty screen");
+    check(g.load_state(kept) && g.texts_in_place() == ae::GlFr && shown(over) == "FIN DE PARTIE", "gorf: a state brings its texts back");
+    auto older = kept;
+    older.pop_back();
+    check(g.load_state(older) && g.texts_in_place() == -1 && g.peek(0xC000) == 0, "gorf: a state made before them has the game's own");
+    g.set_translated(false);
+    g.reset();
+    check(g.texts_in_place() == -1 && g.peek(0xC000) == 0, "gorf: without them, nothing in the socket");
+}
+
 // Gorf with the player's ROM (gorf.zip): one and two player games through
 // the launcher to their end, the RAM facts, the missions and the flagship,
 // the scores, the lamps, the sound and the save states.
 void test_gorf_rom(const std::string& path) {
     std::printf("gorf (ROM)\n");
     using G = ae::Gorf;
+    // Every language: it boots, shows how to start, counts a coin and plays.
+    for (int lang = 0; lang < ae::kGameLanguageCount; ++lang) {
+        G g;
+        g.set_text_language(lang);
+        if (!g.load_roms(path).ok) break;
+        g.reset();
+        ae::Launcher launcher;
+        int letters = 0, started = -1;
+        for (int f = 0; f < 1100; ++f) {
+            if (f == 700) launcher.request(2);
+            ae::Inputs in;
+            launcher.drive(g, in);
+            g.inputs = in;
+            g.run_frame();
+            for (const G::Blit& b : g.blits()) letters += f > 200 && f < 700 && b.source >= ae::GorfTexts::kFont && b.source < ae::GorfTexts::kFontEnd + 25 * 12;
+            if (started < 0 && g.game_running()) started = f;
+        }
+        check(g.texts_in_place() == lang && letters > 300 && started > 700 && g.players() == 2 && g.lives() == 3 && g.credits() == 0,
+              ("gorf: attract mode and start in language " + std::to_string(lang)).c_str());
+    }
     check(ae::game_for_rom_name("gorf.zip") == ae::find_game("gorf") && ae::find_game("gorf")->available(),
           "gorf.zip is Gorf's set");
     const std::vector<ae::ScoreEntry> list = {{"FRK", 12340}, {"ABC", 7000}, {"---", 900}};
@@ -8470,6 +8563,7 @@ void test_gorf_rom(const std::string& path) {
             G g;
             g.quick = quick;
             if (!g.load_roms(path).ok) return;
+            g.set_translated(false); // the cabinet's own game: another text, and its enemies go another way
             g.reset();
             ae::Launcher launcher;
             ae::GorfMotion motion;
@@ -8528,8 +8622,10 @@ void test_gorf_rom(const std::string& path) {
                 if (mission == 2 && moves >= 100 && !twin_at) {
                     const std::vector<uint8_t> state = g.save_state();
                     twin.load_roms(path);
-                    same = twin.load_state({state.begin(), state.end() - 33}) && twin.load_state({state.begin(), state.end() - 25}) && twin.load_state(state);
+                    same = twin.load_state({state.begin(), state.end() - 34}) && twin.load_state({state.begin(), state.end() - 26}) &&
+                           twin.load_state({state.begin(), state.end() - 1}) && twin.load_state(state);
                     twin.quick = quick;
+                    twin.set_translated(false);
                     twin_at = f;
                 } else if (twin_at && f <= twin_at + 60) {
                     twin.inputs = in;
@@ -8765,6 +8861,7 @@ void test_without_rom(int argc, char** argv) {
     test_phoenix_synthetic();
     test_dkong_synthetic();
     test_gorf_synthetic();
+    test_gorf_texts();
     test_attract_demo();
 }
 

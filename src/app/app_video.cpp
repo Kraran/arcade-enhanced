@@ -199,7 +199,11 @@ void App::upload_colour_frame() {
         return;
     }
     const uint64_t t_img = SDL_GetTicksNS();
-    if (gorf()) static_cast<ae::Gorf&>(*board).set_matte_sky(settings.gal_stars);
+    if (gorf()) {
+        auto& g = static_cast<ae::Gorf&>(*board);
+        g.set_matte_sky(settings.gal_stars);
+        g.set_start_key(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, false)); // it translates it
+    }
     if (phoenix()) {
         auto& p = static_cast<ae::Phoenix&>(*board);
         if (p.start_prompt()) {
