@@ -9,8 +9,9 @@
 // the game to the next, the picture goes smoothly.
 //
 // The lava flows, the waterfall falls and the lake shimmers. What the game
-// writes or builds in the same tiles (scores, shield, flags, bridge) stays its
-// own, over the landscape.
+// writes in the same tiles (scores, shield, flags) stays its own, over the
+// landscape. The bridge is built in stone, a piece where the game puts one of
+// its own, and so is the piece the ship brings.
 #pragma once
 
 #include "parallel.h"
@@ -46,6 +47,16 @@ public:
     static bool written(uint32_t tile);
     static bool own_dot(uint32_t tile, uint8_t colour);
 
+    // The pieces of the bridge laid so far: the column of the first, how many.
+    struct Bridge {
+        int first = 0, pieces = 0;
+        bool operator==(const Bridge&) const = default;
+    };
+    static Bridge bridge(const SatansHollow& s);
+    static constexpr int kBridgeRow = 27, kLastColumn = 27, kMostPieces = 12;
+    static constexpr uint8_t kPiece = 0x38;                      // the sprite of a piece not laid yet
+    static constexpr int kStoneWidth = 240, kStoneHeight = 144; // their pictures
+
     // The lights and colours of the moment, from the game's own palette (linear).
     struct Light {
         using Rgb = std::array<float, 3>;
@@ -59,8 +70,8 @@ public:
     static Light stormy(const Light& l);
 
     // The files of a landscape, 4 bytes a pixel (ARGB8888).
-    enum class Sheet : uint8_t { Sun, Sky, Lava, Masks, Zones, Clouds, River1, River2 };
-    static constexpr int kSheets = 8;
+    enum class Sheet : uint8_t { Sun, Sky, Lava, Masks, Zones, Clouds, River1, River2, Stone };
+    static constexpr int kSheets = 9;
     static const char* file(Land land, Sheet sheet); // null: this landscape has none
     // False if its size is not the right one. Can run on another thread, before anything else.
     bool install(Land land, Sheet sheet, const uint32_t* pixels, int w, int h);
@@ -72,6 +83,10 @@ public:
     // pixels, with the tiles the game writes over it (level: the pixel smoothing, for them).
     // False: not ready, or nothing to show.
     bool paint(const SatansHollow& s, double t, int k, int level, std::vector<uint32_t>& out);
+    // Over the picture paint has just made: the piece not laid yet, its sprite's
+    // top left corner there (in pixels), on its chain or not.
+    // False: not there, the game's own is to be drawn.
+    bool piece(double x, double y, bool chain, std::vector<uint32_t>& out) const;
     void reset() { valid_ = false; }
     bool storms = true; // the sky darkens while Satan is there
 
@@ -100,6 +115,18 @@ private:
     void animate(double t, int part, int parts, std::vector<uint32_t>& out) const;
     void lightning(double t, std::vector<uint32_t>& out);
     void letters(const SatansHollow& s, int k, int level);
+    Light shown() const; // the light of the picture, between two steps
+    void light_stones();
+    void build(const Bridge& b);
+    struct Dot { // of something in stone
+        int16_t x, y;
+        uint32_t from; // its place in the pictures
+        uint8_t much;  // how much of it is seen
+        uint8_t keep;  // of what is behind, darker close to it
+    };
+    struct Canvas;
+    static std::vector<Dot> dots(const Canvas& c, int k);
+    void stamp(const std::vector<Dot>& dots, int left, int top, std::vector<uint32_t>& out) const;
     // Lines from..to in bands, side by side.
     void in_bands(int from, int to, const std::function<void(int, int)>& fn);
 
@@ -125,6 +152,15 @@ private:
     std::vector<uint8_t> colours_, seen_, banks_;
     std::array<uint32_t, 64> palette_{};
     int marks_k_ = 0, marks_level_ = 0;
+
+    Plane stone_;                       // at the size of the picture
+    std::vector<uint32_t> stone_lit_;   // in the light of the moment
+    std::array<std::array<float, 3>, 2> stone_light_{};
+    int stone_k_ = 0;
+    Bridge built_bridge_{};
+    std::vector<Dot> bridge_dots_;
+    std::array<std::vector<Dot>, 2> piece_dots_; // without its chain, with it
+    Light light_from_{};
     ParallelFor workers_;
 };
 

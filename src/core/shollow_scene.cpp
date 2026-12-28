@@ -110,6 +110,14 @@ ShollowScene::View ShollowScene::view(const SatansHollow& s) {
     return {Land::Valley, lava(18) ? 2 : lava(21) ? 1 : 0};
 }
 
+ShollowScene::Bridge ShollowScene::bridge(const SatansHollow& s) {
+    Bridge b;
+    if (view(s).land != Land::Valley) return b;
+    while (b.first < kColumns && code_at(s, kBridgeRow, b.first) != 0xE9) ++b.first;
+    while (b.pieces < kMostPieces && b.first + b.pieces < kColumns && code_at(s, kBridgeRow, b.first + b.pieces) == 0xE9) ++b.pieces;
+    return b.pieces ? b : Bridge{};
+}
+
 bool ShollowScene::written(uint32_t tile) {
     const uint32_t c = ShollowTexts::code(tile);
     return c >= ShollowTexts::kFirstTile || (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || // digits, letters
@@ -200,16 +208,16 @@ ShollowScene::Light ShollowScene::stormy(const Light& l) {
 const char* ShollowScene::file(Land land, Sheet sheet) {
     static constexpr const char* kFiles[2][kSheets] = {
         {"vallee-soleil.png", "vallee-ambiance.png", "vallee-lave.png", "vallee-masques.png", "vallee-zones.png", "vallee-ciel.png",
-         "vallee-lave-2.png", "vallee-lave-3.png"},
-        {"satan-soleil.png", "satan-ambiance.png", "satan-lave.png", "satan-masques.png", "satan-zones.png", "satan-ciel.png", nullptr, nullptr}};
+         "vallee-lave-2.png", "vallee-lave-3.png", "pont.png"},
+        {"satan-soleil.png", "satan-ambiance.png", "satan-lave.png", "satan-masques.png", "satan-zones.png", "satan-ciel.png", nullptr, nullptr, nullptr}};
     return land == Land::None ? nullptr : kFiles[size_t(land) - 1][size_t(sheet)];
 }
 
 bool ShollowScene::install(Land land, Sheet sheet, const uint32_t* pixels, int w, int h) {
     if (!file(land, sheet) || !pixels) return false;
-    const bool clouds = sheet == Sheet::Clouds, river = sheet == Sheet::River1 || sheet == Sheet::River2;
-    const int want_w = clouds ? kSkyWidth : kWidth * kMaster;
-    const int want_h = clouds ? kSkyHeight : river ? (kHeight - kRiverTop) * kMaster * 4 : kHeight * kMaster;
+    const bool clouds = sheet == Sheet::Clouds, river = sheet == Sheet::River1 || sheet == Sheet::River2, stone = sheet == Sheet::Stone;
+    const int want_w = clouds ? kSkyWidth : (stone ? kStoneWidth : kWidth) * kMaster;
+    const int want_h = clouds ? kSkyHeight : stone ? kStoneHeight * kMaster * 4 : river ? (kHeight - kRiverTop) * kMaster * 4 : kHeight * kMaster;
     if (w != want_w || h != want_h) return false;
     Plane& p = files_[size_t(land) - 1][size_t(sheet)];
     p.w = w;
@@ -218,6 +226,7 @@ bool ShollowScene::install(Land land, Sheet sheet, const uint32_t* pixels, int w
     for (size_t i = 0; i < size_t(w) * size_t(h); ++i)
         for (int c = 0; c < 3; ++c) p.px[i * 3 + size_t(c)] = uint8_t(pixels[i] >> (16 - 8 * c));
     fitted_.k = 0;
+    stone_k_ = 0;
     valid_ = false;
     return true;
 }
@@ -499,11 +508,12 @@ void ShollowScene::letters(const SatansHollow& s, int k, int level) {
     palette_ = palette;
     marks_.clear();
     const ShollowTexts::Page page = s.page();
+    const Bridge laid = bridge(s);
     std::vector<uint8_t> own(colours_.size(), 0);
     for (int row = 0; row < kRows; ++row)
         for (int column = 0; column < kColumns; ++column) {
             const uint32_t tile = page[size_t(row * kColumns + column)];
-            if (!written(tile)) continue;
+            if (!written(tile) || (row == kBridgeRow && column >= laid.first && column < laid.first + laid.pieces)) continue; // in stone
             for (int y = row * 16; y < row * 16 + 16; ++y)
                 for (int x = column * 16; x < column * 16 + 16; ++x) own[size_t(y * kWidth + x)] = own_dot(tile, colours_[size_t(y * kWidth + x)]);
         }
@@ -551,9 +561,190 @@ void ShollowScene::letters(const SatansHollow& s, int k, int level) {
         }
 }
 
+// ---------------------------------------------------------------- the bridge
+
+// The stones' file, like the land's: what the sun, the sky and the lava do to
+// them, then their shape. In each, in game pixels: the whole bridge without
+// its piers, with them, then its end while it is not finished, the piece the
+// ship brings and the chain.
+namespace {
+constexpr int kAhead = 8, kAbove = 12, kTall = 48; // around the first piece: its tile's corner is there in the picture
+constexpr int kEndRow = 96, kPieceAt = 24, kPieceWidth = 34, kPieceHeight = 28, kChainAt = 64, kChainWidth = 12, kChainHeight = 21;
+constexpr int kEdge = 8; // room around a shape for its shadow
+constexpr int kOver = 16; // and over the piece, for its chain
+} // namespace
+
+struct ShollowScene::Canvas { // a shape being put together, fine pixels
+    int w = 0, h = 0;
+    std::vector<uint32_t> from;
+    std::vector<uint8_t> much, solid; // solid: what has a shadow
+    float dark = 0.0f, shadow = 0.0f; // close around it; cast behind, down on the right
+    float spread = 0.0f, dx = 0.0f, dy = 0.0f; // the shadow, in game pixels
+    float dark_foot = 0.0f, shadow_foot = 0.0f; // no more of them below (0: everywhere)
+};
+
+std::vector<ShollowScene::Dot> ShollowScene::dots(const Canvas& c, int k) {
+    // Three running means one after the other: as good as a bell curve.
+    const auto blurred = [&](float sigma) {
+        std::vector<float> a(c.solid.begin(), c.solid.end()), b(a.size());
+        const int r = std::max(1, int(std::lround((std::sqrt(4.0f * sigma * sigma + 1.0f) - 1.0f) / 2.0f)));
+        const auto pass = [&](const std::vector<float>& in, std::vector<float>& out, int lines, int n, int step, int next) {
+            for (int line = 0; line < lines; ++line) {
+                const auto at = [&](int i) { return i < 0 || i >= n ? 0.0f : in[size_t(line * next + i * step)]; };
+                float sum = 0.0f;
+                for (int i = 0; i < r; ++i) sum += at(i);
+                for (int i = 0; i < n; ++i) {
+                    sum += at(i + r) - at(i - r - 1);
+                    out[size_t(line * next + i * step)] = sum / float(2 * r + 1);
+                }
+            }
+        };
+        for (int i = 0; i < 3; ++i) {
+            pass(a, b, c.h, c.w, 1, c.w);
+            pass(b, a, c.w, c.h, c.w, 1);
+        }
+        return a;
+    };
+    const std::vector<float> close = blurred(1.07f * float(k)), far = blurred(c.spread * float(k));
+    const int sx = int(std::lround(c.dx * float(k))), sy = int(std::lround(c.dy * float(k)));
+    std::vector<Dot> all;
+    for (int y = 0; y < c.h; ++y) {
+        const float row = float(y) / float(k);
+        const auto left = [&](float foot) { return foot > 0.0f ? std::clamp((foot - row) / 8.0f, 0.0f, 1.0f) : 1.0f; };
+        for (int x = 0; x < c.w; ++x) {
+            const size_t at = size_t(y * c.w + x);
+            const float dark = std::min(1.0f, close[at] / 255.0f * 1.5f) * c.dark * left(c.dark_foot);
+            const float cast = x >= sx && y >= sy ? far[size_t((y - sy) * c.w + x - sx)] / 255.0f * c.shadow * left(c.shadow_foot) : 0.0f;
+            const uint8_t keep = uint8_t(std::lround(255.0f * std::clamp((1.0f - dark) * (1.0f - cast), 0.0f, 1.0f)));
+            if (c.much[at] || keep < 255) all.push_back({int16_t(x), int16_t(y), c.from[at], c.much[at], keep});
+        }
+    }
+    return all;
+}
+
+void ShollowScene::build(const Bridge& b) {
+    const int k = fitted_.k;
+    const auto canvas = [&](int w, int h) {
+        Canvas c;
+        c.w = w * k;
+        c.h = h * k;
+        c.from.assign(size_t(c.w) * size_t(c.h), 0);
+        c.much.assign(c.from.size(), 0);
+        c.solid = c.much;
+        return c;
+    };
+    // A part of the pictures, in game pixels, put on the canvas.
+    const auto put = [&](Canvas& c, int from_x, int from_y, int w, int h, int x, int y, bool solid) {
+        for (int j = 0; j < h * k; ++j)
+            for (int i = 0; i < w * k; ++i) {
+                const uint32_t from = uint32_t((from_y * k + j) * kStoneWidth * k + from_x * k + i);
+                const uint8_t much = stone_.px[(size_t(3 * kStoneHeight * k) * size_t(kStoneWidth * k) + from) * 3];
+                const size_t at = size_t((y * k + j) * c.w + x * k + i);
+                if (!much || much < c.much[at]) continue;
+                c.from[at] = from;
+                c.much[at] = much;
+                if (solid) c.solid[at] = much;
+            }
+    };
+    if (stone_k_ != k) {
+        files_[size_t(Land::Valley) - 1][size_t(Sheet::Stone)].resize(kStoneWidth * k, kStoneHeight * k * 4, stone_);
+        stone_lit_.assign(size_t(kStoneWidth * k) * size_t(kStoneHeight * k), 0);
+        stone_light_ = {};
+        stone_light_[0][0] = -1.0f; // none yet
+        stone_k_ = k;
+        built_bridge_ = {};
+        bridge_dots_.clear();
+        for (int chain = 0; chain < 2; ++chain) {
+            Canvas c = canvas(kPieceWidth + 2 * kEdge, kOver + kPieceHeight + kEdge);
+            if (chain) put(c, kChainAt, kEndRow, kChainWidth, kChainHeight, kEdge + 11, kOver - 11, false);
+            put(c, kPieceAt, kEndRow, kPieceWidth, kPieceHeight, kEdge, kOver, true);
+            c.shadow = 0.5f;
+            c.spread = 2.0f;
+            c.dx = 2.7f;
+            c.dy = 3.0f;
+            piece_dots_[size_t(chain)] = dots(c, k);
+        }
+    }
+    if (b == built_bridge_) return;
+    built_bridge_ = b;
+    bridge_dots_.clear();
+    if (!b.pieces) return;
+    // The game's stops at the far bank. The river painted here is wider: once
+    // finished, the bridge goes on to the edge of the picture.
+    const bool finished = b.first + b.pieces > kLastColumn;
+    const int pieces = finished ? std::min(kColumns - b.first, kMostPieces + 2) : b.pieces;
+    Canvas c = canvas(kAhead + pieces * 16 + 2 * kEdge, kTall + kEdge);
+    put(c, 0, 0, kAhead, kTall, 0, 0, true);
+    for (int half = 0; half < pieces * 2; ++half) { // a pier every two pieces, once there is one on each side
+        const int joint = (half + 1) / 2;
+        const bool pier = joint >= 2 && joint % 2 == 0 && joint < pieces;
+        put(c, kAhead + half * 8, pier ? kTall : 0, 8, kTall, kAhead + half * 8, 0, true);
+    }
+    if (!finished) put(c, 8, kEndRow, 8, kTall, kAhead + pieces * 16, 0, true);
+    c.dark = 0.72f;
+    c.dark_foot = 46.0f;
+    c.shadow = 0.45f;
+    c.spread = 2.3f;
+    c.dx = 3.0f;
+    c.dy = 4.0f;
+    c.shadow_foot = 38.0f;
+    bridge_dots_ = dots(c, k);
+}
+
+ShollowScene::Light ShollowScene::shown() const {
+    if (fade_ >= 1.0) return light_;
+    Light l = light_;
+    const float u = std::floor(float(fade_) * 64.0f) / 64.0f;
+    for (size_t i = 0; i < 3; ++i) {
+        l.sun[i] = mixed(light_from_.sun[i], light_.sun[i], u);
+        l.sky[i] = mixed(light_from_.sky[i], light_.sky[i], u);
+    }
+    return l;
+}
+
+void ShollowScene::light_stones() {
+    const Light l = shown();
+    if (stone_light_[0] == l.sun && stone_light_[1] == l.sky) return;
+    stone_light_ = {l.sun, l.sky};
+    static const auto sun_light = squares(kSunWhite), sky_light = squares(kSkyWhite), lava_light = squares(kLavaWhite);
+    const Tone& screen = tone();
+    const size_t w = size_t(kStoneWidth * stone_k_), all = stone_lit_.size() * 3;
+    in_bands(0, kStoneHeight * stone_k_, [&](int from, int to) {
+        for (size_t at = size_t(from) * w; at < size_t(to) * w; ++at) {
+            const uint8_t* sun = &stone_.px[at * 3];
+            if (!sun[all * 3]) continue; // not part of anything
+            uint32_t rgb = 0;
+            for (size_t c = 0; c < 3; ++c) {
+                const float v = sun_light[sun[c]] * l.sun[c] + sky_light[sun[all + c]] * l.sky[c] + lava_light[sun[all * 2 + c]];
+                rgb = rgb << 8 | uint32_t(screen(std::max(0.0f, v * kExposure)) + 0.5f);
+            }
+            stone_lit_[at] = rgb;
+        }
+    });
+}
+
+void ShollowScene::stamp(const std::vector<Dot>& all, int left, int top, std::vector<uint32_t>& out) const {
+    const int w = kWidth * fitted_.k, h = kHeight * fitted_.k;
+    for (const Dot& d : all) {
+        const int x = left + d.x, y = top + d.y;
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        uint32_t& to = out[size_t(y) * size_t(w) + size_t(x)];
+        to = d.much == 255 ? stone_lit_[d.from] : blend(scaled(to, uint32_t(d.keep) + (d.keep >> 7)), stone_lit_[d.from], uint32_t(d.much) + (d.much >> 7));
+    }
+}
+
+bool ShollowScene::piece(double x, double y, bool chain, std::vector<uint32_t>& out) const {
+    const int k = fitted_.k;
+    if (!valid_ || fitted_.view.land != Land::Valley || stone_k_ != k || out.size() != now_.size()) return false;
+    // The game's own is 17 lines down in its sprite; ours stands 8 higher in its picture.
+    stamp(piece_dots_[chain], int(std::lround((x - 4.0 - kEdge) * k)), int(std::lround((y + 17.0 - 8.0 - kOver) * k)), out);
+    return true;
+}
+
 void ShollowScene::prepare(int k) {
     if (!complete()) return;
     fit({Land::Valley, 0}, k);
+    build({});
     for (auto* picture : {&now_, &from_, &to_}) picture->assign(size_t(kWidth * k) * size_t(kHeight * k), 0);
 }
 
@@ -586,13 +777,14 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
         to_.resize(now_.size());
         from_.resize(now_.size());
         in_bands(0, rows_, [&](int a, int b) { compose(l, a, b, now_); });
-        light_ = l;
+        light_ = light_from_ = l;
         built_ = rows_;
         fade_ = 1.0;
         valid_ = true;
     } else {
         if (!(l == light_)) { // the next step, from what is seen now
             from_ = now_;
+            light_from_ = shown();
             light_ = l;
             build_frames_ = turns ? kStormBuild : kBuildFrames;
             fade_frames_ = turns && storm ? kStormFade : kFadeFrames;
@@ -619,6 +811,12 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
     const int parts = workers_.width();
     workers_.run(parts, [&](int i) { animate(t, i, parts, out); });
     lightning(t, out);
+    if (v.land == Land::Valley) {
+        const Bridge b = bridge(s);
+        build(b);
+        light_stones();
+        stamp(bridge_dots_, (b.first * 16 - kAhead) * k, (kBridgeRow * 16 - kAbove) * k, out);
+    }
     letters(s, k, level);
     for (const Mark& m : marks_) out[m.at] = m.keep ? scaled(out[m.at], m.keep) : m.colour;
     return true;

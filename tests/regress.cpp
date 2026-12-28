@@ -8986,11 +8986,18 @@ void test_shollow_scene() {
         for (int k = 0; k < C::kSheets; ++k) {
             const auto sheet = C::Sheet(k);
             if (!C::file(land, sheet)) continue;
-            const bool clouds = sheet == C::Sheet::Clouds, river = sheet == C::Sheet::River1 || sheet == C::Sheet::River2;
-            const int w = clouds ? C::kSkyWidth : C::kWidth * C::kMaster;
-            const int h = clouds ? C::kSkyHeight : river ? (C::kHeight - C::kRiverTop) * C::kMaster * 4 : C::kHeight * C::kMaster;
+            const bool clouds = sheet == C::Sheet::Clouds, river = sheet == C::Sheet::River1 || sheet == C::Sheet::River2, stone = sheet == C::Sheet::Stone;
+            const int w = clouds ? C::kSkyWidth : (stone ? C::kStoneWidth : C::kWidth) * C::kMaster;
+            const int h = clouds ? C::kSkyHeight : stone ? C::kStoneHeight * C::kMaster * 4 : river ? (C::kHeight - C::kRiverTop) * C::kMaster * 4 : C::kHeight * C::kMaster;
             const uint32_t dot = sheet == C::Sheet::Masks ? 0xFFFF0000u : sheet == C::Sheet::Sun || sheet == C::Sheet::Sky ? 0xFF808080u : 0xFF000000u;
-            const std::vector<uint32_t> px(size_t(w) * size_t(h), dot);
+            std::vector<uint32_t> px(size_t(w) * size_t(h), dot);
+            if (stone) { // white blocks as large as a piece, whatever the light
+                for (size_t i = 0; i < px.size(); ++i) {
+                    const int x = int(i % size_t(w)) / C::kMaster, y = int(i / size_t(w)) / C::kMaster % C::kStoneHeight;
+                    const bool laid = y < 96 && x >= 8 && x < 232 && y % 48 >= 12 && y % 48 < 28, brought = y >= 104 && y < 119 && x >= 28 && x < 54;
+                    px[i] = laid || brought ? 0xFFFFFFFFu : 0xFF000000u;
+                }
+            }
             ok = ok && !c.install(land, sheet, px.data(), w, h - 1) && c.install(land, sheet, px.data(), w, h);
         }
         return ok;
@@ -9087,6 +9094,45 @@ void test_shollow_scene() {
             else around += lit[i] != plain[i];
         }
         check(whole && around > 500, "shollow: a halo around Satan, his drawing untouched");
+    }
+    { // the bridge in stone, where the game lays its own
+        S b;
+        b.load_image(std::vector<uint8_t>(S::kImageSize, 0x11));
+        b.run_frame();
+        const auto tile = [&](int row, int column, int code) {
+            const uint16_t at = uint16_t(0xF800 + ((29 - column) * 32 + row) * 2);
+            b.poke(at, uint8_t(code));
+            b.poke(uint16_t(at + 1), uint8_t(code >> 8));
+        };
+        for (int row = 0; row < 32; ++row)
+            for (int column = 0; column < 30; ++column) tile(row, column, 0);
+        const int rock[4] = {0x0E, 0x0C, 0x0A, 0x0B};
+        for (int i = 0; i < 4; ++i) tile(10 + i / 2, 26 + i % 2, rock[i]);
+        tile(23, 5, 0xEC);
+        check(C::bridge(b) == C::Bridge{}, "shollow bridge: none yet");
+        c.reset();
+        c.paint(b, 0.0, 1, 0, out);
+        const auto bare = out;
+        for (int i = 0; i < 3; ++i) tile(27, 22 + i, 0xE9);
+        check(C::bridge(b) == C::Bridge{22, 3}, "shollow bridge: its pieces are found");
+        c.paint(b, 1.0, 1, 0, out);
+        const auto at = [&](int x, int y) { return out[size_t(y * C::kWidth + x)]; };
+        const uint32_t stone = at(22 * 16 + 24, 440);
+        bool whole = (stone & 255) > 200;
+        for (int y = 432; y < 448; ++y)
+            for (int x = 22 * 16; x < 25 * 16; ++x) whole = whole && at(x, y) == stone;
+        check(whole && at(22 * 16 + 24, 420) == bare[420 * C::kWidth + 22 * 16 + 24] && at(300, 440) == bare[440 * C::kWidth + 300], "shollow bridge: in stone, at its place");
+        for (int i = 3; i < 6; ++i) tile(27, 22 + i, 0xE9);
+        c.paint(b, 2.0, 1, 0, out);
+        check(C::bridge(b) == C::Bridge{22, 6} && at(28 * 16 + 24, 440) == stone, "shollow bridge: finished, it goes to the edge");
+        const uint8_t next[3] = {120, C::kPiece, 60};
+        for (int i = 0; i < 3; ++i) b.poke(uint16_t(0xF000 + 63 * 4 + i), next[i]);
+        const auto one = b.sprite(63);
+        ae::ShollowMotion m;
+        m.update(b);
+        m.compose(b, double(b.frame_count()), 0, out, &c);
+        const auto fine = [&](int x, int y) { return out[size_t(y * C::kMaster + 1) * size_t(C::kWidth * C::kMaster) + size_t(x * C::kMaster + 1)]; };
+        check(one.code == C::kPiece && fine(one.x + 13, one.y + 24) == stone && fine(one.x + 13, one.y + 4) != b.palette()[1], "shollow bridge: and the piece not laid yet");
     }
     castle(12, 2, false);
     check(!c.paint(g, 122.0, 1, 0, out), "shollow landscapes: the game's own picture for the rest");

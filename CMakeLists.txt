@@ -512,6 +512,7 @@ if(AE_BUILD_APP)
         artwork/shollow_hd/vallee-ciel.png
         artwork/shollow_hd/vallee-lave-2.png
         artwork/shollow_hd/vallee-lave-3.png
+        artwork/shollow_hd/pont.png
         artwork/shollow_hd/satan-soleil.png
         artwork/shollow_hd/satan-ambiance.png
         artwork/shollow_hd/satan-lave.png
