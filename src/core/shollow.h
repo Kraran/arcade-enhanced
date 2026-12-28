@@ -54,8 +54,9 @@ public:
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
-    // The sound board has an amplifier for each AY-3-8910, one on the left,
-    // the other on the right: 0 puts both in the middle.
+    // Each voice comes from what it is the sound of; what comes from nowhere
+    // (the tunes) stays where the cabinet has it: an amplifier for each
+    // AY-3-8910, one on the left, the other on the right. 0: all in the middle.
     void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
     bool game_running() const override;
@@ -76,6 +77,7 @@ public:
     // one waits past the bridge.
     enum class Scene : uint8_t { None, Demons, Satan, Land };
     Scene scene() const;
+    bool shield_on() const { return game_running() && thing(sprite(kShipSlot + 1).code) == Thing::Shield; }
 
     // What happened in the last frame of a game, for the statistics.
     struct Events {
@@ -85,19 +87,48 @@ public:
         bool castle = false;     // Satan beaten there
         bool flag = false;       // a battle won
         bool death = false;      // the ship blows up
+        bool last_life = false;  // ... and it was the last one
+        bool shot = false;       // fired
         bool extra_life = false;
-        bool any() const { return demons || satans || crossed || castle || flag || death || extra_life; }
+        bool any() const { return demons || satans || crossed || castle || flag || death || shot || extra_life; }
     };
     const Events& events() const { return events_; }
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 
+    // What the board draws over the background: 128 pictures of 32 x 32, in this order.
+    static constexpr int kSlots = 128, kSpriteSize = 32;
+    static constexpr int kShipSlot = 64;
+    struct Sprite {
+        uint8_t code = 0; // 6 bits, then turned over upside down (40) and sideways (80)
+        int x = 0, y = 0; // upright, its top left corner
+        int picture() const { return code & 0x3F; }
+        bool shown() const { return picture() != 0 && x > -kSpriteSize; }
+    };
+    Sprite sprite(int slot) const;
+    // Dot x, y of a picture, upright: 0 to 15, 0 lets everything through.
+    uint8_t sprite_dot(uint8_t code, int x, int y) const {
+        return sprites_[size_t(code & 0x3F) * 1024 + size_t((31 - x) ^ (code & 0x80 ? 31 : 0)) * 32 + size_t(y ^ (code & 0x40 ? 31 : 0))];
+    }
+    // What the pictures of the game are of.
+    enum class Thing : uint8_t { None, Other, Demon, RedDemon, Blast, Shot, Bomb, Egg, Spear, Satan, Flame, Shield, Ship, Debris, Points };
+    static Thing thing(uint8_t code);
+    // The background alone, upright, a byte a pixel: its colours, and the
+    // sixteen that a sprite takes there (their first one).
+    void background(std::vector<uint8_t>& colours, std::vector<uint8_t>& banks) const;
+    std::array<uint32_t, 64> palette() const;
+    // The palette's entry for a sprite's dot at a place of the picture.
+    uint8_t dot_colour(uint8_t dot, int x, int y) const;
+    bool turned_over() const { return control_ & 0x40; }
+
     // The sound of the last frame at 50 kHz: the six voices, three a chip.
     static constexpr int kTicksPerSample = 5; // of the AY-3-8910's own samples
     using Voices = std::array<float, 6>;
     const std::vector<Voices>& samples() const { return samples_; }
     const Ay8910& chip(int k) const { return chips_[size_t(k)]; }
+    // Where each voice is heard, -1 on the left to 1 on the right.
+    const std::array<float, 6>& places() const { return places_; }
 
 private:
     uint8_t read(uint16_t addr) { return peek(addr); }
@@ -110,9 +141,12 @@ private:
     void set_gains();
     void build_gates();
     void unpack_pictures();
+    void draw_background(std::vector<uint8_t>& colours, std::vector<uint8_t>& banks) const;
     void draw();
     void watch();
     void listen();
+    void look();
+    void place_sounds();
     bool sound_ready() const;
     template <class Ar> void visit(Ar& ar);
     bool possible() const;
@@ -151,6 +185,9 @@ private:
     Voices sum_{};
     std::vector<Voices> samples_;
     float stereo_ = 1.0f;
+    static constexpr std::array<float, 6> kChipSides = {-1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<float, 6> places_ = kChipSides, places_before_ = kChipSides;
+    std::array<uint8_t, 6> heard_{}; // the sound each voice was making
     std::array<double, 2> bass_{}; // what is constant is not heard
 
     std::vector<uint8_t> picture_; // colours 0-63, as the beam goes
@@ -166,6 +203,9 @@ private:
     Seen now_seen() const;
     Seen seen_;
     Events events_;
+    // Where things were last seen, in the picture: what the sounds come from.
+    float ship_at_ = kScreenWidth / 2.0f, hit_at_ = ship_at_, bomb_at_ = ship_at_, satan_at_ = ship_at_;
+    std::array<Sprite, size_t(kSlots)> looked_{};
     bool known_program_ = false; // the one the addresses are for
 };
 

@@ -137,6 +137,10 @@ void App::rewind_frame() {
         spiders_fx.reset();
         web_alarm.reset();
     }
+    if (shollow()) {
+        sh_motion.reset();
+        sh_fx.reset();
+    }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) bz_fx.reset();
@@ -236,6 +240,11 @@ bool App::play_frame(bool shown) {
         spiders_fx.explosions = settings.invader_explosions;
         spiders_fx.update(s, spiders_motion);
         web_alarm.update(s);
+    } else if (shollow()) {
+        const auto& s = static_cast<const ae::SatansHollow&>(*board);
+        sh_motion.update(s);
+        sh_fx.explosions = settings.invader_explosions;
+        sh_fx.update(s, sh_motion);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
@@ -446,6 +455,33 @@ void App::on_spiders_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_shollow_events() {
+    const auto& sh = static_cast<const ae::SatansHollow&>(*board);
+    // The shield: a soft hum while it is up (after a stronger shake).
+    const double now = seconds();
+    if (sh.shield_on() && now >= rumble_busy_until && now >= shield_rumble_next) {
+        rumble(Rumble::Shield);
+        shield_rumble_next = now + 0.1;
+    }
+    const auto& ev = sh.events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("SHOLLOW f=%llu shot=%d demons=%d satans=%d death=%d last=%d crossed=%d castle=%d flag=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), ev.demons, ev.satans, int(ev.death), int(ev.last_life), int(ev.crossed), int(ev.castle), int(ev.flag), int(ev.extra_life));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.satans) {
+        rumble(Rumble::Death); // the only one in his battle
+        flash_light(0.8);
+    } else if (ev.crossed || ev.castle || ev.flag) {
+        rumble(Rumble::Landing);
+    } else if (ev.shot || ev.demons) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -542,6 +578,10 @@ void App::on_pacman_events() {
     }
     if (spiders()) {
         on_spiders_events();
+        return;
+    }
+    if (shollow()) {
+        on_shollow_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

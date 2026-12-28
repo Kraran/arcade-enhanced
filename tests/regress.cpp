@@ -37,6 +37,8 @@
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
 #include "core/shollow.h"
+#include "core/shollow_fx.h"
+#include "core/shollow_motion.h"
 #include "core/berzerk_fx.h"
 #include "core/berzerk_poses.h"
 #include "core/s14001a.h"
@@ -8753,6 +8755,14 @@ void test_gorf_rom(const std::string& path) {
 // a small program of our own.
 void test_shollow_synthetic() {
     std::printf("shollow (synthetic)\n");
+    {
+        using M = ae::ShollowMotion;
+        check(M::steps(0x20, 0x18) == 1 && M::steps(0x20, 0x98) == 1 && M::steps(0x27, 0x60) == 1 && M::steps(0x60, 0xA7) == 1 &&
+                  M::steps(0x24, 0xA4) == 8 && M::steps(0x20, 0x60) == 9 && M::steps(0x3C, 0x3D) == 1,
+              "shollow: a demon's drawings, all the way round");
+        check(M::steps(0x20, 0x0F) == 0 && M::steps(0x19, 0x1A) == 0 && M::steps(0x24, 0x24) == 0, "shollow: not a turn");
+        check(M::factor(0) == 2 && M::factor(1) == 2 && M::factor(2) == 3 && M::factor(3) == 4, "shollow: how fine the motion is");
+    }
     using S = ae::SatansHollow;
     {
         ae::Ay8910 c;
@@ -10370,6 +10380,14 @@ void test_shollow_rom(const std::string& path) {
         l.request(1);
         ae::PlayTracker t;
         ae::GameRecord rec;
+        ae::ShollowMotion plain, moving;
+        plain.glide = plain.poses = false;
+        moving.hide_blasts = true;
+        ae::ShollowFx fx;
+        std::vector<uint32_t> fine, spilt;
+        int exact = 0, drawn = 0, steady = 0, jolts = 0, deaths = 0, shots = 0, placed = 0, demons = 0, spills = 0;
+        double ship_before = 0.0;
+        int moves[4] = {}; // of the ship, the last ones
         int crossed = 0, castle = 0, satans = 0, flags = 0, bonus = 0, guns = 1;
         bool land = false, counted = true;
         for (int f = 0; f < 60 * 150 && !castle; ++f) {
@@ -10383,6 +10401,45 @@ void test_shollow_rom(const std::string& path) {
             const auto& e = s.events();
             crossed += e.crossed;
             castle += e.castle;
+            plain.update(s);
+            moving.update(s);
+            fx.update(s, moving);
+            deaths += e.death;
+            shots += e.shot;
+            demons += e.demons;
+            const double now = double(s.frame_count());
+            if (f % 97 == 0) { // nothing added, nothing smoothed: the game's own picture
+                s.render_rgb(px.data());
+                plain.compose(s, now, 0, fine);
+                bool same = fine.size() == 4 * px.size();
+                for (size_t k = 0; same && k < fine.size(); ++k)
+                    same = fine[k] == px[k / (2 * S::kScreenWidth) / 2 * S::kScreenWidth + k % (2 * S::kScreenWidth) / 2];
+                exact += same;
+                ++drawn;
+            }
+            ae::SpillBox box;
+            spills += f % 5 == 0 && fx.spill(now, 2, spilt, box);
+            // The ship goes 8 pixels every other frame: 4 at each here.
+            const auto& ship = moving.slots()[size_t(S::kShipSlot)];
+            const double x = moving.place(ship, now).x;
+            for (int k = 3; k > 0; --k) moves[k] = moves[k - 1];
+            moves[0] = ship.x.at[0] - ship.x.at[1];
+            if (std::abs(moves[0] + moves[1]) == 8 && std::abs(moves[1] + moves[2]) == 8 && moves[0] + moves[1] == moves[1] + moves[2]) {
+                ++steady;
+                jolts += std::abs(std::abs(x - ship_before) - 4.0) > 0.01;
+            }
+            ship_before = x;
+            // Its shot is heard where it is (sounds 14 and 15 on the sound board).
+            if (e.shot && ship.what == S::Thing::Ship) {
+                S after;
+                after.load_roms(path);
+                after.load_state(s.save_state());
+                for (int k = 0; k < 4; ++k) after.run_frame();
+                const float at = float(after.sprite(S::kShipSlot).x + 16) / float(S::kScreenWidth) * 2.0f - 1.0f;
+                bool heard = false;
+                for (const float place : after.places()) heard = heard || std::abs(place - at) < 0.12f;
+                placed += heard;
+            }
             satans += e.satans;
             flags += e.flag;
             if (e.flag) counted = counted && s.flags() == flags;
@@ -10395,6 +10452,13 @@ void test_shollow_rom(const std::string& path) {
             guns = std::max(guns, s.barrels());
         }
         std::printf("  %d flags, %d bridges, %d Satans, %d wins in his land, %d guns, %d bonus ships\n", flags, crossed, satans, castle, guns, bonus);
+        std::printf("  %d pictures of %d exact, %d jolts in %d moves, %d turns, %d demons (%d bursts), %d Satans, %d ships of %d, %d of %d shots placed, %d spills\n",
+                    exact, drawn, jolts, steady, moving.turns(), demons, fx.hits(), fx.satans(), fx.ships(), deaths, placed, shots, spills);
+        check(drawn > 50 && exact == drawn, "shollow: without the motion and the effects, the board's picture");
+        check(steady > 500 && jolts == 0, "shollow: the ship glides at a constant speed");
+        check(moving.turns() > 200, "shollow: the demons turn from one drawing to the next");
+        check(fx.hits() >= demons && fx.satans() == satans && fx.ships() == deaths && spills > 0, "shollow: what blows up is replaced, and goes past the edge");
+        check(shots > 50 && placed * 10 >= shots * 8, "shollow: a shot is heard from the ship");
         check(flags >= 3 && counted, "shollow: each battle won is told, as many as the flags");
         check(crossed == 1 && land && castle == 1 && satans >= 1 && guns == 2, "shollow: the bridge, Satan's land and its reward");
         check(rec.total[size_t(ae::Metric::Feat)] == 1 && rec.total[size_t(ae::Metric::Levels)] == flags &&

@@ -593,8 +593,8 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.spiders_only && !spiders()) || (m.translated_only && shollow()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders()) ||
-               (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders());
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.spiders_only && !spiders()) || (m.translated_only && shollow()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow()) ||
+               (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow());
     });
     if (!invaders()) {
         // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -940,10 +940,12 @@ void App::build_menus() {
                                  "takes off, lands or blows up, and what falls where it falls. "
                                  "Tunes stay in the middle. Mono: as the cabinet."));
         if (shollow())
-            return std::string(T("Stéréo : les deux puces de son de la borne sont entendues l'une à gauche, l'autre à droite. "
-                                 "Mono : toutes les deux au centre.",
-                                 "Stereo: the cabinet's two sound chips are heard one on the left, the other on the right. "
-                                 "Mono: both in the middle."));
+            return std::string(T("Stéréo : le tir, le bouclier et l'explosion du vaisseau viennent de sa place, un démon touché "
+                                 "s'entend là où il explose, ce qui tombe et Satan là où ils sont. Le reste vient des deux puces de son "
+                                 "de la borne, l'une à gauche, l'autre à droite. Mono : tout au centre.",
+                                 "Stereo: the ship's shot, shield and explosion come from where it is, a hit demon is heard "
+                                 "where it blows up, what falls and Satan where they are. The rest comes from the cabinet's two "
+                                 "sound chips, one on the left, the other on the right. Mono: all in the middle."));
         if (dkong())
             return std::string(T("Stéréo : les pas et le saut de Mario viennent de sa place, les coups de Kong de la sienne, "
                                  "les points gagnés et les chutes de l'endroit où ils ont lieu. Les musiques restent au centre. "

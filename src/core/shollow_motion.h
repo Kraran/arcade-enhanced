@@ -1,0 +1,95 @@
+// Smooth motion for Satan's Hollow. The board shows 60 pictures a second but
+// the game moves its things every other one: each is shown at the mean of its
+// places over those two pictures, so it glides at a constant speed, a picture
+// late on average, on a grid finer than the game's pixels. A display faster
+// than 60 Hz gets the places in between.
+//
+// The demons turn as they fly, a drawing every eighth of a second or so (18
+// for a whole turn, 9 of them the others seen in a mirror): between two of
+// them, their wings and head go from the one to the other.
+#pragma once
+
+#include "paced_axis.h"
+#include "pose_morph.h"
+#include "shollow.h"
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <vector>
+
+namespace ae {
+
+class ShollowMotion {
+public:
+    using Thing = SatansHollow::Thing;
+    static constexpr int kMaxStep = 40;  // pixels at once: farther, a jump cut
+    static constexpr double kPace = 2.0; // frames between two moves
+    static constexpr int kShortestTurn = 2, kLongestTurn = 10; // frames, from one drawing to the next
+
+    // Fine pixels per game pixel: this picture is twice as fine as the other
+    // games' already. Level: the pixel smoothing (scale.h), 0 for none.
+    static int factor(int level);
+
+    bool glide = true;        // off: the things at the game's own places
+    bool poses = true;        // the demons between two drawings, without the pixel smoothing
+    bool hide_blasts = false; // the game's explosions are left out: drawn elsewhere (shollow_fx.h)
+
+    void reset();
+    // After every emulated frame.
+    void update(const SatansHollow& s);
+
+    struct Slot {
+        SatansHollow::Sprite now;
+        Thing what = Thing::None;
+        bool fresh = false;    // it was something else, or nothing, a frame ago
+        uint8_t was = 0;       // the drawing before this one
+        uint64_t since = 0;    // the frame it changed
+        double turn = 0.0;     // frames the change is shown over; 0: at once
+        PacedAxis x, y;
+    };
+    const std::array<Slot, size_t(SatansHollow::kSlots)>& slots() const { return slots_; }
+    struct Place {
+        double x = 0.0, y = 0.0; // the top left corner, in pixels
+    };
+    // Where it is drawn at display time t (in emulated frames, between
+    // frame_count() - 1 and frame_count()).
+    Place place(const Slot& s, double t) const;
+
+    // The picture, factor(level) times larger, upright.
+    void compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out);
+
+    // How far apart two drawings of a demon are as it turns, 0 when they are
+    // not of the same one: 1 for neighbours.
+    static int steps(uint8_t from, uint8_t to);
+
+    int turns() const { return turns_; } // seen since the start, for the tests
+
+private:
+    void lay(const std::vector<uint8_t>& dots, int side, int left, int top, int w, int h, std::vector<uint32_t>& out);
+    const std::vector<uint8_t>& drawing(const SatansHollow& s, uint8_t code, int level);
+
+    std::array<Slot, size_t(SatansHollow::kSlots)> slots_{};
+    uint64_t frame_ = 0;
+    bool valid_ = false;
+    int turns_ = 0;
+
+    // The background, enlarged only when it changes.
+    std::vector<uint8_t> colours_, banks_, seen_colours_, seen_banks_;
+    std::array<uint32_t, 64> palette_{};
+    int back_level_ = -1;
+    uint64_t back_frame_ = ~uint64_t(0);
+    std::vector<uint32_t> small_, back_;
+    std::vector<uint8_t> back_banks_, fine_banks_;
+
+    std::map<int, std::vector<uint8_t>> drawings_; // enlarged, by level and code
+    struct Turn {
+        PosePicture from, to;
+        PoseWays ways;
+    };
+    std::map<int, Turn> ways_;
+    std::vector<uint32_t> between_;
+    std::vector<uint8_t> dots_;
+};
+
+} // namespace ae
