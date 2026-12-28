@@ -9017,6 +9017,28 @@ void test_shollow_scene() {
         last = red();
     }
     check(still && up && jump <= 4 && last > dark + 40 && !c.changing(), "shollow landscapes: from the night to the day, smoothly, in two seconds");
+    { // what flies over a landscape keeps the colours of the moment
+        std::vector<uint8_t> drawn(S::kImageSize, 0);
+        std::fill(drawn.begin() + S::kSprites, drawn.begin() + S::kTiming, uint8_t(0x11));
+        S over;
+        over.load_image(drawn);
+        over.run_frame();
+        for (uint16_t a = 0xF800; a < 0xF800 + 0x780; ++a) over.poke(a, g.peek(a));
+        const uint8_t demon[3] = {120, 0x20, 60};
+        for (int i = 0; i < 3; ++i) over.poke(uint16_t(0xF000 + i), demon[i]);
+        ae::ShollowMotion m;
+        const auto shows = [&](int index, int v) {
+            over.poke(uint16_t(0xFF80 + index * 2 + (v >> 8)), uint8_t(v));
+            m.reset();
+            m.update(over);
+            m.compose(over, double(over.frame_count()), 0, out, &c);
+            return std::count(out.begin(), out.end(), over.palette()[size_t(index)]);
+        };
+        const auto area = 32 * 32 * C::kMaster * C::kMaster;
+        const bool first = shows(1, 7 << 6) == area; // red
+        over.run_frame();
+        check(first && shows(1, 7) == area, "shollow landscapes: the sprites over them in the game's colours");
+    }
     castle(12, 2, false);
     check(!c.paint(g, 122.0, 1, 0, out), "shollow landscapes: the game's own picture for the rest");
 }
