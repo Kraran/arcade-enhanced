@@ -171,6 +171,7 @@ ROWS = [
 ["Effets lumineux", "Light effects", "Efectos de luz", "Efeitos de luz", "Lichteffekte", "Effetti luminosi", "Lyseffekter", "Lichteffecten", "Lyseffekter", "Efekty świetlne", "Световые эффекты", "Ljuseffekter", "Işık efektleri"],
 ["Fond étoilé", "Star field", "Fondo estrellado", "Fundo estrelado", "Sternenhimmel", "Sfondo stellato", "Stjernebaggrund", "Sterrenhemel", "Stjernebakgrunn", "Tło gwiezdne", "Звёздный фон", "Stjärnhimmel", "Yıldızlı arka plan"],
 ["Parallaxe", "Parallax", "Paralaje", "Paralaxe", "Parallaxe", "Parallasse", "Parallakse", "Parallax", "Parallakse", "Paralaksa", "Параллакс", "Parallax", "Paralaks"],
+["Décor", "Scenery", "Decorado", "Cenário", "Landschaft", "Scenario", "Landskab", "Landschap", "Landskap", "Sceneria", "Пейзаж", "Landskap", "Manzara"],
 ["Peint (HD)", "Painted (HD)", "Pintado (HD)", "Pintado (HD)", "Gemalt (HD)", "Dipinto (HD)", "Malet (HD)", "Geschilderd (HD)", "Malt (HD)", "Malowane (HD)", "Рисованный (HD)", "Målad (HD)", "Boyalı (HD)"],
 ["Ciel de la mission 1", "Mission 1 sky", "Cielo de la misión 1", "Céu da missão 1", "Himmel in Mission 1", "Cielo della missione 1", "Himlen i mission 1", "Hemel in missie 1", "Himmelen i oppdrag 1", "Niebo w misji 1", "Небо в миссии 1", "Himlen i uppdrag 1", "1. görevin gökyüzü"],
 ["Mat", "Matte", "Mate", "Mate", "Matt", "Opaco", "Mat", "Mat", "Matt", "Matowe", "Матовое", "Matt", "Mat"],

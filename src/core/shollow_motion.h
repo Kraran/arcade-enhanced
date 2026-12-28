@@ -12,6 +12,7 @@
 #include "paced_axis.h"
 #include "pose_morph.h"
 #include "shollow.h"
+#include "shollow_scene.h"
 
 #include <array>
 #include <cstdint>
@@ -56,8 +57,10 @@ public:
     // frame_count() - 1 and frame_count()).
     Place place(const Slot& s, double t) const;
 
-    // The picture, factor(level) times larger, upright.
-    void compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out);
+    // The picture, factor(level) times larger, upright. With a painted
+    // landscape, ShollowScene::factor(level) times: it takes the place of the
+    // game's when that is what the board shows.
+    void compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out, ShollowScene* scene = nullptr);
 
     // How far apart two drawings of a demon are as it turns, 0 when they are
     // not of the same one: 1 for neighbours.
@@ -67,7 +70,7 @@ public:
 
 private:
     void lay(const std::vector<uint8_t>& dots, int side, int left, int top, int w, int h, std::vector<uint32_t>& out);
-    const std::vector<uint8_t>& drawing(const SatansHollow& s, uint8_t code, int level);
+    const std::vector<uint8_t>& drawing(const SatansHollow& s, uint8_t code, int level, int k);
 
     std::array<Slot, size_t(SatansHollow::kSlots)> slots_{};
     uint64_t frame_ = 0;
@@ -77,12 +80,13 @@ private:
     // The background, enlarged only when it changes.
     std::vector<uint8_t> colours_, banks_, seen_colours_, seen_banks_;
     std::array<uint32_t, 64> palette_{};
-    int back_level_ = -1;
+    int back_level_ = -1, back_k_ = 0;
+    bool back_painted_ = false; // a landscape was shown: back_ may be an old one
     uint64_t back_frame_ = ~uint64_t(0);
     std::vector<uint32_t> small_, back_;
     std::vector<uint8_t> back_banks_, fine_banks_;
 
-    std::map<int, std::vector<uint8_t>> drawings_; // enlarged, by level and code
+    std::map<int, std::vector<uint8_t>> drawings_; // enlarged, by size, level and code
     struct Turn {
         PosePicture from, to;
         PoseWays ways;

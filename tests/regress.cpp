@@ -39,6 +39,7 @@
 #include "core/shollow.h"
 #include "core/shollow_fx.h"
 #include "core/shollow_motion.h"
+#include "core/shollow_scene.h"
 #include "core/berzerk_fx.h"
 #include "core/berzerk_poses.h"
 #include "core/s14001a.h"
@@ -8927,6 +8928,99 @@ void test_shollow_synthetic() {
     check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "shollow: damaged states never stop the board");
 }
 
+// Satan's Hollow's painted landscapes, on pictures of one colour: which one is
+// shown, what stays the game's own, the colours of the moment.
+void test_shollow_scene() {
+    std::printf("shollow landscapes (synthetic)\n");
+    using S = ae::SatansHollow;
+    using C = ae::ShollowScene;
+    S g;
+    g.load_image(std::vector<uint8_t>(S::kImageSize, 0));
+    const auto put = [&](int row, int column, int tile) {
+        const uint16_t at = uint16_t(0xF800 + ((29 - column) * 32 + row) * 2);
+        g.poke(at, uint8_t(tile));
+        g.poke(uint16_t(at + 1), uint8_t(tile >> 8));
+    };
+    const auto castle = [&](int row, int column, bool there) {
+        const int tiles[4] = {0x0E, 0x0C, 0x0A, 0x0B};
+        for (int i = 0; i < 4; ++i) put(row + i / 2, column + i % 2, there ? tiles[i] : 0);
+    };
+    const auto colour = [&](int index, int red, int green, int blue) { // three bits each
+        const int v = red << 6 | blue << 3 | green;
+        g.poke(uint16_t(0xFF80 + index * 2 + (v >> 8)), uint8_t(v));
+    };
+    using V = C::View;
+    check(C::view(g) == V{}, "shollow landscapes: none on an empty screen");
+    castle(10, 26, true);
+    check(C::view(g) == V{}, "shollow landscapes: not while it is being drawn");
+    put(23, 5, 0xEC);
+    check(C::view(g) == V{C::Land::Valley, 0}, "shollow landscapes: the valley");
+    put(29, 21, 0xDA);
+    check(C::view(g) == V{C::Land::Valley, 1}, "shollow landscapes: a wider river");
+    put(29, 18, 0xD8);
+    check(C::view(g) == V{C::Land::Valley, 2}, "shollow landscapes: the widest river");
+    castle(10, 26, false);
+    castle(12, 2, true);
+    put(23, 5, 0xEA);
+    check(C::view(g) == V{C::Land::Satan, 0}, "shollow landscapes: Satan's land");
+    check(C::own_dot(0x41, 8) && C::own_dot(0xD3, 8) && !C::own_dot(0x41, 3) && C::own_dot(0xE9, 3) && !C::own_dot(0xDA, 8), "shollow landscapes: letters, flags and the bridge kept");
+    check(C::factor(0) == 3 && C::factor(1) == 2 && C::factor(2) == 3 && C::factor(3) == 4, "shollow landscapes: how fine they are");
+
+    for (int i = 0; i < 16; ++i) colour(i, 0, 0, 0);
+    colour(2, 3, 0, 2);
+    colour(3, 5, 0, 3);
+    colour(6, 7, 3, 3);
+    const auto day = C::light(g.palette());
+    for (int i : {2, 3, 6}) colour(i, 0, 0, 0);
+    colour(15, 7, 7, 7);
+    const auto night = C::light(g.palette());
+    check(day.sun[0] > night.sun[0] && day.sun[0] > day.sun[2] && night.sun[2] > night.sun[0] && day.horizon[0] > night.horizon[0],
+          "shollow landscapes: a warm day, a cold night");
+    check(day.stars == 0.0f && night.stars > 0.5f, "shollow landscapes: the stars come out");
+
+    // Every file half bright, all land, nothing that moves.
+    C c;
+    std::vector<uint32_t> out;
+    const auto sheets = [&](C::Land land) {
+        bool ok = true;
+        for (int k = 0; k < C::kSheets; ++k) {
+            const auto sheet = C::Sheet(k);
+            if (!C::file(land, sheet)) continue;
+            const bool clouds = sheet == C::Sheet::Clouds, river = sheet == C::Sheet::River1 || sheet == C::Sheet::River2;
+            const int w = clouds ? C::kSkyWidth : C::kWidth * C::kMaster;
+            const int h = clouds ? C::kSkyHeight : river ? (C::kHeight - C::kRiverTop) * C::kMaster * 4 : C::kHeight * C::kMaster;
+            const uint32_t dot = sheet == C::Sheet::Masks ? 0xFFFF0000u : sheet == C::Sheet::Sun || sheet == C::Sheet::Sky ? 0xFF808080u : 0xFF000000u;
+            const std::vector<uint32_t> px(size_t(w) * size_t(h), dot);
+            ok = ok && !c.install(land, sheet, px.data(), w, h - 1) && c.install(land, sheet, px.data(), w, h);
+        }
+        return ok;
+    };
+    check(sheets(C::Land::Valley) && !c.complete() && !c.paint(g, 0.0, 1, 0, out), "shollow landscapes: not without all their files");
+    check(sheets(C::Land::Satan) && c.complete(), "shollow landscapes: files taken at their size only");
+    put(0, 0, 0x41); // a letter; its drawing is empty here
+    const auto red = [&] { return int(out[size_t(200 * C::kWidth + 200)] >> 16 & 255); };
+    const bool shown = c.paint(g, 0.0, 1, 0, out) && out.size() == size_t(C::kWidth) * C::kHeight;
+    const int dark = red();
+    check(shown && dark > 0 && !c.changing(), "shollow landscapes: shown at once");
+    colour(15, 0, 0, 0);
+    colour(2, 3, 0, 2);
+    colour(3, 5, 0, 3);
+    colour(6, 7, 3, 3);
+    c.paint(g, 1.0, 1, 0, out);
+    const bool still = std::abs(red() - dark) <= 1 && c.changing();
+    int jump = 0, last = red();
+    bool up = true;
+    for (int f = 2; f < 122; ++f) {
+        c.paint(g, double(f), 1, 0, out);
+        jump = std::max(jump, std::abs(red() - last));
+        up = up && red() >= last - 1;
+        last = red();
+    }
+    check(still && up && jump <= 4 && last > dark + 40 && !c.changing(), "shollow landscapes: from the night to the day, smoothly, in two seconds");
+    castle(12, 2, false);
+    check(!c.paint(g, 122.0, 1, 0, out), "shollow landscapes: the game's own picture for the rest");
+}
+
 // Spiders without its ROM: the two processors, the PIA, the sound circuit and
 // the board on a small program.
 void test_spiders_synthetic() {
@@ -10586,6 +10680,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_synthetic();
     test_gorf_texts();
     test_shollow_synthetic();
+    test_shollow_scene();
     test_spiders_synthetic();
     test_spiders_glow();
     test_spiders_poses();

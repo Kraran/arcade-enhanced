@@ -90,11 +90,11 @@ ShollowMotion::Place ShollowMotion::place(const Slot& s, double t) const {
     return {s.x.mean(age), s.y.mean(age)};
 }
 
-const std::vector<uint8_t>& ShollowMotion::drawing(const SatansHollow& s, uint8_t code, int level) {
-    auto [it, made] = drawings_.try_emplace(level << 8 | code);
+const std::vector<uint8_t>& ShollowMotion::drawing(const SatansHollow& s, uint8_t code, int level, int k) {
+    auto [it, made] = drawings_.try_emplace(k << 16 | level << 8 | code);
     std::vector<uint8_t>& big = it->second;
     if (!made) return big;
-    const int k = factor(level), side = kSide * k;
+    const int side = kSide * k;
     big.resize(size_t(side) * size_t(side));
     if (level > 0) { // a clear border, for what goes round its edges
         constexpr int kEdge = kSide + 4;
@@ -129,20 +129,29 @@ void ShollowMotion::lay(const std::vector<uint8_t>& dots, int side, int left, in
     }
 }
 
-void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out) {
-    const int k = factor(level), w = kW * k, h = kH * k;
+void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out, ShollowScene* scene) {
+    const int k = scene ? ShollowScene::factor(level) : factor(level), w = kW * k, h = kH * k;
     if (s.turned_over() || !valid_ || frame_ != s.frame_count()) { // the picture as it is
         small_.resize(size_t(kW) * kH);
         s.render_rgb(small_.data());
+        const bool painted = scene && scene->paint(s, t, k, level, out);
+        if (painted) s.background(colours_, banks_); // only what is over the landscape
+        const auto palette = s.palette();
         out.resize(size_t(w) * size_t(h));
         for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) out[size_t(y) * size_t(w) + size_t(x)] = small_[size_t(y / k) * kW + size_t(x / k)];
+            for (int x = 0; x < w; ++x) {
+                const size_t from = size_t(y / k) * kW + size_t(x / k);
+                if (!painted || small_[from] != palette[colours_[from]]) out[size_t(y) * size_t(w) + size_t(x)] = small_[from];
+            }
         return;
     }
-    if (back_frame_ != frame_ || back_level_ != level) {
+    const bool painted = scene && scene->paint(s, t, k, level, out);
+    if (back_frame_ != frame_ || back_level_ != level || back_k_ != k || back_painted_ != painted) {
+        const bool resized = back_level_ != level || back_k_ != k;
         s.background(colours_, banks_);
         const auto palette = s.palette();
-        if (back_level_ != level || palette != palette_ || colours_ != seen_colours_) {
+        if (resized) seen_colours_.clear();
+        if (!painted && (palette != palette_ || colours_ != seen_colours_)) {
             small_.resize(colours_.size());
             for (size_t i = 0; i < colours_.size(); ++i) small_[i] = palette[colours_[i]];
             if (level > 0) {
@@ -155,7 +164,7 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
             seen_colours_ = colours_;
             palette_ = palette;
         }
-        if (back_level_ != level || banks_ != seen_banks_) {
+        if (resized || banks_ != seen_banks_) {
             back_banks_.resize(size_t(w) * size_t(h));
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) back_banks_[size_t(y) * size_t(w) + size_t(x)] = banks_[size_t(y / k) * kW + size_t(x / k)];
@@ -163,8 +172,10 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
         }
         back_frame_ = frame_;
         back_level_ = level;
+        back_k_ = k;
+        back_painted_ = painted;
     }
-    out = back_;
+    if (!painted) out = back_;
     fine_banks_ = back_banks_;
     for (const Slot& slot : slots_) {
         if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
@@ -172,7 +183,7 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
         const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k));
         const double u = slot.turn > 0.0 ? (t - double(slot.since) + 1.0) / slot.turn : 1.0;
         if (level > 0 || !poses || u >= 1.0) {
-            lay(drawing(s, slot.now.code, level), kSide * k, left, top, w, h, out);
+            lay(drawing(s, slot.now.code, level, k), kSide * k, left, top, w, h, out);
             continue;
         }
         const int name = slot.was << 8 | slot.now.code;

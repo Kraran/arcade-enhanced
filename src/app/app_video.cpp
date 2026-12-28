@@ -364,14 +364,16 @@ void App::upload_colour_frame() {
         return;
     }
     // Satan's Hollow's, the same way.
-    if (shollow() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx) && !(capture_pending || !test_shot.empty())) {
-        const int kg = ae::ShollowMotion::factor(level);
-        if (!ensure_game_texture(kg, sf > 1)) return;
+    if (shollow()) shollow_scene_poll();
+    if (shollow() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || shollow_scene()) && !(capture_pending || !test_shot.empty())) {
+        ae::ShollowScene* scene = shollow_scene() ? sh_scene.get() : nullptr;
+        const int kg = scene ? ae::ShollowScene::factor(level) : ae::ShollowMotion::factor(level);
+        if (!ensure_game_texture(kg, sf > 1 || scene)) return; // a painting is filtered
         sh_motion.glide = settings.smooth_motion;
         sh_motion.poses = settings.invader_poses;
         sh_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        sh_motion.compose(static_cast<const ae::SatansHollow&>(*board), tg, level, frame_rgb);
+        sh_motion.compose(static_cast<const ae::SatansHollow&>(*board), tg, level, frame_rgb, scene);
         sh_fx.explosions = settings.invader_explosions;
         sh_fx.lights = settings.gal_fx;
         sh_fx.draw(static_cast<const ae::SatansHollow&>(*board), sh_motion, tg, kg, frame_rgb);
