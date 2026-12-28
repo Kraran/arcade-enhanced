@@ -253,6 +253,11 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
     for (const Slot& slot : slots_) {
         if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
         const Place at = place(slot, t);
+        if (painted && slot.now.code == ShollowScene::kPiece) { // the bridge's next piece, in stone like the others
+            const Slot& ship = slots_[size_t(SatansHollow::kShipSlot)];
+            const bool towed = ship.what == Thing::Ship && std::abs(ship.now.x - slot.now.x) <= 4;
+            if (scene->piece(at.x, at.y, towed, out)) continue;
+        }
         const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k));
         const double u = slot.turn > 0.0 ? (t - double(slot.since) + 1.0) / slot.turn : 1.0;
         if (level > 0 || !poses || u >= 1.0) {
