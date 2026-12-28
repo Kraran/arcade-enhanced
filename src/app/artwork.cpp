@@ -565,4 +565,36 @@ void Artwork::light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, 
     });
 }
 
+std::vector<uint32_t> Artwork::tones(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, int columns, int rows) {
+    std::vector<uint32_t> out;
+    SDL_Texture* small = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, columns, rows);
+    if (!small) return out;
+    SDL_Texture* old = SDL_GetRenderTarget(r);
+    SDL_SetRenderTarget(r, small);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    SDL_SetRenderTarget(r, old);
+    each_picture(r, region, o, part, [&](SDL_Texture* t, const SDL_FRect& in, const SDL_FRect&) {
+        const SDL_FRect from{in.x * float(t->w), in.y * float(t->h), in.w * float(t->w), in.h * float(t->h)};
+        SDL_SetTextureColorModFloat(t, 1.0f, 1.0f, 1.0f);
+        SDL_SetRenderTarget(r, small);
+        SDL_RenderTexture(r, t, &from, nullptr);
+        SDL_SetRenderTarget(r, old);
+    });
+    SDL_SetRenderTarget(r, small);
+    SDL_Surface* raw = SDL_RenderReadPixels(r, nullptr);
+    SDL_SetRenderTarget(r, old);
+    SDL_DestroyTexture(small);
+    SDL_Surface* s = raw ? SDL_ConvertSurface(raw, SDL_PIXELFORMAT_ARGB8888) : nullptr;
+    SDL_DestroySurface(raw);
+    if (!s) return out;
+    if (s->w == columns && s->h == rows)
+        for (int y = 0; y < rows; ++y) {
+            const auto* line = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(s->pixels) + y * s->pitch);
+            for (int x = 0; x < columns; ++x) out.push_back(line[x] & 0xFFFFFF);
+        }
+    SDL_DestroySurface(s);
+    return out;
+}
+
 } // namespace ae

@@ -9,6 +9,7 @@
 // restore and save state round trips.
 
 #include "../src/core/score_format.h"
+#include "core/bezel_spider.h"
 #include "core/clear_speech.h"
 #include "core/achievements.h"
 #include "core/game_text.h"
@@ -9358,6 +9359,98 @@ void test_spiders_web() {
     check(a.light() == 0.0f && !a.beat(), "spiders: the web opens, the light goes out");
 }
 
+// The spider of the 21:9 bezel: half an hour of its life, each kind.
+void test_bezel_spider() {
+    std::printf("bezel spider\n");
+    using ae::spider::length;
+    const ae::BezelSpider::Area area{605, 490, 8095, 3650, 3246, 5454};
+    bool smooth = true, clear = true, framed = true, planted = true, seen = true, threads = true, sides = true;
+    for (int k = 0; k < ae::kSpiderKinds; ++k) {
+        ae::BezelSpider s(uint32_t(40 + k));
+        s.want(ae::SpiderKind(k));
+        const float units = ae::spider_build(ae::SpiderKind(k)).units;
+        ae::SpiderPose old;
+        bool had = false;
+        int shown = 0, hung = 0, left = 0, right = 0, slipping = 0;
+        constexpr int kFrames = 30 * 60 * 60;
+        for (int f = 0; f < kFrames; ++f) {
+            s.step(1 / 60.0f, area);
+            if (!s.visible()) {
+                had = false;
+                continue;
+            }
+            const ae::SpiderPose& p = s.pose();
+            ++shown;
+            hung += s.on_thread();
+            ++(p.at.x * units < 4350 ? left : right);
+            int moving = 0;
+            for (size_t i = 0; i < 8; ++i) {
+                const float x = p.foot[i].x * units, y = p.foot[i].y * units;
+                clear = clear && (x < area.hole_left || x > area.hole_right);
+                framed = framed && y > area.top - 40 && y < area.bottom + 40;
+                if (!had) continue;
+                smooth = smooth && length(p.foot[i] - old.foot[i]) < 9.0f;
+                moving += length(p.foot[i] - old.foot[i]) > 0.02f;
+            }
+            if (had) {
+                smooth = smooth && length(p.at - old.at) < 1.8f && length(p.frame.x - old.frame.x) < 0.15f;
+                slipping += moving == 8 && !s.on_thread();
+            }
+            old = p;
+            had = true;
+        }
+        seen = seen && shown > kFrames * 9 / 10;
+        threads = threads && hung > kFrames / 20 && hung < kFrames / 2;
+        sides = sides && left > kFrames / 10 && right > kFrames / 10;
+        planted = planted && slipping < shown / 100;
+    }
+    check(seen && threads && sides, "bezel spider: there most of the time, on both sides, now and then on its thread");
+    check(smooth, "bezel spider: never jumps");
+    check(clear, "bezel spider: never a foot over the game");
+    check(framed, "bezel spider: stays on the part shown");
+    check(planted, "bezel spider: walks on feet that stay in place");
+    {
+        ae::BezelSpider s(7);
+        auto live = [&](int seconds, const ae::BezelSpider::Area& a) {
+            for (int f = 0; f < seconds * 60; ++f) s.step(1 / 60.0f, a);
+        };
+        live(30, area);
+        const bool first = s.kind() == ae::SpiderKind::House;
+        s.want(ae::SpiderKind::Widow);
+        s.step(1 / 60.0f, area);
+        const bool still = s.kind() == ae::SpiderKind::House; // it walks away first
+        live(120, area);
+        check(first && still && s.kind() == ae::SpiderKind::Widow, "bezel spider: another kind comes once the first has left");
+        live(5, {3000, 490, 5700, 3650, 3246, 5454});
+        check(!s.visible(), "bezel spider: none when the window shows too little of the bezel");
+        live(30, area);
+        check(s.visible(), "bezel spider: back when there is room");
+        bool others = true;
+        for (int i = 0; i < 20; ++i) {
+            const auto was = s.kind();
+            s.want_another();
+            live(120, area);
+            others = others && s.kind() != was;
+        }
+        check(others, "bezel spider: by chance, never the same twice in a row");
+        // Its picture: opaque in the middle, clear at the corners, colours within their alpha.
+        ae::SpiderBody body;
+        ae::SpiderBody::Image pic;
+        const float scale = 0.34f * ae::spider_build(s.kind()).units;
+        body.draw(s.pose(), scale, 0, 0, {}, pic);
+        bool sound = pic.w > 0 && pic.h > 0 && pic.pixels.size() == size_t(pic.w) * size_t(pic.h) && pic.pixels.front() == 0;
+        int opaque = 0;
+        for (const uint32_t c : pic.pixels) {
+            const uint32_t a = c >> 24;
+            sound = sound && (c >> 16 & 255) <= a && (c >> 8 & 255) <= a && (c & 255) <= a;
+            opaque += a == 255;
+        }
+        const int x = int(s.pose().at.x * scale) - pic.x, y = int(s.pose().at.y * scale) - pic.y;
+        const bool there = x >= 0 && y >= 0 && x < pic.w && y < pic.h && pic.pixels[size_t(y * pic.w + x)] >> 24 == 255;
+        check(sound && there && opaque > 400, "bezel spider: drawn where it stands");
+    }
+}
+
 // The same with the player's ROM: a game whose web is nearly closed from the
 // start, until spiders landing close it with ships left.
 void test_spiders_web_rom(const std::string& path) {
@@ -9824,6 +9917,7 @@ void test_without_rom(int argc, char** argv) {
     test_spiders_poses();
     test_spiders_texts();
     test_spiders_web();
+    test_bezel_spider();
     test_attract_demo();
 }
 

@@ -127,6 +127,7 @@ void App::draw_artwork() {
     });
     draw_corridor_glow(region, o);
     draw_web_alarm(region, o);
+    draw_bezel_spider(region, o);
     const bool plate = draw_stage_plate(region);
     draw_spill(shown, region);
     draw_shield_gauge(shown, region);
