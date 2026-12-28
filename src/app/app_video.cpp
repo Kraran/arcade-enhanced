@@ -204,6 +204,7 @@ void App::upload_colour_frame() {
         g.set_matte_sky(settings.gal_stars);
         g.set_start_key(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, false)); // it translates it
     }
+    if (spiders()) static_cast<ae::Spiders&>(*board).set_start_key(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, false)); // the same
     if (phoenix()) {
         auto& p = static_cast<ae::Phoenix&>(*board);
         if (p.start_prompt()) {

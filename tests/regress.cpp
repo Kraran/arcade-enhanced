@@ -8925,6 +8925,9 @@ void test_spiders_synthetic() {
         check(h.load_state(st) && h.save_state() == st, "spiders: board state round trip");
         // A state from before `quick`: shorter, still taken.
         auto old = st;
+        old[3] = '2';
+        old.pop_back();
+        check(h.load_state(old) && h.picture() == g.picture(), "spiders: a state from before the texts");
         old[3] = '1';
         old.resize(old.size() - 7);
         check(h.load_state(old) && h.picture() == g.picture(), "spiders: a state from an older version");
@@ -9094,6 +9097,106 @@ void test_spiders_poses() {
                 cocoons = cocoons && c.v[size_t(j) * size_t(c.w) + size_t(i)] == P::cocoon(P::Cocoon(to), i / P::kFine - P::kCocoonWide / 2, j / P::kFine - P::kCocoonHigh / 2);
     }
     check(cocoons, "spiders: a cocoon grows from one picture to the next");
+}
+
+// Spiders' texts, without its program.
+void test_spiders_texts() {
+    std::printf("spiders (texts)\n");
+    const auto problems = ae::SpidersTexts::problems();
+    for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+    check(problems.empty(), "spiders: every translation fits, in letters it has");
+    const std::vector<uint8_t> other(0x4000, 0xFF);
+    check(ae::SpidersTexts::make(other, ae::GlFr, "START").empty(), "spiders: another program keeps its texts");
+}
+
+// What the picture says, a line of 28 letters; '?' for the letters that the
+// game's font lacks. `half`: the lines that start half a letter further.
+std::u32string spiders_line(const ae::Spiders& s, int row, bool half = false) {
+    static constexpr std::u32string_view kCodes = U"0123456789ACDEWGHIOPRSTUY-KN MLBVF©.~!X'";
+    std::u32string line;
+    for (int column = 0; column < (half ? 27 : 28); ++column) {
+        std::array<uint8_t, 8> cell{};
+        for (int x = 0; x < 8; ++x)
+            for (int y = 0; y < 8; ++y)
+                if (s.picture()[size_t((ae::Spiders::kScreenHeight - 8 * (row + 1) + y) * ae::Spiders::kScreenWidth + column * 8 + x + (half ? 4 : 0))]) cell[size_t(x)] |= uint8_t(0x80 >> y);
+        char32_t is = U'?';
+        for (size_t code = 0; code < kCodes.size() && is == U'?'; ++code) {
+            bool same = true;
+            for (int x = 0; x < 8; ++x) same = same && s.peek(uint16_t(ae::SpidersTexts::kFont + code * 8 + size_t(x))) == cell[size_t(x)];
+            if (same) is = kCodes[code];
+        }
+        line.push_back(is);
+    }
+    return line;
+}
+
+// The same text as the picture gives it.
+std::u32string spiders_shown(std::u32string text) {
+    static constexpr std::u32string_view kCodes = U"0123456789ACDEWGHIOPRSTUY-KN MLBVF©.~!X'";
+    for (char32_t& c : text) {
+        c = ae::latin_twin(c);
+        if (kCodes.find(c) == kCodes.npos) c = U'?';
+    }
+    return text;
+}
+
+void test_spiders_texts_rom(const std::string& path) {
+    using S = ae::Spiders;
+    auto text_of = [](const char* pattern, int lang) {
+        for (const ae::GamePhrase& p : ae::spiders_phrases())
+            if (std::string_view(pattern) == p.pattern) return spiders_shown(ae::phrase_text(p, lang));
+        return std::u32string(U"<none>");
+    };
+    auto says = [](const S& s, int row, const std::u32string& text) { return spiders_line(s, row).find(text) != std::u32string::npos || spiders_line(s, row, true).find(text) != std::u32string::npos; };
+    bool title = true, buttons = true, player = true, rules = true;
+    for (int lang = 0; lang < ae::kGameLanguageCount; ++lang) {
+        S s;
+        s.load_roms(path);
+        s.set_text_language(lang);
+        s.set_start_key("KEY 1");
+        const std::u32string start = spiders_shown(ae::GorfTexts::start_text(lang, "KEY 1"));
+        bool seen_title = false, seen_buttons = false, seen_player = false, seen_rules = false;
+        for (int f = 0; f < 2400; ++f) {
+            s.inputs = {};
+            s.inputs.coin = f >= 1300 && f < 1306;
+            s.inputs.start1 = f >= 1500 && f < 1506;
+            s.run_frame();
+            if (f == 1250) seen_title = says(s, 0x0D, text_of("PLAY SPIDERS", lang)) && says(s, 0x0B, start) && spiders_line(s, 0x09) == std::u32string(28, U' ');
+            if (f == 1450) seen_buttons = says(s, 0x11, text_of("PUSH", lang)) && says(s, 0x0F, text_of("ONLY 1 PLAYER BUTTON", lang));
+            if (f % 20) continue;
+            seen_player = seen_player || (f > 1500 && says(s, 0x10, text_of("PLAYER", lang)));
+            seen_rules = seen_rules || (f > 1500 && says(s, 0x15, text_of("GROWNABLE COCOON", lang) + U"--") && says(s, 0x12, text_of("SEED", lang)) &&
+                                        says(s, 0x06, text_of("WHITE SPIDER", lang)) && says(s, 0x06, U"1000"));
+        }
+        title = title && seen_title;
+        buttons = buttons && seen_buttons;
+        player = player && seen_player;
+        rules = rules && seen_rules;
+        if (!seen_title || !seen_buttons || !seen_player || !seen_rules) std::printf("  language %d: title %d, buttons %d, player %d, rules %d\n", lang, seen_title, seen_buttons, seen_player, seen_rules);
+    }
+    check(title, "spiders: how to start on the title, no price, in every language");
+    check(buttons && player && rules, "spiders: the players' page and the instructions in every language");
+
+    // The game's own, another language in the middle, and states.
+    S s, t;
+    s.load_roms(path);
+    t.load_roms(path);
+    s.set_translated(false);
+    s.set_text_language(ae::GlRu);
+    for (int f = 0; f < 1250; ++f) s.run_frame();
+    check(s.texts_in_place() == -1 && says(s, 0x0B, U"COIN") && says(s, 0x09, U"PLAYS"), "spiders: the game's own texts for the older recordings");
+    s.set_translated(true);
+    for (int f = 0; f < 3000 && s.texts_in_place() != ae::GlRu; ++f) s.run_frame();
+    bool alike = s.texts_in_place() == ae::GlRu;
+    // From a state in the middle of a page, whatever was in place before.
+    t.set_text_language(ae::GlRu);
+    alike = alike && t.load_state(s.save_state()) && t.texts_in_place() == ae::GlRu;
+    for (int f = 0; f < 3000 && alike; ++f) {
+        s.run_frame();
+        t.run_frame();
+        alike = s.picture() == t.picture();
+    }
+    check(alike && s.save_state() == t.save_state(), "spiders: the texts go on alike from a state");
 }
 
 // Spiders with the player's ROM (spiders.zip): one and two player games
@@ -9476,6 +9579,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_texts();
     test_spiders_synthetic();
     test_spiders_poses();
+    test_spiders_texts();
     test_attract_demo();
 }
 
@@ -9531,6 +9635,7 @@ int main(int argc, char** argv) {
         test_attract_demo("spiders", args[1].substr(10));
         test_play_tracking("spiders", args[1].substr(10));
         test_spiders_rom(args[1].substr(10));
+        test_spiders_texts_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
         test_play_tracking("mouncrst", args[1].substr(11));

@@ -105,7 +105,7 @@ void test_rules() {
     r.dk_level22 = false;
     r.gorf_quick = true;
     r.gorf_clock = true;
-    r.gorf_texts = true;
+    r.gorf_texts = r.spiders_texts = true;
     r.quick = true;
     r.pac_alt_names = true;
     r.scores = {{"ABC", 12340}, {"---", 50}};
