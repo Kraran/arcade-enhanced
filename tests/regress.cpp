@@ -9095,6 +9095,63 @@ void test_shollow_scene() {
         }
         check(whole && around > 500, "shollow: a halo around Satan, his drawing untouched");
     }
+    { // the fire Satan breathes: one column, where the game puts its drawings
+        std::vector<uint8_t> drawn(S::kImageSize, 0);
+        std::fill(drawn.begin() + S::kSprites, drawn.begin() + S::kTiming, uint8_t(0x11));
+        S lair;
+        lair.load_image(drawn);
+        lair.run_frame();
+        for (uint16_t a = 0xF800; a < 0xF800 + 0x780; ++a) lair.poke(a, 0);
+        lair.poke(0xFF82, 7); // the drawings: green
+        const auto flame = [&](int slot, int code, int down) {
+            const uint8_t one[3] = {uint8_t(100 + 16 * down), uint8_t(code), 60};
+            for (int i = 0; i < 3; ++i) lair.poke(uint16_t(0xF000 + slot * 4 + i), one[i]);
+        };
+        ae::ShollowMotion m;
+        std::vector<uint32_t> plain, lit, again;
+        const auto show = [&](bool aura, std::vector<uint32_t>& to) {
+            m.aura = aura;
+            m.compose(lair, double(lair.frame_count()), 0, to);
+        };
+        const int k = ae::ShollowMotion::factor(0);
+        const auto lines = [&](const std::vector<uint32_t>& px) { // the first and last ones on fire
+            int first = -1, last = -1;
+            for (int y = 0; y < S::kScreenHeight * k; ++y)
+                for (int x = 0; x < S::kScreenWidth * k; ++x)
+                    if ((px[size_t(y) * size_t(S::kScreenWidth * k) + size_t(x)] >> 16 & 255) > 100) {
+                        if (first < 0) first = y / k;
+                        last = y / k;
+                    }
+            return std::pair{first, last};
+        };
+        for (int i = 0; i < 4; ++i) flame(i, 0x1D, i);
+        const int top = std::min(lair.sprite(0).y, lair.sprite(3).y), bottom = std::max(lair.sprite(0).y, lair.sprite(3).y) + S::kSpriteSize;
+        m.update(lair);
+        show(false, plain);
+        show(true, lit);
+        show(true, again);
+        const uint32_t own = lair.palette()[1];
+        const auto [first, last] = lines(lit);
+        check(std::count(plain.begin(), plain.end(), own) > 1000 && std::count(lit.begin(), lit.end(), own) == 0 && lit == again,
+              "shollow fire: in place of the game's drawings, the same for the same moment");
+        check(first >= top - 4 && first < top + 12 && last < bottom && last > bottom - 32, "shollow fire: as long as the game's");
+        m.reset(); // from nothing, it comes down without a jump
+        for (int i = 0; i < 4; ++i) lair.poke(uint16_t(0xF000 + i * 4 + 1), 0);
+        lair.run_frame();
+        m.update(lair);
+        for (int i = 0; i < 4; ++i) flame(i, 0x1D, i);
+        int before = top, jump = 0;
+        for (int f = 0; f < 20; ++f) {
+            lair.run_frame();
+            for (int i = 0; i < 4; ++i) flame(i, 0x1D, i);
+            m.update(lair);
+            show(true, lit);
+            const int now = std::max(before, lines(lit).second);
+            jump = std::max(jump, now - before);
+            before = now;
+        }
+        check(before > bottom - 32 && jump <= 30, "shollow fire: it comes down all along");
+    }
     { // the bridge in stone, where the game lays its own
         S b;
         b.load_image(std::vector<uint8_t>(S::kImageSize, 0x11));
