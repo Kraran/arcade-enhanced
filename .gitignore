@@ -55,6 +55,10 @@ videos/
 /artwork/dkong/*
 !/artwork/dkong/default.lay
 !/artwork/dkong/dkong_bezel_21x9.png
+!/artwork/spiders/
+/artwork/spiders/*
+!/artwork/spiders/default.lay
+!/artwork/spiders/spiders_bezel_21x9.png
 !/artwork/invaders/
 /artwork/invaders/*
 !/artwork/invaders/default.lay
