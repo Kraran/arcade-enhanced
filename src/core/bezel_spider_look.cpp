@@ -168,9 +168,9 @@ float curve(const std::array<std::pair<float, float>, N>& k, float x) {
 
 Vec head_shape(const SpiderBuild& b, float u, float v) {
     static constexpr std::array<std::pair<float, float>, 8> kWide = {
-        {{0, 0.30f}, {0.08f, 0.62f}, {0.3f, 0.98f}, {0.42f, 1.0f}, {0.58f, 0.86f}, {0.72f, 0.60f}, {0.88f, 0.54f}, {1, 0.40f}}};
+        {{0.0f, 0.30f}, {0.08f, 0.62f}, {0.3f, 0.98f}, {0.42f, 1.0f}, {0.58f, 0.86f}, {0.72f, 0.60f}, {0.88f, 0.54f}, {1.0f, 0.40f}}};
     static constexpr std::array<std::pair<float, float>, 7> kHigh = {
-        {{0, 0.25f}, {0.15f, 0.62f}, {0.35f, 0.85f}, {0.45f, 0.78f}, {0.65f, 0.97f}, {0.85f, 0.95f}, {1, 0.55f}}};
+        {{0.0f, 0.25f}, {0.15f, 0.62f}, {0.35f, 0.85f}, {0.45f, 0.78f}, {0.65f, 0.97f}, {0.85f, 0.95f}, {1.0f, 0.55f}}};
     const float c = std::cos(v), s = std::sin(v), end = std::sqrt(sat(std::min(u / 0.04f, (1 - u) / 0.05f)));
     return {(u - 0.5f) * b.head_l, c * curve(kWide, u) * b.head_w * (0.75f + 0.25f * end) * mix(0.6f, 1, end),
             s * (s > 0 ? curve(kHigh, u) * b.head_h : 0.7f * b.head_h) * mix(0.5f, 1, end)};
