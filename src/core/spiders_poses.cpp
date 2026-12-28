@@ -151,7 +151,8 @@ const SpidersPoses::Cel& SpidersPoses::between(const SpidersPicture& a, int dx, 
         c.y = (p.y - 1) * kFine;
         c.w = p.a.w * kFine;
         c.h = p.a.h * kFine;
-        c.v.assign(px.begin(), px.end());
+        c.v.resize(px.size());
+        std::transform(px.begin(), px.end(), c.v.begin(), [](uint32_t v) { return uint8_t(v); });
     }
     return c;
 }

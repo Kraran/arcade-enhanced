@@ -33,7 +33,7 @@ const std::vector<RomSet>& rom_sets() {
 }
 
 constexpr uint32_t kStateMagic = 0x32495053;     // "SPI2"
-constexpr uint32_t kFirstStateMagic = 0x31495053; // "SPI1": the same without the last bytes, about `quick`
+constexpr std::array<uint8_t, 4> kFirstMagic = {'S', 'P', 'I', '1'}; // the same without the last bytes, about `quick`
 constexpr size_t kQuickBytes = 7;
 
 // When the beam leaves the last visible line, seen by the program through a
@@ -719,9 +719,8 @@ std::vector<uint8_t> Spiders::save_state() const {
 
 bool Spiders::load_state(const std::vector<uint8_t>& given) {
     std::vector<uint8_t> data = given;
-    if (data.size() >= 4 && data[0] == uint8_t(kFirstStateMagic) && data[1] == uint8_t(kFirstStateMagic >> 8) &&
-        data[2] == uint8_t(kFirstStateMagic >> 16) && data[3] == uint8_t(kFirstStateMagic >> 24)) {
-        data[3] = uint8_t(kStateMagic >> 24);
+    if (data.size() >= 4 && std::equal(kFirstMagic.begin(), kFirstMagic.end(), data.begin())) {
+        data[3] = '2';
         data.resize(data.size() + kQuickBytes, 0);
     }
     // The board now is kept, and put back when the state given is damaged.
