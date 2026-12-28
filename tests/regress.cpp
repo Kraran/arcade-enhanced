@@ -9270,6 +9270,12 @@ void test_spiders_web_rom(const std::string& path) {
     uint32_t seed = 11;
     int dir = 0;
     std::string seen;
+    // The bar glides: at the picture's edge no more than a pixel a frame, then where the game has it.
+    ae::SpidersMotion motion;
+    std::vector<uint32_t> big;
+    std::array<int, 2> lit{-1, -1};
+    int farthest = 0, moved = 0;
+    bool full = false;
     for (int f = 0; f < 60 * 400 && over < 0; ++f) {
         if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) started = f;
         if (started >= 0 && !narrowed && s.web_steps_left() == 16) { // drawn as the wave begins
@@ -9290,7 +9296,28 @@ void test_spiders_web_rom(const std::string& path) {
         s.inputs.p1_right = dir == 1;
         if (narrowed && s.peek(S::kStep) > 2 && s.peek(S::kPlayer + S::kReserve)) s.poke(S::kPlayer + S::kReserve, 2);
         s.run_frame();
+        motion.update(s);
         const int now = s.web_steps_left();
+        if (narrowed && s.peek(S::kStep) > 2) {
+            constexpr int k = ae::SpidersMotion::kFactor, w = S::kScreenWidth * k;
+            motion.compose(s, double(s.frame_count()), 0, big);
+            const uint32_t* row = &big[size_t(ae::SpidersMotion::kBarBottom * k * w)];
+            std::array<int, 2> is{};
+            while (is[0] < w && row[is[0]] == S::shade(2)) ++is[0];
+            while (is[1] < w && row[w - 1 - is[1]] == S::shade(2)) ++is[1];
+            full = full || is[0] == w;
+            for (size_t half = 0; half < 2; ++half) {
+                // (Nothing passing over its end.)
+                const bool clear = is[half] == int(std::lround(motion.bar(half == 1, double(s.frame_count())) * k));
+                if (lit[half] >= 0 && clear) {
+                    farthest = std::max(farthest, std::abs(is[half] - lit[half]));
+                    moved += is[half] != lit[half];
+                }
+                lit[half] = clear ? is[half] : -1;
+            }
+        } else {
+            lit = {-1, -1};
+        }
         if (narrowed && now != before) {
             in_order = in_order && (now < 0 || before <= 0 || std::abs(now - before) == 1);
             seen += std::to_string(now) + " ";
@@ -9304,6 +9331,9 @@ void test_spiders_web_rom(const std::string& path) {
     }
     std::printf("  web steps left: %s(%d frames after the start)\n", seen.c_str(), over - started);
     check(narrowed && over > 0 && in_order && before == 1 && taken, "spiders: the web closes from its last step, with ships left");
+    std::printf("  the bar: %d moves, %d quarters of a pixel at most%s\n", moved, farthest, full ? ", closed" : "");
+    check(moved > 40 && moved < 100 && farthest <= ae::SpidersMotion::kFactor, "spiders: the bar glides from one step to the next");
+    check(full, "spiders: the bar is seen closing");
 }
 
 // Spiders with the player's ROM (spiders.zip): one and two player games

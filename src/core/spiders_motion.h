@@ -63,6 +63,9 @@ public:
     const SpidersWreck& wreck() const { return wreck_; }
     // The cocoons seen in the last frame, for the tests.
     int cocoons() const;
+    // The bar closing the web: the length shown of its left or right half, in pixels.
+    double bar(bool right, double t) const;
+    static constexpr int kBarTop = 241, kBarBottom = 246; // its rows
 
 private:
     static constexpr int kMaxStep = 9;       // pixels at once: farther, a jump cut
@@ -118,6 +121,16 @@ private:
     std::array<CocoonSeen, size_t(Spiders::kCocoons)> cocoons_{};
     std::array<Step, size_t(Spiders::kCocoons * Spiders::kThreads)> threads_{};
     Step gauge_;
+    // The two halves of the bar, a step longer or shorter at once in the game.
+    static constexpr int kBarSpan = 24; // frames
+    struct Half {
+        int to = -1; // pixels, -1: not seen yet
+        double from = 0.0;
+        uint64_t since = 0;
+    };
+    std::array<Half, 2> halves_{};
+    void read_bar(const Spiders& s);
+    void draw_bar(double t, const std::vector<uint8_t>& base, std::vector<uint32_t>& out);
     std::vector<uint8_t> bare_; // the bitmap without these either
 
     SpidersPoses poses_;

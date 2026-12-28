@@ -50,6 +50,7 @@ void SpidersMotion::reset() {
     cocoons_.fill({});
     threads_.fill({});
     gauge_ = {};
+    halves_ = {};
     wreck_.reset();
     behind_ = was_behind_ = 0.0;
     rate_ = 1.0;
@@ -147,6 +148,7 @@ void SpidersMotion::update(const Spiders& s) {
     });
     wreck_.update(s);
     read_web(s);
+    read_bar(s);
     run_clock(s.went_round());
     for (Thing& th : things_) {
         const int dx = th.at_x - th.x.at[0], dy = th.at_y - th.y.at[0];
@@ -274,6 +276,70 @@ void SpidersMotion::read_web(const Spiders& s) {
     }
 }
 
+// The bar grows by 14 pixels at once: it is shown gliding there. Its length is
+// in the game's memory, written just after it is drawn; the bitmap alone
+// tells when the last step closes the web.
+void SpidersMotion::read_bar(const Spiders& s) {
+    const Spiders::WebBar b = s.web_bar();
+    if (b.left < 0) {
+        halves_ = {};
+        return;
+    }
+    // Are the columns from x0 to x1 (left out) all lit?
+    auto lit = [&](int x0, int x1) {
+        x0 = std::max(x0, 0);
+        x1 = std::min(x1, kW);
+        for (int x = x0; x < x1; ++x)
+            if (!(under_[size_t(kBarTop + 2) * kW + size_t(x)] & 2)) return false;
+        return x0 < x1;
+    };
+    std::array<int, 2> now = {b.left, b.right};
+    const int gap = kW - b.left - b.right;
+    if (gap > 0 && gap <= b.step) {
+        if (lit(b.left, b.left + gap)) now[b.left_last ? 0 : 1] += gap;
+    } else if (lit(b.left, b.left + b.step)) {
+        now[0] += b.step;
+    } else if (lit(kW - b.right - b.step, kW - b.right)) {
+        now[1] += b.step;
+    }
+    for (size_t k = 0; k < 2; ++k) {
+        Half& h = halves_[k];
+        if (now[k] == h.to) continue;
+        const bool step = h.to >= 0 && std::abs(now[k] - h.to) <= b.step; // else another player's, a new game
+        h.from = step ? bar(k == 1, double(frame_ - 1)) : now[k];
+        h.to = now[k];
+        h.since = step ? frame_ : 0;
+    }
+}
+
+double SpidersMotion::bar(bool right, double t) const {
+    const Half& h = halves_[right];
+    const double u = h.since ? std::clamp((t - double(h.since) + 1.0) / kBarSpan, 0.0, 1.0) : 1.0;
+    return h.from + (h.to - h.from) * u * u * (3.0 - 2.0 * u);
+}
+
+// What the game has lit too early is taken off, by exclusive or so that what
+// passes there is right; what it has rubbed out too early is put back.
+void SpidersMotion::draw_bar(double t, const std::vector<uint8_t>& base, std::vector<uint32_t>& out) {
+    constexpr int f = kFactor, ow = kW * f;
+    for (const bool right : {false, true}) {
+        const Half& h = halves_[right];
+        if (h.to < 0) continue;
+        const int shown = int(std::lround(bar(right, t) * f)), is = h.to * f;
+        const bool early = is > shown;
+        for (int i = std::min(shown, is); i < std::max(shown, is); ++i) {
+            const int x = right ? ow - 1 - i : i;
+            for (int y = kBarTop * f; y < (kBarBottom + 1) * f; ++y) {
+                const uint8_t v = base[size_t(y / f) * kW + size_t(x / f)];
+                if (((v & 2) != 0) != early) continue;
+                const size_t at = size_t(y) * size_t(ow) + size_t(x);
+                fine_[at] ^= 2;
+                out[at] = Spiders::shade(uint8_t(v ^ fine_[at]));
+            }
+        }
+    }
+}
+
 // A picture on the finer grid, by exclusive or, as on the board; its fine
 // lines from `bottom` on are left out.
 void SpidersMotion::lay(const SpidersPoses::Cel& c, int x, int y, int bottom, const std::vector<uint8_t>& base, std::vector<uint32_t>& out) {
@@ -334,13 +400,14 @@ void SpidersMotion::compose(const Spiders& s, double t, int level, std::vector<u
         back_kind_ = kind;
     }
     out = back_;
+    if (level == 0) fine_.assign(size_t(ow) * size_t(oh), 0);
+    if (level == 0 && glide) draw_bar(t, base, out);
     if (burning) { // the game itself has stopped
         wreck_.draw(t, f, [&](int x, int y, uint8_t v) {
             if (x >= 0 && x < ow && y >= 0 && y < oh) out[size_t(y) * size_t(ow) + size_t(x)] = Spiders::shade(v);
         });
         return;
     }
-    if (level == 0) fine_.assign(size_t(ow) * size_t(oh), 0);
     // How far a change that takes `span` frames has gone.
     auto gone = [&](uint64_t since, int span) { return span > 0 ? std::clamp((t - double(since) + 1.0) / span, 0.0, 1.0) : 1.0; };
     if (posing) {
