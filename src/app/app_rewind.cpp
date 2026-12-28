@@ -131,8 +131,11 @@ void App::rewind_frame() {
     if (gorf()) {
         gorf_motion.reset();
         gorf_fx.reset();
+    }
+    if (spiders()) {
         spiders_motion.reset();
         spiders_fx.reset();
+        web_alarm.reset();
     }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
@@ -232,6 +235,7 @@ bool App::play_frame(bool shown) {
         spiders_motion.update(s);
         spiders_fx.explosions = settings.invader_explosions;
         spiders_fx.update(s, spiders_motion);
+        web_alarm.update(s);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {

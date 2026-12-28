@@ -656,6 +656,8 @@ const Row kRows[] = {
      {"Iluminadas", "Iluminadas", "Beleuchtet", "Illuminate", "Oplyste", "Verlicht", "Opplyste", "Oświetlone", "Освещённые", "Upplysta", "Aydınlatılmış"}},
     {"Originales", "Original",
      {"Originales", "Originais", "Original", "Originali", "Originale", "Origineel", "Originale", "Oryginalne", "Оригинальные", "Original", "Orijinal"}},
+    {"Alerte de toile", "Web alert",
+     {"Alerta de telaraña", "Alerta de teia", "Netzwarnung", "Allarme ragnatela", "Spindelvævsalarm", "Webalarm", "Nettalarm", "Alarm pajęczyny", "Тревога паутины", "Nätlarm", "Ağ uyarısı"}},
     {"Alerte carburant", "Low fuel alert",
      {"Alerta de combustible", "Alerta de combustível", "Treibstoffwarnung", "Allarme carburante", "Brændstofalarm", "Brandstofalarm", "Drivstoffalarm", "Alarm paliwa", "Тревога топлива", "Bränslelarm", "Yakıt uyarısı"}},
     {"Bonus de carburant", "Fuel bonus",

@@ -44,6 +44,10 @@ public:
         float scale = 0.0f;
     };
     const Placing& placing() const { return placing_; }
+    // Lights a part of the view's picture, as a lamp in it would: the picture
+    // drawn there once more, `amount` times, over itself. Black stays black.
+    // `part` is in view units. After draw(), with the same options.
+    void light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, float amount, const std::array<float, 3>& color);
     // The colour the view's multiply overlays lay over the middle of its
     // screen (1, 1, 1 when none): a vector game's colours go through it.
     std::array<float, 3> screen_tint(const Options& o) const;

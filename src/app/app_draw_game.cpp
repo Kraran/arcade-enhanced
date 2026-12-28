@@ -125,6 +125,7 @@ void App::draw_artwork() {
         draw_game_texture();
         artwork_screen = false;
     });
+    draw_web_alarm(region, o);
     const bool plate = draw_stage_plate(region);
     draw_spill(shown, region);
     draw_shield_gauge(shown, region);
@@ -425,6 +426,18 @@ bool App::draw_stage_plate(const SDL_FRect& region) {
     if (since >= 0 && since < 120) lay(1, lit * (0.5f + 0.5f * float(std::cos(double(since) / 60.0 * 2.0 * 6.2831853))));
     SDL_SetRenderClipRect(renderer, nullptr);
     return true;
+}
+
+// Spiders: the bezel's inner red panels, round the screen, light up and beat
+// when the web is nearly closed (that ends the game, whatever the ships left).
+void App::draw_web_alarm(const SDL_FRect& region, const ae::Artwork::Options& o) {
+    if (!spiders() || !settings.sp_web_alert || o.view != "Spiders_21:9") return;
+    const auto* view = artwork.view(o.view);
+    if (!view) return;
+    const auto all = ae::layout::extent(*view, {});
+    if (std::fabs(all.w - 8684.0f) > 1.0f || std::fabs(all.h - 3722.0f) > 1.0f) return; // another drawing
+    // Nothing but them, black and the recess, which takes their reflection.
+    artwork.light(renderer, region, o, {2818, 421, 3052, 3059}, 1.9f * web_alarm.light(), {1.0f, 0.4f, 0.35f});
 }
 
 void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {

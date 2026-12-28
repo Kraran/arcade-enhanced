@@ -255,6 +255,7 @@ ROWS = [
 ["Zones d'atterrissage", "Landing sites", "Zonas de aterrizaje", "Zonas de aterragem", "Landeplätze", "Zone di atterraggio", "Landingspladser", "Landingsplaatsen", "Landingsplasser", "Lądowiska", "Посадочные площадки", "Landningsplatser", "İniş alanları"],
 ["Éclairées", "Lit", "Iluminadas", "Iluminadas", "Beleuchtet", "Illuminate", "Oplyste", "Verlicht", "Opplyste", "Oświetlone", "Освещённые", "Upplysta", "Aydınlatılmış"],
 ["Originales", "Original", "Originales", "Originais", "Original", "Originali", "Originale", "Origineel", "Originale", "Oryginalne", "Оригинальные", "Original", "Orijinal"],
+["Alerte de toile", "Web alert", "Alerta de telaraña", "Alerta de teia", "Netzwarnung", "Allarme ragnatela", "Spindelvævsalarm", "Webalarm", "Nettalarm", "Alarm pajęczyny", "Тревога паутины", "Nätlarm", "Ağ uyarısı"],
 ["Alerte carburant", "Low fuel alert", "Alerta de combustible", "Alerta de combustível", "Treibstoffwarnung", "Allarme carburante", "Brændstofalarm", "Brandstofalarm", "Drivstoffalarm", "Alarm paliwa", "Тревога топлива", "Bränslelarm", "Yakıt uyarısı"],
 ["Bonus de carburant", "Fuel bonus", "Bonificación de combustible", "Bónus de combustível", "Treibstoffbonus", "Bonus carburante", "Brændstofbonus", "Brandstofbonus", "Drivstoffbonus", "Premia paliwa", "Бонус топлива", "Bränslebonus", "Yakıt bonusu"],
 ["Aucun", "None", "Ninguno", "Nenhum", "Keiner", "Nessuno", "Ingen", "Geen", "Ingen", "Brak", "Нет", "Ingen", "Yok"],

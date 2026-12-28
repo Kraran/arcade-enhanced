@@ -150,6 +150,15 @@ public:
     };
     CocoonPlace cocoon(int n) const;
 
+    // The green bar at the bottom closes the web: a spider that lands makes one
+    // of its halves a step longer, from the left then from the right, and a super web shot
+    // down makes one shorter. The game ends when they meet, whatever the ships
+    // left. How many steps before that, for the current player: 1 when the next
+    // spider closes it, -1 out of a game.
+    static constexpr uint16_t kCurtains = 12; // in a player's record: a flag, the next column of the left one, of the right one
+    static constexpr uint16_t kCurtainStep = 0x1C1D; // a step's columns (14 at the factory settings: 16 steps)
+    int web_steps_left() const;
+
     // What happened in the last frame.
     struct Events {
         bool shot = false;       // fired
@@ -250,6 +259,18 @@ private:
     std::array<double, 2> bass_{};
     float stereo_ = 0.0f;
     std::array<float, SpidersSound::kVoices> place_{}, heard_{}; // now, and as the last frame ended
+};
+
+// The web nearly closed: a light that beats, faster at each step.
+class WebAlarm {
+public:
+    static constexpr int kSteps = 3; // left, when it starts
+    void reset() { *this = {}; }
+    void update(const Spiders& s); // after every emulated frame
+    float light() const;           // 0 off to 1
+
+private:
+    float level_ = 0.0f, rate_ = 1.0f, turn_ = 0.0f;
 };
 
 } // namespace ae

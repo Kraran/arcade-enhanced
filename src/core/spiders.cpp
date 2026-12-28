@@ -659,6 +659,31 @@ int Spiders::high_score() const {
     return from_bcd(ram_[kHighScore]) * 10000 + from_bcd(ram_[kHighScore + 1]) * 100 + from_bcd(ram_[kHighScore + 2]);
 }
 
+int Spiders::web_steps_left() const {
+    if (!game_running()) return -1;
+    const size_t at = record(current_player()) + kCurtains;
+    const int left = across(uint16_t(ram_[at + 1] << 8 | ram_[at + 2])), right = across(uint16_t(ram_[at + 3] << 8 | ram_[at + 4]));
+    const int step = ram_[kCurtainStep], gap = right - left + 1;
+    if (step == 0 || right >= kScreenWidth) return -1;
+    // (While the last step is drawn, the web is closing: still 1.)
+    return std::max(1, (gap + step - 1) / step);
+}
+
+void WebAlarm::update(const Spiders& s) {
+    const int left = s.web_steps_left();
+    const bool on = left > 0 && left <= kSteps;
+    if (!on && level_ <= 0.0f) {
+        turn_ = 0.0f;
+        return;
+    }
+    // Never more than three flashes a second.
+    if (on) rate_ = left == 1 ? 2.5f : left == 2 ? 1.7f : 1.0f;
+    turn_ = std::fmod(turn_ + rate_ / float(Spiders::kRefreshHz), 1.0f);
+    level_ = std::clamp(level_ + (on ? 0.05f : -0.05f), 0.0f, 1.0f);
+}
+
+float WebAlarm::light() const { return level_ * (0.5f - 0.5f * std::cos(turn_ * 6.2831853f)); }
+
 void Spiders::set_high_score(int score) {
     score = std::clamp(score, 0, 999999);
     for (int k = 2; k >= 0; --k, score /= 100) ram_[size_t(kHighScore + k)] = uint8_t((score / 10 % 10) << 4 | score % 10);
