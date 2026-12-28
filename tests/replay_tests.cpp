@@ -105,7 +105,7 @@ void test_rules() {
     r.dk_level22 = false;
     r.gorf_quick = true;
     r.gorf_clock = true;
-    r.gorf_texts = r.spiders_texts = true;
+    r.gorf_texts = r.spiders_texts = r.spiders_skip = true;
     r.quick = true;
     r.pac_alt_names = true;
     r.scores = {{"ABC", 12340}, {"---", 50}};
@@ -114,6 +114,7 @@ void test_rules() {
     CHECK(!ae::ReplayRules::parse("language=1\n").gorf_quick); // recorded before it was there
     CHECK(!ae::ReplayRules::parse("gorf_quick=1\n").gorf_clock); // recorded before the cabinet's clock
     CHECK(!ae::ReplayRules::parse("gorf_clock=1\n").gorf_texts); // recorded before the translated texts
+    CHECK(!ae::ReplayRules::parse("spiders_texts=1\n").spiders_skip); // recorded before the instructions could be skipped
     CHECK(!ae::ReplayRules::parse("gorf_quick=1\n").quick); // version 1.4.0: Gorf only
 }
 

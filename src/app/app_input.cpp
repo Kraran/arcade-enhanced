@@ -37,6 +37,7 @@ void App::read_inputs() {
         if (s1 && !start1_was_held) launch(1, last_mission);
         else if (s2 && !start2_was_held && !info().mission_select) launch(2);
     }
+    const bool skip = s1 && !start1_was_held && !in_menu && spiders_intro();
     // A start button still held when the hotkey is let go (hotkey + Y
     // loads a state) does not start a game.
     start1_was_held = s1 || (hotkey && button_down(ae::Action::Start1));
@@ -53,6 +54,7 @@ void App::read_inputs() {
         if (fire) fire = false;
         else fire_blocked = false;
     }
+    fire = fire || skip;
     if (pad && !hotkey) {
         const int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
         const int ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);

@@ -86,6 +86,7 @@ std::vector<App::HintItem> App::hint_items() {
         h.push_back({{cancel}, rom_loaded && game_started ? T("Retour", "Back") : T("Quitter", "Quit")});
         return h;
     }
+    const bool skippable = !paused && spiders_intro();
     if (about) {
         if (p || j) h.push_back({{dpad_v, dpad_h}, T("Choisir", "Move")});
         else h.push_back({{K(SDL_SCANCODE_UP), K(SDL_SCANCODE_DOWN)}, T("Choisir", "Move")});
@@ -113,14 +114,17 @@ std::vector<App::HintItem> App::hint_items() {
         h.push_back({{select}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
         h.push_back({{cancel}, T("Retour", "Back")});
     } else if (j) {
+        if (skippable) h.push_back({{J(ae::JoyRole::Fire)}, T("Passer", "Skip")});
         h.push_back({{J(ae::JoyRole::Back)}, T("Menu", "Menu")});
         h.push_back({{J(ae::JoyRole::Menu)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
     } else if (p) {
         const ae::Glyph hk = B(hotkey_glyph_button());
+        if (skippable) h.push_back({{B(settings.buttons[size_t(ae::Action::Fire)])}, T("Passer", "Skip")});
         h.push_back({{B(SDL_GAMEPAD_BUTTON_START)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
         h.push_back({{B(SDL_GAMEPAD_BUTTON_GUIDE)}, T("Menu", "Menu")});
         h.push_back({{hk, B(SDL_GAMEPAD_BUTTON_START)}, T("Quitter", "Quit")});
     } else {
+        if (skippable) h.push_back({{K(settings.keys[size_t(ae::Action::Fire)])}, T("Passer", "Skip")});
         h.push_back({{K(SDL_SCANCODE_F1)}, T("Menu", "Menu")});
         h.push_back({{K(SDL_SCANCODE_P)}, paused ? T("Reprendre", "Resume") : T("Pause", "Pause")});
         h.push_back({{K(SDL_SCANCODE_ESCAPE)}, T("Quitter", "Quit")});

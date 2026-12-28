@@ -99,7 +99,11 @@ void App::apply_settings_to_machine() {
             g.set_translated(true);
         }
     }
-    if (spiders() && !replaying()) static_cast<ae::Spiders&>(*board).set_translated(true);
+    if (spiders() && !replaying()) {
+        auto& s = static_cast<ae::Spiders&>(*board);
+        s.set_translated(true);
+        s.set_skipping(true);
+    }
     if (!replaying()) set_quick(settings.quick);
     if (berzerk()) {
         auto& bz = static_cast<ae::Berzerk&>(*board);

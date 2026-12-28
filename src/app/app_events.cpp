@@ -553,6 +553,7 @@ void App::joy_button_down(int b) {
 }
 
 void App::start_pressed() {
+    if (!paused && spiders_intro()) return; // it skips it: read_inputs()
     if (game_running() && !launcher.busy()) toggle_pause();
 }
 
@@ -566,6 +567,8 @@ void App::controller_lost(const std::string& what) {
     beep(UiSound::Select);
     notify(what + T(" : partie en pause", ": game paused"));
 }
+
+bool App::spiders_intro() const { return spiders() && !replaying() && static_cast<const ae::Spiders&>(*board).intro(); }
 
 void App::toggle_pause() {
     paused = !paused;
