@@ -288,6 +288,7 @@ struct App {
     ae::GorfFx gorf_fx;             // and its explosions
     ae::SpidersMotion spiders_motion; // the same for Spiders
     ae::SpidersFx spiders_fx;
+    ae::WebAlarm web_alarm;
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::GalaxianFx galaxian_fx;     // Galaxian's explosions
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
@@ -954,6 +955,7 @@ struct App {
     // in its perspective. False (nothing drawn) with another view, or when
     // the window does not show that part of the bezel.
     bool draw_stage_plate(const SDL_FRect& region);
+    void draw_web_alarm(const SDL_FRect& region, const ae::Artwork::Options& o);
     void release_stage_plate();
     struct PlateLayer {
         SDL_Texture* texture = nullptr;

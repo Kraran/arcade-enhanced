@@ -322,7 +322,7 @@ void test_profiles_per_game() {
         check(v.profile_matches(), "Enhanced leaves the voice and the counters to the player");
         v.switch_profile(ae::ProfileOriginal);
         check(!v.gorf_voice && !v.gorf_quick && !v.quick && !v.mc_clunk && !v.mc_flame && !v.dk_level22 && !v.dk_gauge &&
-                  !v.dk_time_alert && !v.ast_gauge, "Original: the cabinet's voice and pace, nothing added");
+                  !v.dk_time_alert && !v.sp_web_alert && !v.ast_gauge, "Original: the cabinet's voice and pace, nothing added");
         check(v.shown_stereo() == 0 && v.shown_palette() == 0 && v.shown_game_language() == 0, "Original: mono, its own colours and texts");
         v.apply_profile(); // the game chosen again
         check(v.save(p), "saved");
@@ -504,6 +504,11 @@ void test_galaxian_rules() {
     check(dk.dk_time_alert, "Donkey Kong's time alert is its own");
     dk.select_game("dkong");
     check(!dk.dk_time_alert, "Donkey Kong gets its time alert back");
+    check(d.sp_web_alert, "Spiders default: the web alert");
+    dk = load_text("spiders.sp_web_alert=0\n");
+    check(dk.sp_web_alert, "Spiders' web alert is its own");
+    dk.select_game("spiders");
+    check(!dk.sp_web_alert, "Spiders gets its web alert back");
     // Donkey Kong's lights follow the profile, the hammer's gauge does not.
     dk = load_text("dkong.dk_gauge=0\n");
     check(dk.dk_gauge, "Donkey Kong's gauge is its own");

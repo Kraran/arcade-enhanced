@@ -31,7 +31,7 @@
 # expect ITEMS page=3 title=Jeu n=16: Profil | Mouvements fluides | Explosions animées | Astéroïdes | Halo du bouclier | Couleurs | Flamme du réacteur | Jauge du bouclier | Halo des lignes | Rémanence | Cadence du jeu |
 # Spiders: the picture settings, the pace of its program.
 # expect GAME spiders
-# expect ITEMS page=3 title=Jeu n=13: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Cadence du jeu | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Alerte de toile | Cadence du jeu | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman

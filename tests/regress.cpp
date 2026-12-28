@@ -9199,6 +9199,113 @@ void test_spiders_texts_rom(const std::string& path) {
     check(alike && s.save_state() == t.save_state(), "spiders: the texts go on alike from a state");
 }
 
+// Spiders: the web nearly closed, on the game's memory alone, then beating.
+void test_spiders_web() {
+    std::printf("spiders (web)\n");
+    using S = ae::Spiders;
+    S s;
+    auto curtains = [&](int player, int left, int right) { // the next column of each
+        const int at = S::kPlayer + (player ? S::kPlayerSize : 0) + S::kCurtains;
+        const int l = left * 32 + 1, r = right * 32 + 1;
+        s.poke(uint16_t(at + 1), uint8_t(l >> 8));
+        s.poke(uint16_t(at + 2), uint8_t(l));
+        s.poke(uint16_t(at + 3), uint8_t(r >> 8));
+        s.poke(uint16_t(at + 4), uint8_t(r));
+    };
+    s.poke(S::kCurtainStep, 14);
+    curtains(0, 0, 223);
+    curtains(1, 98, 139);
+    check(s.web_steps_left() == -1, "spiders: no web out of a game");
+    s.poke(S::kStep, 3);
+    const int open = s.web_steps_left();
+    s.poke(S::kPlayerUp, 1);
+    const int other = s.web_steps_left();
+    s.poke(S::kPlayerUp, 0);
+    check(open == 16 && other == 3, "spiders: each player's web, in steps before it closes");
+    // How many beats in ten seconds, and the light when it starts.
+    auto beats = [&](int left, int right, float& first, float& top) {
+        ae::WebAlarm a;
+        curtains(0, left, right);
+        int n = 0;
+        float before = 0.0f, up = 0.0f;
+        top = 0.0f;
+        for (int f = 0; f < 564; ++f) {
+            a.update(s);
+            if (f == 0) first = a.light();
+            top = std::max(top, a.light());
+            if (a.light() < before && up > 0.5f) {
+                ++n;
+                up = 0.0f;
+            }
+            if (a.light() > before) up = a.light();
+            before = a.light();
+        }
+        return n;
+    };
+    float first = 0.0f, top = 0.0f;
+    check(beats(84, 139, first, top) == 0 && top == 0.0f, "spiders: four steps left, no alarm");
+    const int three = beats(98, 139, first, top);
+    check(three >= 9 && three <= 10 && first < 0.05f && top > 0.95f, "spiders: three steps left, the light beats");
+    const int two = beats(98, 125, first, top), one = beats(112, 125, first, top);
+    check(two > three && one > two && one <= 30, "spiders: faster at each step, three flashes a second at most");
+    ae::WebAlarm a;
+    for (int f = 0; f < 100; ++f) a.update(s);
+    curtains(0, 0, 223); // a new game, a super web shot down
+    for (int f = 0; f < 30; ++f) a.update(s);
+    check(a.light() == 0.0f, "spiders: the web opens, the light goes out");
+}
+
+// The same with the player's ROM: a game whose web is nearly closed from the
+// start, until spiders landing close it with ships left.
+void test_spiders_web_rom(const std::string& path) {
+    std::printf("spiders (web, ROM)\n");
+    using S = ae::Spiders;
+    S s;
+    if (!s.load_roms(path).ok) return;
+    while (s.booting()) s.run_frame();
+    ae::Launcher l;
+    l.request(1);
+    int started = -1, before = 0, ships = 0, over = -1;
+    bool in_order = true, narrowed = false, taken = false;
+    uint32_t seed = 11;
+    int dir = 0;
+    std::string seen;
+    for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+        if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) started = f;
+        if (started >= 0 && !narrowed && s.web_steps_left() == 16) { // drawn as the wave begins
+            const int at = S::kPlayer + S::kCurtains;
+            const int left = 98 * 32 + 1, right = 139 * 32 + 1;
+            s.poke(uint16_t(at + 1), uint8_t(left >> 8));
+            s.poke(uint16_t(at + 2), uint8_t(left));
+            s.poke(uint16_t(at + 3), uint8_t(right >> 8));
+            s.poke(uint16_t(at + 4), uint8_t(right));
+            narrowed = true;
+            before = 0;
+        }
+        if (f % 25 == 0) { // here and there: some spiders miss the ship and land
+            seed = seed * 1103515245u + 12345u;
+            dir = int(seed >> 16) % 3;
+        }
+        s.inputs.p1_left = dir == 0;
+        s.inputs.p1_right = dir == 1;
+        if (narrowed && s.peek(S::kStep) > 2 && s.peek(S::kPlayer + S::kReserve)) s.poke(S::kPlayer + S::kReserve, 2);
+        s.run_frame();
+        const int now = s.web_steps_left();
+        if (narrowed && now != before) {
+            in_order = in_order && (now < 0 || before <= 0 || std::abs(now - before) == 1);
+            seen += std::to_string(now) + " ";
+            if (now < 0) over = f;
+        }
+        if (now > 0) before = now;
+        // Both ships in reserve taken away at once.
+        const int left = s.peek(S::kPlayer + S::kReserve);
+        taken = taken || (now == 1 && ships == 2 && left == 0);
+        ships = left;
+    }
+    std::printf("  web steps left: %s(%d frames after the start)\n", seen.c_str(), over - started);
+    check(narrowed && over > 0 && in_order && before == 1 && taken, "spiders: the web closes from its last step, with ships left");
+}
+
 // Spiders with the player's ROM (spiders.zip): one and two player games
 // through the launcher, and the places in memory the application reads.
 void test_spiders_rom(const std::string& path) {
@@ -9580,6 +9687,7 @@ void test_without_rom(int argc, char** argv) {
     test_spiders_synthetic();
     test_spiders_poses();
     test_spiders_texts();
+    test_spiders_web();
     test_attract_demo();
 }
 
@@ -9636,6 +9744,7 @@ int main(int argc, char** argv) {
         test_play_tracking("spiders", args[1].substr(10));
         test_spiders_rom(args[1].substr(10));
         test_spiders_texts_rom(args[1].substr(10));
+        test_spiders_web_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
         test_play_tracking("mouncrst", args[1].substr(11));

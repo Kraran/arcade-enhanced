@@ -492,4 +492,36 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
     return true;
 }
 
+void Artwork::light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, float amount,
+                    const std::array<float, 3>& color) {
+    const layout::View* v = lay_.view(o.view);
+    if (!v || amount <= 0.0f) return;
+    const SDL_Rect clip{int(region.x), int(region.y), int(std::ceil(region.w)), int(std::ceil(region.h))};
+    SDL_SetRenderClipRect(r, &clip);
+    const float k = placing_.scale;
+    for (const auto& it : v->items) {
+        const layout::Rect& b = it.bounds;
+        if (it.screen || it.rotate != 0 || it.blend != layout::Blend::Alpha) continue;
+        if (part.x < b.x || part.y < b.y || part.right() > b.right() || part.bottom() > b.bottom()) continue;
+        if (!it.collection.empty() && std::find(o.hidden.begin(), o.hidden.end(), it.collection) != o.hidden.end()) continue;
+        const layout::Element* e = lay_.element(it.element);
+        if (!e || e->parts.size() != 1 || e->parts[0].kind != layout::Component::Image) continue;
+        SDL_Texture* t = texture(r, e->parts[0]);
+        if (!t) continue;
+        // Placed as draw_view() does, to the pixel.
+        const SDL_FRect all{std::round(placing_.origin.x + b.x * k), std::round(placing_.origin.y + b.y * k), std::round(b.w * k), std::round(b.h * k)};
+        const float x = (part.x - b.x) / b.w, y = (part.y - b.y) / b.h, w = part.w / b.w, h = part.h / b.h;
+        const SDL_FRect from{x * float(t->w), y * float(t->h), w * float(t->w), h * float(t->h)};
+        const SDL_FRect to{all.x + x * all.w, all.y + y * all.h, w * all.w, h * all.h};
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_ADD);
+        SDL_SetTextureAlphaModFloat(t, 1.0f);
+        for (float left = amount; left > 0.0f; left -= 1.0f) {
+            const float a = std::min(left, 1.0f);
+            SDL_SetTextureColorModFloat(t, a * color[0], a * color[1], a * color[2]);
+            SDL_RenderTexture(r, t, &from, &to);
+        }
+    }
+    SDL_SetRenderClipRect(r, nullptr);
+}
+
 } // namespace ae
