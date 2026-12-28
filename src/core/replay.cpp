@@ -92,7 +92,7 @@ std::string ReplayRules::text() const {
       << "\nbonus_at_1000=" << int(bonus_at_1000) << "\npac_lives=" << pac_lives << "\npac_bonus=" << pac_bonus
       << "\npac_hard=" << int(pac_hard) << "\npac_alt_names=" << int(pac_alt_names) << "\ngal_lives=" << gal_lives
       << "\ngal_bonus=" << gal_bonus << "\ndk_lives=" << dk_lives << "\ndk_bonus=" << dk_bonus
-      << "\ndk_level22=" << int(dk_level22) << "\ngorf_quick=" << int(gorf_quick) << "\ngorf_clock=" << int(gorf_clock) << "\ngorf_texts=" << int(gorf_texts) << "\nquick=" << int(quick) << "\nll_fuel_bonus=" << ll_fuel_bonus << "\n";
+      << "\ndk_level22=" << int(dk_level22) << "\ngorf_quick=" << int(gorf_quick) << "\ngorf_clock=" << int(gorf_clock) << "\ngorf_texts=" << int(gorf_texts) << "\nquick=" << int(quick) << "\nspiders_quick=" << int(spiders_quick) << "\nll_fuel_bonus=" << ll_fuel_bonus << "\n";
     for (const ScoreEntry& e : scores) o << "score=" << e.score << " " << e.initials << "\n";
     return o.str();
 }
@@ -124,6 +124,7 @@ ReplayRules ReplayRules::parse(const std::string& text) {
         else if (k == "gorf_clock") r.gorf_clock = n != 0;
         else if (k == "gorf_texts") r.gorf_texts = n != 0;
         else if (k == "quick") r.quick = n != 0;
+        else if (k == "spiders_quick") r.spiders_quick = n != 0;
         else if (k == "ll_fuel_bonus") r.ll_fuel_bonus = n;
         else if (k == "score") {
             const size_t sp = v.find(' ');

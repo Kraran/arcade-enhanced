@@ -8923,6 +8923,12 @@ void test_spiders_synthetic() {
         ae::Spiders h;
         h.load_image(image);
         check(h.load_state(st) && h.save_state() == st, "spiders: board state round trip");
+        // A state from before `quick`: shorter, still taken.
+        auto old = st;
+        old[3] = '1';
+        old.resize(old.size() - 7);
+        check(h.load_state(old) && h.picture() == g.picture(), "spiders: a state from an older version");
+        h.load_state(st);
         g.run_frame();
         h.run_frame();
         g.render_rgb(a.data());
@@ -9024,6 +9030,72 @@ void test_spiders_synthetic() {
     }
 }
 
+// Spiders' in-between pictures: they start and end on the game's own.
+void test_spiders_poses() {
+    std::printf("spiders (in-between pictures)\n");
+    using P = ae::SpidersPoses;
+    auto picture = [](std::initializer_list<std::string_view> rows) {
+        ae::SpidersPicture d;
+        d.h = int(rows.size());
+        for (const auto r : rows) {
+            d.w = int(r.size());
+            for (const char c : r) d.v.push_back(c == '.' ? uint8_t(0) : uint8_t(c - '0'));
+        }
+        return d;
+    };
+    P poses;
+    // Is `c` exactly d, dx and dy pixels away from the new drawing's corner?
+    auto shows = [](const P::Cel& c, const ae::SpidersPicture& d, int dx, int dy) {
+        for (int j = 0; j < c.h; ++j)
+            for (int i = 0; i < c.w; ++i) {
+                const int x = (c.x + i + 400) / P::kFine - 100 - dx, y = (c.y + j + 400) / P::kFine - 100 - dy;
+                const bool in = x >= 0 && x < d.w && y >= 0 && y < d.h;
+                if (c.v[size_t(j) * size_t(c.w) + size_t(i)] != (in ? d.v[size_t(y * d.w + x)] : 0)) return false;
+            }
+        return true;
+    };
+    const auto legs_in = picture({".2.....2.", "..22222..", ".2.222.2.", "2..222..2"});
+    const auto legs_out = picture({"..2...2..", "2.22222.2", ".2.222.2.", ".2.....2."});
+    const auto egg = picture({".6.", "626", "626", "626", ".6."});
+    const auto net = picture({"..6....6..", "...6666...", "..........", "6........6", ".66....66.", "...6666..."});
+    const auto wider = picture({"....6....6....", ".....6666.....", "..............", "..6........6..", "...66....66...", ".....6666.....", "..............",
+                                "6............6", ".66........66.", "...66666666..."});
+    check(shows(poses.between(legs_in, 0, 0, legs_out, 0.0), legs_in, 0, 0) && shows(poses.between(legs_in, 0, 0, legs_out, 1.0), legs_out, 0, 0),
+          "spiders: a spider's legs, from one drawing to the other");
+    const auto half = poses.between(legs_in, 0, 0, legs_out, 0.5);
+    check(!shows(half, legs_in, 0, 0) && !shows(half, legs_out, 0, 0), "spiders: something new half way");
+    check(shows(poses.between(egg, 3, -1, legs_out, 0.0), egg, 3, -1) && shows(poses.between(egg, 3, -1, legs_out, 1.0), legs_out, 0, 0), "spiders: an egg opens");
+    check(shows(poses.between(net, 2, 0, wider, 1.0), wider, 0, 0), "spiders: a falling web opens");
+    // Its new arc goes down and spreads, the others stay.
+    bool opens = true;
+    int bottom = 0;
+    for (int step = 0; step <= 16; ++step) {
+        const auto& c = poses.between(net, 2, 0, wider, step / 16.0);
+        int last = 0;
+        for (size_t i = 0; i < c.v.size(); ++i)
+            if (c.v[i]) last = int(i) / c.w + c.y;
+        opens = opens && last >= bottom && last - bottom < 40;
+        if (step == 0) opens = opens && last < 7 * P::kFine;
+        bottom = last;
+    }
+    check(opens && bottom == 10 * P::kFine - 1, "spiders: its new arc goes down steadily");
+    bool cocoons = true;
+    size_t lit = 0;
+    for (int step = 0; step <= 16; ++step) {
+        const auto& c = poses.cocoon(P::Seed, P::Eye, step / 16.0);
+        const size_t now = size_t(std::count_if(c.v.begin(), c.v.end(), [](uint8_t v) { return v != 0; }));
+        cocoons = cocoons && now >= lit;
+        lit = now;
+    }
+    for (int to = P::Seed; to < P::kCocoons; ++to) {
+        const auto& c = poses.cocoon(P::Round, P::Cocoon(to), 1.0);
+        for (int j = 0; j < c.h; ++j)
+            for (int i = 0; i < c.w; ++i)
+                cocoons = cocoons && c.v[size_t(j) * size_t(c.w) + size_t(i)] == P::cocoon(P::Cocoon(to), i / P::kFine - P::kCocoonWide / 2, j / P::kFine - P::kCocoonHigh / 2);
+    }
+    check(cocoons, "spiders: a cocoon grows from one picture to the next");
+}
+
 // Spiders with the player's ROM (spiders.zip): one and two player games
 // through the launcher, and the places in memory the application reads.
 void test_spiders_rom(const std::string& path) {
@@ -9078,10 +9150,13 @@ void test_spiders_rom(const std::string& path) {
         ae::SpidersFx fx;
         int shots = 0, blown = 0, last = 0, blasts = 0, seen = 0, sampled = 0, wrong = 0;
         bool mono = true, sided = true, steady = true, in_order = true, dying = false;
+        std::array<int, 2> pace_turns{}, pace_stops{};
+        int pace_frames = 0, pace_held = 0, webs = 0, webs_seen = 0, between = 0, stages = 0;
+        bool wrecks = true;
         double left = 0.0, right = 0.0, ship = -1.0;
         uint64_t ship_born = 0;
         std::vector<float> wide;
-        std::vector<uint32_t> big;
+        std::vector<uint32_t> big, posed;
         while (w.booting()) w.run_frame();
         float peak = 0.0f;
         uint32_t seed = 11;
@@ -9126,6 +9201,53 @@ void test_spiders_rom(const std::string& path) {
                     }
                 }
                 same = same && t.save_state() == u.save_state();
+                // The quicker program: no more stops but the game's own (a ship
+                // lost, a new wave), and as many turns of its loop as on the
+                // cabinet from the same state.
+                auto play = [](S& x, int k) {
+                    x.inputs = {};
+                    x.inputs.p1_fire = k % 8 < 4;
+                    x.inputs.p1_left = k / 40 % 2 == 0;
+                    x.inputs.p1_right = !x.inputs.p1_left;
+                    x.run_frame();
+                };
+                auto stops = [&](S& x, bool& lost, int& still) {
+                    lost = (lost || x.events().blown) && !x.events().death;
+                    const bool stop = !lost && x.went_round() && still >= 2 && still <= 6;
+                    still = lost || x.went_round() ? 0 : still + 1;
+                    return stop;
+                };
+                t.load_state(st);
+                t.quick = true;
+                std::array<bool, 2> lost{};
+                std::array<int, 2> still{};
+                S cabinet, twin;
+                cabinet.load_roms(path);
+                twin.load_roms(path);
+                twin.quick = true;
+                for (int k = 0; k < 6000 && t.game_running(); ++k) {
+                    if (k % 500 == 0) {
+                        const auto from = t.save_state();
+                        cabinet.load_state(from);
+                        twin.load_state(from);
+                        lost[0] = lost[1];
+                        still[0] = still[1];
+                        for (int j = 0; j < 240; ++j) {
+                            play(cabinet, k + j);
+                            play(twin, k + j);
+                            if (cabinet.events().blown || twin.events().blown || cabinet.events().wave || twin.events().wave) break;
+                            ++pace_frames;
+                            pace_turns[0] += cabinet.went_round();
+                            pace_turns[1] += twin.went_round();
+                            pace_stops[0] += stops(cabinet, lost[0], still[0]);
+                        }
+                    }
+                    play(t, k);
+                    pace_stops[1] += stops(t, lost[1], still[1]);
+                }
+                pace_held = t.held();
+                const auto quick_state = t.save_state();
+                check(u.load_state(quick_state) && u.save_state() == quick_state, "spiders: the state of the quicker program");
             }
             s.run_frame();
             snd.assign(size_t(852) * 2, 0.0f);
@@ -9181,6 +9303,22 @@ void test_spiders_rom(const std::string& path) {
                     break;
                 }
             }
+            if (f % 11 == 0 && s.game_running() && !dying) {
+                // The in-between pictures: the cocoons all known, something new to show.
+                motion.compose(s, double(s.frame_count()) - 0.5, 0, big);
+                posed = big;
+                motion.poses = false;
+                motion.compose(s, double(s.frame_count()) - 0.5, 0, big);
+                motion.poses = true;
+                between += posed != big;
+                for (int n = 0; n < S::kCocoons; ++n) webs += s.cocoon(n).there;
+                webs_seen += motion.cocoons();
+            }
+            stages = std::max(stages, motion.wreck().stage());
+            if (s.events().death) {
+                wrecks = wrecks && stages >= 8;
+                stages = 0;
+            }
             seen = std::max(seen, int(motion.things().size()));
             const S::Events& e = s.events();
             deaths += e.death;
@@ -9209,6 +9347,12 @@ void test_spiders_rom(const std::string& path) {
         check(blasts > 5 && fx.hits() == blasts && fx.ships() == blown, "spiders: every blast of the game has its burst");
         check(sampled > 100 && wrong == 0 && seen > 5, "spiders: the smooth motion at rest is the game's own picture");
         check(steady, "spiders: the ship never jumps");
+        std::printf("  turns in %d frames: %d, quicker program %d (%d frames held in all); stops %d, %d; cocoons %d of %d; %d of %d with in-between pictures\n", pace_frames, pace_turns[0],
+                    pace_turns[1], pace_held, pace_stops[0], pace_stops[1], webs_seen, webs, between, sampled);
+        check(pace_frames > 1000 && std::abs(pace_turns[0] - pace_turns[1]) * 100 < pace_frames * 3, "spiders: the quicker program goes no faster");
+        check(pace_stops[1] == 0, "spiders: and never stops for two frames");
+        check(webs_seen * 10 > webs * 9 && between * 3 > sampled, "spiders: the cocoons found, in-between pictures shown");
+        check(wrecks, "spiders: the ship's explosion followed from picture to picture");
     }
 }
 
@@ -9331,6 +9475,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_synthetic();
     test_gorf_texts();
     test_spiders_synthetic();
+    test_spiders_poses();
     test_attract_demo();
 }
 

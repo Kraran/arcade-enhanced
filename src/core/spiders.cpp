@@ -32,7 +32,9 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
-constexpr uint32_t kStateMagic = 0x31495053; // "SPI1"
+constexpr uint32_t kStateMagic = 0x32495053;     // "SPI2"
+constexpr std::array<uint8_t, 4> kFirstMagic = {'S', 'P', 'I', '1'}; // the same without the last bytes, about `quick`
+constexpr size_t kQuickBytes = 7;
 
 // When the beam leaves the last visible line, seen by the program through a
 // monostable (a 74123 with 22 kohm and 10 nF: 70.4 us) that each visible line
@@ -47,6 +49,10 @@ constexpr int kLinesSeen = (Spiders::kLines - Spiders::kVisibleLines) * Spiders:
 // the spider on its thread, the explosions, the nests and their spiders.
 constexpr uint16_t kRound = 0x1CA3, kShipX = 0x1CAD, kWeaver = 0x1E20;
 constexpr uint16_t kWeaverBlast = 0x1D0F, kNestBlasts = 0x1D33, kMoversEnd = 0x1DB7, kNests = 0x2000, kNestsEnd = 0x2F30;
+constexpr int kNestSize = 0x6C;
+
+// `quick`: frames between two waits, frames a turn may take.
+constexpr int kApart = 8, kLongestTurn = 20;
 
 constexpr int64_t kSoundNumerator = 196, kSoundDenominator = 15;
 
@@ -106,6 +112,10 @@ void Spiders::reset() {
     samples_.clear();
     bass_ = {};
     place_ = heard_ = {};
+    late_ = 0;
+    owed_ = since_held_ = 0;
+    stuck_ = kFree;
+    held_ = 0;
     cpu_.reset();
     sound_cpu_.reset();
     update_lines();
@@ -376,7 +386,16 @@ void Spiders::run_frame() {
         while (t_ < end) step_main();
     };
     run_to(kBlankSeen);
-    Pia6821::set_c1(video_pia_.a, false);
+    // A frame the cabinet would have lost: the program goes on waiting.
+    if (since_held_ < 255) ++since_held_;
+    const bool hold = quick && owed_ && since_held_ >= kApart && went_round_ && stuck_ != kExploding && waiting() && game_running();
+    if (hold) {
+        --owed_;
+        ++held_;
+        since_held_ = 0;
+    } else {
+        Pia6821::set_c1(video_pia_.a, false);
+    }
     update_lines();
     run_to(kLinesSeen);
     Pia6821::set_c1(video_pia_.a, true);
@@ -387,11 +406,48 @@ void Spiders::run_frame() {
         samples_.push_back(sound_.sample());
         ++sampled_;
     }
+    if (quick) catch_up();
     t_ -= kCyclesPerFrame;
     sound_t_ -= int64_t(kCyclesPerFrame) * 14 * kSoundDenominator;
     draw();
     ++frames_;
     watch();
+}
+
+// The program finishes its turn of the main loop, as if in no time.
+void Spiders::catch_up() {
+    // The ship's explosion, with stops of its own, until the next ship.
+    if (events_.blown) stuck_ = kExploding;
+    else if (stuck_ == kExploding && ram_[kStep] < 3) stuck_ = kFree;
+    if (stuck_ == kExploding) {
+        late_ = 0;
+        return;
+    }
+    if (waiting()) {
+        stuck_ = kFree;
+        return;
+    }
+    // (No turn in a frame waited for: that tells nothing.)
+    if (stuck_ || (!went_round_ && since_held_ != 1) || !game_running() || ram_[kStep] < 3) {
+        stuck_ = kStuck;
+        late_ = 0;
+        return;
+    }
+    const int64_t at = t_;
+    int64_t spent = 0;
+    while (!waiting() && !stuck_) {
+        // Meant to stop the game: the ship's end, the pauses, a cleared wave's
+        // wipe. The longest true turn paints the whole web anew: 15 frames.
+        const uint16_t pc = cpu_.pc;
+        if (spent > kLongestTurn * int64_t(kCyclesPerFrame) || pc == 0xF4F8 || pc == 0xDE2F || (pc >= 0xF9D0 && pc < 0xF9E6)) stuck_ = kStuck;
+        const int64_t before = t_;
+        if (!stuck_) step_main();
+        spent += t_ - before;
+        t_ = at;
+    }
+    late_ = stuck_ ? 0 : late_ + int32_t(spent);
+    for (; late_ >= kCyclesPerFrame; late_ -= kCyclesPerFrame)
+        if (owed_ < 255) ++owed_;
 }
 
 // ---------------------------------------------------------------- what the program draws
@@ -420,7 +476,10 @@ void Spiders::step_main() {
     static const std::array<bool, 0x4000>& at = watched();
     // (An interrupt comes first: the routine is still to start.)
     if (cpu_.pc >= 0xC000 && at[size_t(cpu_.pc - 0xC000)] && !cpu_.interrupted()) note();
-    t_ += cpu_.step();
+    const bool idle = quick && late_ > 0 && waiting();
+    const int cycles = cpu_.step();
+    t_ += cycles;
+    if (idle) late_ = std::max(0, late_ - cycles); // the cabinet catches up here
 }
 
 // `rows` lines of the beam, `bytes` wide, the first ones left out; `pairs`: a
@@ -521,6 +580,19 @@ namespace {
 int from_bcd(uint8_t v) { return (v >> 4) * 10 + (v & 15); }
 
 } // namespace
+
+Spiders::CocoonPlace Spiders::cocoon(int n) const {
+    const uint8_t* r = &ram_[size_t(kNests + n * kNestSize)];
+    CocoonPlace p;
+    p.there = r[0] & 0x80;
+    p.x = r[3];
+    p.y = kScreenHeight - 1 - r[4];
+    for (int k = 0; k < kThreads; ++k) {
+        const uint8_t* end = r + 0x0E + 3 * k;
+        p.ends[size_t(k)] = p.there && end[0] & 0x80 ? std::pair{int(end[1]), kScreenHeight - 1 - end[2]} : std::pair{-1, -1};
+    }
+    return p;
+}
 
 bool Spiders::game_running() const { return ram_[kStep] >= 2 && !over_; }
 int Spiders::credits() const { return from_bcd(ram_[kCredits]); }
@@ -625,11 +697,15 @@ template <class Ar> void Spiders::visit(Ar& ar) {
     ar.number(booted_, 1);
     ar.number(out_, 1);
     ar.number(over_, 1);
+    ar.number(late_, 4);
+    ar.number(owed_, 1);
+    ar.number(since_held_, 1);
+    ar.number(stuck_, 1);
 }
 
 bool Spiders::possible() const {
     constexpr int64_t kLong = 256; // more than any instruction
-    return t_ >= 0 && t_ <= kLong && sound_t_ >= 0 && sound_t_ <= kLong * 14 * kSoundDenominator;
+    return late_ >= 0 && late_ < kCyclesPerFrame && t_ >= 0 && t_ <= kLong && sound_t_ >= 0 && sound_t_ <= kLong * 14 * kSoundDenominator;
 }
 
 std::vector<uint8_t> Spiders::save_state() const {
@@ -641,7 +717,12 @@ std::vector<uint8_t> Spiders::save_state() const {
     return out;
 }
 
-bool Spiders::load_state(const std::vector<uint8_t>& data) {
+bool Spiders::load_state(const std::vector<uint8_t>& given) {
+    std::vector<uint8_t> data = given;
+    if (data.size() >= 4 && std::equal(kFirstMagic.begin(), kFirstMagic.end(), data.begin())) {
+        data[3] = '2';
+        data.resize(data.size() + kQuickBytes, 0);
+    }
     // The board now is kept, and put back when the state given is damaged.
     const std::vector<uint8_t> before = save_state();
     if (data.size() != before.size()) return false;
