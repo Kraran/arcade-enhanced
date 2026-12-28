@@ -493,12 +493,18 @@ namespace {
 
 // Where its drawing routines have their picture (X), its place (Y), the
 // record of the thing (U) and most often the number of rows (B).
+// Where it gives the points of a cocoon, of what flies (its flags in A: a
+// spider or an egg), and where a white spider, worth the bonus, is shot.
+constexpr int kCocoonPoints = 0xDD02, kFlyerPoints = 0xDD20, kWhiteShot = 0xE1B0;
+constexpr uint8_t kHatched = 0x40;
+
 const std::array<bool, 0x4000>& watched() {
     static const std::array<bool, 0x4000> table = [] {
         std::array<bool, 0x4000> t{};
         for (int pc : {0xF329, 0xF393, 0xEEE9, 0xE4E3, 0xE4FD, 0xE52B, 0xE555, 0xE585, 0xE5AF, 0xE605, 0xE7DF, 0xE813, 0xE84D, 0xE8A1,
                        0xE8CA, 0xE8EC, 0xE917, 0xF217, 0xF61F, 0xF4CD, 0xF69E, 0xF6C2, int(SpidersTexts::kPrint), int(SpidersTexts::kPrintGauge),
-                       int(SpidersTexts::kPrintList), int(SpidersTexts::kPrices), int(SpidersTexts::kLetter), int(SpidersTexts::kLetterGauge)})
+                       int(SpidersTexts::kPrintList), int(SpidersTexts::kPrices), int(SpidersTexts::kLetter), int(SpidersTexts::kLetterGauge),
+                       kCocoonPoints, kFlyerPoints, kWhiteShot})
             t[size_t(pc - 0xC000)] = true;
         return t;
     }();
@@ -649,6 +655,9 @@ void Spiders::note() {
         copy_bytes_.push_back({y, 1, cpu_.a});
         copies_.push_back({Thing::Hatchling, u, cpu_.pc == 0xF69E, uint32_t(copy_bytes_.size() - 1), 1});
         break;
+    case kCocoonPoints: events_.cocoons += game_running(); break;
+    case kFlyerPoints: events_.spiders += game_running() && (cpu_.a & kHatched); break;
+    case kWhiteShot: events_.spiders += game_running(); break;
     default: break;
     }
 }
@@ -742,7 +751,7 @@ void Spiders::watch() {
     const int player = current_player();
     const uint8_t step = ram_[kStep];
     const uint8_t reserve[2] = {ram_[kPlayer + kReserve], ram_[kPlayer + kPlayerSize + kReserve]};
-    const Seen now = {step, uint8_t(reserve[0] + reserve[1]), ram_[record(player)], ram_[kKilled], uint8_t(player), ram_[kRound]};
+    const Seen now = {step, uint8_t(reserve[0] + reserve[1]), ram_[record(player)], uint8_t(player), ram_[kRound]};
     went_round_ = step < 3 || now.round != seen_.round;
     if (step < 2) {
         over_ = out_ = false;
@@ -760,7 +769,6 @@ void Spiders::watch() {
         if (seen_.step > 2 && now.player == seen_.player) {
             events_.extra_life = now.reserves > seen_.reserves;
             events_.wave = now.wave != seen_.wave;
-            if (now.killed > seen_.killed) events_.spiders = now.killed - seen_.killed;
         }
     }
     seen_ = now;
