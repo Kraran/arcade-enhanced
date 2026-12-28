@@ -598,7 +598,7 @@ void M6809::save(std::vector<uint8_t>& out) const {
         a, b, dp, cc,
         uint8_t(x), uint8_t(x >> 8), uint8_t(y), uint8_t(y >> 8), uint8_t(u), uint8_t(u >> 8),
         uint8_t(s), uint8_t(s >> 8), uint8_t(pc), uint8_t(pc >> 8),
-        uint8_t(irq_ | firq_ << 1 | nmi_ << 2 | nmi_armed_ << 3), wait_,
+        uint8_t(int(irq_) | firq_ << 1 | nmi_ << 2 | nmi_armed_ << 3), wait_,
         uint8_t(cycles), uint8_t(cycles >> 8), uint8_t(cycles >> 16), uint8_t(cycles >> 24),
         uint8_t(cycles >> 32), uint8_t(cycles >> 40), uint8_t(cycles >> 48),
     };

@@ -302,7 +302,7 @@ int M6800::step() {
 void M6800::save(std::vector<uint8_t>& out) const {
     const uint8_t regs[kStateSize] = {
         a, b, cc, uint8_t(x), uint8_t(x >> 8), uint8_t(s), uint8_t(s >> 8), uint8_t(pc), uint8_t(pc >> 8),
-        uint8_t(irq_ | nmi_ << 1 | waiting_ << 2 | hold_ << 3), 0,
+        uint8_t(int(irq_) | nmi_ << 1 | waiting_ << 2 | hold_ << 3), 0,
         uint8_t(cycles), uint8_t(cycles >> 8), uint8_t(cycles >> 16), uint8_t(cycles >> 24),
         uint8_t(cycles >> 32), uint8_t(cycles >> 40), uint8_t(cycles >> 48),
     };

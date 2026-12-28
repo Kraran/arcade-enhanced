@@ -82,7 +82,7 @@ public:
             out.push_back(s->out);
             out.push_back(s->ddr);
             out.push_back(s->ctl);
-            out.push_back(uint8_t(s->c1 | s->c2 << 1 | s->c2_out << 2 | s->flag1 << 3 | s->flag2 << 4));
+            out.push_back(uint8_t(int(s->c1) | s->c2 << 1 | s->c2_out << 2 | s->flag1 << 3 | s->flag2 << 4));
         }
     }
     void load(const uint8_t* p) {
