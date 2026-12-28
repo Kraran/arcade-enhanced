@@ -483,6 +483,10 @@ if(AE_BUILD_APP)
         artwork/phoenix_sky/02-etoiles.png
         artwork/phoenix_sky/03-planetes-cometes.png
         DESTINATION artwork/phoenix_sky)
+    install(FILES
+        artwork/spiders/default.lay
+        artwork/spiders/spiders_bezel_21x9.png
+        DESTINATION artwork/spiders)
     install(FILES README.md DESTINATION . RENAME LISEZMOI.md)
     install(FILES assets/fonts/LICENCES-POLICES.txt DESTINATION licences)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/packaging/roms/LISEZMOI.txt DESTINATION roms)

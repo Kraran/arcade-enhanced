@@ -1,0 +1,15 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_21x9">
+		<image file="spiders_bezel_21x9.png" />
+	</element>
+
+	<view name="Spiders_21:9">
+		<screen index="0">
+			<bounds x="3345" y="735" width="2010" height="2680" />
+		</screen>
+		<bezel element="bezel_21x9">
+			<bounds x="0" y="0" width="8684" height="3722" />
+		</bezel>
+	</view>
+</mamelayout>
