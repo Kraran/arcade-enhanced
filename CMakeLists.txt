@@ -171,6 +171,12 @@ if(AE_BUILD_TOOLS)
 
     add_executable(ae_replay_tests tests/replay_tests.cpp)
     target_link_libraries(ae_replay_tests PRIVATE ae_core)
+    if(MSVC)
+        # The sources are in UTF-8, which it does not guess.
+        foreach(tool ae_headless ae_cpu_tests ae_z80_tests ae_m6502_tests ae_regress ae_replay_tests)
+            target_compile_options(${tool} PRIVATE /utf-8)
+        endforeach()
+    endif()
 
     enable_testing()
     add_test(NAME regress COMMAND ae_regress)
