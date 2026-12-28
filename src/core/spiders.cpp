@@ -660,13 +660,19 @@ int Spiders::high_score() const {
 }
 
 int Spiders::web_steps_left() const {
-    if (!game_running()) return -1;
+    const WebBar b = web_bar();
+    if (b.left < 0) return -1;
+    // (While the last step is drawn, the web is closing: still 1.)
+    return std::max(1, (kScreenWidth - b.left - b.right + b.step - 1) / b.step);
+}
+
+Spiders::WebBar Spiders::web_bar() const {
+    if (!game_running()) return {};
     const size_t at = record(current_player()) + kCurtains;
     const int left = across(uint16_t(ram_[at + 1] << 8 | ram_[at + 2])), right = across(uint16_t(ram_[at + 3] << 8 | ram_[at + 4]));
-    const int step = ram_[kCurtainStep], gap = right - left + 1;
-    if (step == 0 || right >= kScreenWidth) return -1;
-    // (While the last step is drawn, the web is closing: still 1.)
-    return std::max(1, (gap + step - 1) / step);
+    const int step = ram_[kCurtainStep];
+    if (step == 0 || left >= kScreenWidth || right >= kScreenWidth) return {};
+    return {left, kScreenWidth - 1 - right, step, (ram_[at] & 0x80) != 0};
 }
 
 void WebAlarm::update(const Spiders& s) {

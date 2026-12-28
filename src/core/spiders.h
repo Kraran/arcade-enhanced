@@ -158,6 +158,13 @@ public:
     static constexpr uint16_t kCurtains = 12; // in a player's record: a flag, the next column of the left one, of the right one
     static constexpr uint16_t kCurtainStep = 0x1C1D; // a step's columns (14 at the factory settings: 16 steps)
     int web_steps_left() const;
+    // The bar itself: the columns of its left half, those of its right one
+    // (-1 out of a game), and which of them the last step was for.
+    struct WebBar {
+        int left = -1, right = -1, step = 0;
+        bool left_last = false;
+    };
+    WebBar web_bar() const;
 
     // What happened in the last frame.
     struct Events {
