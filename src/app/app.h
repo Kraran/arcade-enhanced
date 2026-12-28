@@ -22,6 +22,8 @@
 #include "../core/dkong_motion.h"
 #include "../core/gorf_fx.h"
 #include "../core/gorf_motion.h"
+#include "../core/shollow_fx.h"
+#include "../core/shollow_motion.h"
 #include "../core/spiders_fx.h"
 #include "../core/spiders_motion.h"
 #include "../core/game_text.h"
@@ -290,6 +292,8 @@ struct App {
     ae::GorfFx gorf_fx;             // and its explosions
     ae::SpidersMotion spiders_motion; // the same for Spiders
     ae::SpidersFx spiders_fx;
+    ae::ShollowMotion sh_motion; // and for Satan's Hollow
+    ae::ShollowFx sh_fx;
     ae::WebAlarm web_alarm;
     std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
     int bezel_spider_kind = -1;    // the one chance gave
@@ -649,6 +653,7 @@ struct App {
     void on_dkong_events();
     void on_gorf_events();
     void on_spiders_events();
+    void on_shollow_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();

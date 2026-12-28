@@ -33,9 +33,9 @@
 # expect GAME spiders
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Alerte de toile | Araignée du cadre | Cadence du jeu | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
-# Satan's Hollow: the picture and time settings, and the stereo.
+# Satan's Hollow: the motion, the effects and the stereo.
 # expect GAME shollow
-# expect ITEMS page=3 title=Jeu n=7: Profil | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=3 title=Jeu n=11: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman

@@ -55,6 +55,8 @@ constexpr uint16_t kHighScore = 0xC609;  // six digits
 constexpr uint16_t kCredits = 0xC615;
 constexpr uint16_t kInitials = 0xC618;   // two letters each, for the ten best
 constexpr uint16_t kRanking = 0xC636;    // the hundred best, three bytes each, two digits a byte
+// The sound board's: what each of the six voices is playing.
+constexpr uint16_t kVoiceSound = 0x2BF, kVoiceStep = 9;
 constexpr int kDigits = 6, kRanked = 100, kNamed = 10;
 
 // Where the program is stopped a moment.
@@ -127,6 +129,10 @@ void SatansHollow::reset() {
     sum_ = {};
     samples_.clear();
     bass_ = {};
+    places_ = places_before_ = kChipSides;
+    heard_ = {};
+    ship_at_ = hit_at_ = bomb_at_ = satan_at_ = kScreenWidth / 2.0f;
+    looked_ = {};
     std::fill(picture_.begin(), picture_.end(), uint8_t(0));
     frames_ = 0;
     booted_ = false;
@@ -271,19 +277,44 @@ void SatansHollow::mix_sound(float* out, int frames, int rate) {
     constexpr float kGain = 0.165f;
     const double step = double(n) / frames;
     const double slow = 1.0 - std::exp(-2.0 * 3.14159265358979 * 10.0 / rate);
-    const float near = (1.0f + stereo_) / 2.0f, far = 1.0f - near;
     for (int j = 0; j < frames; ++j) {
         const double at = j * step;
         const size_t k = std::min(size_t(at), n - 1), next = std::min(k + 1, n - 1);
-        const float part = float(at - double(k));
-        std::array<float, 2> chip{};
-        for (size_t v = 0; v < 6; ++v) chip[v / 3] += samples_[k][v] + (samples_[next][v] - samples_[k][v]) * part;
-        for (size_t c = 0; c < 2; ++c) {
-            bass_[c] += (chip[c] - bass_[c]) * slow;
-            chip[c] = float(chip[c] - bass_[c]) * kGain;
+        const float part = float(at - double(k)), gone = float(j) / float(frames);
+        std::array<float, 2> side{};
+        for (size_t v = 0; v < 6; ++v) {
+            const float level = samples_[k][v] + (samples_[next][v] - samples_[k][v]) * part;
+            const float place = stereo_ * (places_before_[v] + (places_[v] - places_before_[v]) * gone);
+            side[0] += level * (1.0f - place) / 2.0f;
+            side[1] += level * (1.0f + place) / 2.0f;
         }
-        out[2 * j] += chip[0] * near + chip[1] * far;
-        out[2 * j + 1] += chip[0] * far + chip[1] * near;
+        for (size_t c = 0; c < 2; ++c) {
+            bass_[c] += (side[c] - bass_[c]) * slow;
+            out[2 * j + int(c)] += float(side[c] - bass_[c]) * kGain;
+        }
+    }
+}
+
+// Each voice's place: where the thing it is the sound of is.
+void SatansHollow::place_sounds() {
+    places_before_ = places_;
+    for (size_t v = 0; v < 6; ++v) {
+        const uint8_t sound = known_program_ ? sound_ram_[kVoiceSound + kVoiceStep * v] : uint8_t(0);
+        float at = -1.0f;
+        switch (sound) {
+        case 0x14: case 0x15: // the ship's shot
+        case 0x2D:            // its shield
+        case 0x4C: at = ship_at_; break; // it blows up
+        case 0x1B: case 0x22: at = hit_at_; break; // a demon, Satan
+        case 0x3C: case 0x01: at = bomb_at_; break;
+        case 0x04: case 0x4E: at = satan_at_; break; // his flames, his spear
+        case 0x00: heard_[v] = 0; continue; // silent: it stays there
+        default: break;
+        }
+        const float place = at < 0.0f ? kChipSides[v] : std::clamp(2.0f * at / float(kScreenWidth) - 1.0f, -1.0f, 1.0f);
+        if (heard_[v] != sound) places_before_[v] = places_[v] = place; // it begins
+        else places_[v] += (place - places_[v]) * 0.25f;
+        heard_[v] = sound;
     }
 }
 
@@ -310,11 +341,7 @@ void SatansHollow::unpack_pictures() {
             }
 }
 
-void SatansHollow::draw() {
-    const bool turned = control_ & 0x40;
-    // A sprite's pixel is put together with those under it, and takes its
-    // sixteen colours from the tile it is over.
-    std::vector<uint8_t>& banks = banks_;
+void SatansHollow::draw_background(std::vector<uint8_t>& colours, std::vector<uint8_t>& banks) const {
     for (int row = 0; row < 30; ++row)
         for (int column = 0; column < 32; ++column) {
             const size_t at = size_t(row * 32 + column) * 2;
@@ -325,15 +352,69 @@ void SatansHollow::draw() {
             for (int y = 0; y < 16; ++y) {
                 const size_t line = size_t(row * 16 + y) * kBeamWidth + size_t(column) * 16;
                 for (int x = 0; x < 16; ++x) {
-                    picture_[line + size_t(x)] = colour | tile[(y / 2 ^ flip_y) * 8 + (x / 2 ^ flip_x)];
+                    colours[line + size_t(x)] = colour | tile[(y / 2 ^ flip_y) * 8 + (x / 2 ^ flip_x)];
                     banks[line + size_t(x)] = bank;
                 }
             }
         }
-    if (turned) {
-        std::reverse(picture_.begin(), picture_.end());
+    if (turned_over()) {
+        std::reverse(colours.begin(), colours.end());
         std::reverse(banks.begin(), banks.end());
     }
+}
+
+void SatansHollow::background(std::vector<uint8_t>& colours, std::vector<uint8_t>& banks) const {
+    std::vector<uint8_t> beam(picture_.size()), beam_banks(picture_.size());
+    draw_background(beam, beam_banks);
+    colours.resize(beam.size());
+    banks.resize(beam.size());
+    for (int y = 0; y < kScreenHeight; ++y)
+        for (int x = 0; x < kScreenWidth; ++x) {
+            const size_t to = size_t(y) * kScreenWidth + size_t(x), from = size_t(kBeamHeight - 1 - x) * kBeamWidth + size_t(y);
+            colours[to] = beam[from];
+            banks[to] = beam_banks[from];
+        }
+}
+
+uint8_t SatansHollow::dot_colour(uint8_t dot, int x, int y) const {
+    int line = kBeamHeight - 1 - std::clamp(x, 0, kScreenWidth - 1), column = std::clamp(y, 0, kScreenHeight - 1);
+    if (turned_over()) {
+        line = kBeamHeight - 1 - line;
+        column = kBeamWidth - 1 - column;
+    }
+    return uint8_t((video_[size_t(line / 16 * 32 + column / 16) * 2 + 1] >> 6) << 4 | (dot & 15));
+}
+
+SatansHollow::Sprite SatansHollow::sprite(int slot) const {
+    const uint8_t* s = &sprite_ram_[size_t(slot) * 4];
+    return {s[1], s[0] * 2 - kSpriteSize, (s[2] - 4) * 2};
+}
+
+SatansHollow::Thing SatansHollow::thing(uint8_t code) {
+    const int c = code & 0x3F;
+    if (c == 0) return Thing::None;
+    if (c == 0x18 || (c >= 0x20 && c <= 0x27)) return Thing::Demon;
+    if (c == 0x0F || c == 0x37 || (c >= 0x39 && c <= 0x3E)) return Thing::RedDemon;
+    if (c >= 0x19 && c <= 0x1C) return Thing::Blast;
+    if (c == 0x0D || c == 0x0E) return Thing::Shot;
+    if (c == 0x0C) return Thing::Bomb;
+    if (c == 0x0A) return Thing::Egg;
+    if (c == 0x28) return Thing::Spear;
+    if (c == 0x09 || c == 0x2E || c == 0x10) return Thing::Satan;
+    if (c == 0x1D || c == 0x1E || c == 0x1F || c == 0x29) return Thing::Flame;
+    if (c >= 0x2A && c <= 0x2C) return Thing::Shield;
+    if (c >= 0x01 && c <= 0x06) return Thing::Ship;
+    if (c == 0x2F || c == 0x30 || c == 0x31) return Thing::Debris;
+    if (c == 0x32 || c == 0x33 || c == 0x34 || c == 0x36 || c == 0x3F) return Thing::Points;
+    return Thing::Other;
+}
+
+void SatansHollow::draw() {
+    const bool turned = turned_over();
+    // A sprite's pixel is put together with those under it, and takes its
+    // sixteen colours from the tile it is over.
+    std::vector<uint8_t>& banks = banks_;
+    draw_background(picture_, banks);
     for (size_t s = 0; s < sprite_ram_.size(); s += 4) {
         const uint8_t code = sprite_ram_[s + 1];
         const uint8_t* sprite = &sprites_[size_t(code & 0x3F) * 1024];
@@ -357,10 +438,15 @@ void SatansHollow::draw() {
     }
 }
 
-void SatansHollow::render_rgb(uint32_t* out) const {
+std::array<uint32_t, 64> SatansHollow::palette() const {
     std::array<uint32_t, 64> rgb{};
     auto full = [](int v) { return uint32_t((v & 7) << 5 | (v & 7) << 2 | (v & 7) >> 1); };
     for (size_t k = 0; k < rgb.size(); ++k) rgb[k] = full(colours_[k] >> 6) << 16 | full(colours_[k]) << 8 | full(colours_[k] >> 3);
+    return rgb;
+}
+
+void SatansHollow::render_rgb(uint32_t* out) const {
+    const std::array<uint32_t, 64> rgb = palette();
     for (int y = 0; y < kScreenHeight; ++y)
         for (int x = 0; x < kScreenWidth; ++x)
             out[size_t(y) * kScreenWidth + size_t(x)] = rgb[picture_[size_t(kBeamHeight - 1 - x) * kBeamWidth + size_t(y)]];
@@ -401,7 +487,9 @@ void SatansHollow::run_frame() {
     next_interrupt_ -= kFrameUnits;
     draw();
     ++frames_;
+    look();
     watch();
+    place_sounds();
 }
 
 // ---------------------------------------------------------------- the game's memory
@@ -475,6 +563,28 @@ SatansHollow::Seen SatansHollow::now_seen() const {
     return {true, current_player(), peek(kReserve), flags(), peek(kBeaten), peek(kShip), peek(kScene)};
 }
 
+// Where the things that are heard are, in the picture.
+void SatansHollow::look() {
+    for (int k = 0; k < kSlots; ++k) {
+        const Sprite now = sprite(k), before = looked_[size_t(k)];
+        looked_[size_t(k)] = now;
+        const Thing what = now.shown() ? thing(now.code) : Thing::None;
+        const float at = float(now.x) + kSpriteSize / 2.0f;
+        const bool begins = !before.shown() || thing(before.code) != what;
+        if (k == kShipSlot) {
+            if (what != Thing::None) ship_at_ = at;
+        } else if (what == Thing::Blast) {
+            if (begins) hit_at_ = at;
+        } else if (what == Thing::Bomb || what == Thing::Egg) {
+            if (begins) bomb_at_ = at;
+        } else if (what == Thing::Satan) {
+            satan_at_ = at;
+        } else if (what == Thing::Shot) {
+            events_.shot |= begins || now.y > before.y + kSpriteSize; // they only go up
+        }
+    }
+}
+
 void SatansHollow::watch() {
     // The program first tests its memory, then writes the operator's settings.
     // The sound board takes longer, and is first told to be silent: a coin
@@ -490,7 +600,8 @@ void SatansHollow::watch() {
     const Seen now = now_seen();
     if (seen_.valid && now.player == seen_.player) {
         events_.death = now.ship == 1 && seen_.ship != 1;
-            events_.extra_life = now.reserve > seen_.reserve;
+        events_.last_life = events_.death && now.reserve == 0;
+        events_.extra_life = now.reserve > seen_.reserve;
         events_.flag = now.flags == seen_.flags + 1;
         events_.crossed = now.scene == 5 && seen_.scene != 5;
         events_.castle = now.beaten > seen_.beaten;
@@ -588,6 +699,8 @@ bool SatansHollow::load_state(const std::vector<uint8_t>& data) {
     samples_.clear();
     draw();
     // What was there before is not news.
+    for (int k = 0; k < kSlots; ++k) looked_[size_t(k)] = sprite(k);
+    heard_ = {};
     seen_ = game_running() ? now_seen() : Seen{};
     events_ = {};
     return true;

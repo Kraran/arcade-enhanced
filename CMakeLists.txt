@@ -103,6 +103,8 @@ add_library(ae_core STATIC
     src/core/m6800.cpp
     src/core/ay8910.cpp
     src/core/shollow.cpp
+    src/core/shollow_motion.cpp
+    src/core/shollow_fx.cpp
     src/core/spiders_sound.cpp
     src/core/spiders_motion.cpp
     src/core/spiders_fx.cpp
