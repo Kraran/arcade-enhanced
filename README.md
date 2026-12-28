@@ -265,6 +265,8 @@ Pilote `src/core/spiders.cpp`, d'après MAME (`spiders.cpp`), carte Sigma de 198
 
 Le meilleur score de l'appli s'affiche dans « TOP SCORE ». Avec la ROM, `cmake -DAE_SPIDERS_ROM=<chemin>` ajoute `regress_spiders` à ctest.
 
+**Cadre 21:9** : si l'artwork contient la vue `Spiders_21:9` (`spiders_bezel_21x9.png`, le cadre de la borne, intact, prolongé par des bandes de chaque côté), elle est prise par défaut, cadrée sur le jeu. La marge de 9 % laisse voir en entier le panneau vert sous l'écran ; le cadrage « Tout » montre tout le cadre.
+
 **Suivre ce que le jeu dessine** (`Spiders::copies`) : tout ce qui bouge est recopié dans l'image par « ou exclusif », et recopié au même endroit pour l'effacer. La carte note ces copies au moment où le programme entre dans ses routines de dessin (vaisseau `F329` et `F393`, tir `EEE9`, araignées `E4E3` à `E605`, ce qui tombe `E7DF` à `E8EC`, explosions `E917`, `F217` et `F61F`, petites araignées `F69E` et `F6C2`), avec l'enregistrement de la chose dessinée. Le jeu et sa vitesse n'en sont pas changés.
 
 **Stéréo** (`Spiders::place_effects`, `place_note`) : le tir et l'explosion du vaisseau viennent de sa place, une araignée s'entend là où elle s'envole, se pose ou explose, celle qui descend de son fil et ce qui tombe là où ils sont. Les musiques restent au centre. À 0, c'est exactement le son mono de la borne. **Vibrations** : tir, coup au but, vaisseau perdu (plus forte au dernier), vague terminée ; la barre lumineuse suit. Le jeu se fige 0,7 seconde avant de faire exploser le vaisseau : la vibration part avec le bruit.
