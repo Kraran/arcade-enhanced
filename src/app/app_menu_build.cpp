@@ -378,6 +378,23 @@ void App::build_menus() {
          [this](int) { settings.dk_time_alert = !settings.dk_time_alert; profile_touched(); }, nullptr, nullptr}),
         spiders_only({fixed(T("Alerte de toile", "Web alert")), [this] { return on_off(settings.sp_web_alert); }, nullptr,
          [this](int) { settings.sp_web_alert = !settings.sp_web_alert; profile_touched(); }, nullptr, nullptr}),
+        // A lifelike spider, walking on the supplied 21:9 bezel.
+        spiders_only({fixed(T("Araignée du cadre", "Spider on the bezel")),
+         [this] {
+             switch (settings.sp_spider) {
+             case 0: return std::string(T("Aucune", "None"));
+             case 2: return std::string(T("Tégénaire", "House spider"));
+             case 3: return std::string(T("Épeire", "Cross spider"));
+             case 4: return std::string(T("Malmignatte", "Malmignatte"));
+             default: return std::string(T("Au hasard", "At random"));
+             }
+         },
+         nullptr,
+         [this](int dir) {
+             settings.sp_spider = (settings.sp_spider + (dir < 0 ? 4 : 1)) % 5;
+             profile_touched();
+         },
+         nullptr, nullptr}),
         // Its bonus counter goes round from level 22: repaired, from the next screen on.
         dkong_only({fixed(T("Bug du niveau 22", "Level 22 bug")),
          [this] { return std::string(settings.dk_level22 ? T("Corrigé", "Repaired") : T("D'origine", "Original")); }, nullptr,

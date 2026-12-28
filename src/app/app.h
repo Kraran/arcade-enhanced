@@ -55,6 +55,7 @@
 #include "ui.h"
 #include "video_file.h"
 #include "app_prelude.h"
+#include "bezel_spider_show.h"
 
 #include <SDL3/SDL.h>
 
@@ -289,6 +290,7 @@ struct App {
     ae::SpidersMotion spiders_motion; // the same for Spiders
     ae::SpidersFx spiders_fx;
     ae::WebAlarm web_alarm;
+    std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::GalaxianFx galaxian_fx;     // Galaxian's explosions
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
@@ -959,6 +961,9 @@ struct App {
     bool spiders_corridor(const ae::Artwork::Options& o) const;
     void draw_corridor_glow(const SDL_FRect& region, const ae::Artwork::Options& o);
     void draw_web_alarm(const SDL_FRect& region, const ae::Artwork::Options& o);
+    // The spider that walks on that bezel (app_bezel_spider.cpp).
+    void draw_bezel_spider(const SDL_FRect& region, const ae::Artwork::Options& o);
+    void release_bezel_spider();
     void release_stage_plate();
     struct PlateLayer {
         SDL_Texture* texture = nullptr;

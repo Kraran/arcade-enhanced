@@ -1,0 +1,409 @@
+// The bezel spider's behaviour (see bezel_spider.h): a list of small steps
+// (walk there, wait, groom, go down a thread...), chosen by chance when it is
+// empty, and the body that carries them out.
+
+#include "core/bezel_spider.h"
+
+#include <cmath>
+
+namespace ae {
+
+using namespace spider;
+
+namespace {
+constexpr float kDown = kPi / 2; // the heading, y down
+
+float turned(float from, float to) { // the short way
+    return std::remainder(to - from, 2 * kPi);
+}
+
+// Alternating tetrapods, never quite together.
+constexpr std::array<float, 8> kGait = {0.0f, 0.5f, 0.06f, 0.56f, 0.5f, 0.0f, 0.56f, 0.06f};
+} // namespace
+
+BezelSpider::BezelSpider(uint32_t seed) {
+    random_.state = seed;
+    time_ = random_() * 500.0f;
+    swing_.fill(1.0f);
+    back_in_ = 1.5f + 3.0f * random_();
+    back_right_ = random_() < 0.5f;
+}
+
+void BezelSpider::want_another() {
+    const int now = int(wanted_);
+    wanted_ = SpiderKind((now + 1 + std::min(kSpiderKinds - 2, int(random_() * float(kSpiderKinds - 1)))) % kSpiderKinds);
+}
+
+// Where its body may be on one side of the game: no leg passes the edges.
+BezelSpider::Side BezelSpider::side(bool right) const {
+    const float m = build().span();
+    return {(right ? area_.hole_right : area_.left) + m, (right ? area_.right : area_.hole_left) - m, area_.top + m, area_.bottom - m};
+}
+
+Vec BezelSpider::planted(int leg, float ahead) const {
+    const Vec r = turn_z(heading_ + turning_ * ahead) * build().rest(leg);
+    return {at_.x + std::cos(heading_) * speed_ * ahead + r.x + 0.8f * wander(time_ * 3 + float(leg) * 9, leg),
+            at_.y + std::sin(heading_) * speed_ * ahead + r.y + 0.8f * wander(time_ * 3 + float(leg) * 5, leg + 20), 0.12f};
+}
+
+// From beyond the left or right edge.
+void BezelSpider::enter(bool right) {
+    if (pose_.kind != wanted_) {
+        const float grown = build().units / spider_build(wanted_).units;
+        for (float* v : {&area_.left, &area_.top, &area_.right, &area_.bottom, &area_.hole_left, &area_.hole_right}) *v *= grown;
+        pose_.kind = wanted_;
+    }
+    const Side s = side(right);
+    at_ = {right ? area_.right + build().span() * 1.2f : area_.left - build().span() * 1.2f, mix(s.y0, s.y1, 0.1f + 0.8f * random_()), 0};
+    heading_ = right ? kPi : 0;
+    speed_ = turning_ = groom_ = dip_ = free_ = flip_ = 0;
+    attached_ = true;
+    away_ = leaving_ = false;
+    pose_.thread = false;
+    lifted_.fill(false);
+    swing_.fill(1.0f);
+    for (int l = 0; l < 8; ++l) foot_[size_t(l)] = planted(l, 0);
+    steps_.clear();
+    const float in = mix(s.x0, s.x1, right ? 0.8f - 0.5f * random_() : 0.2f + 0.5f * random_());
+    steps_.push_back({Act::Walk, in, mix(s.y0, s.y1, random_()), build().walk});
+    begin_next();
+    walk(0); // its pose there, at once
+}
+
+void BezelSpider::leave() {
+    const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
+    const Side s = side(right);
+    steps_.clear();
+    steps_.push_back({Act::Walk, right ? area_.right + build().span() * 1.25f : area_.left - build().span() * 1.25f,
+                      std::clamp(at_.y + 20 * random_.spread(), s.y0, s.y1), build().walk * 1.5f});
+    leaving_ = true;
+    begin_next();
+}
+
+void BezelSpider::plan() {
+    const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
+    const Side s = side(right);
+    const float walk = build().walk * (0.8f + 0.5f * random_());
+    const float dice = random_();
+    if (++calm_ > 3 && dice < 0.12f) { // the other side, rarely
+        calm_ = 0;
+        leave();
+        return;
+    }
+    if (calm_ > 2 && dice < 0.42f) {
+        // Down a thread: from high enough, over a clear drop.
+        calm_ = 0;
+        const float sway = 3.0f, x = mix(s.x0 + sway, std::max(s.x0 + sway, s.x1 - sway), random_());
+        const float y = mix(s.y0, s.y1, 0.02f + 0.25f * random_());
+        const float belly = build().belly_l + build().head_l;
+        const float room = s.y1 - y - belly, drop = room * (0.45f + 0.5f * random_());
+        steps_.push_back({Act::Walk, x, y, walk});
+        steps_.push_back({Act::Turn, kDown});
+        steps_.push_back({Act::Fasten});
+        steps_.push_back({Act::Down, drop, build().walk * 1.35f});
+        steps_.push_back({Act::Hang, 1.0f + 5.0f * random_()});
+        if (random_() < 0.75f) {
+            steps_.push_back({Act::Flip});
+            // All the way, or it steps back on the bezel sooner.
+            steps_.push_back({Act::Up, random_() < 0.6f ? 10.0f : drop * (0.3f + 0.4f * random_()), build().walk});
+        }
+        steps_.push_back({Act::Land});
+        steps_.push_back({Act::Wait, 0.5f + 1.5f * random_()});
+        begin_next();
+        return;
+    }
+    steps_.push_back({Act::Walk, mix(s.x0, s.x1, random_()), mix(s.y0, s.y1, random_()), walk});
+    if (random_() < 0.35f) steps_.push_back({Act::Groom, 1.6f + 3.0f * random_()});
+    // Real ones hardly move most of the time.
+    const float still = random_();
+    steps_.push_back({Act::Wait, 0.8f + 7.0f * still * still});
+    begin_next();
+}
+
+void BezelSpider::begin_next() { since_ = 0; }
+
+// The first step of the list: what it asks from the legs, or the thread's state.
+void BezelSpider::follow(float dt, float& speed, float& turn) {
+    if (steps_.empty()) return;
+    const Step s = steps_.front();
+    const auto done = [&] {
+        steps_.pop_front();
+        begin_next();
+    };
+    switch (s.act) {
+    case Act::Walk: {
+        const float dx = s.a - at_.x, dy = s.b - at_.y, d = std::hypot(dx, dy);
+        const float off = std::remainder(std::atan2(dy, dx) - heading_ + 0.30f * wander(time_ * 0.55f, 3) * std::min(1.0f, d / 25), 2 * kPi);
+        burst_left_ -= dt;
+        if (burst_left_ < 0) {
+            if (burst_ > 0 && random_() < 0.22f) {
+                burst_ = 0; // hesitates
+                burst_left_ = 0.12f + 0.5f * random_();
+            } else {
+                burst_ = 0.65f + 0.75f * random_();
+                burst_left_ = 0.5f + 1.4f * random_();
+            }
+        }
+        speed = s.c * burst_ * sat(1.25f - std::fabs(off) * 1.1f) * sat(d / 4 + 0.25f);
+        turn = burst_ > 0 ? std::clamp(off * 3.2f, -3.0f, 3.0f) : 0;
+        if (d < 2.5f) done();
+        break;
+    }
+    case Act::Turn: {
+        const float off = turned(heading_, s.a);
+        turn = std::clamp(off * 4, -2.6f, 2.6f);
+        if (std::fabs(off) < 0.06f) done();
+        break;
+    }
+    case Act::Wait:
+        if (since_ > s.a) done();
+        break;
+    case Act::Groom:
+        groom_ = std::min(1.0f, groom_ + dt * 5);
+        if (since_ > s.a) done();
+        break;
+    case Act::Fasten: // the spinnerets touch the bezel
+        dip_ = std::min(1.0f, dip_ + dt * 5);
+        if (since_ > 0.55f) {
+            const float back = build().head_l * 0.5f + build().belly_l;
+            anchor_ = at_ + Vec{-std::cos(heading_) * back, -std::sin(heading_) * back, 0.3f};
+            out_ = pay_ = free_ = flip_ = haul_ = spin_ = spin_v_ = 0;
+            attached_ = false;
+            done();
+        }
+        break;
+    case Act::Down: { // in spurts
+        free_ = std::min(1.0f, free_ + dt * 1.1f);
+        float r = 0.55f + 0.6f * noise({time_ * 1.6f, 2, 2});
+        if (noise({time_ * 0.8f, 8, 8}) < 0.30f) r *= 0.12f;
+        pay_ += (s.b * r * sat((s.a - out_) / 5 + 0.05f) * ease(0.35f, 1, free_) - pay_) * std::min(1.0f, dt * 6);
+        out_ += pay_ * dt;
+        if (s.a - out_ < 1 && free_ >= 1) done();
+        break;
+    }
+    case Act::Hang:
+        pay_ *= std::exp(-dt * 5);
+        out_ += pay_ * dt;
+        if (since_ > s.a) done();
+        break;
+    case Act::Flip:
+        flip_ = std::min(1.0f, since_ / 1.25f);
+        if (since_ > 1.3f) done();
+        break;
+    case Act::Up: { // hand over hand
+        const bool rests = noise({time_ * 0.7f, 4, 9}) < 0.28f;
+        const float pull = std::sin(kPi * (haul_ - std::floor(haul_)));
+        haul_ += dt * (rests ? 0.2f : 3.1f * std::min(1.0f, since_ * 2));
+        pay_ = s.b * (rests ? 0.03f : 0.25f + 1.5f * pull * pull) * std::min(1.0f, since_ * 2);
+        out_ -= pay_ * dt;
+        if (out_ < s.a) done();
+        break;
+    }
+    case Act::Land:
+        free_ = std::max(0.0f, free_ - dt * 1.3f);
+        if (free_ <= 0) {
+            attached_ = true;
+            heading_ = flip_ > 0.5f ? -kDown : kDown;
+            speed_ = turning_ = flip_ = 0;
+            lifted_.fill(false);
+            done();
+        }
+        break;
+    }
+}
+
+void BezelSpider::walk(float dt) {
+    const SpiderBuild& b = build();
+    heading_ += turning_ * dt;
+    at_.x += std::cos(heading_) * speed_ * dt;
+    at_.y += std::sin(heading_) * speed_ * dt;
+    // Each foot stays where it is until its turn comes.
+    const float mid = b.leg[1], stride = mid * 0.44f;
+    const float rate = 0.62f * std::max(std::fabs(speed_), std::fabs(turning_) * mid * 0.6f) / stride; // steps a second
+    gait_ += rate * dt;
+    const float cycle = rate > 0.031f ? 1 / rate : 9.0f, air = std::clamp(cycle * 0.38f, 0.07f, 0.24f);
+    for (int l = 0; l < 8; ++l) {
+        const size_t i = size_t(l);
+        float turn = gait_ + kGait[i] + 0.03f * wander(time_ * 1.3f, l);
+        turn -= std::floor(turn);
+        const Vec home = planted(l, 0);
+        const float off = std::hypot(home.x - foot_[i].x, home.y - foot_[i].y);
+        if (!lifted_[i]) {
+            bool go = off > mid * 0.55f;
+            if (rate > 0.0744f) {
+                go = go || (turn < 0.38f && off > mid * 0.10f);
+            } else if (off > mid * 0.22f) { // stopped badly placed: one or two at a time
+                go = go || std::count(lifted_.begin(), lifted_.end(), true) < 2;
+            }
+            if (go) {
+                lifted_[i] = true;
+                swing_[i] = 0;
+                from_[i] = foot_[i];
+            }
+        }
+        if (!lifted_[i]) continue;
+        const Vec to = planted(l, std::min(0.5f, air * (1 - swing_[i]) + cycle * 0.31f * sat(rate * 3.2f)));
+        swing_[i] = std::min(1.0f, swing_[i] + dt / air);
+        foot_[i] = mix(from_[i], to, ease(0, 1, swing_[i]));
+        foot_[i].z = 0.12f + std::sin(kPi * swing_[i]) * b.leg[i % 4] * 0.10f;
+        if (swing_[i] >= 1) {
+            lifted_[i] = false;
+            foot_[i].z = 0.12f;
+        }
+    }
+    // The body rides on them.
+    Vec carried{};
+    for (int l = 0; l < 8; ++l) carried = carried + (foot_[size_t(l)] - planted(l, 0));
+    carried = carried * (0.10f / 8);
+    const float beat = gait_ * 2 * kPi, moving = sat(speed_ / 15);
+    pose_.at = {at_.x + carried.x, at_.y + carried.y,
+                b.stands + 0.12f + 0.06f * std::sin(time_ * 2.1f) + 0.12f * std::sin(beat * 2) * moving - dip_ * 0.3f};
+    pose_.frame = turn_z(heading_ + 0.03f * std::sin(beat) * moving) * turn_x(0.03f * std::sin(beat) * moving) * turn_y(-0.22f * dip_);
+    pose_.foot = foot_;
+    pose_.bend.fill(0);
+    if (groom_ > 0) { // draws a front leg through its fangs, then the other
+        const float s = time_ * 0.5f, f = s - std::floor(s), w = groom_ * ease(0, 0.12f, f) * (1 - ease(0.88f, 1, f));
+        const size_t l = int(std::floor(s)) & 1 ? 4 : 0;
+        const float q = 0.5f - 0.5f * std::cos(time_ * 7);
+        const Vec mouth{b.head_l * 0.75f + b.leg[0] * (0.06f + 0.20f * q), (l ? 1.0f : -1.0f) * (0.3f + q), -0.8f + 1.6f * q};
+        pose_.foot[l] = mix(pose_.foot[l], pose_.at + pose_.frame * mouth, w);
+        pose_.foot[l].z += std::sin(kPi * w) * 2;
+        pose_.bend[l] = w;
+    }
+    pose_.belly_up = 0.05f + 0.02f * std::sin(time_ * 1.7f) - 0.42f * dip_ + 0.03f * std::sin(beat * 2) * moving;
+    pose_.belly_side = -0.07f * turning_ + 0.035f * std::sin(beat + 0.8f) * moving;
+}
+
+void BezelSpider::hang(float dt) {
+    const SpiderBuild& b = build();
+    const float h = ease(0, 1, free_), up = ease(0, 1, flip_), curl = std::sin(kPi * up);
+    // A slow pendulum, quicker near its anchor, that also turns round its thread.
+    sway_ += dt * std::sqrt(9800 / std::max(6.0f, out_)) * 0.22f;
+    const float drift = 0.045f * std::sin(sway_) * (0.6f + 0.4f * wander(time_ * 0.2f, 9)) + 0.02f * wander(time_ * 0.6f, 14);
+    // Never far: it stays over the bezel.
+    const float swing = std::clamp(drift, -3.0f / std::max(3.0f, out_), 3.0f / std::max(3.0f, out_));
+    const float aim = 1.15f * wander(time_ * 0.23f, 21) + 0.35f * wander(time_ * 0.7f, 22);
+    spin_v_ += ((aim - spin_) * 1.6f - spin_v_ * 1.4f) * dt;
+    spin_ += spin_v_ * dt;
+
+    const float back = b.head_l * 0.5f + b.belly_l;
+    const bool landing = !steps_.empty() && steps_.front().act == Act::Land;
+    Vec c = anchor_ + Vec{std::sin(swing) * out_ * h, (out_ + back) * std::cos(swing * h), 0};
+    c.y += up * (b.leg[0] * 0.30f - back); // head up, it hangs from its front legs
+    c.z = mix(b.stands + 0.12f, 15 + 1.5f * std::sin(time_ * 0.9f), h);
+    if (!landing && flip_ <= 0) c = mix({at_.x, at_.y, b.stands + 0.12f}, c, h);
+    const float down = flip_ > 0 || landing ? kDown : heading_ + turned(heading_, kDown) * h;
+    const float s = spin_ * h;
+    const Frame round{{std::cos(s), 0, -std::sin(s)}, {0, 1, 0}, {std::sin(s), 0, std::cos(s)}};
+    pose_.at = c;
+    pose_.frame = round * turn_z(down + kPi * up + swing) * turn_y(-0.12f * h + 0.35f * curl - 0.22f * dip_);
+    pose_.belly_up = mix(0.05f, 0.10f + 0.25f * up, h) - 0.42f * dip_;
+    pose_.belly_side = 0.04f * wander(time_ * 0.8f, 31) * h;
+    pose_.bend.fill(0);
+
+    if (landing) { // feels for the bezel
+        at_ = {c.x, c.y, 0};
+        heading_ = flip_ > 0.5f ? -kDown : kDown;
+        for (int l = 0; l < 8; ++l) foot_[size_t(l)] = planted(l, 0);
+    }
+    for (int l = 0; l < 8; ++l) {
+        const size_t i = size_t(l), k = i % 4;
+        const float sd = l < 4 ? -1.0f : 1.0f, wobble = 0.5f * wander(time_ * 0.9f, 60 + l);
+        static constexpr std::array<float, 4> kAngle = {20, 52, 104, 150}, kOut = {0.70f, 0.62f, 0.55f, 0.50f};
+        const float a = (kAngle[k] + 4 * wander(time_ * 0.5f, 70 + l)) * kPi / 180, r = b.leg[k] * kOut[k] * (1 + 0.05f * wobble);
+        const Vec hip = b.hip(l);
+        // Going down: the front legs ahead, a back one on the thread.
+        Vec down_foot{hip.x + std::cos(a) * r, hip.y + sd * std::sin(a) * r * 0.85f, -b.leg[k] * 0.16f + wobble};
+        const bool holds = k == 3 && l >= 4;
+        if (holds) down_foot = {-back - 1.6f - 1.2f * (0.5f + 0.5f * std::sin(time_ * 5) * sat(pay_ / 10)), 0, -0.5f};
+        // Going up: the first two pairs haul the thread in turn.
+        Vec up_foot = down_foot;
+        up_foot.y = hip.y + sd * std::sin(a) * r * 0.8f;
+        if (holds) up_foot = {down_foot.x * 0.55f, sd * b.leg[3] * 0.32f, -3};
+        if (k < 2) {
+            float f = haul_ * 0.5f + (l >= 4 ? 0.5f : 0.0f) + (k ? 0.25f : 0.0f);
+            f -= std::floor(f);
+            const float along = f < 0.65f ? 1 - f / 0.65f : ease(0, 1, (f - 0.65f) / 0.35f), off = f < 0.65f ? 0 : std::sin(kPi * (f - 0.65f) / 0.35f);
+            up_foot = {b.head_l * 0.4f + b.leg[k] * mix(k ? 0.22f : 0.36f, k ? 0.50f : 0.70f, along), sd * (0.10f + 1.5f * off), -0.9f + 1.2f * off};
+        }
+        Vec f = mix(down_foot, up_foot, up);
+        f = mix(f, {f.x * 0.55f, f.y * 0.5f, f.z - 2.5f}, curl * 0.8f);
+        const float w = ease(0, 1, sat((free_ - 0.09f * float((l * 3) % 8)) / 0.36f)); // one leg after the other
+        pose_.foot[i] = mix(foot_[i], pose_.at + pose_.frame * f, w);
+        pose_.foot[i].z += std::sin(kPi * w) * 1.5f;
+    }
+    const Vec spinnerets = pose_.at + pose_.frame * Vec{-back - 0.6f, 0, -0.5f}, mouth = pose_.at + pose_.frame * Vec{b.head_l * 0.62f, 0, -0.9f};
+    pose_.thread = true;
+    pose_.thread_from = anchor_;
+    pose_.thread_to = mix(spinnerets, mouth, sat(up * 2));
+    pose_.thread_light = 1;
+}
+
+void BezelSpider::step(float seconds, const Area& area) {
+    const float mm = 1 / build().units;
+    area_ = {area.left * mm, area.top * mm, area.right * mm, area.bottom * mm, area.hole_left * mm, area.hole_right * mm};
+    const float need = 2 * build().span() + 8;
+    room_ = area_.hole_left - area_.left >= need && area_.right - area_.hole_right >= need && area_.bottom - area_.top >= 2 * need;
+    if (!room_) {
+        away_ = true;
+        back_in_ = 1;
+        return;
+    }
+    seconds = std::clamp(seconds, 0.0f, 0.1f);
+    if (away_) {
+        back_in_ -= seconds;
+        if (back_in_ <= 0) enter(back_right_);
+        return;
+    }
+    while (seconds > 1e-5f && !away_) {
+        const float dt = std::min(seconds, 1 / 60.0f);
+        seconds -= dt;
+        time_ += dt;
+        since_ += dt;
+        if (attached_) {
+            const bool right = at_.x > (area_.hole_left + area_.hole_right) / 2;
+            const float beyond = build().span() * 1.1f; // short of where leave() sends it
+            if (at_.x < area_.left - beyond || at_.x > area_.right + beyond) {
+                // Out: another kind comes back anywhere, the same by the other side.
+                if (leaving_ || at_.x < area_.left - beyond * 1.5f || at_.x > area_.right + beyond * 1.5f) {
+                    away_ = true;
+                    back_right_ = pose_.kind != wanted_ ? random_() < 0.5f : !right;
+                    back_in_ = pose_.kind != wanted_ ? 2.0f + 3.0f * random_() : 0.3f + 0.7f * random_();
+                    break;
+                }
+            } else if (!leaving_) {
+                if (wanted_ != pose_.kind) {
+                    leave();
+                } else {
+                    // The window shows less of the bezel than it did: back in sight.
+                    const Side s = side(right);
+                    const bool walks = !steps_.empty() && steps_.front().act == Act::Walk;
+                    if (walks && (steps_.front().a < s.x0 - 1 || steps_.front().a > s.x1 + 1 || steps_.front().b < s.y0 - 1 || steps_.front().b > s.y1 + 1))
+                        steps_.clear();
+                    if (steps_.empty()) plan();
+                }
+            }
+        }
+        float speed = 0, turn = 0;
+        groom_ = std::max(0.0f, groom_ - dt * 3);
+        dip_ = std::max(0.0f, dip_ - dt * 2);
+        follow(dt, speed, turn);
+        speed_ += (speed - speed_) * std::min(1.0f, dt * (speed > speed_ ? 7.0f : 12.0f));
+        turning_ += (turn - turning_) * std::min(1.0f, dt * 9);
+        for (int i = 0; i < 2; ++i)
+            pose_.palp[size_t(i)] = {0.35f * wander(time_ * 3.3f, 40 + i), 0.35f * wander(time_ * 2.7f, 44 + i),
+                                     0.55f * wander(time_ * 4.1f, 47 + i) + groom_ * 0.6f * std::sin(time_ * 14 + float(i) * 3)};
+        if (attached_) {
+            if (pose_.thread) { // let go, it drifts away
+                pose_.thread_light -= dt / 1.4f;
+                pose_.thread_to = pose_.thread_to + Vec{dt * 2.5f * std::sin(time_ * 2), -dt * 1.5f, 0};
+                if (pose_.thread_light <= 0) pose_.thread = false;
+            }
+            walk(dt);
+        } else {
+            hang(dt);
+        }
+    }
+}
+
+} // namespace ae
