@@ -129,6 +129,78 @@ void ShollowMotion::lay(const std::vector<uint8_t>& dots, int side, int left, in
     }
 }
 
+// Behind Satan and his trident: flames that lick upwards, then a dark line
+// around his drawing, which stays the game's.
+void ShollowMotion::halo(const SatansHollow& s, double t, int level, int k, std::vector<uint32_t>& out) {
+    constexpr int kTrident = 0x11, kFar = 26; // game pixels around him
+    const auto his = [](const Slot& slot) { return slot.what == Thing::Satan || (slot.what != Thing::None && (slot.now.code & 0x3F) == kTrident); };
+    const int w = kW * k, h = kH * k, side = kSide * k, far = kFar * k;
+    int x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (const Slot& slot : slots_) {
+        if (!his(slot)) continue;
+        const Place at = place(slot, t);
+        const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k));
+        x0 = std::min(x0, left - far);
+        y0 = std::min(y0, top - far);
+        x1 = std::max(x1, left + side + far);
+        y1 = std::max(y1, top + side + far);
+    }
+    if (x0 >= x1 || y0 >= y1) return;
+    const int bw = x1 - x0, bh = y1 - y0;
+    constexpr float kNone = 1e6f;
+    near_.assign(size_t(bw) * size_t(bh), kNone);
+    for (const Slot& slot : slots_) {
+        if (!his(slot)) continue;
+        const Place at = place(slot, t);
+        const int left = int(std::lround(at.x * k)) - x0, top = int(std::lround(at.y * k)) - y0;
+        const std::vector<uint8_t>& dots = drawing(s, slot.now.code, level, k);
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x)
+                if (dots[size_t(y * side + x)] & 7) near_[size_t(top + y) * size_t(bw) + size_t(left + x)] = 0.0f;
+    }
+    // How far the nearest of his dots is: down and right, then back. He is
+    // never at the box's edge.
+    const auto pass = [&](int first, int step) {
+        for (int y = first; y > 0 && y < bh - 1; y += step) {
+            float* line = &near_[size_t(y) * size_t(bw)];
+            const float* above = &near_[size_t(y - step) * size_t(bw)];
+            for (int x = step > 0 ? 1 : bw - 2; x > 0 && x < bw - 1; x += step)
+                line[x] = std::min({line[x], line[x - step] + 1.0f, above[x] + 1.0f, above[x - 1] + 1.4142f, above[x + 1] + 1.4142f});
+        }
+    };
+    pass(1, 1);
+    pass(bh - 2, -1);
+    const float time = float(std::fmod(t, 6283.0)), scale = 1.0f / float(k);
+    static const auto waves = [] {
+        std::array<float, 1024> v{};
+        for (size_t i = 0; i < v.size(); ++i) v[i] = std::sin(float(i) * 6.2831853f / 1024.0f);
+        return v;
+    }();
+    const auto wave = [&](float a) { return waves[size_t(int(a * (1024.0f / 6.2831853f) + 1048576.0f) & 1023)]; };
+    for (int y = std::max(0, -y0); y < std::min(bh, h - y0); ++y) {
+        const float gy = float(y) * scale;
+        // Tongues that rise and bend.
+        const float bend = 2.4f * wave(0.16f * gy + 0.11f * time), rise = 0.25f * wave(0.23f * gy + 0.21f * time),
+                    rise2 = 0.25f * wave(0.31f * gy + 0.29f * time + 0.7f);
+        for (int x = std::max(0, -x0); x < std::min(bw, w - x0); ++x) {
+            const float d = near_[size_t(y) * size_t(bw) + size_t(x)] * scale;
+            if (d <= 0.0f || d >= float(kFar)) continue;
+            uint32_t& to = out[size_t(y0 + y) * size_t(w) + size_t(x0 + x)];
+            const float gx = float(x) * scale;
+            const float tongue = 0.5f + rise * wave(0.42f * (gx + bend) + 0.05f * time) + rise2 * wave(0.71f * (gx - bend) - 0.04f * time + 1.3f);
+            const float high = float(kFar) * (0.45f + 0.55f * tongue), u = std::max(0.0f, 1.0f - d / high), fire = u * u;
+            if (u <= 0.0f) continue;
+            const float line = std::clamp(2.6f - d, 0.0f, 1.0f); // the dark line
+            const auto part = [&](int shift, float full, float hot) {
+                const float under = float(to >> shift & 255);
+                const float lit = under + (std::min(255.0f, full * std::min(1.0f, 1.6f * fire) + hot * fire * fire) - under) * std::min(1.0f, 1.5f * fire);
+                return uint32_t(std::clamp(lit * (1.0f - 0.94f * line), 0.0f, 255.0f)) << shift;
+            };
+            to = part(16, 255.0f, 60.0f) | part(8, 105.0f, 130.0f) | part(0, 18.0f, 60.0f);
+        }
+    }
+}
+
 void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out, ShollowScene* scene) {
     const int k = scene ? ShollowScene::factor(level) : factor(level), w = kW * k, h = kH * k;
     if (s.turned_over() || !valid_ || frame_ != s.frame_count()) { // the picture as it is
@@ -177,6 +249,7 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
     }
     if (!painted) out = back_;
     fine_banks_ = back_banks_;
+    if (aura) halo(s, t, level, k, out);
     for (const Slot& slot : slots_) {
         if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
         const Place at = place(slot, t);

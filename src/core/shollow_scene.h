@@ -55,6 +55,8 @@ public:
         bool operator==(const Light&) const = default;
     };
     static Light light(const std::array<uint32_t, 64>& palette);
+    // The same under a storm: Satan is there, and stands out against it.
+    static Light stormy(const Light& l);
 
     // The files of a landscape, 4 bytes a pixel (ARGB8888).
     enum class Sheet : uint8_t { Sun, Sky, Lava, Masks, Zones, Clouds, River1, River2 };
@@ -71,6 +73,7 @@ public:
     // False: not ready, or nothing to show.
     bool paint(const SatansHollow& s, double t, int k, int level, std::vector<uint32_t>& out);
     void reset() { valid_ = false; }
+    bool storms = true; // the sky darkens while Satan is there
 
     // For the tests: true while it goes from the colours of a step to the next.
     bool changing() const { return valid_ && (built_ < rows_ || fade_ < 1.0); }
@@ -95,6 +98,7 @@ private:
     void fit(View v, int k);
     void compose(const Light& l, int from, int to, std::vector<uint32_t>& out) const;
     void animate(double t, int part, int parts, std::vector<uint32_t>& out) const;
+    void lightning(double t, std::vector<uint32_t>& out);
     void letters(const SatansHollow& s, int k, int level);
     // Lines from..to in bands, side by side.
     void in_bands(int from, int to, const std::function<void(int, int)>& fn);
@@ -106,6 +110,10 @@ private:
     Light light_{};                       // the one shown, or being faded to
     double since_ = 0.0, last_ = 0.0;     // when the fade began; the last picture
     double fade_ = 1.0;
+    bool storm_ = false;
+    double satan_ = 0.0, storm_since_ = 0.0; // when Satan was last seen; when the storm came
+    int build_frames_ = 1;
+    double fade_frames_ = 1.0;
     int rows_ = 0, built_ = 0;            // lines of the next picture ready
     std::vector<uint32_t> from_, to_, now_;
 
