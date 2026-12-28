@@ -452,9 +452,9 @@ void App::draw_corridor_glow(const SDL_FRect& region, const ae::Artwork::Options
     if (!spiders_corridor(o)) return;
     const auto glows = spiders_fx.glows(display_time());
     if (glows.empty()) return;
-    const ae::layout::Rect game = artwork.view(o.view)->screen;
+    const ae::layout::Rect glass = artwork.view(o.view)->screen;
     artwork.light(renderer, region, o, {2512, 112, 3660, 3534}, 40, 40, [&](float x, float y) {
-        auto c = ae::SpidersFx::lit(glows, (x - game.x) * float(pic_w()) / game.w, (y - game.y) * float(pic_h()) / game.h);
+        auto c = ae::SpidersFx::lit(glows, (x - glass.x) * float(pic_w()) / glass.w, (y - glass.y) * float(pic_h()) / glass.h);
         for (float& v : c) v = std::min(2.0f, 3.0f * v);
         return c;
     });
