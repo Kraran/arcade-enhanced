@@ -10,6 +10,7 @@
 #include "spiders_motion.h"
 #include "spill.h"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -28,6 +29,16 @@ public:
     void draw(const SpidersMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
     // What of the explosions leaves the picture (see spill.h): false when nothing does.
     bool spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const;
+
+    // The light the explosions throw round the picture at display time t, for
+    // the cabinet's walls: places in game pixels. None without lights or explosions.
+    struct Glow {
+        float x, y, reach; // half as bright at this distance
+        float r, g, b, power; // 0..1
+    };
+    std::vector<Glow> glows(double t) const;
+    // What they give together at a point, in game pixels (inside the picture or not).
+    static std::array<float, 3> lit(const std::vector<Glow>& glows, float x, float y);
 
     bool active() const { return !sparks_.empty() || !pieces_.empty() || !blasts_.empty(); }
     int hits() const { return hits_; } // blown up since the start, for the tests

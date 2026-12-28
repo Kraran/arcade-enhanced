@@ -48,6 +48,10 @@ public:
     // drawn there once more, `amount` times, over itself. Black stays black.
     // `part` is in view units. After draw(), with the same options.
     void light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, float amount, const std::array<float, 3>& color);
+    // The same with a light that changes from place to place: `color` gives it
+    // at a point in view units, asked on a grid of columns x rows cells.
+    void light(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part, int columns, int rows,
+               const std::function<std::array<float, 3>(float, float)>& color);
     // The colour the view's multiply overlays lay over the middle of its
     // screen (1, 1, 1 when none): a vector game's colours go through it.
     std::array<float, 3> screen_tint(const Options& o) const;
@@ -55,6 +59,10 @@ public:
     void close();
 
 private:
+    // For light(): each picture of the view that holds `part`, set to be added,
+    // with that part of it (0..1) and its place on screen.
+    void each_picture(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part,
+                      const std::function<void(SDL_Texture*, const SDL_FRect&, const SDL_FRect&)>& draw);
     SDL_Texture* texture(SDL_Renderer* r, const layout::Component& c);
     SDL_Surface* surface(const layout::Component& c); // RGBA, alphafile applied; caller frees
     // The part of the view's screen not hidden by the opaque art drawn over it.

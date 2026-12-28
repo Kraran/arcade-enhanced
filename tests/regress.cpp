@@ -9019,7 +9019,23 @@ void test_spiders_synthetic() {
         check(exact, "spiders: without the smooth motion, the game's own picture");
         check(least > 0.15 && most < 0.6 && shown > 140.0, "spiders: one pixel every three frames, shown as a steady glide");
         fx.draw(m, double(g.frame_count()), k, out);
-        check(!fx.active() && fx.hits() == 0, "spiders: a shot is no explosion");
+        check(!fx.active() && fx.hits() == 0 && fx.glows(double(g.frame_count())).empty(), "spiders: a shot is no explosion");
+        // The halo: brighter near the shot than away from it, nothing far off; none without the lights.
+        const std::vector<uint32_t> halo = out;
+        m.compose(g, double(g.frame_count()), 0, out);
+        const std::vector<uint32_t> plain = out;
+        fx.lights = false;
+        fx.draw(m, double(g.frame_count()), k, out);
+        const auto spot = m.place(m.things()[0], double(g.frame_count()));
+        auto added = [&](double away) {
+            const size_t at = size_t(int(spot.y * k) * ae::Spiders::kScreenWidth * k + int((spot.x + away) * k));
+            int sum = 0;
+            for (int shift : {0, 8, 16}) sum += int(halo[at] >> shift & 255) - int(plain[at] >> shift & 255);
+            return sum;
+        };
+        check(added(5.0) > added(13.0) && added(13.0) > 0 && added(26.0) == 0, "spiders: a soft halo round a shot");
+        check(out == plain, "spiders: no halo without the lights");
+        fx.lights = true;
         ae::Spiders h;
         h.load_image(image);
         check(h.load_state(g.save_state()) && !h.events().any() && h.copies().empty(), "spiders: nothing told by a state just loaded");
@@ -9031,6 +9047,18 @@ void test_spiders_synthetic() {
         m.compose(h, double(h.frame_count()), 0, out);
         check(out[size_t(k)] == own[1] && g.picture() == h.picture(), "spiders: the motion goes on from a state");
     }
+}
+
+// The explosions' light on the walls round the picture.
+void test_spiders_glow() {
+    std::printf("spiders (light on the walls)\n");
+    using Fx = ae::SpidersFx;
+    const std::vector<Fx::Glow> one{{20.0f, 100.0f, 60.0f, 1.0f, 0.5f, 0.0f, 1.0f}};
+    const auto near = Fx::lit(one, -16.0f, 100.0f), far = Fx::lit(one, 240.0f, 100.0f), away = Fx::lit(one, 330.0f, 100.0f);
+    check(near[0] > 0.6f && near[0] < 1.0f && far[0] > 0.0f && far[0] < 0.1f && away[0] == 0.0f, "spiders: the nearest wall takes most of the light");
+    check(std::abs(near[1] - near[0] / 2.0f) < 1e-5f && near[2] == 0.0f, "spiders: in the explosion's colour");
+    const auto two = Fx::lit({one[0], one[0]}, -16.0f, 100.0f);
+    check(std::abs(two[0] - 2.0f * near[0]) < 1e-5f && Fx::lit({}, 0.0f, 0.0f)[0] == 0.0f, "spiders: the lights add up");
 }
 
 // Spiders' in-between pictures: they start and end on the game's own.
@@ -9225,16 +9253,23 @@ void test_spiders_web() {
     s.poke(S::kPlayerUp, 0);
     check(open == 16 && other == 3, "spiders: each player's web, in steps before it closes");
     // How many beats in ten seconds, and the light when it starts.
+    int pulses = 0; // the gamepad's
+    bool lit = true;
+    float strength = 0.0f;
     auto beats = [&](int left, int right, float& first, float& top) {
         ae::WebAlarm a;
         curtains(0, left, right);
         int n = 0;
+        pulses = 0;
         float before = 0.0f, up = 0.0f;
         top = 0.0f;
         for (int f = 0; f < 564; ++f) {
             a.update(s);
             if (f == 0) first = a.light();
             top = std::max(top, a.light());
+            pulses += a.beat();
+            if (a.beat() && f > 60) lit = lit && a.light() > 0.85f;
+            strength = a.strength();
             if (a.light() < before && up > 0.5f) {
                 ++n;
                 up = 0.0f;
@@ -9246,15 +9281,20 @@ void test_spiders_web() {
     };
     float first = 0.0f, top = 0.0f;
     check(beats(84, 139, first, top) == 0 && top == 0.0f, "spiders: four steps left, no alarm");
+    check(pulses == 0, "spiders: four steps left, no pulse");
     const int three = beats(98, 139, first, top);
+    const int slow = pulses;
+    const bool soft = strength == 0.0f;
     check(three >= 9 && three <= 10 && first < 0.05f && top > 0.95f, "spiders: three steps left, the light beats");
     const int two = beats(98, 125, first, top), one = beats(112, 125, first, top);
+    check(std::abs(slow - three) <= 1 && std::abs(pulses - one) <= 1 && lit, "spiders: the gamepad's pulse goes with each flash");
+    check(soft && strength == 1.0f, "spiders: harder at each step");
     check(two > three && one > two && one <= 30, "spiders: faster at each step, three flashes a second at most");
     ae::WebAlarm a;
     for (int f = 0; f < 100; ++f) a.update(s);
     curtains(0, 0, 223); // a new game, a super web shot down
     for (int f = 0; f < 30; ++f) a.update(s);
-    check(a.light() == 0.0f, "spiders: the web opens, the light goes out");
+    check(a.light() == 0.0f && !a.beat(), "spiders: the web opens, the light goes out");
 }
 
 // The same with the player's ROM: a game whose web is nearly closed from the
@@ -9717,6 +9757,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_synthetic();
     test_gorf_texts();
     test_spiders_synthetic();
+    test_spiders_glow();
     test_spiders_poses();
     test_spiders_texts();
     test_spiders_web();

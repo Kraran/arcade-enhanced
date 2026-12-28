@@ -480,6 +480,7 @@ struct App {
     // Vibration of the gamepad or joystick, scaled by the Vibration setting.
     enum class Rumble { Shot, Death, GameOver, Test, Shield, Thrust, Landing, FuelLow, Stomp, Hurry };
     double rumble_busy_until = 0.0, shield_rumble_next = 0.0;
+    double web_pulse_after = 0.0, web_pulse_until = 0.0; // Spiders' web alert: not over a strong shake, nor cut by a shot
     // amount (0..1): the lever's push for Thrust, how near the end for Hurry.
     void rumble(Rumble kind, float amount = 1.0f);
 
@@ -955,6 +956,8 @@ struct App {
     // in its perspective. False (nothing drawn) with another view, or when
     // the window does not show that part of the bezel.
     bool draw_stage_plate(const SDL_FRect& region);
+    bool spiders_corridor(const ae::Artwork::Options& o) const;
+    void draw_corridor_glow(const SDL_FRect& region, const ae::Artwork::Options& o);
     void draw_web_alarm(const SDL_FRect& region, const ae::Artwork::Options& o);
     void release_stage_plate();
     struct PlateLayer {
