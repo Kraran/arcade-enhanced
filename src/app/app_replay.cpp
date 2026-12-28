@@ -39,7 +39,7 @@ ae::ReplayRules App::current_rules() const {
     r.dk_level22 = settings.dk_level22;
     r.gorf_quick = settings.gorf_quick;
     r.gorf_clock = true;
-    r.gorf_texts = r.spiders_texts = true;
+    r.gorf_texts = r.spiders_texts = r.spiders_skip = true;
     r.quick = r.spiders_quick = settings.quick;
     r.scores = scoreboard.entries();
     return r;
@@ -66,7 +66,11 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
         g.cabinet_clock = r.gorf_clock;
         g.set_translated(r.gorf_texts);
     }
-    if (spiders()) static_cast<ae::Spiders&>(*board).set_translated(r.spiders_texts);
+    if (spiders()) {
+        auto& s = static_cast<ae::Spiders&>(*board);
+        s.set_translated(r.spiders_texts);
+        s.set_skipping(r.spiders_skip);
+    }
     set_quick(spiders() ? r.spiders_quick : r.quick);
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);

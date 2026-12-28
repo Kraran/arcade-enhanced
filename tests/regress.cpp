@@ -8925,6 +8925,9 @@ void test_spiders_synthetic() {
         check(h.load_state(st) && h.save_state() == st, "spiders: board state round trip");
         // A state from before `quick`: shorter, still taken.
         auto old = st;
+        old[3] = '3';
+        old.resize(old.size() - 3);
+        check(h.load_state(old) && h.picture() == g.picture() && h.save_state() == st, "spiders: a state from before the instructions could be skipped");
         old[3] = '2';
         old.pop_back();
         check(h.load_state(old) && h.picture() == g.picture(), "spiders: a state from before the texts");
@@ -9168,6 +9171,64 @@ std::u32string spiders_shown(std::u32string text) {
         if (kSpidersCodes.find(c) == kSpidersCodes.npos) c = U'?';
     }
     return text;
+}
+
+// The instructions skipped: from the players' page or from their own, one or
+// two players, with the same game after them; no shot for that press.
+void test_spiders_skip_rom(const std::string& path) {
+    std::printf("spiders (instructions skipped, ROM)\n");
+    using S = ae::Spiders;
+    struct Run {
+        int intro = 0, wave = -1, shots = 0, first_shot = -1, wrong = 0;
+        S s;
+    };
+    // `press`: how many frames after the intro starts, held for `hold`; -1: never.
+    auto play = [&](Run& r, int press, int hold, bool may, bool two = false, bool reload = false) {
+        S& s = r.s;
+        s.load_roms(path);
+        s.quick = true;
+        s.set_skipping(may);
+        int from = -1;
+        for (int f = 0; f < 4000; ++f) {
+            s.inputs = {};
+            s.inputs.coin = (f >= 1000 && f < 1006) || (two && f >= 1030 && f < 1036);
+            (two ? s.inputs.start2 : s.inputs.start1) = f >= 1300 && f < 1310;
+            if (from < 0 && f > 1300 && s.intro()) from = f;
+            r.intro += s.intro();
+            r.wrong += s.intro() && f < 1300;
+            const bool down = from >= 0 && press >= 0 && f >= from + press && f < from + press + hold;
+            s.inputs.p1_fire = down;
+            if (reload && down) s.load_state(s.save_state());
+            s.run_frame();
+            if (s.events().shot) ++r.shots;
+            if (r.wave < 0 && s.peek(S::kStep) >= 3) {
+                r.wave = f - from;
+                if (hold < 1000) return;
+            }
+            if (r.wave >= 0 && f - from > r.wave + 60) return;
+        }
+    };
+    Run whole, first, late, off, held, again, two;
+    play(whole, -1, 0, true);
+    play(first, 5, 4, true);
+    play(late, 400, 4, true);
+    play(off, 5, 4, false);
+    play(held, 5, 2000, true);
+    play(again, 5, 4, true, false, true);
+    play(two, 5, 4, true, true);
+    std::printf("  frames: whole %d, from the players' page %d, from the instructions %d, two players %d\n", whole.wave, first.wave, late.wave, two.wave);
+    check(whole.wave > 700 && !whole.wrong && whole.intro > 600, "spiders: without a press, the instructions last as on the cabinet");
+    check(first.wave > 0 && first.wave < 5 + 20 && late.wave > 400 && late.wave < 420, "spiders: a press goes to the first wave at once");
+    check(two.wave > 0 && two.wave < 25 && two.s.players() == 2, "spiders: with two players too");
+    check(off.wave == whole.wave, "spiders: older recordings keep them whole");
+    check(again.wave == first.wave && again.s.save_state() == first.s.save_state(), "spiders: skipped the same from a state");
+    check(held.wave == first.wave && held.shots == 0, "spiders: the press that skips fires no shot");
+    bool same = first.s.lives() == whole.s.lives() && first.s.score(0) == whole.s.score(0) && first.s.web_steps_left() == whole.s.web_steps_left();
+    for (int n = 0; n < S::kCocoons; ++n) same = same && first.s.cocoon(n).there == whole.s.cocoon(n).there && first.s.cocoon(n).x == whole.s.cocoon(n).x;
+    size_t differ = 0;
+    for (size_t k = 0; k < whole.s.picture().size(); ++k) differ += first.s.picture()[k] != whole.s.picture()[k];
+    std::printf("  %d pixels differ at the first wave\n", int(differ));
+    check(same && differ < 200 && !first.s.intro(), "spiders: the same game begins");
 }
 
 void test_spiders_texts_rom(const std::string& path) {
@@ -9416,6 +9477,7 @@ void test_spiders_rom(const std::string& path) {
     for (int players = 1; players <= 2; ++players) {
         S s;
         s.load_roms(path);
+        s.set_skipping(false); // the whole instructions, whatever is pressed
         while (s.booting()) s.run_frame();
         ae::Launcher l;
         ae::GameOverWatch watch;
@@ -9428,6 +9490,7 @@ void test_spiders_rom(const std::string& path) {
         S w;
         w.load_roms(path);
         w.set_stereo(1.0f);
+        w.set_skipping(false);
         ae::SpidersMotion motion;
         ae::SpidersFx fx;
         int shots = 0, blown = 0, last = 0, blasts = 0, seen = 0, sampled = 0, wrong = 0;
@@ -9817,6 +9880,7 @@ int main(int argc, char** argv) {
         test_play_tracking("spiders", args[1].substr(10));
         test_spiders_rom(args[1].substr(10));
         test_spiders_texts_rom(args[1].substr(10));
+        test_spiders_skip_rom(args[1].substr(10));
         test_spiders_web_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));

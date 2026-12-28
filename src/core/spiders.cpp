@@ -32,10 +32,11 @@ const std::vector<RomSet>& rom_sets() {
     return sets;
 }
 
-constexpr uint32_t kStateMagic = 0x33495053;     // "SPI3"
-// "SPI1": the same without the last bytes, about `quick`; "SPI2": without the texts'.
+constexpr uint32_t kStateMagic = 0x34495053;     // "SPI4"
+// "SPI1": the same without the last bytes, about `quick`; "SPI2": without the texts';
+// "SPI3": without those of the intro.
 constexpr std::array<uint8_t, 3> kMagicStart = {'S', 'P', 'I'};
-constexpr size_t kQuickBytes = 7;
+constexpr size_t kQuickBytes = 7, kIntroBytes = 3;
 
 // When the beam leaves the last visible line, seen by the program through a
 // monostable (a 74123 with 22 kohm and 10 nF: 70.4 us) that each visible line
@@ -54,6 +55,11 @@ constexpr int kNestSize = 0x6C;
 
 // `quick`: frames between two waits, frames a turn may take.
 constexpr int kApart = 8, kLongestTurn = 20;
+
+// The intro: the program's wait (X turns) and who asked for it, what is done
+// of it in a frame when it is skipped, a player's mark once they have seen it.
+constexpr uint16_t kWait = 0xDE2F, kWaitFrom = 0xDE2B, kWaitTurn = 0xFB77, kSeenIntro = 4;
+constexpr int kSkipFrames = 24;
 
 constexpr int64_t kSoundNumerator = 196, kSoundDenominator = 15;
 
@@ -116,6 +122,7 @@ void Spiders::reset() {
     place_ = heard_ = {};
     late_ = 0;
     owed_ = since_held_ = 0;
+    fire_held_ = skipping_ = fire_eaten_ = false;
     stuck_ = kFree;
     held_ = 0;
     place_texts(-1); // the program checks its ROMs first
@@ -138,7 +145,8 @@ void Spiders::poke(uint16_t addr, uint8_t v) {
 }
 
 uint8_t Spiders::buttons() const {
-    return uint8_t((inputs.coin ? 0x02 : 0) | (inputs.p1_fire ? 0x08 : 0) | (inputs.p2_fire ? 0x10 : 0) |
+    const bool fire = !fire_eaten_;
+    return uint8_t((inputs.coin ? 0x02 : 0) | (fire && inputs.p1_fire ? 0x08 : 0) | (fire && inputs.p2_fire ? 0x10 : 0) |
                    (inputs.start1 ? 0x20 : 0) | (inputs.start2 ? 0x40 : 0));
 }
 
@@ -383,6 +391,10 @@ void Spiders::run_frame() {
     copies_.clear();
     copy_bytes_.clear();
     sampled_ = 0;
+    const bool fire = inputs.p1_fire || inputs.p2_fire;
+    if (may_skip_ && fire && !fire_held_ && intro()) skipping_ = fire_eaten_ = true;
+    if (!fire) fire_eaten_ = false;
+    fire_held_ = fire;
     Pia6821::set_c1(inputs_pia_.a, inputs.coin);
     update_lines();
     auto run_to = [this](int64_t end) {
@@ -409,12 +421,34 @@ void Spiders::run_frame() {
         samples_.push_back(sound_.sample());
         ++sampled_;
     }
+    if (skipping_) skip_intro();
     if (quick) catch_up();
     t_ -= kCyclesPerFrame;
     sound_t_ -= int64_t(kCyclesPerFrame) * 14 * kSoundDenominator;
     draw();
     ++frames_;
     watch();
+}
+
+bool Spiders::intro() const {
+    const auto word = [this](int at) { return uint16_t(peek(uint16_t(cpu_.s + at)) << 8 | peek(uint16_t(cpu_.s + at + 1))); };
+    if (ram_[kStep] == 1) return cpu_.pc >= kWait && cpu_.pc < kWait + 4 && word(0) == kWaitFrom && word(2) == kWaitTurn;
+    return ram_[kStep] == 2 && !over_ && !ram_[size_t(record(current_player()) + kSeenIntro)];
+}
+
+// The program goes on fast, its waits cut short, until the wave begins.
+void Spiders::skip_intro() {
+    const int64_t at = t_;
+    for (int64_t spent = 0; spent < kSkipFrames * int64_t(kCyclesPerFrame);) {
+        if (ram_[kStep] < 1 || ram_[kStep] > 2) {
+            skipping_ = false;
+            break;
+        }
+        if (cpu_.pc == kWait) cpu_.x = 1;
+        step_main();
+        spent += t_ - at;
+        t_ = at;
+    }
 }
 
 // The program finishes its turn of the main loop, as if in no time.
@@ -784,6 +818,9 @@ template <class Ar> void Spiders::visit(Ar& ar) {
     ar.number(since_held_, 1);
     ar.number(stuck_, 1);
     ar.number(texts_, 1);
+    ar.number(fire_held_, 1);
+    ar.number(skipping_, 1);
+    ar.number(fire_eaten_, 1);
 }
 
 bool Spiders::possible() const {
@@ -802,10 +839,11 @@ std::vector<uint8_t> Spiders::save_state() const {
 
 bool Spiders::load_state(const std::vector<uint8_t>& given) {
     std::vector<uint8_t> data = given;
-    if (data.size() >= 4 && std::equal(kMagicStart.begin(), kMagicStart.end(), data.begin()) && (data[3] == '1' || data[3] == '2')) {
+    if (data.size() >= 4 && std::equal(kMagicStart.begin(), kMagicStart.end(), data.begin()) && data[3] >= '1' && data[3] <= '3') {
         if (data[3] == '1') data.resize(data.size() + kQuickBytes, 0);
-        data.push_back(0xFF); // the game's own texts
-        data[3] = '3';
+        if (data[3] < '3') data.push_back(0xFF); // the game's own texts
+        data.resize(data.size() + kIntroBytes, 0);
+        data[3] = '4';
     }
     // The board now is kept, and put back when the state given is damaged.
     const std::vector<uint8_t> before = save_state();
