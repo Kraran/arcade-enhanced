@@ -113,6 +113,7 @@ void App::apply_settings_to_machine() {
 void App::set_quick(bool on) {
     if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).quick = on;
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).quick = on;
+    if (spiders()) static_cast<ae::Spiders&>(*board).quick = on;
 }
 
 std::string App::rules_key() const {

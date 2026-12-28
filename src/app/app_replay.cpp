@@ -40,7 +40,7 @@ ae::ReplayRules App::current_rules() const {
     r.gorf_quick = settings.gorf_quick;
     r.gorf_clock = true;
     r.gorf_texts = true;
-    r.quick = settings.quick;
+    r.quick = r.spiders_quick = settings.quick;
     r.scores = scoreboard.entries();
     return r;
 }
@@ -66,7 +66,7 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
         g.cabinet_clock = r.gorf_clock;
         g.set_translated(r.gorf_texts);
     }
-    set_quick(r.quick);
+    set_quick(spiders() ? r.spiders_quick : r.quick);
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);
         dk.set_rules(r.dk_lives, r.dk_bonus);

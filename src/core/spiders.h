@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ae {
@@ -122,6 +123,23 @@ public:
     // when there is too much to do: a few times in a hundred frames.
     bool went_round() const { return went_round_; }
 
+    // The cabinet's processor is late when there is much to draw, and the game
+    // then stops for two or three frames. With `quick`, each turn of the loop
+    // is finished in its frame; the frames the cabinet would have lost are
+    // still waited for, but one at a time and apart, where the smooth motion
+    // hides them: the game is as fast as on the cabinet.
+    bool quick = false;
+    int held() const { return held_; } // frames waited for so, for the tests
+
+    // The cocoons and their threads, in the game's memory.
+    static constexpr int kCocoons = 36, kThreads = 4;
+    struct CocoonPlace {
+        bool there = false;
+        int x = 0, y = 0; // its middle, upright
+        std::array<std::pair<int, int>, size_t(kThreads)> ends{}; // of its threads, -1: none
+    };
+    CocoonPlace cocoon(int n) const;
+
     // What happened in the last frame.
     struct Events {
         bool shot = false;       // fired
@@ -159,6 +177,8 @@ private:
     void draw();
     void watch();
     void step_main();
+    bool waiting() const { return cpu_.pc >= 0xC496 && cpu_.pc < 0xC49B; } // for the vertical blank
+    void catch_up();
     void place_effects(uint8_t fresh);
     void place_note(uint8_t command);
     void note();
@@ -196,6 +216,13 @@ private:
     std::vector<Copy> copies_;
     std::vector<CopyByte> copy_bytes_;
     bool went_round_ = true;
+    // `quick`: by how many cycles the cabinet would be late, the frames it
+    // would have lost, how long ago one was waited for.
+    int32_t late_ = 0;
+    uint8_t owed_ = 0, since_held_ = 0;
+    enum : uint8_t { kFree, kStuck, kExploding };
+    uint8_t stuck_ = kFree; // on something longer than a turn: left alone
+    int held_ = 0;
     uint8_t effects_ = 0;  // on now
     uint16_t ship_at_ = 0; // where the ship is drawn
     struct Seen { // what the last frame left in the game's memory

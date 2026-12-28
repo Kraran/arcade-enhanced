@@ -345,6 +345,7 @@ void App::upload_colour_frame() {
         const int kg = ae::SpidersMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         spiders_motion.glide = settings.smooth_motion;
+        spiders_motion.poses = settings.invader_poses;
         spiders_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
         spiders_motion.compose(static_cast<const ae::Spiders&>(*board), tg, level, frame_rgb);
