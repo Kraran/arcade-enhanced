@@ -178,11 +178,12 @@ public:
         bool hit = false;        // something blown up
         bool blown = false;      // the ship starts its long explosion...
         bool last_life = false;  // ...and there is no other
-        bool any() const { return shot || hit || blown || death || extra_life || wave || spiders; }
+        bool any() const { return shot || hit || blown || death || extra_life || wave || cocoons || spiders; }
         bool death = false;      // the ship is gone, or the web closed round the garden
         bool extra_life = false;
         bool wave = false;       // a wave was cleared
-        int spiders = 0;         // shot down
+        int cocoons = 0;         // shot, of any size: a wave ends when enough of them are
+        int spiders = 0;         // shot down as they attack (not their eggs)
     };
     const Events& events() const { return events_; }
 
@@ -267,7 +268,7 @@ private:
     uint8_t effects_ = 0;  // on now
     uint16_t ship_at_ = 0; // where the ship is drawn
     struct Seen { // what the last frame left in the game's memory
-        uint8_t step = 0, reserves = 0, wave = 0, killed = 0, player = 0, round = 0;
+        uint8_t step = 0, reserves = 0, wave = 0, player = 0, round = 0;
     } seen_;
     bool out_ = false;  // the current player's ship has left the reserve
     bool over_ = false; // the last ship is lost

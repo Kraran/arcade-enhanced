@@ -9174,6 +9174,72 @@ std::u32string spiders_shown(std::u32string text) {
     return text;
 }
 
+// The spiders and the cocoons shot, told apart: checked with the points given
+// (30 a spider, 40 an egg, 30 or more a cocoon), the game's own count of the
+// cocoons, then with white spiders.
+void test_spiders_counts_rom(const std::string& path) {
+    std::printf("spiders (what is shot, ROM)\n");
+    using S = ae::Spiders;
+    constexpr uint16_t kMovers = 0x1DA6; // the addresses of the records of those that fly
+    for (const bool quick : {false, true}) {
+        S s;
+        s.load_roms(path);
+        s.quick = quick;
+        ae::PlayTracker t;
+        ae::GameRecord rec;
+        uint32_t seed = 11;
+        int dir = 0, cocoons = 0, spiders = 0, eggs = 0, counted = 0, wrong = 0, whites = 0, bonuses = 0, last_score = 0, last_killed = 0;
+        for (int f = 0; f < 24000; ++f) {
+            const bool white = f >= 16000;
+            s.inputs = {};
+            s.inputs.coin = f >= 1000 && f < 1006;
+            s.inputs.start1 = f >= 1300 && f < 1310;
+            if (f % 25 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            s.inputs.p1_left = dir == 0;
+            s.inputs.p1_right = dir == 1;
+            s.inputs.p1_fire = f % 12 < 6;
+            if (s.game_running() && s.peek(S::kStep) > 2) {
+                if (s.peek(S::kPlayer + S::kReserve) < 2) s.poke(S::kPlayer + S::kReserve, 2);
+                if (white)
+                    for (int n = 0; n < 7; ++n) {
+                        const int at = s.peek(uint16_t(kMovers + 2 * n)) << 8 | s.peek(uint16_t(kMovers + 2 * n + 1));
+                        if (at >= 0x1C00 && at < 0x4000 && (s.peek(uint16_t(at)) & 0x85) == 0x84) s.poke(uint16_t(at), uint8_t(s.peek(uint16_t(at)) | 2));
+                    }
+            }
+            s.run_frame();
+            t.update(s, true, "2026-12-28", rec);
+            const S::Events& e = s.events();
+            const int gain = s.score(0) - last_score, killed = s.peek(S::kKilled);
+            last_score = s.score(0);
+            if (white) {
+                whites += e.spiders;
+                bonuses += gain >= 1000; // given a little later, then the next wave
+                last_killed = killed;
+                continue;
+            }
+            cocoons += e.cocoons;
+            spiders += e.spiders;
+            counted += std::max(0, killed - last_killed);
+            last_killed = killed;
+            if (!s.game_running()) continue;
+            if (e.spiders + e.cocoons == 0) {
+                eggs += gain == 40;
+                wrong += gain != 0 && gain != 40;
+            } else if (e.cocoons == 0) {
+                wrong += gain != 30 * e.spiders && gain != 30 * e.spiders + 40;
+            }
+        }
+        std::printf("  %s: %d spiders, %d eggs, %d cocoons (%d for the game), %d white spiders, %d bonuses, %d wrong\n", quick ? "quicker program" : "cabinet", spiders, eggs, cocoons, counted, whites, bonuses, wrong);
+        check(spiders > 5 && cocoons > 10 && wrong == 0, "spiders: each spider shot is counted, not its egg");
+        check(cocoons == counted, "spiders: as many cocoons as the game counts");
+        check(whites > 0 && whites == bonuses, "spiders: a white spider counts too");
+        check(rec.total[size_t(ae::Metric::Kills)] >= cocoons && rec.total[size_t(ae::Metric::Special)] >= spiders + whites, "spiders: both reach the statistics");
+    }
+}
+
 // The instructions skipped: from the players' page or from their own, one or
 // two players, with the same game after them; no shot for that press.
 void test_spiders_skip_rom(const std::string& path) {
@@ -9649,7 +9715,7 @@ void test_spiders_rom(const std::string& path) {
         ae::GameOverWatch watch;
         watch.reset(s);
         l.request(players);
-        int started = -1, over = -1, deaths = 0, spiders = 0, waves = 0, extras = 0, swaps = 0, last_player = 0, best = 0;
+        int started = -1, over = -1, deaths = 0, spiders = 0, cocoons = 0, waves = 0, extras = 0, swaps = 0, last_player = 0, best = 0;
         bool lives_ok = false, leftover = false, same = true, alone = true;
         double sound = 0.0;
         // The enhancements: a second board heard in stereo, the motion, the effects.
@@ -9834,9 +9900,10 @@ void test_spiders_rom(const std::string& path) {
             const S::Events& e = s.events();
             deaths += e.death;
             spiders += e.spiders;
+            cocoons += e.cocoons;
             waves += e.wave;
             extras += e.extra_life;
-            if (started < 0) alone = alone && !e.death && !e.spiders && !e.wave && !e.extra_life;
+            if (started < 0) alone = alone && !e.death && !e.spiders && !e.cocoons && !e.wave && !e.extra_life;
             if (s.game_running() && s.current_player() != last_player) {
                 last_player = s.current_player();
                 ++swaps;
@@ -9849,7 +9916,7 @@ void test_spiders_rom(const std::string& path) {
         check(deaths == players * 3 + extras, "spiders: every ship lost seen");
         check(alone && same, "spiders: nothing counted in the attract mode, a game goes on alike from a state");
         check(players == 1 ? swaps == 0 : swaps >= 5, "spiders: two players take turns");
-        check(spiders > 3 && best > 100, "spiders: the spiders shot are counted, the score goes up");
+        check(spiders > 3 && cocoons > 3 && best > 100, "spiders: the spiders and the cocoons shot are counted, the score goes up");
         if (players == 1) check(waves >= 1 && extras == 1 && best >= 15000, "spiders: a wave cleared, a bonus ship");
         check(sound > 100.0 && peak > 0.05f && peak <= 1.0f, "spiders: the game sounds");
         check(mono && w.save_state() == s.save_state(), "spiders: one loudspeaker without the stereo, which changes nothing in the game");
@@ -10048,6 +10115,7 @@ int main(int argc, char** argv) {
         test_spiders_rom(args[1].substr(10));
         test_spiders_texts_rom(args[1].substr(10));
         test_spiders_skip_rom(args[1].substr(10));
+        test_spiders_counts_rom(args[1].substr(10));
         test_spiders_web_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
