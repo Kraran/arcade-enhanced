@@ -59,6 +59,11 @@ public:
     void mix_sound(float* out, int frames, int rate) override;
 
     bool game_running() const override;
+    // The attract mode: a game shown by the program itself; its giant spider,
+    // the picture it is at (-1 as it comes down its thread, -2: not there).
+    bool demo() const;
+    static constexpr int kGiantPictures = 20;
+    int giant() const;
     int credits() const override;
     int players() const override;
     int current_player() const override;
@@ -179,6 +184,7 @@ public:
         bool shot = false;       // fired
         bool hit = false;        // something blown up
         bool blown = false;      // the ship starts its long explosion...
+        bool demo_blown = false; // the same in the attract mode
         bool last_life = false;  // ...and there is no other
         bool any() const { return shot || hit || blown || death || extra_life || wave || cocoons || spiders; }
         bool death = false;      // the ship is gone, or the web closed round the garden

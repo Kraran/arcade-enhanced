@@ -9,6 +9,7 @@
 
 #include "paced_axis.h"
 #include "spiders.h"
+#include "spiders_giant.h"
 #include "spiders_poses.h"
 
 #include <cstdint>
@@ -61,6 +62,7 @@ public:
     // The bitmap without the things, for the tests.
     const std::vector<uint8_t>& under() const { return under_; }
     const SpidersWreck& wreck() const { return wreck_; }
+    const SpidersGiant& giant() const { return giant_; }
     // The cocoons seen in the last frame, for the tests.
     int cocoons() const;
     // The bar closing the web: the length shown of its left or right half, in pixels.
@@ -135,6 +137,7 @@ private:
 
     SpidersPoses poses_;
     SpidersWreck wreck_;
+    SpidersGiant giant_;
 
     // What does not move, enlarged, once per emulated frame.
     std::vector<uint32_t> small_, back_, patch_, big_;
