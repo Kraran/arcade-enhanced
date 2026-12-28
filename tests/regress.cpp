@@ -32,6 +32,7 @@
 #include "core/phoenix.h"
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
+#include "core/spiders.h"
 #include "core/berzerk_fx.h"
 #include "core/berzerk_poses.h"
 #include "core/s14001a.h"
@@ -8744,6 +8745,329 @@ void test_gorf_rom(const std::string& path) {
     }
 }
 
+// Spiders without its ROM: the two processors, the PIA, the sound circuit and
+// the board on a small program.
+void test_spiders_synthetic() {
+    std::printf("spiders (synthetic)\n");
+    {
+        std::vector<uint8_t> m(0x10000, 0);
+        ae::M6809 c({[&](uint16_t a) { return m[a]; }, [&](uint16_t a, uint8_t v) { m[a] = v; }});
+        const std::vector<uint8_t> program = {
+            0x10, 0xCE, 0x7F, 0xF0,       // LDS #7FF0    4
+            0x86, 0x1C, 0x1F, 0x8B,       // LDA #1C; TFR A,DP    2 6
+            0xCC, 0x12, 0x34,             // LDD #1234    3
+            0xC3, 0x0F, 0x0F,             // ADDD #0F0F   4
+            0xDD, 0x10,                   // STD <10      5
+            0x86, 0x0C, 0xC6, 0x0B, 0x3D, // LDA #0C; LDB #0B; MUL    2 2 11
+            0xFD, 0x1C, 0x12,             // STD 1C12     6
+            0x86, 0x58, 0x8B, 0x47, 0x19, // LDA #58; ADDA #47; DAA    2 2 2
+            0xB7, 0x1C, 0x14,             // STA 1C14     5
+            0x8E, 0x1C, 0x20,             // LDX #1C20    3
+            0xE7, 0x80, 0xED, 0x81,       // STB ,X+; STD ,X++    6 8
+            0x30, 0x88, 0xF0,             // LEAX -10,X   5
+            0xBF, 0x1C, 0x16,             // STX 1C16     6
+            0x34, 0x16, 0x35, 0x26,       // PSHS X,D; PULS D,Y    9 9
+            0x1C, 0xEF,                   // ANDCC #EF    3
+            0x20, 0xFE,                   // BRA *        3
+        };
+        std::copy(program.begin(), program.end(), m.begin() + 0xC100);
+        m[0xFFFE] = 0xC1;
+        m[0xFFF8] = 0xD0;
+        m[0xD000] = 0x3B; // RTI
+        c.reset();
+        int cycles = 0;
+        while (c.pc != 0xC100 + program.size() - 2) cycles += c.step();
+        check(cycles == 114 - 9, "6809: the documented cycles");
+        check(m[0x1C10] == 0x21 && m[0x1C11] == 0x43 && m[0x1C12] == 0 && m[0x1C13] == 0x84 && m[0x1C14] == 0x05,
+              "6809: additions, a product, the decimal adjust");
+        check(m[0x1C20] == 0x84 && m[0x1C21] == 0x05 && m[0x1C22] == 0x84 && m[0x1C16] == 0x1C && m[0x1C17] == 0x13 &&
+                  c.d() == 0x0584 && c.y == 0x1C13 && c.s == 0x7FF0,
+              "6809: the indexed modes and the stack");
+        c.set_irq(true);
+        const int in = c.step();
+        c.set_irq(false);
+        const bool taken = c.pc == 0xD000 && c.s == 0x7FF0 - 12 && (c.cc & ae::M6809::IF);
+        const int out = c.step();
+        check(in == 19 && taken && out == 15 && c.s == 0x7FF0 && c.y == 0x1C13, "6809: an interrupt and its return");
+        std::vector<uint8_t> state;
+        c.save(state);
+        ae::M6809 d({[&](uint16_t a) { return m[a]; }, [&](uint16_t a, uint8_t v) { m[a] = v; }});
+        std::vector<uint8_t> again;
+        const bool loaded = d.load(state.data(), state.size());
+        d.save(again);
+        check(state.size() == ae::M6809::kStateSize && loaded && again == state && !d.load(state.data(), state.size() - 1), "6809: its state");
+    }
+    {
+        std::vector<uint8_t> m(0x10000, 0);
+        ae::M6800 c({[&](uint16_t a) { return m[a]; }, [&](uint16_t a, uint8_t v) { m[a] = v; }});
+        const std::vector<uint8_t> program = {
+            0x8E, 0x00, 0x7F,             // LDS #007F    3
+            0x86, 0x58, 0x8B, 0x47, 0x19, // LDAA #58; ADDA #47; DAA    2 2 2
+            0x97, 0x20,                   // STAA 20      4
+            0xCE, 0x12, 0x34, 0xDF, 0x22, // LDX #1234; STX 22    3 5
+            0xCE, 0x00, 0x10, 0xC6, 0x55, // LDX #0010; LDAB #55    3 2
+            0xE7, 0x05, 0x6C, 0x05,       // STAB 5,X; INC 5,X    6 7
+            0xBD, 0xF9, 0x00,             // JSR F900     9
+            0x0E,                         // CLI          2
+            0x20, 0xFE,                   // BRA *        4
+        };
+        std::copy(program.begin(), program.end(), m.begin() + 0xF800);
+        m[0xF900] = 0x39; // RTS          5
+        m[0xFFFE] = 0xF8;
+        m[0xFFF8] = 0xFA;
+        m[0xFA00] = 0x3B; // RTI
+        c.reset();
+        int cycles = 0;
+        while (c.pc != 0xF800 + program.size() - 2) cycles += c.step();
+        check(cycles == 55, "6802: the documented cycles");
+        check(m[0x20] == 0x05 && m[0x22] == 0x12 && m[0x23] == 0x34 && m[0x15] == 0x56 && c.s == 0x7F, "6802: what it computes");
+        c.step();
+        c.set_irq(true);
+        const int in = c.step();
+        c.set_irq(false);
+        const bool taken = c.pc == 0xFA00 && c.s == 0x7F - 7;
+        check(in == 12 && taken && c.step() == 10 && c.s == 0x7F, "6802: an interrupt and its return");
+    }
+    {
+        ae::Pia6821 p;
+        p.write_port_b(0xF0); // the direction
+        ae::Pia6821::write_control(p.b, 0x05);
+        p.write_port_b(0xA5);
+        check(p.read_port_b(0x3C) == 0xAC, "PIA: outputs read back, inputs from outside");
+        ae::Pia6821::set_c1(p.b, true);
+        const bool rise = ae::Pia6821::irq(p.b);
+        ae::Pia6821::set_c1(p.b, false);
+        const bool fall = ae::Pia6821::irq(p.b) && (ae::Pia6821::read_control(p.b) & 0x80);
+        p.read_port_b(0);
+        check(!rise && fall && !ae::Pia6821::irq(p.b), "PIA: the chosen edge interrupts, reading the port answers it");
+    }
+    {
+        // A note: 6 MHz / 21, divided by the counter's turns, then by two.
+        ae::SpidersSound s;
+        s.reset();
+        s.set_note(uint8_t(256 - 143));
+        int turns = 0;
+        float last = 0.0f;
+        for (int k = 0; k < int(ae::SpidersSound::kRate); ++k) {
+            const float v = s.sample()[ae::SpidersSound::Note];
+            turns += v > 0.1f && last <= 0.1f;
+            last = v;
+        }
+        check(std::abs(turns - 6000000.0 / 21.0 / 143.0 / 2.0) < 15.0, "spiders: a note at its pitch");
+        s.set_note(0xFF);
+        double loud[5] = {}, after = 0.0;
+        for (int e = 0; e < 5; ++e) {
+            s.set_effects(uint8_t(1 << e));
+            double mean = 0.0, sum = 0.0;
+            constexpr int kN = 20000;
+            for (int k = 0; k < kN; ++k) {
+                const auto v = s.sample();
+                const double t = v[1] + v[2] + v[3] + v[4] + v[5];
+                mean += t / kN;
+                sum += t * t / kN;
+            }
+            loud[e] = std::sqrt(std::max(0.0, sum - mean * mean));
+        }
+        s.set_effects(0);
+        for (int k = 0; k < 60000; ++k) {
+            const auto v = s.sample();
+            after = std::abs(v[1]) + std::abs(v[2]) + std::abs(v[3]) + std::abs(v[4]) + std::abs(v[5]);
+        }
+        check(*std::min_element(loud, loud + 5) > 0.2 && *std::max_element(loud, loud + 5) < 2.0 && after < 0.2,
+              "spiders: its five effects heard, then silent");
+    }
+    {
+        // Sets the 6845 as the game does, draws, then counts for ever; the
+        // sound board's program plays a note.
+        const std::vector<uint8_t> program = {
+            0x10, 0xCE, 0x80, 0x00, // LDS #8000
+            0x86, 0x81, 0xB7, 0x00, 0x00, // LDA #81; STA 0000: red, at both ends of eight pixels
+            0x86, 0x01, 0xB7, 0x40, 0x00, // LDA #01; STA 4000: green over the first one
+            0x7C, 0x1C, 0x40,             // INC 1C40
+            0x20, 0xFB,                   // BRA to it
+        };
+        const std::vector<uint8_t> sound = {
+            0x8E, 0x00, 0x7F,                               // LDS #007F
+            0x86, 0xFF, 0x97, 0x82, 0x86, 0x04, 0x97, 0x83, // port B out
+            0x86, 0x71, 0x97, 0x82,                         // the note
+            0x20, 0xFE,
+        };
+        std::vector<uint8_t> image(ae::Spiders::kImageSize, 0);
+        std::copy(program.begin(), program.end(), image.begin() + 0x100);
+        image[0x3FFE] = 0xC1;
+        std::copy(sound.begin(), sound.end(), image.begin() + ae::Spiders::kSoundRom);
+        image[ae::Spiders::kSoundRom + 0x7FE] = 0xF8;
+        ae::Spiders g;
+        g.load_image(image);
+        for (int f = 0; f < 3; ++f) g.run_frame();
+        std::vector<uint32_t> a(size_t(ae::Spiders::kScreenWidth) * ae::Spiders::kScreenHeight), b(a.size());
+        g.render_rgb(a.data());
+        auto at = [&](int x, int y) { return a[size_t(y * ae::Spiders::kScreenWidth + x)] & 0xFFFFFF; };
+        check(at(0, 255) == 0xFFFF00 && at(0, 248) == 0xFF0000 && std::count(a.begin(), a.end(), a[1]) == int(a.size()) - 2,
+              "spiders: the planes' pixels at their place, upright");
+        check(g.booting() && !g.game_running() && g.lives() == 0, "spiders: nothing taken for a game");
+        float peak = 0.0f, sides = 0.0f;
+        std::vector<float> snd(size_t(852) * 2, 0.0f);
+        g.mix_sound(snd.data(), 852, 48000);
+        for (size_t i = 0; i < snd.size(); i += 2) {
+            peak = std::max(peak, std::abs(snd[i]));
+            sides = std::max(sides, std::abs(snd[i] - snd[i + 1]));
+        }
+        check(peak > 0.02f && peak < 1.0f && sides == 0.0f, "spiders: the sound board heard, one loudspeaker");
+        g.set_high_score(123450);
+        check(g.high_score() == 123450 && g.peek(ae::Spiders::kHighScore) == 0x12, "spiders: the high score in the game's memory");
+
+        const auto st = g.save_state();
+        ae::Spiders h;
+        h.load_image(image);
+        check(h.load_state(st) && h.save_state() == st, "spiders: board state round trip");
+        g.run_frame();
+        h.run_frame();
+        g.render_rgb(a.data());
+        h.render_rgb(b.data());
+        check(a == b && g.save_state() == h.save_state() && g.samples() == h.samples(), "spiders: the same frame after it");
+        const auto kept = h.save_state();
+        auto cut = st;
+        cut.pop_back();
+        check(!h.load_state(cut) && !h.load_state({}) && h.save_state() == kept, "spiders: short states refused, nothing changed");
+        std::mt19937 rng(5);
+        int refused = 0;
+        bool whole = true;
+        for (int k = 0; k < 400; ++k) {
+            auto bad = st;
+            const size_t registers = 200; // at the start: the chips and the circuit
+            bad[k % 2 ? rng() % registers : rng() % bad.size()] = uint8_t(rng());
+            const auto was = h.save_state();
+            if (!h.load_state(bad)) {
+                ++refused;
+                whole = whole && h.save_state() == was;
+                continue;
+            }
+            h.run_frame();
+        }
+        check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "spiders: damaged states never stop the board");
+    }
+}
+
+// Spiders with the player's ROM (spiders.zip): one and two player games
+// through the launcher, and the places in memory the application reads.
+void test_spiders_rom(const std::string& path) {
+    std::printf("spiders (ROM)\n");
+    using S = ae::Spiders;
+    check(ae::game_for_rom_name("spiders.zip") == ae::find_game("spiders") && ae::find_game("spiders")->available(),
+          "spiders.zip is Spiders' set");
+    std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), other(px.size());
+    {
+        S a, b;
+        const ae::RomLoadResult r = a.load_roms(path);
+        check(r.ok && r.verified && b.load_roms(path).ok, "Spiders ROM loads, every chip known");
+        if (!r.ok) return;
+        int booted = 0;
+        while (a.booting() && booted < 2000) {
+            a.run_frame();
+            b.run_frame();
+            ++booted;
+        }
+        a.set_high_score(76540);
+        for (int f = 0; f < 200; ++f) {
+            a.run_frame();
+            b.run_frame();
+        }
+        a.render_rgb(px.data());
+        b.render_rgb(other.data());
+        int changed = 0, lowest = 0;
+        for (size_t k = 0; k < px.size(); ++k)
+            if (px[k] != other[k]) {
+                ++changed;
+                lowest = int(k) / S::kScreenWidth;
+            }
+        check(booted > 500 && booted < 1200, "spiders: boots");
+        check(a.high_score() == 76540 && changed > 20 && lowest < 24, "spiders: the application's best score at the top of the picture");
+    }
+    for (int players = 1; players <= 2; ++players) {
+        S s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        ae::GameOverWatch watch;
+        watch.reset(s);
+        l.request(players);
+        int started = -1, over = -1, deaths = 0, spiders = 0, waves = 0, extras = 0, swaps = 0, last_player = 0, best = 0;
+        bool lives_ok = false, leftover = false, same = true, alone = true;
+        double sound = 0.0;
+        float peak = 0.0f;
+        uint32_t seed = 11;
+        int dir = 0;
+        std::vector<float> snd;
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) {
+                started = f;
+                lives_ok = s.lives() == 3 && s.players() == players && s.current_player() == 0;
+                leftover = s.credits() != 0;
+            }
+            if (f % 25 == 0) {
+                seed = seed * 1103515245u + 12345u;
+                dir = int(seed >> 16) % 3;
+            }
+            s.inputs.p1_left = dir == 0;
+            s.inputs.p1_right = dir == 1;
+            s.inputs.p1_fire = f % 12 < 6;
+            const bool play = s.peek(S::kStep) > 2;
+            if (started >= 0 && f == started + 1000 && players == 1) {
+                check(play, "spiders: in play after the instructions");
+                // One spider short of a wave, one hit short of the bonus.
+                s.poke(S::kKilled, uint8_t(s.peek(0x1C4C) - 1));
+                s.poke(S::kPlayer + S::kScore, 0x01);
+                s.poke(S::kPlayer + S::kScore + 1, 0x49);
+                s.poke(S::kPlayer + S::kScore + 2, 0x90);
+            }
+            if (started >= 0 && f == started + 1200) {
+                S t;
+                t.load_roms(path);
+                const auto st = s.save_state();
+                same = t.load_state(st);
+                S u;
+                u.load_roms(path);
+                same = same && u.load_state(st);
+                for (int k = 0; k < 200; ++k) {
+                    for (S* x : {&t, &u}) {
+                        x->inputs = s.inputs;
+                        x->run_frame();
+                    }
+                }
+                same = same && t.save_state() == u.save_state();
+            }
+            s.run_frame();
+            snd.assign(size_t(852) * 2, 0.0f);
+            s.mix_sound(snd.data(), 852, 48000);
+            for (float v : snd) {
+                sound += double(v) * v;
+                peak = std::max(peak, std::abs(v));
+            }
+            const S::Events& e = s.events();
+            deaths += e.death;
+            spiders += e.spiders;
+            waves += e.wave;
+            extras += e.extra_life;
+            if (started < 0) alone = alone && !e.death && !e.spiders && !e.wave && !e.extra_life;
+            if (s.game_running() && s.current_player() != last_player) {
+                last_player = s.current_player();
+                ++swaps;
+            }
+            best = std::max(best, s.score(players - 1));
+            if (watch.update(s)) over = f;
+        }
+        check(started > 0 && lives_ok && !leftover, "spiders: the launcher starts a game, 3 ships, no credit left");
+        check(over > 0 && s.lives() == 0, "spiders: the game ends");
+        check(deaths == players * 3 + extras, "spiders: every ship lost seen");
+        check(alone && same, "spiders: nothing counted in the attract mode, a game goes on alike from a state");
+        check(players == 1 ? swaps == 0 : swaps >= 5, "spiders: two players take turns");
+        check(spiders > 3 && best > 100, "spiders: the spiders shot are counted, the score goes up");
+        if (players == 1) check(waves >= 1 && extras == 1 && best >= 15000, "spiders: a wave cleared, a bonus ship");
+        check(sound > 100.0 && peak > 0.05f && peak <= 1.0f, "spiders: the game sounds");
+    }
+}
+
 // A game played at random to its end with the player's ROM: what the
 // statistics count agrees with the game.
 void test_play_tracking(const char* id, const std::string& rom) {
@@ -8862,6 +9186,7 @@ void test_without_rom(int argc, char** argv) {
     test_dkong_synthetic();
     test_gorf_synthetic();
     test_gorf_texts();
+    test_spiders_synthetic();
     test_attract_demo();
 }
 
@@ -8913,6 +9238,10 @@ int main(int argc, char** argv) {
         test_attract_demo("gorf", args[1].substr(7));
         test_play_tracking("gorf", args[1].substr(7));
         test_gorf_rom(args[1].substr(7));
+    } else if (args.size() > 1 && args[1].rfind("--spiders=", 0) == 0) {
+        test_attract_demo("spiders", args[1].substr(10));
+        test_play_tracking("spiders", args[1].substr(10));
+        test_spiders_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
         test_play_tracking("mouncrst", args[1].substr(11));

@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -253,6 +253,18 @@ Les meilleurs scores de l'appli s'affichent dans le tableau du jeu, qui ne deman
 
 **Cadre 21:9** : si l'artwork contient la vue `Gorf_21:9` (le cadre élargi de Franck, `gorf_bezel_21x9.png`), elle est prise par défaut, avec le jeu au fond d'un creux : l'image du cadre, dessinée par-dessus, lui donne ses bords bombés et ses coins ronds. Ses grades « Space Rank » s'allument comme ceux du cadre d'origine (`lamp0` à `lamp5`).
 
+### Spiders
+
+Pilote `src/core/spiders.cpp`, d'après MAME (`spiders.cpp`), carte Sigma de 1981 : un 6809 (`src/core/m6809.cpp`) à 700 kHz et, pour le son, un 6802 (`src/core/m6800.cpp`) à 750 kHz, quatre PIA 6821 (`src/core/pia6821.h`), 56,36 images/s. Pas de tuiles ni de sprites : le programme dessine tout dans trois plans d'un bit par point (`0000`, `4000`, `8000`), soit 8 couleurs, qu'un 6845 lit pour faire une image de 224 × 256 à la verticale. Seul le monnayeur interrompt le programme, qui attend le retour de trame en lisant `C04A`. Au démarrage, il teste sa mémoire pendant 15 secondes : l'appli les passe.
+
+**Son** (`src/core/spiders_sound.cpp`) : la borne n'a pas de puce sonore. Une note sort d'un compteur, avec quatre timbres, et cinq effets viennent de montages à 555 et d'un registre de bruit, calculés composant par composant d'après le schéma repris par MAME. Un seul haut-parleur ; la démo est muette, comme sur la borne.
+
+**Comparé à MAME** avec les mêmes commandes : image identique au pixel près sur 6 000 images de démo, et les 48 Ko de mémoire identiques pendant des parties entières (jusqu'à 20 000 images, à un et deux joueurs). Chaque effet sonore est au même niveau à 2 % près.
+
+**Commandes** : gauche, droite et tir ; à deux, chacun son tour avec les mêmes commandes, comme sur la borne droite. Après « 1 joueur », le jeu montre ses instructions pendant 15 secondes avant la première vague. **Mémoire du jeu** (vérifiée sur la vraie ROM) : étape `1C00` (0 démo, 1 attend le départ, 2 entre deux vaisseaux, 3 et plus en jeu), crédits `1C12`, record `1C13` et scores `1C29` et `1C3C` (BCD sur 3 octets, poids fort d'abord), joueur en cours `1C1E`, partie à deux `1C1F`, araignées tuées dans la vague `1C23`, vague `1C24`, vaisseaux en réserve `1C27` (19 octets plus loin pour le joueur 2). Quand la toile se referme, le jeu met la réserve à 0 : la partie est finie, même s'il restait des vaisseaux.
+
+Le meilleur score de l'appli s'affiche dans « TOP SCORE ». Avec la ROM, `cmake -DAE_SPIDERS_ROM=<chemin>` ajoute `regress_spiders` à ctest.
+
 ### Phoenix
 
 Pilote `src/core/phoenix.cpp`, d'après MAME (`phoenix.cpp`, `phoenix_v.cpp`) : un 8085 à 2,75 MHz (le cœur 8080 du projet avec les cycles du 8085 et ses instructions en plus), sans interruption : le programme attend le retour de trame en lisant le bit 7 des DIP (lignes 208 à 255), 61,04 images/s. Image de 256 × 208 tournée à la verticale : deux plans de tuiles 8 × 8 à 4 couleurs, le décor qui défile de côté sous le premier plan, deux pages de mémoire vidéo (une par joueur) et deux bancs de couleurs, palette des deux PROM à travers les résistances de la carte. **Son** : les deux générateurs d'effets discrets, le bruit et le MM6221AA des mélodies (« Lettre à Élise » et « Jeux interdits »), d'après `phoenix_a.cpp` et `tms36xx.cpp`, mélangés comme MAME. Image identique pixel par pixel à celle de MAME, mêmes numéros d'image ; son au même niveau (0,1 %), bandes à 0,1 dB près. Jeu accepté : `phoenix.zip` (MAME `phoenix`, Amstar).
@@ -393,7 +405,7 @@ Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'or
 
 ### Statistiques et succès
 
-L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante-six en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
+L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante-douze en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
 
 Comme pour les records, une partie où le retour arrière a servi, ou jouée avec des règles autres que celles d'usine, ne compte que pour le temps de jeu ; l'avance rapide ne change rien. À la première utilisation, les succès de score déjà mérités par le tableau des meilleurs scores sont donnés, sans annonce ni date. Les compteurs de la partie en cours sont gardés dans les sauvegardes d'état : une partie reprise continue là où elle en était. « Effacer les statistiques… » ne touche pas aux meilleurs scores.
 
