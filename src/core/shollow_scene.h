@@ -43,8 +43,8 @@ public:
     // What the board shows. None: a page of text, or a landscape half drawn.
     static View view(const SatansHollow& s);
     // A tile the game writes or builds over the landscape, and which of its dots are its own.
-    static bool written(uint16_t tile);
-    static bool own_dot(uint16_t tile, uint8_t colour);
+    static bool written(uint32_t tile);
+    static bool own_dot(uint32_t tile, uint8_t colour);
 
     // The lights and colours of the moment, from the game's own palette (linear).
     struct Light {

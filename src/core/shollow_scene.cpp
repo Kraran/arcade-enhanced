@@ -110,16 +110,16 @@ ShollowScene::View ShollowScene::view(const SatansHollow& s) {
     return {Land::Valley, lava(18) ? 2 : lava(21) ? 1 : 0};
 }
 
-bool ShollowScene::written(uint16_t tile) {
-    const int c = tile & 0x1FF;
-    return (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) ||     // digits, letters
+bool ShollowScene::written(uint32_t tile) {
+    const uint32_t c = ShollowTexts::code(tile);
+    return c >= ShollowTexts::kFirstTile || (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || // digits, letters
            (c >= 0xEE && c <= 0xF7) || c == 0xF9 || c == 0xFD || c == 0xFE || c == 0xD3 || c == 0xD4 || c == 0xD6 || // the shield's line
            c == 0xCD || c == 0xCE || c == 0xE9;                         // the flags, the bridge
 }
 
-bool ShollowScene::own_dot(uint16_t tile, uint8_t colour) {
+bool ShollowScene::own_dot(uint32_t tile, uint8_t colour) {
     if (!written(tile)) return false;
-    return (tile & 0x1FF) == 0xE9 || (colour & 15) == 8 || (colour & 15) == 14; // the bridge is whole
+    return ShollowTexts::code(tile) == 0xE9 || (colour & 15) == 8 || (colour & 15) == 14; // the bridge is whole
 }
 
 // ---------------------------------------------------------------- the colours
@@ -498,10 +498,11 @@ void ShollowScene::letters(const SatansHollow& s, int k, int level) {
     seen_ = colours_;
     palette_ = palette;
     marks_.clear();
+    const ShollowTexts::Page page = s.page();
     std::vector<uint8_t> own(colours_.size(), 0);
     for (int row = 0; row < kRows; ++row)
         for (int column = 0; column < kColumns; ++column) {
-            const uint16_t tile = tile_at(s, row, column);
+            const uint32_t tile = page[size_t(row * kColumns + column)];
             if (!written(tile)) continue;
             for (int y = row * 16; y < row * 16 + 16; ++y)
                 for (int x = column * 16; x < column * 16 + 16; ++x) own[size_t(y * kWidth + x)] = own_dot(tile, colours_[size_t(y * kWidth + x)]);

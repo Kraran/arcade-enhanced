@@ -9475,6 +9475,60 @@ void test_spiders_poses() {
     check(cocoons, "spiders: a cocoon grows from one picture to the next");
 }
 
+// Satan's Hollow's texts, on pages written here.
+void test_shollow_texts() {
+    std::printf("shollow (texts)\n");
+    using T = ae::ShollowTexts;
+    const auto problems = T::problems();
+    for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+    check(problems.empty(), "shollow: every translation fits, in letters it has");
+
+    constexpr uint32_t kSky = 0x40A6, kGround = 0x40AB;
+    const auto page = [&](int row, int column, std::string_view text) {
+        T::Page p;
+        p.fill(kSky);
+        for (size_t k = 0; k < text.size(); ++k)
+            if (text[k] != ' ') p[size_t(row * T::kColumns + column) + k] = 0x4000u | uint8_t(text[k]);
+        return p;
+    };
+    const auto shown = [&](T::Page p, int row, int lang, const std::u32string& start = U"START") {
+        T::translate(p, lang, start);
+        std::string line;
+        for (int c = 0; c < T::kColumns; ++c) {
+            const uint32_t code = T::code(p[size_t(row * T::kColumns + c)]);
+            line.push_back(code == 0xA6 ? ' ' : code < 0x80 ? char(code) : '?');
+        }
+        line.erase(line.find_last_not_of(' ') + 1);
+        return line;
+    };
+    check(shown(page(6, 6, "GAME OVER"), 6, ae::GlFr) == "      FIN DE PARTIE", "shollow: a line translated");
+    check(shown(page(6, 6, "PLAYER 2 UP"), 6, ae::GlFr) == "      AU JOUEUR 2", "shollow: a player's number kept");
+    check(shown(page(8, 6, "AT  10000 POINTS"), 8, ae::GlFr) == "      A 10000 POINTS", "shollow: a score kept");
+    check(shown(page(1, 3, "1ST     2ND"), 1, ae::GlFr) == "   J1      J2", "shollow: two texts on a line");
+    check(shown(page(6, 6, "GAME O"), 6, ae::GlFr) == "      FIN DE PA", "shollow: a line half written");
+    check(shown(page(7, 6, "GAME OVER"), 7, ae::GlFr) == "      GAME OVER" && shown(page(6, 6, "GAME OVERS"), 6, ae::GlFr) == "      GAME OVERS",
+          "shollow: nothing else is changed");
+    check(shown(page(6, 6, "GAME OVER"), 6, ae::GlEn) == "      GAME OVER", "shollow: English is the game's own");
+    check(shown(page(18, 3, "INSERT COIN"), 18, ae::GlEn, U"PRESS START") == "   PRESS START" && shown(page(16, 3, "1 CREDIT PER PLAYER"), 16, ae::GlEn).empty() &&
+              shown(page(29, 14, "CREDITS 0"), 29, ae::GlEn).empty() && shown(page(29, 14, "CREDITS 2"), 29, ae::GlEn) == "              CREDITS 2",
+          "shollow: how to start in place of the coins");
+    { // SHIELD 15 on the ground: the longer word stops at the same place
+        T::Page p;
+        p.fill(kGround);
+        const uint32_t line[] = {0xD3, 0xD4, 0xFE, 0xF9, 0xD6, 0xFD, 0xAB, 0xEF, 0xF3};
+        for (size_t k = 0; k < std::size(line); ++k) p[size_t(29 * T::kColumns + 2) + k] = 0x4000u | line[k];
+        const T::Page before = p;
+        T::translate(p, ae::GlFr, U"");
+        bool ours = true, rest = true;
+        for (int c = 0; c < T::kColumns; ++c) {
+            const size_t at = size_t(29 * T::kColumns + c);
+            if (c < 8) ours = ours && T::code(p[at]) >= T::kFirstTile && (p[at] & 0xF800) == 0x4000;
+            else rest = rest && p[at] == before[at];
+        }
+        check(ours && rest, "shollow: the shield's name on the ground, its count kept");
+    }
+}
+
 // Spiders' texts, without its program.
 void test_spiders_texts() {
     std::printf("spiders (texts)\n");
@@ -10407,6 +10461,50 @@ void test_spiders_rom(const std::string& path) {
 void test_shollow_rom(const std::string& path) {
     std::printf("shollow (ROM)\n");
     using S = ae::SatansHollow;
+    { // the attract mode in French: every page, and the same game
+        S own, fr;
+        own.load_roms(path);
+        fr.load_roms(path);
+        fr.set_text_language(ae::GlFr);
+        fr.set_start_key("KEY 1");
+        struct Shown {
+            int frame, row;
+            const char* text;
+        };
+        const Shown pages[] = {
+            {300, 16, ""}, {300, 18, "APPUYEZ SUR LA TOUCHE 1"}, {300, 24, "TOUS DROITS RESERVES"}, {300, 29, ""},
+            {1000, 2, "CONSTRUIRE LE PONT"}, {1000, 9, "A DROITE"},
+            {2200, 3, "RECORD"},
+            {3450, 1, "LE BOUCLIER"}, {3450, 7, "LES BOMBES"}, {3450, 25, "DU BOUCLIER"},
+            {5700, 2, "BOMBARDIER"}, {5700, 7, "DU PONT EST DETRUITE"},
+            {7900, 6, "UN DRAPEAU BONUS EST"}, {7900, 9, ""}, {7900, 24, "DE 3 CANONS"},
+            {10200, 2, "VALEUR EN POINTS"}, {10200, 27, "GARGOUILLE    120"},
+            {11900, 1, "CLASSEMENT"},
+        };
+        bool right = true, same = true;
+        size_t next = 0;
+        for (int f = 0; f <= 11900; ++f) {
+            own.run_frame();
+            fr.run_frame();
+            for (; next < std::size(pages) && pages[next].frame == f; ++next) {
+                same = same && own.save_state() == fr.save_state();
+                const auto page = fr.page();
+                std::string line;
+                for (int c = 0; c < 20 || (c < ae::ShollowTexts::kColumns && pages[next].row != 3); ++c) {
+                    const uint32_t code = ae::ShollowTexts::code(page[size_t(pages[next].row * ae::ShollowTexts::kColumns + c)]);
+                    line.push_back(code >= '0' && code <= 'Z' ? char(code) : ' ');
+                }
+                line.erase(line.find_last_not_of(' ') + 1);
+                line.erase(0, line.find_first_not_of(' '));
+                if (line != pages[next].text) {
+                    std::printf("  frame %d, line %d: \"%s\"\n", f, pages[next].row, line.c_str());
+                    right = false;
+                }
+            }
+        }
+        check(right, "shollow: the pages of the attract mode in French");
+        check(same, "shollow: the translation changes nothing in the game");
+    }
     check(ae::game_for_rom_name("shollow.zip") == ae::find_game("shollow") && ae::find_game("shollow")->available(),
           "shollow.zip is Satan's Hollow's set");
     {
@@ -10755,6 +10853,7 @@ void test_without_rom(int argc, char** argv) {
     test_spiders_synthetic();
     test_spiders_glow();
     test_spiders_poses();
+    test_shollow_texts();
     test_spiders_texts();
     test_spiders_web();
     test_bezel_spider();

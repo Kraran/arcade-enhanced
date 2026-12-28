@@ -1,5 +1,7 @@
 #include "core/shollow.h"
 
+#include "core/gorf_text.h"
+
 #include <cmath>
 #include <type_traits>
 
@@ -331,6 +333,7 @@ void SatansHollow::unpack_pictures() {
                 tiles_[code * 64 + y * 8 + x] = uint8_t((high >> shift & 3) << 2 | (low >> shift & 3));
             }
         }
+    ShollowTexts::append_tiles(tiles_);
     sprites_.resize(64 * 1024);
     for (size_t code = 0; code < 64; ++code)
         for (size_t y = 0; y < 32; ++y)
@@ -341,12 +344,37 @@ void SatansHollow::unpack_pictures() {
             }
 }
 
+ShollowTexts::Page SatansHollow::page() const {
+    ShollowTexts::Page page;
+    for (int row = 0; row < ShollowTexts::kRows; ++row)
+        for (int column = 0; column < ShollowTexts::kColumns; ++column) {
+            const size_t at = size_t((ShollowTexts::kColumns - 1 - column) * 32 + row) * 2;
+            page[size_t(row * ShollowTexts::kColumns + column)] = uint32_t(video_[at] | video_[at + 1] << 8);
+        }
+    if (known_program_ && (text_language_ != kGameEnglish || !start_key_.empty())) ShollowTexts::translate(page, text_language_, start_text_);
+    return page;
+}
+
+void SatansHollow::set_text_language(int lang) {
+    if (lang == text_language_ && !start_text_.empty()) return;
+    Board::set_text_language(lang);
+    start_text_ = GorfTexts::start_text(lang, start_key_.empty() ? "START" : start_key_);
+    draw();
+}
+
+void SatansHollow::set_start_key(const std::string& name) {
+    if (name.empty() || name == start_key_) return;
+    start_key_ = name;
+    start_text_ = GorfTexts::start_text(text_language_, start_key_);
+    draw();
+}
+
 void SatansHollow::draw_background(std::vector<uint8_t>& colours, std::vector<uint8_t>& banks) const {
+    const ShollowTexts::Page shown = page();
     for (int row = 0; row < 30; ++row)
         for (int column = 0; column < 32; ++column) {
-            const size_t at = size_t(row * 32 + column) * 2;
-            const int data = video_[at] | video_[at + 1] << 8;
-            const uint8_t* tile = &tiles_[size_t(data & 0x1FF) * 64];
+            const uint32_t data = shown[size_t(column * ShollowTexts::kColumns + ShollowTexts::kColumns - 1 - row)];
+            const uint8_t* tile = &tiles_[size_t(ShollowTexts::code(data)) * 64];
             const int flip_x = data & 0x200 ? 7 : 0, flip_y = data & 0x400 ? 7 : 0;
             const uint8_t colour = uint8_t((data >> 11 & 3) << 4), bank = uint8_t((data >> 14 & 3) << 4);
             for (int y = 0; y < 16; ++y) {

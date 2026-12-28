@@ -112,6 +112,7 @@ add_library(ae_core STATIC
     src/core/spiders_giant.cpp
     src/core/spiders_poses.cpp
     src/core/spiders_text.cpp
+    src/core/shollow_text.cpp
     src/core/spiders.cpp
     src/core/bezel_spider.cpp
     src/core/bezel_spider_look.cpp

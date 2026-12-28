@@ -11,6 +11,7 @@
 
 #include "ay8910.h"
 #include "board.h"
+#include "shollow_text.h"
 #include "z80.h"
 #include "z80_ctc.h"
 
@@ -69,6 +70,10 @@ public:
     void set_high_score(int score) override;
     void set_score_list(const std::vector<ScoreEntry>& list) override;
     bool booting() const override { return !booted_; }
+    void set_text_language(int lang) override;
+    // The key or button that starts a game, in capitals (GorfTexts::start_text);
+    // it takes the place of "INSERT COIN". Without it, English is the game's own.
+    void set_start_key(const std::string& name);
 
     // What the player up has done in the game.
     int flags() const;   // battles won: as many flags fly on the castle
@@ -118,6 +123,8 @@ public:
     // sixteen that a sprite takes there (their first one).
     void background(std::vector<uint8_t>& colours, std::vector<uint8_t>& banks) const;
     std::array<uint32_t, 64> palette() const;
+    // The background's tiles as they are shown, upright, the texts translated.
+    ShollowTexts::Page page() const;
     // The palette's entry for a sprite's dot at a place of the picture.
     uint8_t dot_colour(uint8_t dot, int x, int y) const;
     bool turned_over() const { return control_ & 0x40; }
@@ -161,7 +168,9 @@ private:
     Z80 cpu_, sound_cpu_;
     Z80Ctc ctc_;
     std::vector<uint8_t> rom_;
-    std::vector<uint8_t> tiles_, sprites_; // a byte a pixel
+    std::vector<uint8_t> tiles_, sprites_; // a byte a pixel; the tiles, then those of the texts
+    std::string start_key_;
+    std::u32string start_text_;
     std::array<uint8_t, 0x800> ram_{};     // C000, kept by a battery
     std::array<uint8_t, 0x200> sprite_ram_{};
     std::array<uint8_t, 0x800> video_{};   // the last 128 bytes also set the colours

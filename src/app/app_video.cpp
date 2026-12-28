@@ -205,6 +205,7 @@ void App::upload_colour_frame() {
         g.set_start_key(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, false)); // it translates it
     }
     if (spiders()) static_cast<ae::Spiders&>(*board).set_start_key(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, false)); // the same
+    if (shollow()) static_cast<ae::SatansHollow&>(*board).set_start_key(prompt_label(ae::Action::Start1, ae::JoyRole::Start1, false));
     if (phoenix()) {
         auto& p = static_cast<ae::Phoenix&>(*board);
         if (p.start_prompt()) {
