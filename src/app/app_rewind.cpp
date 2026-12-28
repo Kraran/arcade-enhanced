@@ -131,6 +131,8 @@ void App::rewind_frame() {
     if (gorf()) {
         gorf_motion.reset();
         gorf_fx.reset();
+        spiders_motion.reset();
+        spiders_fx.reset();
     }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
@@ -225,6 +227,11 @@ bool App::play_frame(bool shown) {
         gorf_motion.update(g);
         gorf_fx.explosions = settings.invader_explosions;
         gorf_fx.update(g, gorf_motion);
+    } else if (spiders()) {
+        const auto& s = static_cast<const ae::Spiders&>(*board);
+        spiders_motion.update(s);
+        spiders_fx.explosions = settings.invader_explosions;
+        spiders_fx.update(s, spiders_motion);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
@@ -409,6 +416,23 @@ void App::on_gorf_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_spiders_events() {
+    const auto& ev = static_cast<const ae::Spiders&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("SPIDERS f=%llu shot=%d hit=%d blown=%d last=%d death=%d wave=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), int(ev.hit), int(ev.blown), int(ev.last_life), int(ev.death), int(ev.wave), int(ev.extra_life));
+    if (ev.blown) { // as the ship starts to blow up: the game counts it long after
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.wave) {
+        rumble(Rumble::Landing);
+    } else if (ev.shot || ev.hit) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -501,6 +525,10 @@ void App::on_pacman_events() {
     }
     if (gorf()) {
         on_gorf_events();
+        return;
+    }
+    if (spiders()) {
+        on_spiders_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

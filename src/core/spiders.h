@@ -81,9 +81,55 @@ public:
     static constexpr uint16_t kPlayerUp = 0x1C1E, kTwoPlayers = 0x1C1F, kKilled = 0x1C23, kPlayer = 0x1C24;
     static constexpr uint16_t kPlayerSize = 0x13, kReserve = 3, kScore = 5;
 
+    // What the program draws again and again. It has no sprites: it copies each
+    // picture into its planes by exclusive or, and copies it again to rub it
+    // out. The routines doing so are known, and noted as they start.
+    enum class Thing : uint8_t {
+        Ship,
+        Shot,        // the player's
+        Diver,       // a spider that has left the web
+        Bomb,        // what the spiders drop
+        Weaver,      // the one that comes down its thread
+        Hatchling,   // one pixel, on its way to its place as a wave begins
+        NestBlast, DiverBlast, WeaverBlast, BombBlast, WebBlast, // explosions
+    };
+    static bool blast(Thing t) { return t >= Thing::NestBlast; }
+    struct CopyByte {
+        uint16_t at;    // in a plane
+        uint8_t planes; // which ones, a bit each
+        uint8_t value;
+    };
+    struct Copy {
+        Thing thing;
+        uint16_t owner;       // the game's record of it
+        bool rubs_out;        // most of it was lit there
+        uint32_t first, count; // in copy_bytes()
+        // Where the game has it, upright, for those whose pictures are not
+        // all centred alike; -1: the middle of the picture will do.
+        int x = -1, y = -1;
+    };
+    // Those of the last frame, in order.
+    const std::vector<Copy>& copies() const { return copies_; }
+    const std::vector<CopyByte>& copy_bytes() const { return copy_bytes_; }
+    // Where a byte of the planes is, upright: its lowest bit, the others above.
+    static constexpr int across(uint16_t at) { return at >> 5; }
+    static constexpr int down(uint16_t at) { return kScreenHeight - 1 - (at & 31) * 8; }
+    // The last frame: colours 0-7 (red 1, green 2, blue 4), upright.
+    const std::vector<uint8_t>& picture() const { return picture_; }
+    static uint32_t shade(uint8_t c) { return (c & 1 ? 0xFF0000u : 0) | (c & 2 ? 0x00FF00u : 0) | (c & 4 ? 0x0000FFu : 0); }
+
+    // The game's main loop goes round once a frame, or once every other one
+    // when there is too much to do: a few times in a hundred frames.
+    bool went_round() const { return went_round_; }
+
     // What happened in the last frame.
     struct Events {
-        bool death = false;      // the ship, or the web closed round the garden
+        bool shot = false;       // fired
+        bool hit = false;        // something blown up
+        bool blown = false;      // the ship starts its long explosion...
+        bool last_life = false;  // ...and there is no other
+        bool any() const { return shot || hit || blown || death || extra_life || wave || spiders; }
+        bool death = false;      // the ship is gone, or the web closed round the garden
         bool extra_life = false;
         bool wave = false;       // a wave was cleared
         int spiders = 0;         // shot down
@@ -95,6 +141,10 @@ public:
     static constexpr int kSamplesPerFrame = kCyclesPerFrame / kCyclesPerSample; // 828, exactly
     const std::vector<SpidersSound::Voices>& samples() const { return samples_; }
     SpidersSound& sound() { return sound_; }
+    // Where each voice is heard, -1 left to 1 right (0: the middle).
+    const std::array<float, SpidersSound::kVoices>& places() const { return place_; }
+    void set_stereo(float width) override { stereo_ = width; }
+    uint8_t effects() const { return effects_; } // the five effects sounding now, a bit each
 
 private:
     uint8_t read(uint16_t addr);
@@ -108,6 +158,14 @@ private:
     void run_sound_to(int64_t t);
     void draw();
     void watch();
+    void step_main();
+    void place_effects(uint8_t fresh);
+    void place_note(uint8_t command);
+    void note();
+    struct Planes { // where each one's picture starts, -1: left alone
+        int red, green, blue;
+    };
+    Copy* copy(Thing thing, uint16_t owner, uint16_t to, uint16_t from, int rows, int bytes, Planes planes, int first = 0, bool pairs = false);
     uint16_t record(int player) const { return uint16_t(kPlayer + (player ? kPlayerSize : 0)); }
     template <class Ar> void visit(Ar& ar);
     bool possible() const;
@@ -125,7 +183,7 @@ private:
     std::array<uint8_t, 18> crtc_{};
     uint16_t graphics_at_ = 0; // the next graphics byte
 
-    std::array<uint8_t, size_t(kScreenWidth) * kScreenHeight> picture_{}; // colours 0-7, upright
+    std::vector<uint8_t> picture_;
     int64_t t_ = 0;       // in the frame, 0 as the vertical blank starts
     int64_t sound_t_ = 0; // the sound board's time, in 14ths of a cycle
     int sampled_ = 0;     // samples made in this frame
@@ -135,13 +193,20 @@ private:
     SpidersSound sound_;
     std::vector<SpidersSound::Voices> samples_;
     Events events_;
+    std::vector<Copy> copies_;
+    std::vector<CopyByte> copy_bytes_;
+    bool went_round_ = true;
+    uint8_t effects_ = 0;  // on now
+    uint16_t ship_at_ = 0; // where the ship is drawn
     struct Seen { // what the last frame left in the game's memory
-        uint8_t step = 0, reserves = 0, wave = 0, killed = 0, player = 0;
+        uint8_t step = 0, reserves = 0, wave = 0, killed = 0, player = 0, round = 0;
     } seen_;
     bool out_ = false;  // the current player's ship has left the reserve
     bool over_ = false; // the last ship is lost
     // The amplifier's coupling: what is constant is not heard.
-    double bass_ = 0.0;
+    std::array<double, 2> bass_{};
+    float stereo_ = 0.0f;
+    std::array<float, SpidersSound::kVoices> place_{}, heard_{}; // now, and as the last frame ended
 };
 
 } // namespace ae

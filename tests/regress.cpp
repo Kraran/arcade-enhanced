@@ -26,6 +26,8 @@
 #include "core/gorf.h"
 #include "core/gorf_fx.h"
 #include "core/gorf_motion.h"
+#include "core/spiders_fx.h"
+#include "core/spiders_motion.h"
 #include "core/gorf_text.h"
 #include "core/mcs48.h"
 #include "core/mooncrst_plate.h"
@@ -8947,6 +8949,79 @@ void test_spiders_synthetic() {
         }
         check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "spiders: damaged states never stop the board");
     }
+    {
+        // A shot turned over (exclusive or) by a routine where the game has
+        // its own, left there three frames, rubbed out, drawn a pixel to the right.
+        const std::vector<uint8_t> program = {
+            0x10, 0xCE, 0x80, 0x00, // LDS #8000
+            0xCE, 0x1C, 0xBF,       // LDU #1CBF
+            0x10, 0x8E, 0x0A, 0x10, // LDY #0A10: 80 across
+            0x8E, 0xCF, 0x00,       // loop: LDX #CF00
+            0xBD, 0xEE, 0xE9,       // JSR EEE9
+            0x8E, 0x11, 0xF8,       // LDX #11F8
+            0x30, 0x1F, 0x26, 0xFC, // LEAX -1,X; BNE: 3 frames
+            0x8E, 0xCF, 0x00,       // LDX #CF00
+            0xBD, 0xEE, 0xE9,       // JSR EEE9
+            0x31, 0xA8, 0x20,       // LEAY 32,Y
+            0x20, 0xE8,             // BRA loop
+        };
+        const std::vector<uint8_t> turn_over = {
+            0xA6, 0x84, 0xA8, 0xA4, 0xA7, 0xA4,                         // red
+            0xA6, 0x84, 0xA8, 0xA9, 0x40, 0x00, 0xA7, 0xA9, 0x40, 0x00, // green
+            0x39,
+        };
+        std::vector<uint8_t> image(ae::Spiders::kImageSize, 0);
+        std::copy(program.begin(), program.end(), image.begin() + 0x100);
+        std::copy(turn_over.begin(), turn_over.end(), image.begin() + 0x2EE9);
+        image[0x0F00] = 0x18;
+        image[0x3FFE] = 0xC1;
+        image[ae::Spiders::kSoundRom + 0x7FE] = 0xF8;
+        ae::Spiders g;
+        g.load_image(image);
+        ae::SpidersMotion m;
+        ae::SpidersFx fx;
+        std::vector<uint32_t> own(size_t(ae::Spiders::kScreenWidth) * ae::Spiders::kScreenHeight), out;
+        constexpr int k = ae::SpidersMotion::kFactor;
+        bool exact = true, clean = true, one = true;
+        double before = -1.0, least = 9.0, most = 0.0, shown = 0.0;
+        for (int f = 0; f < 240; ++f) {
+            g.run_frame();
+            m.update(g);
+            fx.update(g, m);
+            if (f < 4) continue;
+            g.render_rgb(own.data());
+            m.glide = false;
+            m.compose(g, double(g.frame_count()), 0, out);
+            for (int y = 0; y < ae::Spiders::kScreenHeight; ++y)
+                for (int x = 0; x < ae::Spiders::kScreenWidth; ++x)
+                    exact = exact && out[size_t((y * k + 1) * ae::Spiders::kScreenWidth * k + x * k + 2)] == own[size_t(y * ae::Spiders::kScreenWidth + x)];
+            m.glide = true;
+            clean = clean && std::all_of(m.under().begin(), m.under().end(), [](uint8_t v) { return v == 0; });
+            one = one && m.things().size() == 1 && m.things()[0].kind == ae::Spiders::Thing::Shot;
+            if (!one) break;
+            shown = m.place(m.things()[0], double(g.frame_count())).x;
+            if (f > 60) {
+                least = std::min(least, shown - before);
+                most = std::max(most, shown - before);
+            }
+            before = shown;
+        }
+        check(one && clean, "spiders: what the game turns over followed, and taken off the picture whole");
+        check(exact, "spiders: without the smooth motion, the game's own picture");
+        check(least > 0.15 && most < 0.6 && shown > 140.0, "spiders: one pixel every three frames, shown as a steady glide");
+        fx.draw(m, double(g.frame_count()), k, out);
+        check(!fx.active() && fx.hits() == 0, "spiders: a shot is no explosion");
+        ae::Spiders h;
+        h.load_image(image);
+        check(h.load_state(g.save_state()) && !h.events().any() && h.copies().empty(), "spiders: nothing told by a state just loaded");
+        h.run_frame();
+        m.update(h);
+        g.run_frame();
+        g.render_rgb(own.data());
+        m.glide = false;
+        m.compose(h, double(h.frame_count()), 0, out);
+        check(out[size_t(k)] == own[1] && g.picture() == h.picture(), "spiders: the motion goes on from a state");
+    }
 }
 
 // Spiders with the player's ROM (spiders.zip): one and two player games
@@ -8995,6 +9070,19 @@ void test_spiders_rom(const std::string& path) {
         int started = -1, over = -1, deaths = 0, spiders = 0, waves = 0, extras = 0, swaps = 0, last_player = 0, best = 0;
         bool lives_ok = false, leftover = false, same = true, alone = true;
         double sound = 0.0;
+        // The enhancements: a second board heard in stereo, the motion, the effects.
+        S w;
+        w.load_roms(path);
+        w.set_stereo(1.0f);
+        ae::SpidersMotion motion;
+        ae::SpidersFx fx;
+        int shots = 0, blown = 0, last = 0, blasts = 0, seen = 0, sampled = 0, wrong = 0;
+        bool mono = true, sided = true, steady = true, in_order = true, dying = false;
+        double left = 0.0, right = 0.0, ship = -1.0;
+        uint64_t ship_born = 0;
+        std::vector<float> wide;
+        std::vector<uint32_t> big;
+        while (w.booting()) w.run_frame();
         float peak = 0.0f;
         uint32_t seed = 11;
         int dir = 0;
@@ -9016,10 +9104,12 @@ void test_spiders_rom(const std::string& path) {
             if (started >= 0 && f == started + 1000 && players == 1) {
                 check(play, "spiders: in play after the instructions");
                 // One spider short of a wave, one hit short of the bonus.
-                s.poke(S::kKilled, uint8_t(s.peek(0x1C4C) - 1));
-                s.poke(S::kPlayer + S::kScore, 0x01);
-                s.poke(S::kPlayer + S::kScore + 1, 0x49);
-                s.poke(S::kPlayer + S::kScore + 2, 0x90);
+                for (S* x : {&s, &w}) {
+                    x->poke(S::kKilled, uint8_t(x->peek(0x1C4C) - 1));
+                    x->poke(S::kPlayer + S::kScore, 0x01);
+                    x->poke(S::kPlayer + S::kScore + 1, 0x49);
+                    x->poke(S::kPlayer + S::kScore + 2, 0x90);
+                }
             }
             if (started >= 0 && f == started + 1200) {
                 S t;
@@ -9044,6 +9134,54 @@ void test_spiders_rom(const std::string& path) {
                 sound += double(v) * v;
                 peak = std::max(peak, std::abs(v));
             }
+            w.inputs = s.inputs;
+            w.run_frame();
+            wide.assign(size_t(852) * 2, 0.0f);
+            w.mix_sound(wide.data(), 852, 48000);
+            for (size_t k = 0; k < snd.size(); k += 2) {
+                mono = mono && snd[k] == snd[k + 1];
+                left += double(wide[k]) * wide[k];
+                right += double(wide[k + 1]) * wide[k + 1];
+            }
+            motion.update(s);
+            fx.update(s, motion);
+            for (const S::Copy& c : s.copies()) blasts += S::blast(c.thing) && !c.rubs_out;
+            shots += s.events().shot;
+            if (s.events().shot) sided = sided && std::abs(w.places()[ae::SpidersSound::Shot] - (float(s.peek(0x1CAD)) - 112.0f) / 112.0f) < 0.05f;
+            if (s.events().blown) {
+                in_order = in_order && !dying;
+                dying = true;
+                ++blown;
+                last += s.events().last_life;
+            }
+            if (s.events().death) {
+                in_order = in_order && dying;
+                dying = false;
+            }
+            double now = -1.0;
+            for (const auto& th : motion.things())
+                if (th.kind == S::Thing::Ship) {
+                    if (th.born != ship_born) ship = -1.0; // another one
+                    ship_born = th.born;
+                    now = motion.place(th, double(s.frame_count())).x;
+                }
+            if (now >= 0.0 && ship >= 0.0 && s.game_running() && !s.events().any()) steady = steady && std::abs(now - ship) < 4.0;
+            ship = now;
+            if (f % 11 == 0) {
+                constexpr int k = ae::SpidersMotion::kFactor;
+                motion.glide = false;
+                motion.compose(s, double(s.frame_count()), 0, big);
+                motion.glide = true;
+                s.render_rgb(px.data());
+                ++sampled;
+                for (size_t p = 0; p < px.size(); ++p) {
+                    const size_t x = p % size_t(S::kScreenWidth), y = p / size_t(S::kScreenWidth);
+                    if (big[(y * k + 1) * size_t(S::kScreenWidth) * k + x * k + 2] == px[p]) continue;
+                    ++wrong;
+                    break;
+                }
+            }
+            seen = std::max(seen, int(motion.things().size()));
             const S::Events& e = s.events();
             deaths += e.death;
             spiders += e.spiders;
@@ -9065,6 +9203,12 @@ void test_spiders_rom(const std::string& path) {
         check(spiders > 3 && best > 100, "spiders: the spiders shot are counted, the score goes up");
         if (players == 1) check(waves >= 1 && extras == 1 && best >= 15000, "spiders: a wave cleared, a bonus ship");
         check(sound > 100.0 && peak > 0.05f && peak <= 1.0f, "spiders: the game sounds");
+        check(mono && w.save_state() == s.save_state(), "spiders: one loudspeaker without the stereo, which changes nothing in the game");
+        check(sided && std::abs(left - right) > 0.01 * (left + right), "spiders: the shots heard from the ship, both sides differ");
+        check(shots > 20 && blown == deaths && last == 1 && in_order, "spiders: the shots and each ship's explosion told as they start");
+        check(blasts > 5 && fx.hits() == blasts && fx.ships() == blown, "spiders: every blast of the game has its burst");
+        check(sampled > 100 && wrong == 0 && seen > 5, "spiders: the smooth motion at rest is the game's own picture");
+        check(steady, "spiders: the ship never jumps");
     }
 }
 

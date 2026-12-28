@@ -304,6 +304,8 @@ void App::abandon_game() {
     dk_fx.reset();
     gorf_motion.reset();
     gorf_fx.reset();
+    spiders_motion.reset();
+    spiders_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     rewind.clear();

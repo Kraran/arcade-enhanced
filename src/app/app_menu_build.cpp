@@ -570,8 +570,8 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.translated_only && spiders()) || (m.quick_only && !astdelux() && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk()) ||
-               (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf());
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.translated_only && spiders()) || (m.quick_only && !astdelux() && !mooncrst()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders()) ||
+               (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders());
     });
     if (!invaders()) {
         // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -909,6 +909,13 @@ void App::build_menus() {
                                  "Stereo: the ship's shot and explosion come from where it is, a hit enemy is heard "
                                  "where it blows up, the divers and the ships coming nearer where they fly. "
                                  "The voice and the tunes stay in the middle. Mono: as the cabinet."));
+        if (spiders())
+            return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, une araignée s'entend "
+                                 "là où elle s'envole, se pose ou explose, et ce qui tombe là où il tombe. "
+                                 "Les musiques restent au centre. Mono : comme la borne.",
+                                 "Stereo: the ship's shot and explosion come from where it is, a spider is heard where it "
+                                 "takes off, lands or blows up, and what falls where it falls. "
+                                 "Tunes stay in the middle. Mono: as the cabinet."));
         if (dkong())
             return std::string(T("Stéréo : les pas et le saut de Mario viennent de sa place, les coups de Kong de la sienne, "
                                  "les points gagnés et les chutes de l'endroit où ils ont lieu. Les musiques restent au centre. "
@@ -947,7 +954,7 @@ void App::build_menus() {
     // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
     // voices) and Galaxian (its four sources). A board that does not place
     // its sounds gets no such setting.
-    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk() && !phoenix() && !dkong() && !gorf()) {
+    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk() && !phoenix() && !dkong() && !gorf() && !spiders()) {
         s.items.erase(s.items.begin() + 2);
         s.body = nullptr;
     }
