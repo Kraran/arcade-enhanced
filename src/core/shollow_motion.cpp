@@ -190,7 +190,8 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
         }
         const Turn& turn = it->second;
         blend_poses(turn.from, turn.to, turn.ways, std::max(u, 0.0), 0, k, between_, 0.0);
-        dots_.assign(between_.begin(), between_.end());
+        dots_.resize(between_.size());
+        std::transform(between_.begin(), between_.end(), dots_.begin(), [](uint32_t dot) { return uint8_t(dot); });
         lay(dots_, kSide * k, left, top, w, h, out);
     }
 }
