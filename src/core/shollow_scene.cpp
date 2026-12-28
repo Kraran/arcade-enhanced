@@ -571,6 +571,7 @@ namespace {
 constexpr int kAhead = 8, kAbove = 12, kTall = 48; // around the first piece: its tile's corner is there in the picture
 constexpr int kEndRow = 96, kPieceAt = 24, kPieceWidth = 34, kPieceHeight = 28, kChainAt = 64, kChainWidth = 12, kChainHeight = 21;
 constexpr int kEdge = 8; // room around a shape for its shadow
+constexpr int kOver = 16; // and over the piece, for its chain
 } // namespace
 
 struct ShollowScene::Canvas { // a shape being put together, fine pixels
@@ -654,9 +655,9 @@ void ShollowScene::build(const Bridge& b) {
         built_bridge_ = {};
         bridge_dots_.clear();
         for (int chain = 0; chain < 2; ++chain) {
-            Canvas c = canvas(kPieceWidth + 2 * kEdge, kPieceHeight + 2 * kEdge);
-            if (chain) put(c, kChainAt, kEndRow, kChainWidth, kChainHeight, kEdge + 11, kEdge - 11, false);
-            put(c, kPieceAt, kEndRow, kPieceWidth, kPieceHeight, kEdge, kEdge, true);
+            Canvas c = canvas(kPieceWidth + 2 * kEdge, kOver + kPieceHeight + kEdge);
+            if (chain) put(c, kChainAt, kEndRow, kChainWidth, kChainHeight, kEdge + 11, kOver - 11, false);
+            put(c, kPieceAt, kEndRow, kPieceWidth, kPieceHeight, kEdge, kOver, true);
             c.shadow = 0.5f;
             c.spread = 2.0f;
             c.dx = 2.7f;
@@ -736,7 +737,7 @@ bool ShollowScene::piece(double x, double y, bool chain, std::vector<uint32_t>& 
     const int k = fitted_.k;
     if (!valid_ || fitted_.view.land != Land::Valley || stone_k_ != k || out.size() != now_.size()) return false;
     // The game's own is 17 lines down in its sprite; ours stands 8 higher in its picture.
-    stamp(piece_dots_[chain], int(std::lround((x - 4.0 - kEdge) * k)), int(std::lround((y + 17.0 - 8.0 - kEdge) * k)), out);
+    stamp(piece_dots_[chain], int(std::lround((x - 4.0 - kEdge) * k)), int(std::lround((y + 17.0 - 8.0 - kOver) * k)), out);
     return true;
 }
 
