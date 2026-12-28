@@ -132,11 +132,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 10;
         }
-        // Spiders 21:9: the margin shows the green panel below the screen whole.
+        // Spiders 21:9: the game is at the bottom of a recess. The margin shows its
+        // walls and, below it, the green panel whole.
         if (spiders() && name == "Spiders_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
-            settings.artwork_margin = 9;
+            settings.artwork_margin = 11;
         }
         // Lunar Lander 21:9: the lunar module panel, the game filling its opening
         // (the lit mission lamps, beside it, stay in the picture).
