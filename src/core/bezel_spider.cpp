@@ -342,7 +342,7 @@ void BezelSpider::hang(float dt) {
 void BezelSpider::step(float seconds, const Area& area) {
     const float mm = 1 / build().units;
     area_ = {area.left * mm, area.top * mm, area.right * mm, area.bottom * mm, area.hole_left * mm, area.hole_right * mm};
-    const float need = 2 * build().span() + 8;
+    const float need = 2 * build().span() + 4;
     room_ = area_.hole_left - area_.left >= need && area_.right - area_.hole_right >= need && area_.bottom - area_.top >= 2 * need;
     if (!room_) {
         away_ = true;
