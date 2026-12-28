@@ -34,6 +34,7 @@ public:
 
     bool glide = true;        // off: the things at the game's own places
     bool poses = true;        // the demons between two drawings, without the pixel smoothing
+    bool aura = false;        // a dark line and a halo of fire around Satan
     bool hide_blasts = false; // the game's explosions are left out: drawn elsewhere (shollow_fx.h)
 
     void reset();
@@ -69,6 +70,7 @@ public:
     int turns() const { return turns_; } // seen since the start, for the tests
 
 private:
+    void halo(const SatansHollow& s, double t, int level, int k, std::vector<uint32_t>& out);
     void lay(const std::vector<uint8_t>& dots, int side, int left, int top, int w, int h, std::vector<uint32_t>& out);
     const std::vector<uint8_t>& drawing(const SatansHollow& s, uint8_t code, int level, int k);
 
@@ -85,6 +87,7 @@ private:
     uint64_t back_frame_ = ~uint64_t(0);
     std::vector<uint32_t> small_, back_;
     std::vector<uint8_t> back_banks_, fine_banks_;
+    std::vector<float> near_; // around Satan: how far his nearest dot is
 
     std::map<int, std::vector<uint8_t>> drawings_; // enlarged, by size, level and code
     struct Turn {

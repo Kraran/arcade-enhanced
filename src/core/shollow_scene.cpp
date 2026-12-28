@@ -21,6 +21,8 @@ constexpr float kExposure = 1.15f;
 
 constexpr double kFadeFrames = 88.0; // the game changes its colours every 120
 constexpr int kBuildFrames = 30;      // the next picture is made a slice at a time
+constexpr int kStormBuild = 18;       // a storm comes faster
+constexpr double kStormFade = 40.0, kStormStays = 90.0; // and stays after him
 constexpr double kJump = 30.0;        // frames without a picture: a state, a pause; no fade
 
 constexpr float kSinceFlow = 150.0f, kFallFlow = 34.0f; // frames a drop is followed
@@ -166,6 +168,31 @@ ShollowScene::Light ShollowScene::light(const std::array<uint32_t, 64>& palette)
     const float out = std::max({star[0] - bright[0], star[1] - bright[1], star[2] - bright[2], 0.0f});
     l.stars = std::min(1.0f, out * 1.3f) * (0.35f + 0.65f * night);
     return l;
+}
+
+ShollowScene::Light ShollowScene::stormy(const Light& l) {
+    using Rgb = Light::Rgb;
+    // Slate, with a little of its own colour left.
+    const auto under = [](const Rgb& c, float much, float own) {
+        const float grey = 0.35f * c[0] + 0.45f * c[1] + 0.20f * c[2];
+        constexpr float kSlate[3] = {0.80f, 0.95f, 1.45f};
+        Rgb out;
+        for (size_t i = 0; i < 3; ++i) out[i] = much * mixed(grey * kSlate[i], c[i], own);
+        return out;
+    };
+    // The night is dark enough already.
+    const float day = smoothstep(0.01f, 0.10f, 0.35f * l.horizon[0] + 0.45f * l.horizon[1] + 0.20f * l.horizon[2]);
+    const auto dim = [&](float much) { return mixed(0.80f, much, day); };
+    Light s = l;
+    s.zenith = under(l.zenith, dim(0.22f), 0.25f);
+    s.horizon = under(l.horizon, dim(0.34f), 0.45f);
+    s.cloud = under(l.cloud, dim(0.30f), 0.30f);
+    s.shade = under(l.shade, dim(0.35f), 0.25f);
+    s.sun = under(l.sun, dim(0.30f), 0.45f);
+    s.sky = under(l.sky, dim(0.55f), 0.40f);
+    s.haze = under(l.haze, dim(0.34f), 0.45f);
+    s.stars = 0.0f;
+    return s;
 }
 
 // ----------------------------------------------------------------- the files
@@ -390,6 +417,77 @@ void ShollowScene::animate(double t, int part, int parts, std::vector<uint32_t>&
     }
 }
 
+// Now and then, far away: the clouds light up from within and a bolt falls
+// behind the land. One slow pulse at a time, never a flicker.
+void ShollowScene::lightning(double t, std::vector<uint32_t>& out) {
+    constexpr double kEvery = 105.0;
+    constexpr float kLasts = 34.0f;
+    const double since = t - storm_since_ - kStormFade;
+    if (!storm_ || since < 0.0) return;
+    uint32_t seed = uint32_t(int64_t((storm_since_ + kStormFade) / 7.0)) * 0x9E3779B1u + uint32_t(int64_t(since / kEvery)) * 0x85EBCA77u;
+    const auto random = [&](float from, float to) {
+        seed = seed * 1664525u + 1013904223u;
+        return from + (to - from) * float(seed >> 8) / float(1 << 24);
+    };
+    random(0.0f, 1.0f);
+    const float age = float(std::fmod(since, kEvery)) - random(0.0f, float(kEvery) - kLasts);
+    if (age < 0.0f || age >= kLasts) return;
+    const float bright = age < 3.0f ? age / 3.0f : std::pow(1.0f - (age - 3.0f) / (kLasts - 3.0f), 2.0f);
+    const int w = kWidth * fitted_.k, h = kHeight * fitted_.k;
+    const float k = float(fitted_.k), cx = random(60.0f, 420.0f) * k, cy = random(70.0f, 170.0f) * k, reach = 190.0f * k;
+    const auto add = [&](size_t at, float r, float g, float b) {
+        const uint32_t c = out[at];
+        const auto part = [&](int shift, float more) { return uint32_t(std::min(255.0f, float(c >> shift & 255) + more)) << shift; };
+        out[at] = part(16, r) | part(8, g) | part(0, b);
+    };
+    in_bands(std::max(0, int(cy - reach)), std::min(h, int(cy + reach)), [&](int top, int bottom) {
+        for (int y = top; y < bottom; ++y)
+            for (int x = std::max(0, int(cx - reach)); x < std::min(w, int(cx + reach)); ++x) {
+                const size_t at = size_t(y) * size_t(w) + size_t(x);
+                const float dx = (float(x) - cx) / reach, dy = (float(y) - cy) / reach * 1.35f, d = dx * dx + dy * dy;
+                const uint8_t land = fitted_.masks.px[at * 3];
+                if (d >= 1.0f || land == 255) continue;
+                const uint8_t* cloud = &fitted_.clouds.px[at * 3];
+                const float inside = 0.25f + 0.75f * float(255 - cloud[0]) / 255.0f, lit = 0.6f + 0.4f * float(cloud[2]) / 255.0f;
+                const float v = bright * (1.0f - d) * (1.0f - d) * inside * lit * (1.0f - float(land) / 255.0f);
+                add(at, 95.0f * v, 105.0f * v, 150.0f * v);
+            }
+    });
+    // The bolt, gone before the light is.
+    const float bolt = std::min(1.0f, bright * 1.5f) * (1.0f - age / kLasts);
+    const auto stroke = [&](float x0, float y0, float x1, float y1, float wide, float much) {
+        const float far = 7.0f * k * wide, length = std::max(1.0f, (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+        for (int y = std::max(0, int(y0)); y < std::min(h, int(y1)); ++y)
+            for (int x = std::max(0, int(std::min(x0, x1) - far)); x < std::min(w, int(std::max(x0, x1) + far)); ++x) {
+                const size_t at = size_t(y) * size_t(w) + size_t(x);
+                const float land = float(fitted_.masks.px[at * 3]) / 255.0f;
+                if (land >= 1.0f) continue;
+                const float px = float(x) - x0, py = float(y) - y0, u = std::clamp((px * (x1 - x0) + py * (y1 - y0)) / length, 0.0f, 1.0f);
+                const float d = std::hypot(px - u * (x1 - x0), py - u * (y1 - y0)) / (k * wide);
+                const float v = much * (1.0f - land) * (std::max(0.0f, 1.4f - d) + 0.22f * std::pow(std::max(0.0f, 1.0f - d / 7.0f), 2.0f));
+                if (v > 0.0f) add(at, 190.0f * v, 205.0f * v, 255.0f * v);
+            }
+    };
+    float x = cx, y = cy, slope = random(-0.5f, 0.5f);
+    const float ground = float(h) * 0.72f;
+    while (y < ground) {
+        const float ny = y + random(5.0f, 15.0f) * k, nx = x + (slope * 8.0f + random(-9.0f, 9.0f)) * k;
+        stroke(x, y, nx, ny, 1.0f, bolt);
+        if (random(0.0f, 1.0f) < 0.22f) { // a branch, thinner and thinner
+            float bx = nx, by = ny;
+            const float side = random(0.0f, 1.0f) < 0.5f ? -1.0f : 1.0f;
+            for (int i = 0; i < 5; ++i) {
+                const float ey = by + random(4.0f, 10.0f) * k, ex = bx + side * random(2.0f, 13.0f) * k;
+                stroke(bx, by, ex, ey, 0.6f, bolt * (0.7f - 0.12f * float(i)));
+                bx = ex;
+                by = ey;
+            }
+        }
+        x = nx;
+        y = ny;
+    }
+}
+
 // The dots of the game's own tiles, with a soft shadow around so they stay legible.
 void ShollowScene::letters(const SatansHollow& s, int k, int level) {
     s.background(colours_, banks_);
@@ -424,9 +522,10 @@ void ShollowScene::letters(const SatansHollow& s, int k, int level) {
             if (!own[size_t(y * kWidth + x)]) continue;
             for (int j = std::max(0, y - kFar); j <= std::min(kHeight - 1, y + kFar); ++j)
                 for (int i = std::max(0, x - kFar); i <= std::min(kWidth - 1, x + kFar); ++i) {
-                    const float far = std::sqrt(float((i - x) * (i - x) + (j - y) * (j - y)));
+                    const int far = (i - x) * (i - x) + (j - y) * (j - y);
                     uint8_t& l = left[size_t(j * kWidth + i)];
-                    l = std::min(l, uint8_t(255.0f * std::min(1.0f, 0.35f + 0.65f * std::max(0.0f, far - 1.0f) / float(kFar))));
+                    // A thin black line, then a hint of shadow.
+                    l = std::min(l, far <= 2 ? uint8_t(0) : uint8_t(255.0f * std::min(1.0f, 0.62f + 0.2f * (std::sqrt(float(far)) - 1.5f))));
                 }
         }
     const auto fine = [&](int at, int n, int& a, int& b) { // between which two dots, and how far
@@ -446,7 +545,7 @@ void ShollowScene::letters(const SatansHollow& s, int k, int level) {
                     const float u = fine(x * k + i, kWidth, x0, x1), v = fine(y * k + j, kHeight, y0, y1);
                     const auto part = [&](int px, int py) { return float(left[size_t(py * kWidth + px)]); };
                     const float keep = mixed(mixed(part(x0, y0), part(x1, y0), u), mixed(part(x0, y1), part(x1, y1), u), v);
-                    marks_.push_back({to, dot, dot == kNone ? uint8_t(keep) : uint8_t(0)});
+                    marks_.push_back({to, dot == kNone && keep < 1.0f ? 0u : dot, dot == kNone ? uint8_t(keep) : uint8_t(0)});
                 }
         }
 }
@@ -463,7 +562,17 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
         valid_ = false;
         return false;
     }
-    const Light l = light(s.palette());
+    bool here = false;
+    for (int i = 0; i < SatansHollow::kSlots && storms; ++i) {
+        const auto one = s.sprite(i);
+        here = here || (one.shown() && SatansHollow::thing(one.code) == SatansHollow::Thing::Satan);
+    }
+    if (here) satan_ = t;
+    const bool storm = storms && (here || (storm_ && t >= satan_ && t - satan_ < kStormStays));
+    if (storm && !storm_) storm_since_ = t;
+    const bool turns = storm != storm_;
+    storm_ = storm;
+    const Light plain = light(s.palette()), l = storm ? stormy(plain) : plain;
     const bool same_place = valid_ && fitted_.k == k && fitted_.view == v;
     const bool cut = t < last_ - kJump || t > last_ + kJump;
     const bool jump = !same_place || (cut && (changing() || !(l == light_)));
@@ -484,17 +593,19 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
         if (!(l == light_)) { // the next step, from what is seen now
             from_ = now_;
             light_ = l;
+            build_frames_ = turns ? kStormBuild : kBuildFrames;
+            fade_frames_ = turns && storm ? kStormFade : kFadeFrames;
             built_ = 0;
             fade_ = 0.0;
         }
         if (built_ < rows_) {
-            const int next = std::min(rows_, built_ + (rows_ + kBuildFrames - 1) / kBuildFrames);
+            const int next = std::min(rows_, built_ + (rows_ + build_frames_ - 1) / build_frames_);
             in_bands(built_, next, [&](int a, int b) { compose(light_, a, b, to_); });
             built_ = next;
             since_ = t;
         } else if (fade_ < 1.0) {
             const double before = fade_;
-            fade_ = std::clamp((t - since_) / kFadeFrames, before, 1.0);
+            fade_ = std::clamp((t - since_) / fade_frames_, before, 1.0);
             if (fade_ >= 1.0) std::swap(now_, to_);
             else if (int(fade_ * 256.0) != int(before * 256.0))
                 in_bands(0, rows_, [&](int a, int b) {
@@ -506,6 +617,7 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
     out = now_;
     const int parts = workers_.width();
     workers_.run(parts, [&](int i) { animate(t, i, parts, out); });
+    lightning(t, out);
     letters(s, k, level);
     for (const Mark& m : marks_) out[m.at] = m.keep ? scaled(out[m.at], m.keep) : m.colour;
     return true;

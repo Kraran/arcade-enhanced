@@ -9039,6 +9039,55 @@ void test_shollow_scene() {
         over.run_frame();
         check(first && shows(1, 7) == area, "shollow landscapes: the sprites over them in the game's colours");
     }
+    { // Satan: a storm comes with him and goes after him, his drawing stays whole
+        std::vector<uint8_t> drawn(S::kImageSize, 0);
+        std::fill(drawn.begin() + S::kSprites, drawn.begin() + S::kTiming, uint8_t(0x11));
+        S lair;
+        lair.load_image(drawn);
+        lair.run_frame();
+        for (uint16_t a = 0xF800; a < 0xF800 + 0x780; ++a) lair.poke(a, g.peek(a));
+        const auto tint = [&](int index, int v) { lair.poke(uint16_t(0xFF80 + index * 2 + (v >> 8)), uint8_t(v)); };
+        tint(1, 7);          // his: green
+        tint(2, 3 << 6 | 2); // the evening
+        tint(3, 5 << 6);
+        tint(6, 7 << 6 | 3 << 3 | 3);
+        const auto satan = [&](bool there) {
+            const uint8_t one[3] = {120, uint8_t(there ? 0x10 : 0), 60};
+            for (int i = 0; i < 3; ++i) lair.poke(uint16_t(0xF000 + i), one[i]);
+        };
+        const auto run = [&](double from, double to) {
+            for (double t = from; t < to; t += 1.0) c.paint(lair, t, 1, 0, out);
+            return red();
+        };
+        satan(false);
+        c.reset();
+        const int evening = run(1000.0, 1002.0);
+        satan(true);
+        const int storm = run(1002.0, 1060.0);
+        satan(false);
+        const int after = run(1060.0, 1100.0), clear = run(1100.0, 1300.0);
+        check(storm < evening * 3 / 4 && after == storm && clear == evening, "shollow landscapes: a storm while Satan is there");
+        c.storms = false;
+        satan(true);
+        check(run(1300.0, 1360.0) == evening, "shollow landscapes: no storm when it is not wanted");
+        c.storms = true;
+
+        satan(true);
+        ae::ShollowMotion m;
+        m.update(lair);
+        std::vector<uint32_t> plain, lit;
+        m.compose(lair, double(lair.frame_count()), 0, plain);
+        m.aura = true;
+        m.compose(lair, double(lair.frame_count()), 0, lit);
+        const uint32_t own = lair.palette()[1];
+        bool whole = plain.size() == lit.size();
+        int around = 0;
+        for (size_t i = 0; whole && i < plain.size(); ++i) {
+            if (plain[i] == own) whole = lit[i] == own;
+            else around += lit[i] != plain[i];
+        }
+        check(whole && around > 500, "shollow: a halo around Satan, his drawing untouched");
+    }
     castle(12, 2, false);
     check(!c.paint(g, 122.0, 1, 0, out), "shollow landscapes: the game's own picture for the rest");
 }

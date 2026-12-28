@@ -371,6 +371,7 @@ void App::upload_colour_frame() {
         if (!ensure_game_texture(kg, sf > 1 || scene)) return; // a painting is filtered
         sh_motion.glide = settings.smooth_motion;
         sh_motion.poses = settings.invader_poses;
+        sh_motion.aura = settings.gal_fx;
         sh_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
         sh_motion.compose(static_cast<const ae::SatansHollow&>(*board), tg, level, frame_rgb, scene);
