@@ -52,6 +52,7 @@ void SpidersMotion::reset() {
     gauge_ = {};
     halves_ = {};
     wreck_.reset();
+    giant_.reset();
     behind_ = was_behind_ = 0.0;
     rate_ = 1.0;
     waited_ = 0;
@@ -147,6 +148,7 @@ void SpidersMotion::update(const Spiders& s) {
         return !th.late;
     });
     wreck_.update(s);
+    giant_.update(s);
     read_web(s);
     read_bar(s);
     run_clock(s.went_round());
@@ -211,7 +213,7 @@ int SpidersMotion::cocoons() const {
 // goes down: found on the bitmap, and taken off it.
 void SpidersMotion::read_web(const Spiders& s) {
     bare_ = under_;
-    if (!s.game_running()) {
+    if (!s.game_running() && !s.demo()) {
         cocoons_.fill({});
         threads_.fill({});
         gauge_ = {};
@@ -379,6 +381,10 @@ void SpidersMotion::compose(const Spiders& s, double t, int level, std::vector<u
         update(s);
     }
     const int f = factor(level), ow = kW * f, oh = kH * f;
+    if (poses && glide && giant_.showing()) {
+        giant_.draw(double(frame_) - t, f, out);
+        return;
+    }
     const bool posing = poses && glide && level == 0, burning = posing && wreck_.burning();
     const std::vector<uint8_t>& base = burning ? wreck_.behind() : posing ? bare_ : under_;
     const int kind = burning ? 2 : posing;

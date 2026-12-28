@@ -60,7 +60,13 @@ constexpr int kApart = 8, kLongestTurn = 20;
 // of it in a frame when it is skipped, a player's mark once they have seen it.
 constexpr uint16_t kWait = 0xDE2F, kWaitFrom = 0xDE2B, kWaitTurn = 0xFB77, kSeenIntro = 4;
 constexpr int kSkipFrames = 24;
+constexpr uint16_t kStopped = 0xF508, kWiped = 0xF514, kSceneFrom = 0xF518, kScene = 0x3C00;
+constexpr int kShipBlows = kStopped; // after its stop of 42 frames
 constexpr int kPagesStart = 0xFB62, kLoopStart = 0xC496; // clears the picture for them; the main loop is back
+
+// The attract mode: the stack starts under 8000; the calls of its demonstration
+// come from its loop, that of the giant spider from FB37. The picture of it.
+constexpr uint16_t kStackEnd = 0x8000, kDemoFrom = 0xFC1D, kDemoEnd = 0xFC60, kGiantFrom = 0xFB3A, kGiantPicture = 0x3C33;
 
 constexpr int64_t kSoundNumerator = 196, kSoundDenominator = 15;
 
@@ -514,7 +520,7 @@ const std::array<bool, 0x4000>& watched() {
         for (int pc : {0xF329, 0xF393, 0xEEE9, 0xE4E3, 0xE4FD, 0xE52B, 0xE555, 0xE585, 0xE5AF, 0xE605, 0xE7DF, 0xE813, 0xE84D, 0xE8A1,
                        0xE8CA, 0xE8EC, 0xE917, 0xF217, 0xF61F, 0xF4CD, 0xF69E, 0xF6C2, int(SpidersTexts::kPrint), int(SpidersTexts::kPrintGauge),
                        int(SpidersTexts::kPrintList), int(SpidersTexts::kPrices), int(SpidersTexts::kLetter), int(SpidersTexts::kLetterGauge),
-                       kCocoonPoints, kFlyerPoints, kWhiteShot, kPagesStart, kLoopStart})
+                       kCocoonPoints, kFlyerPoints, kWhiteShot, kPagesStart, kLoopStart, kShipBlows})
             t[size_t(pc - 0xC000)] = true;
         return t;
     }();
@@ -669,6 +675,7 @@ void Spiders::note() {
         copy_bytes_.push_back({y, 1, cpu_.a});
         copies_.push_back({Thing::Hatchling, u, cpu_.pc == 0xF69E, uint32_t(copy_bytes_.size() - 1), 1});
         break;
+    case kShipBlows: events_.demo_blown = ram_[kStep] == 0; break; // (told by its sound in a game)
     case kPagesStart:
         if (ram_[kStep]) pages_ |= kPages; // not in the attract mode
         break;
@@ -701,6 +708,22 @@ Spiders::CocoonPlace Spiders::cocoon(int n) const {
 }
 
 bool Spiders::game_running() const { return ram_[kStep] >= 2 && !over_; }
+
+// Told by the first calls on the program's stack, at the end of the memory.
+bool Spiders::demo() const {
+    const int from = peek(kStackEnd - 2) << 8 | peek(kStackEnd - 1);
+    if (ram_[kStep] != 0 || cpu_.s > kStackEnd - 2) return false;
+    if (from >= kDemoFrom && from < kDemoEnd) return true;
+    // Its ship lost: a stop, then the explosion, a program of its own in memory.
+    return from == kStopped || from == kWiped || (from == kSceneFrom && (cpu_.s > kStackEnd - 4 || peek(kStackEnd - 4) == kScene >> 8));
+}
+
+int Spiders::giant() const {
+    const int from = peek(kStackEnd - 4) << 8 | peek(kStackEnd - 3);
+    if (ram_[kStep] != 0 || cpu_.s > kStackEnd - 4 || from != kGiantFrom) return -2;
+    const int picture = peek(kGiantPicture);
+    return picture < kGiantPictures ? picture : -1;
+}
 int Spiders::credits() const { return from_bcd(ram_[kCredits]); }
 int Spiders::players() const { return ram_[kTwoPlayers] ? 2 : 1; }
 int Spiders::current_player() const { return ram_[kPlayerUp] ? 1 : 0; }

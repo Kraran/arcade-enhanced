@@ -281,7 +281,7 @@ void SpidersWreck::next_stage(std::vector<Piece> now, double t) {
 
 void SpidersWreck::update(const Spiders& s) {
     const std::vector<uint8_t>& now = s.picture();
-    if (s.events().blown) {
+    if (s.events().blown || s.events().demo_blown) {
         reset();
         armed_ = true;
         stopped_ = last_ = now;
@@ -289,7 +289,7 @@ void SpidersWreck::update(const Spiders& s) {
     }
     if (!armed_) return;
     // The last picture stays after the death is told, then all is rubbed out.
-    if (!s.game_running() || ++waited_ > 400 || (over_ && now != last_)) {
+    if (!(s.game_running() || s.demo()) || ++waited_ > 400 || (over_ && now != last_)) {
         reset();
         return;
     }

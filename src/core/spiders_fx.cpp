@@ -116,8 +116,8 @@ void SpidersFx::update(const Spiders& s, const SpidersMotion& motion) {
         const Look l = look(th.kind);
         burst(x, y, l.scale, l.sparks, l.colours, now);
     }
-    if (!s.events().blown) return;
-    ++ships_;
+    if (!s.events().blown && !s.events().demo_blown) return;
+    ships_ += s.events().blown;
     if (!explosions) return;
     burst(ship_x_, ship_y_, 2.6f, 180, {0x40E0FFu, 0xFFE080u, 0xFFFFFFu}, now);
     blasts_.back().fire = true;

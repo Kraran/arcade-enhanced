@@ -9343,6 +9343,84 @@ void test_spiders_skip_rom(const std::string& path) {
 }
 
 
+// The attract mode, smoothed: its giant spider grows without a jump and goes
+// through the game's own pictures; its demonstration is shown as a game is.
+void test_spiders_attract_rom(const std::string& path) {
+    using S = ae::Spiders;
+    std::printf("spiders (attract mode, ROM)\n");
+    S s;
+    s.load_roms(path);
+    s.quick = true;
+    ae::SpidersMotion motion, late;
+    std::vector<uint32_t> big, before, small(size_t(S::kScreenWidth) * S::kScreenHeight), shown = small;
+    constexpr int k = ae::SpidersMotion::kFactor;
+    int frames = 0, scenes = 0, cocoons = 0, stages = 0, still = 0, compared = 0;
+    double most = 0.0, jump = 0.0, least_alike = 1.0, alike = 0.0;
+    bool was = false, plain = true;
+    ae::SpidersGiant::Look last;
+    int picture = -1, since = 0;
+    for (int f = 0; f < 4200; ++f) {
+        s.run_frame();
+        motion.update(s);
+        if (s.demo()) cocoons += motion.cocoons();
+        stages = std::max(stages, motion.wreck().stage());
+        const bool shows = motion.giant().showing();
+        scenes += shows && !was;
+        if (shows) {
+            ++frames;
+            const double clock = motion.giant().clock();
+            const auto l = ae::SpidersGiant::look(clock);
+            if (was) {
+                most = std::max(most, l.wide / last.wide);
+                jump = std::max(jump, std::abs(l.y - last.y));
+            }
+            last = l;
+            since = s.giant() == picture ? since + 1 : 0;
+            picture = s.giant();
+            if (f % 4 == 0 && clock < 940.0) {
+                motion.compose(s, double(s.frame_count()), 0, big);
+                still += big == before;
+                before = big;
+            }
+            // As the program starts on a picture, the one before is there: ours
+            // is the same at some moment until the next.
+            if (since == 0) {
+                if (picture > 3 && picture <= 17) {
+                    least_alike = std::min(least_alike, alike);
+                    ++compared;
+                }
+                alike = 0.0;
+                s.render_rgb(small.data());
+            }
+            if (picture >= 3 && picture <= 16 && f % 3 == 0) {
+                motion.compose(s, double(s.frame_count()), 0, big);
+                size_t both = 0, either = 0;
+                for (size_t y = 0; y < size_t(S::kScreenHeight); ++y)
+                    for (size_t x = 0; x < size_t(S::kScreenWidth); ++x) {
+                        const bool a = small[y * S::kScreenWidth + x] != 0, b = big[(y * k + 2) * S::kScreenWidth * k + x * k + 2] != 0;
+                        both += a && b;
+                        either += a || b;
+                    }
+                alike = std::max(alike, double(both) / double(either));
+            }
+            if (f % 100 == 0) {
+                late.glide = false;
+                late.compose(s, double(s.frame_count()), 0, big);
+                s.render_rgb(shown.data());
+                for (size_t p = 0; p < shown.size(); ++p) plain = plain && big[(p / S::kScreenWidth * k + 1) * S::kScreenWidth * k + p % S::kScreenWidth * k + 2] == shown[p];
+            }
+        }
+        was = shows;
+    }
+    std::printf("  the giant spider: %d frames, %.1f %% wider at most in a frame, %.2f pixels at most; %.0f %% like the game's at least; %d cocoons, %d pictures of the explosion\n", frames, (most - 1.0) * 100.0,
+                jump, least_alike * 100.0, cocoons, stages);
+    check(scenes == 1 && frames > 1000 && still == 0, "spiders: the giant spider never stops");
+    check(most < 1.05 && jump < 2.0, "spiders: nor jumps");
+    check(compared == 14 && least_alike > 0.6, "spiders: and goes through the game's pictures");
+    check(plain, "spiders: without the smooth motion, the game's giant spider");
+    check(cocoons > 100 && stages >= 8, "spiders: the demonstration smoothed too");
+}
+
 void test_spiders_texts_rom(const std::string& path) {
     using S = ae::Spiders;
     auto text_of = [](const char* pattern, int lang) {
@@ -10162,6 +10240,7 @@ int main(int argc, char** argv) {
         test_play_tracking("spiders", args[1].substr(10));
         test_spiders_rom(args[1].substr(10));
         test_spiders_texts_rom(args[1].substr(10));
+    test_spiders_attract_rom(args[1].substr(10));
         test_spiders_skip_rom(args[1].substr(10));
         test_spiders_counts_rom(args[1].substr(10));
         test_spiders_web_rom(args[1].substr(10));
