@@ -575,6 +575,16 @@ void test_galaxian_stars() {
     check(g.gal_stars && g.profile_matches(), "Gorf, Enhanced: the matte sky");
     g.gal_stars = false;
     check(!g.profile_matches(), "Gorf: its bright sky by hand: no longer Enhanced");
+    ae::Settings h;
+    h.select_game("shollow");
+    h.profile = ae::ProfileEnhanced;
+    h.apply_profile();
+    check(h.gal_stars && h.profile_matches(), "Satan's Hollow, Enhanced: the painted landscapes");
+    h.gal_stars = false;
+    check(!h.profile_matches(), "Satan's Hollow: its own landscapes by hand: no longer Enhanced");
+    h.profile = ae::ProfileOriginal;
+    h.apply_profile();
+    check(!h.gal_stars && h.profile_matches(), "Satan's Hollow, Original: its own landscapes");
 }
 
 

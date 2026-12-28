@@ -605,6 +605,7 @@ void App::shutdown() {
     save_record();
     save_settings();
     release_phoenix_sky();
+    release_shollow_scene();
     if (sky_texture) {
         SDL_DestroyTexture(sky_texture);
         sky_texture = nullptr;

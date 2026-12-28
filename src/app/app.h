@@ -24,6 +24,7 @@
 #include "../core/gorf_motion.h"
 #include "../core/shollow_fx.h"
 #include "../core/shollow_motion.h"
+#include "../core/shollow_scene.h"
 #include "../core/spiders_fx.h"
 #include "../core/spiders_motion.h"
 #include "../core/game_text.h"
@@ -294,6 +295,10 @@ struct App {
     ae::SpidersFx spiders_fx;
     ae::ShollowMotion sh_motion; // and for Satan's Hollow
     ae::ShollowFx sh_fx;
+    // Its painted landscapes (artwork/shollow_hd), read in the background.
+    std::unique_ptr<ae::ShollowScene> sh_scene;
+    std::thread sh_scene_thread;
+    std::atomic<int> sh_scene_state{0}; // as ph_sky_state
     ae::WebAlarm web_alarm;
     std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
     int bezel_spider_kind = -1;    // the one chance gave
@@ -385,6 +390,9 @@ struct App {
     bool phoenix_sky() const; // the painted sky goes under Phoenix's picture now
     void phoenix_sky_poll();
     void release_phoenix_sky();
+    bool shollow_scene() const; // the painted landscapes take the place of the game's
+    void shollow_scene_poll();
+    void release_shollow_scene();
 
     bool artwork_active() const;
 

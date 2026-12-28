@@ -281,6 +281,7 @@ struct MenuItem {
     bool pacman_only = false;                  // Options > Game: a Pac-Man setting, hidden for the other games
     bool galaxian_only = false;                // Options > Game: a Galaxian setting, hidden for the other games
     bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga), Phoenix's painted sky
+    bool shollow_only = false;                 // Options > Game: a Satan's Hollow setting
     bool mooncrst_only = false;                // Options > Game: a Moon Cresta setting
     bool dkong_only = false;                   // Options > Game: a Donkey Kong setting
     bool translated_only = false;              // Options > Game: the language of the texts, for the games that have translations

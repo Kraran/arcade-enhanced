@@ -39,6 +39,7 @@ void App::select_board(const ae::GameEntry& g) {
     launcher.cancel();
     settings.select_game(g.info->id);
     settings.apply_profile(); // the profile of this game
+    if (shollow() && renderer) shollow_scene_poll();
     if (phoenix() && renderer) phoenix_sky_poll(); // overlap decoding with artwork and ROM setup
     board->set_text_language(settings.shown_game_language());
     settings.last_game = g.info->id;
