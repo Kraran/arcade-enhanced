@@ -102,6 +102,8 @@ add_library(ae_core STATIC
     src/core/m6809.cpp
     src/core/m6800.cpp
     src/core/spiders_sound.cpp
+    src/core/spiders_motion.cpp
+    src/core/spiders_fx.cpp
     src/core/spiders.cpp
     src/core/phoenix.cpp
     src/core/phoenix_sound.cpp

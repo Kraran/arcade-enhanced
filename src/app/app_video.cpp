@@ -12,7 +12,7 @@ bool App::interpolating() const {
     // 61.04 Hz). Compose only once, after all due emulation steps.
     if (phoenix() && settings.smoothing == 0 && vsync)
         return !pacer.locked || (pacer.refreshes_per_frame > 1 && settings.smooth_motion);
-    return (invaders() || pacman() || gal_board() || galaga() || dkong() || gorf() || (berzerk() && settings.smoothing == 0) || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
+    return (invaders() || pacman() || gal_board() || galaga() || dkong() || gorf() || spiders() || (berzerk() && settings.smoothing == 0) || astdelux() || llander()) && settings.smooth_motion && !pacer.locked && vsync;
 }
 
 double App::display_time() const {
@@ -340,6 +340,27 @@ void App::upload_colour_frame() {
         perf.image += t_end - t_img;
         return;
     }
+    // Spiders', the same way.
+    if (spiders() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx) && !(capture_pending || !test_shot.empty())) {
+        const int kg = ae::SpidersMotion::factor(level);
+        if (!ensure_game_texture(kg, sf > 1)) return;
+        spiders_motion.glide = settings.smooth_motion;
+        spiders_motion.hide_blasts = settings.invader_explosions;
+        const double tg = display_time();
+        spiders_motion.compose(static_cast<const ae::Spiders&>(*board), tg, level, frame_rgb);
+        spiders_fx.explosions = settings.invader_explosions;
+        spiders_fx.lights = settings.gal_fx;
+        spiders_fx.draw(spiders_motion, tg, kg, frame_rgb);
+        finish_colour_frame(tg, kg);
+        const uint64_t t_up = SDL_GetTicksNS();
+        perf.img_colour += t_up - t_img;
+        SDL_UpdateTexture(texture, nullptr, frame_rgb.data(), pic_w() * kg * int(sizeof(uint32_t)));
+        upload_all = false;
+        const uint64_t t_end = SDL_GetTicksNS();
+        perf.img_upload += t_end - t_up;
+        perf.image += t_end - t_img;
+        return;
+    }
     // Galaga's: the sprites and the stars between their last two places
     // (without the pixel smoothing, which then shows the true frames);
     // the turns and wing beats also at 60 Hz, one step per frame, as
@@ -514,6 +535,7 @@ void App::upload_spill(double t, int k, float glow_dt) {
     else if (galaxian_booms()) galaxian_fx.spill(t, k, spill_pixels, box);
     else if (gal_board()) gal_motion.spill(static_cast<const ae::Galaxian&>(*board), spill_pixels, box);
     else if (galaga()) galaga_motion.spill(static_cast<const ae::Galaga&>(*board), t, spill_pixels, box);
+    else if (spiders()) spiders_fx.spill(t, k, spill_pixels, box);
     else if (phoenix()) ph_fx.spill(t, spill_pixels, box);
     else if (dkong()) dk_fx.spill(t, k, spill_pixels, box);
     else if (berzerk()) bz_fx.spill(t, spill_pixels, box);

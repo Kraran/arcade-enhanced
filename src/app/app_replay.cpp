@@ -100,6 +100,8 @@ void App::reset_effects() {
     dk_fx.reset();
     gorf_motion.reset();
     gorf_fx.reset();
+    spiders_motion.reset();
+    spiders_fx.reset();
     bz_fx.reset();
     ph_fx.reset();
     last_port3 = machine.sound_port3();

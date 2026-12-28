@@ -1,6 +1,8 @@
 #include "core/spiders.h"
+#include "core/stereo.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <type_traits>
 
@@ -41,6 +43,11 @@ constexpr int kLinesSeen = (Spiders::kLines - Spiders::kVisibleLines) * Spiders:
 
 // The sound board's processor: 3 MHz crystal, 0.75 MHz. In 14ths of a main
 // cycle, one of its own is 14 * 700 / 750 = 13.0667: 196 / 15.
+// Where the game keeps what it moves: the main loop's four turns, the ship,
+// the spider on its thread, the explosions, the nests and their spiders.
+constexpr uint16_t kRound = 0x1CA3, kShipX = 0x1CAD, kWeaver = 0x1E20;
+constexpr uint16_t kWeaverBlast = 0x1D0F, kNestBlasts = 0x1D33, kMoversEnd = 0x1DB7, kNests = 0x2000, kNestsEnd = 0x2F30;
+
 constexpr int64_t kSoundNumerator = 196, kSoundDenominator = 15;
 
 } // namespace
@@ -58,7 +65,7 @@ Spiders::Spiders()
           [this](uint16_t a) { return sound_read(a); },
           [this](uint16_t a, uint8_t v) { sound_write(a, v); },
       }),
-      rom_(kImageSize, 0) {
+      rom_(kImageSize, 0), picture_(size_t(kScreenWidth) * kScreenHeight, 0) {
     reset();
 }
 
@@ -83,7 +90,11 @@ void Spiders::reset() {
     crtc_index_ = 0;
     crtc_.fill(0);
     graphics_at_ = 0;
-    picture_.fill(0);
+    std::fill(picture_.begin(), picture_.end(), uint8_t(0));
+    copies_.clear();
+    copy_bytes_.clear();
+    ship_at_ = 0;
+    effects_ = 0;
     t_ = sound_t_ = 0;
     sampled_ = 0;
     frames_ = 0;
@@ -93,7 +104,8 @@ void Spiders::reset() {
     out_ = over_ = false;
     sound_.reset();
     samples_.clear();
-    bass_ = 0.0;
+    bass_ = {};
+    place_ = heard_ = {};
     cpu_.reset();
     sound_cpu_.reset();
     update_lines();
@@ -182,16 +194,21 @@ void Spiders::write(uint16_t addr, uint8_t v) {
     case 0xC049: video_pia_.write_port_b(v); break;
     case 0xC04A: Pia6821::write_control(video_pia_.a, v); break;
     case 0xC04B: Pia6821::write_control(video_pia_.b, v); break;
-    case 0xC050: case 0xC051: case 0xC052: case 0xC053:
+    case 0xC050: case 0xC051: case 0xC052: case 0xC053: {
         run_sound_to(t_);
         if (addr == 0xC050) control_pia_.write_port_a(v);
         else if (addr == 0xC051) Pia6821::write_control(control_pia_.a, v);
         else if (addr == 0xC052) control_pia_.write_port_b(v);
         else Pia6821::write_control(control_pia_.b, v);
         // (Every effect off until the program has set the port up.)
-        sound_.set_effects(Pia6821::output(control_pia_.a, 0));
+        const uint8_t effects = Pia6821::output(control_pia_.a, 0) & 0x1F;
+        place_effects(effects & ~effects_);
+        effects_ = effects;
+        sound_.set_effects(effects);
+        if (addr == 0xC052 && v & 0x80) place_note(v);
         send_command();
         break;
+    }
     default:
         if (addr >= 0xC020 && addr < 0xC028) nvram_[size_t(addr - 0xC020)] = v;
         return;
@@ -253,26 +270,66 @@ void Spiders::run_sound_to(int64_t t) {
     }
 }
 
+// The effects are heard from the thing that makes them.
+void Spiders::place_effects(uint8_t fresh) {
+    auto from = [&](int voice, int x) { place_[size_t(voice)] = std::clamp((float(x) - kScreenWidth / 2.0f) / (kScreenWidth / 2.0f), -1.0f, 1.0f); };
+    if (fresh & 0x10) {
+        from(SpidersSound::Shot, ram_[kShipX]);
+        if (game_running()) events_.shot = true;
+    }
+    if (fresh & 0x08) {
+        from(SpidersSound::Blast, ram_[kShipX]);
+        events_.blown = game_running();
+        events_.last_life = events_.blown && !ram_[kPlayer + kReserve] && !ram_[kPlayer + kPlayerSize + kReserve];
+    }
+    if (fresh & 0x04) from(SpidersSound::WebBlast, ram_[kWeaver + 1]);
+}
+
+// The notes: a spider flying or landing, an explosion; the tunes in the middle.
+void Spiders::place_note(uint8_t command) {
+    const uint16_t u = cpu_.u;
+    int x = kScreenWidth / 2;
+    if ((command == 0xA0 || command == 0xA8) && u >= kNests && u < kNestsEnd) x = ram_[size_t(u + 1)];
+    else if ((command == 0xE0 || command == 0xC0) && u >= kWeaverBlast && u < kMoversEnd) x = (ram_[size_t(u + 1)] << 8 | ram_[size_t(u + 2)]) / 32 + 8;
+    place_[SpidersSound::Note] = std::clamp((float(x) - kScreenWidth / 2.0f) / (kScreenWidth / 2.0f), -1.0f, 1.0f);
+}
+
 void Spiders::mix_sound(float* out, int frames, int rate) {
+    // Those that move while they are heard.
+    auto follow = [&](int voice, int x) { place_[size_t(voice)] = std::clamp((float(x) - kScreenWidth / 2.0f) / (kScreenWidth / 2.0f), -1.0f, 1.0f); };
+    if (ram_[kWeaver] & 0x80) follow(SpidersSound::Web, ram_[kWeaver + 1]);
+    for (const Copy& c : copies_)
+        if (c.thing == Thing::Bomb && !c.rubs_out) follow(SpidersSound::Other, across(copy_bytes_[c.first].at));
+
     const size_t n = samples_.size();
     if (!n || frames <= 0 || rate <= 0) return;
     constexpr float kGain = 0.16f;
     const double step = double(n) / frames;
     const double slow = 1.0 - std::exp(-2.0 * 3.14159265358979 * 10.0 / rate);
-    auto volts = [&](size_t k) {
-        double v = 0.0;
-        for (float part : samples_[std::min(k, n - 1)]) v += part;
-        return v;
-    };
+    const int slide = std::max(1, frames / 4); // the places move without a click
+    std::array<std::array<float, 2>, SpidersSound::kVoices> gains;
+    gains.fill({1.0f, 1.0f});
     for (int j = 0; j < frames; ++j) {
+        if (stereo_ > 0.0f && j < slide) {
+            const float way = float(j + 1) / float(slide);
+            for (size_t v = 0; v < gains.size(); ++v) pan_gains((heard_[v] + (place_[v] - heard_[v]) * way) * stereo_, gains[v].data());
+        }
         const double at = j * step;
         const size_t k = size_t(at);
-        const double v = volts(k) + (volts(k + 1) - volts(k)) * (at - double(k));
-        bass_ += (v - bass_) * slow;
-        const float s = std::clamp(float(v - bass_) * kGain, -1.0f, 1.0f);
-        out[2 * j] += s;
-        out[2 * j + 1] += s;
+        const SpidersSound::Voices &a = samples_[k], &b = samples_[std::min(k + 1, n - 1)];
+        const float part = float(at - double(k));
+        std::array<double, 2> volts{};
+        for (size_t v = 0; v < gains.size(); ++v) {
+            const float one = a[v] + (b[v] - a[v]) * part;
+            volts[0] += one * gains[v][0];
+            volts[1] += one * gains[v][1];
+        }
+        for (size_t side = 0; side < 2; ++side) {
+            bass_[side] += (volts[side] - bass_[side]) * slow;
+            out[size_t(2 * j) + side] += std::clamp(float(volts[side] - bass_[side]) * kGain, -1.0f, 1.0f);
+        }
     }
+    heard_ = place_;
 }
 
 // ---------------------------------------------------------------- the picture
@@ -301,8 +358,7 @@ void Spiders::draw() {
 
 void Spiders::render_rgb(uint32_t* out) const {
     for (size_t k = 0; k < picture_.size(); ++k) {
-        const uint8_t c = picture_[k];
-        out[k] = (c & 1 ? 0xFF0000u : 0) | (c & 2 ? 0x00FF00u : 0) | (c & 4 ? 0x0000FFu : 0);
+        out[k] = shade(picture_[k]);
     }
 }
 
@@ -310,11 +366,14 @@ void Spiders::render_rgb(uint32_t* out) const {
 
 void Spiders::run_frame() {
     samples_.clear();
+    events_ = {};
+    copies_.clear();
+    copy_bytes_.clear();
     sampled_ = 0;
     Pia6821::set_c1(inputs_pia_.a, inputs.coin);
     update_lines();
     auto run_to = [this](int64_t end) {
-        while (t_ < end) t_ += cpu_.step();
+        while (t_ < end) step_main();
     };
     run_to(kBlankSeen);
     Pia6821::set_c1(video_pia_.a, false);
@@ -333,6 +392,126 @@ void Spiders::run_frame() {
     draw();
     ++frames_;
     watch();
+}
+
+// ---------------------------------------------------------------- what the program draws
+
+namespace {
+
+// Where its drawing routines have their picture (X), its place (Y), the
+// record of the thing (U) and most often the number of rows (B).
+const std::array<bool, 0x4000>& watched() {
+    static const std::array<bool, 0x4000> table = [] {
+        std::array<bool, 0x4000> t{};
+        for (int pc : {0xF329, 0xF393, 0xEEE9, 0xE4E3, 0xE4FD, 0xE52B, 0xE555, 0xE585, 0xE5AF, 0xE605, 0xE7DF, 0xE813, 0xE84D, 0xE8A1,
+                       0xE8CA, 0xE8EC, 0xE917, 0xF217, 0xF61F, 0xF4CD, 0xF69E, 0xF6C2})
+            t[size_t(pc - 0xC000)] = true;
+        return t;
+    }();
+    return table;
+}
+
+constexpr uint16_t kShipPicture = 0xCDD7, kShipPlace = 0x1CB0, kShipMoved = 0x1CAC;
+constexpr uint16_t kShotPicture = 0xCEDA, kShotStep = 0xCEDE;
+
+} // namespace
+
+void Spiders::step_main() {
+    static const std::array<bool, 0x4000>& at = watched();
+    // (An interrupt comes first: the routine is still to start.)
+    if (cpu_.pc >= 0xC000 && at[size_t(cpu_.pc - 0xC000)] && !cpu_.interrupted()) note();
+    t_ += cpu_.step();
+}
+
+// `rows` lines of the beam, `bytes` wide, the first ones left out; `pairs`: a
+// line that starts with two empty bytes is left out whole.
+Spiders::Copy* Spiders::copy(Thing thing, uint16_t owner, uint16_t to, uint16_t from, int rows, int bytes, Planes planes, int first, bool pairs) {
+    Copy c{thing, owner, false, uint32_t(copy_bytes_.size()), 0};
+    const int at[3] = {planes.red, planes.green, planes.blue};
+    int lit = 0, there = 0;
+    for (int r = 0; r < rows; ++r)
+        for (int p = 0; p < 3; ++p) {
+            if (at[p] < 0) continue;
+            const uint16_t row = uint16_t(from + at[p] + r * bytes);
+            if (pairs && !peek(row) && !peek(uint16_t(row + 1))) continue;
+            for (int k = first; k < bytes; ++k) {
+                const int place = int16_t(to) + r * 32 + k;
+                const uint8_t v = peek(uint16_t(row + k));
+                if (!v || place < 0 || place >= kScreenWidth * 32) continue;
+                lit += std::popcount(v);
+                there += std::popcount(uint8_t(v & ram_[size_t(p * 0x4000 + place)]));
+                copy_bytes_.push_back({uint16_t(place), uint8_t(1 << p), v});
+            }
+        }
+    c.count = uint32_t(copy_bytes_.size()) - c.first;
+    if (!c.count) return nullptr;
+    c.rubs_out = there * 10 >= lit * 7;
+    copies_.push_back(c);
+    return &copies_.back();
+}
+
+void Spiders::note() {
+    const uint16_t x = cpu_.x, y = cpu_.y, u = cpu_.u;
+    const int rows = cpu_.b;
+    auto twice = [&](Thing thing, uint16_t from, uint16_t to, uint16_t picture, int lines, Planes planes, uint16_t owner) {
+        if (Copy* c = copy(thing, owner, from, picture, lines, 2, planes)) c->rubs_out = true;
+        if (Copy* c = copy(thing, owner, to, picture, lines, 2, planes)) c->rubs_out = false;
+    };
+    // A thing the game knows the place of.
+    auto placed = [&](Copy* c) {
+        if (!c || u >= 0x3000) return;
+        c->x = ram_[size_t(u + 1)];
+        c->y = kScreenHeight - 1 - ram_[size_t(u + 2)];
+    };
+    auto diver = [&](int lines, int bytes, Planes planes, int first = 0) { placed(copy(Thing::Diver, u, y, x, lines, bytes, planes, first)); };
+    auto bomb = [&](int bytes, Planes planes) { copy(Thing::Bomb, u, y, x, rows, bytes, planes); };
+    constexpr Planes kGreen{-1, 0, -1}, kRed{0, -1, -1}, kCyan{-1, 0, 0}, kWhite{0, 0, 0}, kYellow{0, 0, -1};
+    constexpr Planes kShip{-1, 0, 30};
+    // At the bottom of the picture, the first columns are left out.
+    const int cut = (y & 31) ? 1 : 2;
+    switch (cpu_.pc) {
+    case 0xF329: // the ship appears
+        if (x != kShipPicture) break;
+        copy(Thing::Ship, kShipPlace, y, x, 15, 2, kShip);
+        ship_at_ = y;
+        break;
+    case 0xF393: { // it has moved: the game only turns over what changes
+        const uint16_t to = uint16_t(ram_[kShipPlace] << 8 | ram_[kShipPlace + 1]);
+        if (!ram_[kShipMoved] || !ship_at_ || to == ship_at_) break;
+        twice(Thing::Ship, ship_at_, to, kShipPicture, 15, kShip, kShipPlace);
+        ship_at_ = to;
+        break;
+    }
+    case 0xEEE9: // one step up: only what changes, here too
+        if (x == kShotStep) twice(Thing::Shot, y, uint16_t(y + 1), kShotPicture, 1, kYellow, u);
+        else copy(Thing::Shot, u, y, x, 1, 2, kYellow);
+        break;
+    case 0xE4E3: diver(9, 2, kGreen); break;
+    case 0xE4FD: diver(9, 2, kWhite); break;
+    case 0xE52B: diver(3, 2, {-1, 0, 6}); break;
+    case 0xE555: diver(9, 3, kGreen, cut); break;
+    case 0xE585: diver(9, 3, kGreen); break;
+    case 0xE5AF: diver(9, 3, kWhite, cut); break;
+    case 0xE605: diver(9, 3, kWhite); break;
+    case 0xE7DF: bomb(1, kCyan); break;
+    case 0xE813: bomb(2, kCyan); break;
+    case 0xE84D: bomb(3, kCyan); break;
+    case 0xE8A1: bomb(1, kRed); break;
+    case 0xE8CA: bomb(2, kRed); break;
+    case 0xE8EC: bomb(3, kRed); break;
+    case 0xE917: copy(Thing::BombBlast, u, y, x, 13, 2, kYellow); break;
+    case 0xF217:
+        copy(u == kWeaverBlast ? Thing::WeaverBlast : u < kNestBlasts ? Thing::WebBlast : Thing::DiverBlast, u, y, x, 16, 2, {0, 32, -1});
+        break;
+    case 0xF61F: copy(Thing::NestBlast, u, y, x, 23, 3, {0, 69, 138}, 0, true); break;
+    case 0xF4CD: placed(copy(Thing::Weaver, u, y, x, 5, 2, kRed)); break;
+    case 0xF69E: // rubbed out, then drawn farther
+    case 0xF6C2:
+        copy_bytes_.push_back({y, 1, cpu_.a});
+        copies_.push_back({Thing::Hatchling, u, cpu_.pc == 0xF69E, uint32_t(copy_bytes_.size() - 1), 1});
+        break;
+    default: break;
+    }
 }
 
 // ---------------------------------------------------------------- the game's memory
@@ -368,13 +547,15 @@ void Spiders::set_high_score(int score) {
 }
 
 void Spiders::watch() {
-    events_ = {};
+    for (const Copy& c : copies_) events_.hit = events_.hit || (blast(c.thing) && !c.rubs_out && game_running());
+    // (Some were told by the program as it ran.)
     // The program clears its memory as it starts, then reads the switches.
     if (!booted_) booted_ = ram_[kPlaysPerCoin] || ram_[kFreePlay];
     const int player = current_player();
     const uint8_t step = ram_[kStep];
     const uint8_t reserve[2] = {ram_[kPlayer + kReserve], ram_[kPlayer + kPlayerSize + kReserve]};
-    const Seen now = {step, uint8_t(reserve[0] + reserve[1]), ram_[record(player)], ram_[kKilled], uint8_t(player)};
+    const Seen now = {step, uint8_t(reserve[0] + reserve[1]), ram_[record(player)], ram_[kKilled], uint8_t(player), ram_[kRound]};
+    went_round_ = step < 3 || now.round != seen_.round;
     if (step < 2) {
         over_ = out_ = false;
     } else if (step == 2) {
@@ -486,6 +667,10 @@ bool Spiders::load_state(const std::vector<uint8_t>& data) {
     over_ = over;
     booted_ = booted;
     events_ = {};
+    copies_.clear();
+    copy_bytes_.clear();
+    effects_ = Pia6821::output(control_pia_.a, 0) & 0x1F;
+    ship_at_ = uint16_t(ram_[kShipPlace] << 8 | ram_[kShipPlace + 1]);
     return true;
 }
 

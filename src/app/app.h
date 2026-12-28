@@ -22,6 +22,8 @@
 #include "../core/dkong_motion.h"
 #include "../core/gorf_fx.h"
 #include "../core/gorf_motion.h"
+#include "../core/spiders_fx.h"
+#include "../core/spiders_motion.h"
 #include "../core/game_text.h"
 #include "../core/launcher.h"
 #include "../core/machine.h"
@@ -284,6 +286,8 @@ struct App {
     ae::DonkeyKongFx dk_fx;         // and its explosions
     ae::GorfMotion gorf_motion;     // and of what Gorf draws
     ae::GorfFx gorf_fx;             // and its explosions
+    ae::SpidersMotion spiders_motion; // the same for Spiders
+    ae::SpidersFx spiders_fx;
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::GalaxianFx galaxian_fx;     // Galaxian's explosions
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
@@ -637,6 +641,7 @@ struct App {
     void on_phoenix_events();
     void on_dkong_events();
     void on_gorf_events();
+    void on_spiders_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();

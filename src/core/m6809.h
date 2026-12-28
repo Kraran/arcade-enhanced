@@ -37,6 +37,9 @@ public:
     void set_irq(bool on) { irq_ = on; }
     void set_firq(bool on) { firq_ = on; }
 
+    // The next step takes an interrupt instead of the instruction at pc.
+    bool interrupted() const { return nmi_ || (firq_ && !(cc & FF)) || (irq_ && !(cc & IF)); }
+
     uint8_t a = 0, b = 0, dp = 0, cc = 0x50;
     uint16_t x = 0, y = 0, u = 0, s = 0, pc = 0;
     uint64_t cycles = 0;
