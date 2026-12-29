@@ -26,7 +26,7 @@
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # Berzerk: its smooth motion. Asteroids Deluxe: its pace.
 # expect GAME berzerkf
-# expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Voix |
+# expect ITEMS page=3 title=Jeu n=16: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Cadre vivant | Voix |
 # expect GAME astdelux
 # expect ITEMS page=3 title=Jeu n=16: Profil | Mouvements fluides | Explosions animées | Astéroïdes | Halo du bouclier | Couleurs | Flamme du réacteur | Jauge du bouclier | Halo des lignes | Rémanence | Cadence du jeu |
 # Spiders: the picture settings, the pace of its program.
