@@ -45,6 +45,7 @@ int ShollowMotion::steps(uint8_t from, uint8_t to) {
 void ShollowMotion::reset() {
     valid_ = false;
     slots_ = {};
+    breath_ = {};
 }
 
 void ShollowMotion::update(const SatansHollow& s) {
@@ -82,6 +83,44 @@ void ShollowMotion::update(const SatansHollow& s) {
         }
         slot.x.pace = slot.y.pace = kPace;
     }
+    follow_breath(follows);
+}
+
+// Where the fire he breathes is.
+void ShollowMotion::follow_breath(bool follows) {
+    if (!follows) breath_ = {};
+    Breath now;
+    int top = kH, bottom = 0, left = kW, right = 0, across = 0, many = 0;
+    for (const Slot& slot : slots_) {
+        if (slot.what != Thing::Flame) continue;
+        const int code = slot.now.code & 0x3F;
+        bottom = std::max(bottom, slot.now.y + kSide);
+        left = std::min(left, slot.now.x + 3);
+        right = std::max(right, slot.now.x + kSide - 3);
+        if (code == 0x1D) {
+            top = std::min(top, slot.now.y);
+            across += slot.now.x + (slot.now.code & kMirrored ? 12 : 16); // the middle of its drawing
+            ++many;
+        } else {
+            now.ground = true;
+        }
+    }
+    if (!many) {
+        breath_ = {};
+        return;
+    }
+    now.on = true;
+    now.x = float(across) / float(many);
+    now.top = float(top);
+    now.left = left;
+    now.right = right;
+    // The game's grows a drawing at a time, this one all along.
+    constexpr float kFast = 11.0f;
+    now.was = breath_.on ? std::min(breath_.bottom, float(bottom)) : now.top + 8.0f;
+    now.bottom = follows ? std::min(float(bottom), now.was + kFast) : float(bottom);
+    if (!follows) now.was = now.bottom;
+    now.ground = now.ground && now.bottom >= float(bottom);
+    breath_ = now;
 }
 
 ShollowMotion::Place ShollowMotion::place(const Slot& s, double t) const {
@@ -201,6 +240,31 @@ void ShollowMotion::halo(const SatansHollow& s, double t, int level, int k, std:
     }
 }
 
+// The game puts one drawing of a flame under the other, down to the ground,
+// where three more spread: the same place, all in one fire.
+void ShollowMotion::breath(double t, int k, std::vector<uint32_t>& out) {
+    if (!breath_.on) return;
+    const int w = kW * k, h = kH * k;
+    const float age = float(std::clamp(double(frame_) - t, 0.0, 1.0));
+    const float bottom = breath_.bottom + (breath_.was - breath_.bottom) * age;
+    const int top = int(breath_.top), low = int(std::ceil(breath_.bottom));
+    constexpr int kAside = 74, kOver = 4;
+    fire_.start(int(breath_.x) - kAside, top - kOver, 2 * kAside, low - top + kOver + 2);
+    if (breath_.ground) { // it spreads and climbs back on both sides
+        const int middle = (breath_.left + breath_.right) / 2, half = std::max(1, (breath_.right - breath_.left) / 2);
+        for (int x = breath_.left; x < breath_.right; ++x) { // a pool of fire, seen from the front
+            const float off = float(x - middle) / float(half), round = std::sqrt(std::max(0.0f, 1.0f - off * off));
+            const float beat = 0.12f * std::sin(0.45f * float(x) + 0.13f * float(std::fmod(t, 6283.0)));
+            for (int y = low - 3 - int(5.0f * round); y < low; ++y) fire_.burn(x, y, std::min(1.0f, 0.45f + 0.62f * round + beat));
+        }
+        fire_.rise(t, 42.0f);
+    }
+    fire_.breath(t, breath_.x, breath_.top, bottom, breath_.ground);
+    if (breath_.ground) fire_.settle(t, float(breath_.left), float(breath_.right), float(low));
+    fire_.paint(k, w, h, out);
+    if (breath_.ground) ShollowFire::embers(t, breath_.x, float(low) - 6.0f, 34.0f, 70.0f, 16, k, w, h, out);
+}
+
 void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vector<uint32_t>& out, ShollowScene* scene) {
     const int k = scene ? ShollowScene::factor(level) : factor(level), w = kW * k, h = kH * k;
     if (s.turned_over() || !valid_ || frame_ != s.frame_count()) { // the picture as it is
@@ -250,8 +314,14 @@ void ShollowMotion::compose(const SatansHollow& s, double t, int level, std::vec
     if (!painted) out = back_;
     fine_banks_ = back_banks_;
     if (aura) halo(s, t, level, k, out);
+    bool breathed = false;
     for (const Slot& slot : slots_) {
         if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
+        if (aura && breath_.on && slot.what == Thing::Flame) { // all of them at once
+            if (!breathed) breath(t, k, out);
+            breathed = true;
+            continue;
+        }
         const Place at = place(slot, t);
         if (painted && slot.now.code == ShollowScene::kPiece) { // the bridge's next piece, in stone like the others
             const Slot& ship = slots_[size_t(SatansHollow::kShipSlot)];

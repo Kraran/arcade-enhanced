@@ -12,6 +12,7 @@
 #include "paced_axis.h"
 #include "pose_morph.h"
 #include "shollow.h"
+#include "shollow_fire.h"
 #include "shollow_scene.h"
 
 #include <array>
@@ -34,7 +35,7 @@ public:
 
     bool glide = true;        // off: the things at the game's own places
     bool poses = true;        // the demons between two drawings, without the pixel smoothing
-    bool aura = false;        // a dark line and a halo of fire around Satan
+    bool aura = false;        // a dark line and a halo of fire around Satan, and the fire he breathes (shollow_fire.h)
     bool hide_blasts = false; // the game's explosions are left out: drawn elsewhere (shollow_fx.h)
 
     void reset();
@@ -70,7 +71,9 @@ public:
     int turns() const { return turns_; } // seen since the start, for the tests
 
 private:
+    void follow_breath(bool follows);
     void halo(const SatansHollow& s, double t, int level, int k, std::vector<uint32_t>& out);
+    void breath(double t, int k, std::vector<uint32_t>& out);
     void lay(const std::vector<uint8_t>& dots, int side, int left, int top, int w, int h, std::vector<uint32_t>& out);
     const std::vector<uint8_t>& drawing(const SatansHollow& s, uint8_t code, int level, int k);
 
@@ -88,6 +91,12 @@ private:
     std::vector<uint32_t> small_, back_;
     std::vector<uint8_t> back_banks_, fine_banks_;
     std::vector<float> near_; // around Satan: how far his nearest dot is
+    ShollowFire fire_;
+    struct Breath {
+        bool on = false, ground = false;
+        float x = 0.0f, top = 0.0f, bottom = 0.0f, was = 0.0f; // was: its end a frame ago
+        int left = 0, right = 0;                              // on the ground
+    } breath_;
 
     std::map<int, std::vector<uint8_t>> drawings_; // enlarged, by size, level and code
     struct Turn {

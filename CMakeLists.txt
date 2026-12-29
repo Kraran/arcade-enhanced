@@ -105,6 +105,7 @@ add_library(ae_core STATIC
     src/core/shollow.cpp
     src/core/shollow_motion.cpp
     src/core/shollow_scene.cpp
+    src/core/shollow_fire.cpp
     src/core/shollow_fx.cpp
     src/core/spiders_sound.cpp
     src/core/spiders_motion.cpp
