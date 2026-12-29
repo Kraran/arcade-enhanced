@@ -59,6 +59,7 @@
 #include "video_file.h"
 #include "app_prelude.h"
 #include "bezel_spider_show.h"
+#include "shollow_bezel_show.h"
 
 #include <SDL3/SDL.h>
 
@@ -300,6 +301,7 @@ struct App {
     std::thread sh_scene_thread;
     std::atomic<int> sh_scene_state{0}; // as ph_sky_state
     ae::WebAlarm web_alarm;
+    std::unique_ptr<ShollowBezelShow> sh_bezel_show; // made the first time that bezel is seen
     std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
     int bezel_spider_kind = -1;    // the one chance gave
     bool bezel_spider_met = false; // since Spiders was opened
@@ -393,6 +395,7 @@ struct App {
     bool shollow_scene() const; // the painted landscapes take the place of the game's
     void shollow_scene_poll();
     void release_shollow_scene();
+    fs::path shollow_files() const; // the folder of its pictures, empty if there is none
 
     bool artwork_active() const;
 
@@ -980,6 +983,11 @@ struct App {
     // The spider that walks on that bezel (app_bezel_spider.cpp).
     void draw_bezel_spider(const SDL_FRect& region, const ae::Artwork::Options& o);
     void release_bezel_spider();
+    // Satan's Hollow's 21:9 bezel, alive (app_shollow_bezel.cpp).
+    bool shollow_reliefs(const ae::Artwork::Options& o) const;
+    bool step_shollow_bezel(ae::Artwork::Options& o);
+    void draw_shollow_bezel(const SDL_FRect& region);
+    void release_shollow_bezel();
     void release_stage_plate();
     struct PlateLayer {
         SDL_Texture* texture = nullptr;

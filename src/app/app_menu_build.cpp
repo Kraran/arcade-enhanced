@@ -391,6 +391,9 @@ void App::build_menus() {
          [this](int) { settings.dk_time_alert = !settings.dk_time_alert; profile_touched(); }, nullptr, nullptr}),
         spiders_only({fixed(T("Alerte de toile", "Web alert")), [this] { return on_off(settings.sp_web_alert); }, nullptr,
          [this](int) { settings.sp_web_alert = !settings.sp_web_alert; profile_touched(); }, nullptr, nullptr}),
+        // The supplied 21:9 bezel: its flames burn, the game lights its reliefs.
+        shollow_only({fixed(T("Cadre vivant", "Living bezel")), [this] { return on_off(settings.sh_bezel); }, nullptr,
+         [this](int) { settings.sh_bezel = !settings.sh_bezel; profile_touched(); }, nullptr, nullptr}),
         // A lifelike spider, walking on the supplied 21:9 bezel.
         spiders_only({fixed(T("Araignée du cadre", "Spider on the bezel")),
          [this] {

@@ -474,7 +474,8 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
             SDL_Texture* t = texture(r, part);
             if (!t) continue;
             SDL_SetTextureBlendMode(t, blend_of(it.blend));
-            SDL_SetTextureColorModFloat(t, cr, cg, cb);
+            const float dim = screen ? o.dim : 1.0f; // without the game: the picture kept for the sides
+            SDL_SetTextureColorModFloat(t, cr * dim, cg * dim, cb * dim);
             SDL_SetTextureAlphaModFloat(t, ca);
             if (it.rotate == 0) {
                 SDL_RenderTexture(r, t, nullptr, &pd);

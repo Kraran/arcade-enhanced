@@ -37,6 +37,8 @@
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
 #include "core/shollow.h"
+#include "core/shollow_bezel.h"
+#include "core/shollow_flames.h"
 #include "core/shollow_fx.h"
 #include "core/shollow_motion.h"
 #include "core/shollow_scene.h"
@@ -9074,6 +9076,19 @@ void test_shollow_scene() {
         satan(false);
         const int after = run(1060.0, 1100.0), clear = run(1100.0, 1300.0);
         check(storm < evening * 3 / 4 && after == storm && clear == evening, "shollow landscapes: a storm while Satan is there");
+        // What the bezel is told of it: dark, then flashes, then calm again.
+        satan(true);
+        float dark = 0.0f, flash = 0.0f;
+        for (double t = 1300.0; t < 1600.0; t += 1.0) {
+            c.paint(lair, t, 1, 0, out);
+            dark = std::max(dark, c.storm().dark);
+            flash = std::max(flash, c.storm().flash);
+        }
+        satan(false);
+        run(1600.0, 1900.0);
+        check(dark == 1.0f && flash > 0.5f && flash <= 1.0f && c.storm().dark == 0.0f && c.storm().flash == 0.0f, "shollow bezel: it knows of the storm and its lightning");
+        c.reset();
+        run(1290.0, 1300.0);
         c.storms = false;
         satan(true);
         check(run(1300.0, 1360.0) == evening, "shollow landscapes: no storm when it is not wanted");
@@ -9134,6 +9149,32 @@ void test_shollow_scene() {
         const auto [first, last] = lines(lit);
         check(std::count(plain.begin(), plain.end(), own) > 1000 && std::count(lit.begin(), lit.end(), own) == 0 && lit == again,
               "shollow fire: in place of the game's drawings, the same for the same moment");
+        // The bezel is lit from where the fire is, and answers.
+        ae::ShollowGlow glow;
+        for (int i = 0; i < 60; ++i) glow.update(lair, m, nullptr, double(i));
+        const float x = float(lair.sprite(0).x + 16);
+        const auto near = glow.at(x - 60.0f, 256.0f, 0.0f), far = glow.at(x - 500.0f, 256.0f, 0.0f);
+        check(m.fire().on && !glow.lamps().empty() && glow.heat() > 0.9f && near.side[0] > far.side[0] && far.side[0] > 0.0f && near.side[0] > near.side[2],
+              "shollow bezel: lit by the fire, the nearer the more");
+        ae::ShollowGlow dull;
+        dull.update(S(), ae::ShollowMotion(), nullptr, 0.0);
+        check(dull.lamps().empty() && dull.heat() == 0.0f && dull.at(0.0f, 0.0f, 0.0f).side[0] == 0.0f && dull.at(0.0f, 500.0f, 1.0f).below[0] > 0.5f,
+              "shollow bezel: nothing but its own flames otherwise");
+        ae::ShollowFlames flames;
+        std::vector<uint32_t> one, two;
+        int w = 0, h = 0;
+        const auto burning = [&](const std::vector<uint32_t>& px) { return std::count_if(px.begin(), px.end(), [](uint32_t c) { return (c >> 16 & 255) > 100; }); };
+        const auto sound = [](const std::vector<uint32_t>& px) { // premultiplied
+            return std::all_of(px.begin(), px.end(), [](uint32_t c) { return (c >> 16 & 255) <= c >> 24 && (c >> 8 & 255) <= c >> 24 && (c & 255) <= c >> 24; });
+        };
+        flames.draw(1000.0, 0.2f, 0.0f, one, w, h);
+        flames.draw(1000.0, 0.2f, 0.0f, two, w, h);
+        const bool same = one == two && one.size() == size_t(w) * size_t(h) && sound(one);
+        const auto calm = burning(one);
+        flames.draw(1012.0, 0.2f, 0.0f, two, w, h);
+        const bool moves = one != two;
+        flames.draw(1000.0, 0.2f, 1.0f, two, w, h);
+        check(same && moves && calm > 2000 && burning(two) > calm * 11 / 10 && sound(two), "shollow bezel: its flames burn, the same for the same moment, higher when Satan spits his");
         check(first >= top - 4 && first < top + 12 && last < bottom && last > bottom - 32, "shollow fire: as long as the game's");
         m.reset(); // from nothing, it comes down without a jump
         for (int i = 0; i < 4; ++i) lair.poke(uint16_t(0xF000 + i * 4 + 1), 0);

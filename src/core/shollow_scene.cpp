@@ -444,6 +444,9 @@ void ShollowScene::lightning(double t, std::vector<uint32_t>& out) {
     const float bright = age < 3.0f ? age / 3.0f : std::pow(1.0f - (age - 3.0f) / (kLasts - 3.0f), 2.0f);
     const int w = kWidth * fitted_.k, h = kHeight * fitted_.k;
     const float k = float(fitted_.k), cx = random(60.0f, 420.0f) * k, cy = random(70.0f, 170.0f) * k, reach = 190.0f * k;
+    seen_storm_.flash = bright;
+    seen_storm_.x = cx / k;
+    seen_storm_.y = cy / k;
     const auto add = [&](size_t at, float r, float g, float b) {
         const uint32_t c = out[at];
         const auto part = [&](int shift, float more) { return uint32_t(std::min(255.0f, float(c >> shift & 255) + more)) << shift; };
@@ -752,6 +755,7 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
     const View v = view(s);
     if (v.land == Land::None || k < 1 || !complete()) {
         valid_ = false;
+        seen_storm_ = {};
         return false;
     }
     bool here = false;
@@ -768,6 +772,9 @@ bool ShollowScene::paint(const SatansHollow& s, double t, int k, int level, std:
     const bool same_place = valid_ && fitted_.k == k && fitted_.view == v;
     const bool cut = t < last_ - kJump || t > last_ + kJump;
     const bool jump = !same_place || (cut && (changing() || !(l == light_)));
+    const double gone = cut ? kStormFade : std::max(0.0, t - last_);
+    seen_storm_.flash = 0.0f;
+    seen_storm_.dark = std::clamp(seen_storm_.dark + float((storm ? 1.0 : -0.5) * gone / kStormFade), 0.0f, 1.0f);
     if (t < last_) since_ += t - last_; // going back, the fade waits
     last_ = t;
     if (jump) {

@@ -257,6 +257,7 @@ ROWS = [
 ["Éclairées", "Lit", "Iluminadas", "Iluminadas", "Beleuchtet", "Illuminate", "Oplyste", "Verlicht", "Opplyste", "Oświetlone", "Освещённые", "Upplysta", "Aydınlatılmış"],
 ["Originales", "Original", "Originales", "Originais", "Original", "Originali", "Originale", "Origineel", "Originale", "Oryginalne", "Оригинальные", "Original", "Orijinal"],
 ["Alerte de toile", "Web alert", "Alerta de telaraña", "Alerta de teia", "Netzwarnung", "Allarme ragnatela", "Spindelvævsalarm", "Webalarm", "Nettalarm", "Alarm pajęczyny", "Тревога паутины", "Nätlarm", "Ağ uyarısı"],
+["Cadre vivant", "Living bezel", "Marco vivo", "Moldura viva", "Lebendiger Rahmen", "Cornice viva", "Levende ramme", "Levende rand", "Levende ramme", "Żywa ramka", "Живая рамка", "Levande ram", "Canlı çerçeve"],
 ["Araignée du cadre", "Spider on the bezel", "Araña del marco", "Aranha da moldura", "Spinne auf dem Rahmen", "Ragno sulla cornice", "Edderkop på rammen", "Spin op de rand", "Edderkopp på rammen", "Pająk na ramce", "Паук на рамке", "Spindel på ramen", "Çerçevedeki örümcek"],
 ["Tégénaire", "House spider", "Araña doméstica", "Aranha-doméstica", "Hausspinne", "Tegenaria", "Husedderkop", "Huisspin", "Husedderkopp", "Kątnik", "Домовый паук", "Husspindel", "Ev örümceği"],
 ["Épeire", "Cross spider", "Araña de la cruz", "Aranha-de-cruz", "Kreuzspinne", "Ragno crociato", "Korsedderkop", "Kruisspin", "Korsedderkopp", "Krzyżak", "Паук-крестовик", "Korsspindel", "Haçlı örümcek"],
