@@ -30,6 +30,8 @@
 #include "core/gorf_panel.h"
 #include "core/berzerk_bezel.h"
 #include "core/dkong_bezel.h"
+#include "core/llander_panel.h"
+#include "core/llander_panel_places.h"
 #include "core/spiders_fx.h"
 #include "core/spiders_motion.h"
 #include "core/gorf_text.h"
@@ -5649,6 +5651,94 @@ void test_berzerk_bezel() {
     check(jump < 0.02f && most > 0.05f && most < 0.3f, "berzerk bezel: the fire smoulders");
 }
 
+// Lunar Lander's bezel, an instrument panel at work: on a machine that does
+// nothing, whose memory is written here.
+void test_lander_panel() {
+    std::printf("lunar lander (panel)\n");
+    using L = ae::LunarLander;
+    using P = ae::LanderPanel;
+    std::vector<uint8_t> img(L::kImageSize, 0);
+    const uint8_t prog[] = {0x8D, 0x00, 0x30, 0x4C, 0x00, 0x60}; // STA $3000, JMP $6000
+    std::copy(std::begin(prog), std::end(prog), img.begin() + 0x6000);
+    img[0x7FFD] = img[0x7FFB] = 0x60;
+    img[0x6010] = 0x40; // the NMI: RTI
+    img[0x7FFA] = 0x10;
+    L g;
+    g.load_image(img);
+    g.poke(0x4001, 0xB0); // an empty picture
+    P panel;
+    const auto poke2 = [&](uint16_t at, int v) {
+        const auto bcd = [](int n) { return uint8_t(n / 10 % 10 << 4 | n % 10); };
+        g.poke(at, bcd(v));
+        g.poke(uint16_t(at + 1), bcd(v / 100));
+    };
+    int x = 20000, y = 40000;
+    const auto fly = [&](int frames, int phase, int altitude, int step) {
+        for (int i = 0; i < frames; ++i) {
+            g.poke(L::kPhase, uint8_t(phase));
+            x += step;
+            g.poke(L::kLanderX, uint8_t(x));
+            g.poke(L::kLanderX + 1, uint8_t(x >> 8));
+            y -= 16; // down, even where the ground goes down faster
+            g.poke(L::kLanderY, uint8_t(y));
+            g.poke(L::kLanderY + 1, uint8_t(y >> 8));
+            poke2(L::kAltitude, altitude + (frames - i) / 4);
+            g.run_frame();
+            panel.update(g);
+        }
+    };
+    const auto now = [&] { return double(g.frame_count()); };
+    fly(30, 0, 0, 0);
+    check(panel.lamps(now()).empty() && panel.power(now()) > 0.99f && panel.contact(now()) == 0.0f, "lander panel: at rest");
+    check(panel.display(now()).program[0] == '0' && panel.display(now()).lines[0][1] == ' ', "lander panel: the computer waits");
+    poke2(L::kFuel, 750);
+    poke2(L::kDriftSpeed, 193);
+    poke2(L::kSinkSpeed, 42);
+    g.poke(L::kHeading, 8);
+    fly(10, 0x20, 0, 0);
+    fly(20, 0x40, 1500, -40);
+    check(panel.tile(0, now()) == 1.0f && panel.display(now()).verb[0] == '8', "lander panel: every light on as a mission starts");
+    fly(300, 0x40, 1500, -40);
+    check(panel.tile(0, now()) == 0.0f && panel.tile(5, now()) < 0.01f, "lander panel: then only what is wrong");
+    check(std::abs(panel.drift(now()) + 193.0f) < 1.0f && std::abs(panel.climb(now()) + 42.0f) < 1.0f, "lander panel: the speeds, with their sign");
+    const auto d = panel.display(now());
+    check(std::string(d.lines[0].data(), 6) == "-00193" && std::string(d.lines[1].data(), 6) == "-00042", "lander panel: the computer shows the game's speeds");
+    check(panel.needle(P::Fuel, now()) > 0.98f && std::abs(panel.lean(now())) < 0.01f, "lander panel: a full tank, upright");
+    // Leaning left as the game starts a mission: a quarter of a turn, and radar and platform complain.
+    g.poke(L::kHeading, 16);
+    poke2(L::kFuel, 50);
+    fly(60, 0x40, 1400, -40);
+    check(std::abs(panel.lean(now()) - 1.5708f) < 0.05f && panel.legend(8, now()) > 0.9f, "lander panel: the horizon turns the other way, gimbal lock");
+    float least = 1.0f, most = 0.0f, jump = 0.0f;
+    int beats = 0;
+    for (double t = now() - 1.0, was = 0.0; t < now() + 41.0; t += 0.25) {
+        const float v = panel.tile(5, t);
+        least = std::min(least, v);
+        most = std::max(most, v);
+        if (was < 0.6 && v >= 0.6f) ++beats;
+        was = v;
+        jump = std::max(jump, std::abs(panel.alarm(t + 0.25) - panel.alarm(t)));
+    }
+    check(least < 0.35f && most > 0.9f && beats <= 3 && jump < 0.1f, "lander panel: little fuel, a light that beats softly, under three times a second");
+    // The needles, the balls and the lights are within the panel, never on the game.
+    namespace places = ae::llander_places;
+    bool inside = std::size(places::kTiles) == size_t(P::kTiles) && std::size(places::kLegends) == size_t(P::kLegends) && std::size(places::kBars) == size_t(P::Weight);
+    const auto in_a_part = [](float px, float py) {
+        return std::any_of(std::begin(places::kParts), std::end(places::kParts), [&](const auto& p) { return px >= p.x && py >= p.y && px <= p.x + p.w && py <= p.y + p.h; });
+    };
+    for (const auto& s : places::kTiles) inside = inside && in_a_part(s.x, s.y) && in_a_part(s.x + s.w, s.y + s.h);
+    for (const auto& b : places::kBars) inside = inside && in_a_part(b.x, b.top) && in_a_part(b.x, b.foot) && b.foot > b.top;
+    for (const auto& w : places::kWindow) inside = inside && in_a_part(w[0], w[1]) && w[0] < P::kGameX;
+    check(inside, "lander panel: every instrument in the bare panel");
+    // A landing, then a new lander.
+    fly(10, 0x80, 0, 0);
+    check(panel.contact(now()) == 1.0f && panel.power(now()) > 0.99f && !panel.lamps(now()).empty(), "lander panel: landed, the contact light");
+    fly(100, 0x40, 1500, 40);
+    check(panel.contact(now()) == 0.0f && panel.drift(now()) > 190.0f, "lander panel: the next lander");
+    panel.reset();
+    check(panel.power(0.0) == 1.0f && panel.altitude(0.0) == 0.0f, "lander panel: reset");
+}
+
 void test_berzerk_state() {
     std::printf("berzerk states (synthetic)\n");
     using B = ae::Berzerk;
@@ -11228,6 +11318,7 @@ void test_without_rom(int argc, char** argv) {
     test_phoenix_synthetic();
     test_dkong_synthetic();
     test_dkong_bezel();
+    test_lander_panel();
     test_gorf_synthetic();
     test_gorf_panel();
     test_gorf_texts();

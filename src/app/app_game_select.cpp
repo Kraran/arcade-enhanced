@@ -51,6 +51,7 @@ void App::select_board(const ae::GameEntry& g) {
     release_gorf_bezel();
     release_berzerk_bezel();
     release_dkong_bezel();
+    release_lander_bezel();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);
@@ -91,6 +92,7 @@ bool App::load_rom(const std::string& path, bool start) {
     dk_motion.reset();
     dk_fx.reset();
     dk_bezel.reset();
+    ll_panel.reset();
     gorf_motion.reset();
     gorf_fx.reset();
     gorf_panel.reset();

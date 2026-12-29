@@ -1,8 +1,11 @@
 """The panel's printing (decal.html), its lit parts (emit.html), the ball of the
-attitude indicators and the lit lamps, as pages that shot.py photographs."""
+attitude indicators and the lit lamps, as pages that shot.py photographs.
+With "nu": what the living bezel needs (living.py): the same without what moves
+(decal_nu, emit_nu), what lights up (emit_lit), and the pieces it draws (pieces)."""
 import math, base64, html, sys
 from layout import *
-D=[];E=[]
+NU='nu' in sys.argv
+D=[];E=[];LIT=[];PC=[]
 F="font-family='Liberation Sans' font-weight='700'"
 WHT='#e9ecea'
 def t(L,x,y,s,size=17,a='middle',c=WHT,tl=None,rot=0,ls=.6):
@@ -33,19 +36,25 @@ def seg(L,x,y,h,s,c,glow=True):
     if glow: L.append(f"<g filter='url(#gl)' opacity='.55'>{''.join(out)}</g>")
     L.append(''.join(out))
 # window
+WE=PC if NU else E
 img=base64.b64encode(open('moon.png','rb').read()).decode()
 pts=' '.join(f'{x},{y}' for x,y in WIN)
-E.append(f"<clipPath id='w'><polygon points='{pts}' stroke='#000' stroke-width='60'/></clipPath><g clip-path='url(#w)'><image x='70' y='100' width='1040' height='775' preserveAspectRatio='none' opacity='.8' href='data:image/png;base64,{img}'/>")
+PW=(110,70); PX=(0,600) # the window's lines: their place on the bezel, in pieces.png
+if not NU: E.append(f"<clipPath id='w'><polygon points='{pts}' stroke='#000' stroke-width='60'/></clipPath><g clip-path='url(#w)'><image x='70' y='100' width='1040' height='775' preserveAspectRatio='none' opacity='.8' href='data:image/png;base64,{img}'/>")
+if NU: # the lines alone, cut as the pane is
+    cp=' '.join(f'{x:.1f},{y:.1f}' for x,y in rpoly(grow(-9),40))
+    WE.append(f"<clipPath id='w'><polygon points='{cp}'/></clipPath><g transform='translate({PX[0]-PW[0]} {PX[1]-PW[1]})'><g clip-path='url(#w)'>")
 # landing point designator, engraved on the pane
 g="stroke='#d9e6ea' stroke-width='2.4' fill='none' opacity='.62'"
-E.append(f"<path {g} d='M880 90V690'/>")
+WE.append(f"<path {g} d='M880 90V690'/>")
 for i in range(0,14):
     y=130+i*42; l=26 if i%2==0 else 14
-    E.append(f"<path {g} d='M{880-l} {y}H{880+l}'/>")
-    if i%2==0: t(E,880+48,y,str(i*5),20,c='#aab6ba')
+    WE.append(f"<path {g} d='M{880-l} {y}H{880+l}'/>")
+    if i%2==0: t(WE,880+48,y,str(i*5),20,c='#aab6ba')
 for i in range(-6,0):
-    if i: E.append(f"<path {g} d='M{880+i*46} {372}v{24 if i%2==0 else 12}'/>")
-E.append(f"<path {g} d='M600 384H906'/></g>")
+    if i: WE.append(f"<path {g} d='M{880+i*46} {372}v{24 if i%2==0 else 12}'/>")
+WE.append(f"<path {g} d='M600 384H906'/></g>")
+if NU: WE.append('</g>')
 # breakers
 for y,n,ls in BREAK:
     ln(D,BX0-34,y-39,BX0+(n-1)*BDX+34,y-39,2)
@@ -58,11 +67,11 @@ for x,y,r in XPTR:
     for i in range(-8,9):
         l=16 if i%4==0 else 9
         ln(D,x+i*10.5,y+r-6,x+i*10.5,y+r-6-l,2,'#222'); ln(D,x-r+6,y+i*10.5,x-r+6+l,y+i*10.5,2,'#222')
-    ln(D,x+8,y-r,x+8,y+r,4,'#111'); ln(D,x-r,y-5,x+r,y-5,4,'#111')
+    if not NU: ln(D,x+8,y-r,x+8,y+r,4,'#111'); ln(D,x-r,y-5,x+r,y-5,4,'#111')
 t(D,CONTACT[0],CONTACT[1]-38,'LUNAR CONTACT',14.5)
 for x,y,w,h,ti,v in TIMERS:
     t(D,x+w/2,y-20,ti,16); rc(D,x,y,w,h,'#060807'); 
-    seg(E,x+(18 if len(v)==6 else 34),y+16,h-32,v,'#86f2b0')
+    if not NU: seg(E,x+(18 if len(v)==6 else 34),y+16,h-32,v,'#86f2b0')
 # meters
 for x,y,w,h,ti,a,b,sc,(va,vb) in M:
     t(D,x+w/2,y-20,ti,17 if len(ti)<11 else 18)
@@ -71,12 +80,13 @@ for x,y,w,h,ti,a,b,sc,(va,vb) in M:
         # two moving tapes
         for k,(cx,vals,lab) in enumerate(((x+62,['1400','1200','1000','800','600'],a),(x+w-58,['20','10','0','10','20'],'RATE'))):
             rc(D,cx-42,y0,84,y1-y0,'#e2e3dc' if k==0 else '#15181a')
+            t(D,cx,y+26,lab,16)
+            if NU: continue
             c='#14171a' if k==0 else '#e6e8e4'
             for i in range(25):
                 yy=y0+12+i*(y1-y0-24)/24; ln(D,cx+(-42 if k else 42),yy,cx+(-42+(20 if i%6==0 else 11) if k else 42-(20 if i%6==0 else 11)),yy,2.4,c)
             for i,v in enumerate(vals): t(D,cx+(12 if k else -10),y0+22+i*(y1-y0-44)/4,v,19,c=c)
-            t(D,cx,y+26,lab,16)
-        ln(D,x+10,(y0+y1)/2,x+w-10,(y0+y1)/2,3.5,'#f08a24')
+        if not NU: ln(D,x+10,(y0+y1)/2,x+w-10,(y0+y1)/2,3.5,'#f08a24')
         continue
     n=(len(sc)-1)*5
     if vb is None:
@@ -84,12 +94,14 @@ for x,y,w,h,ti,a,b,sc,(va,vb) in M:
         for i in range(n+1): 
             yy=y0+i*(y1-y0)/n; ln(D,X-(20 if i%5==0 else 12),yy,X-4,yy,2)
         for i,s in enumerate(sc): t(D,X-34,y0+i*(y1-y0)/(len(sc)-1),s,18)
-        yy=y1-(y1-y0)*va; D.append(f"<path d='M{X-2} {yy}l30 -11v22z' fill='#f08a24'/>")
+        yy=y1-(y1-y0)*va
+        if not NU: D.append(f"<path d='M{X-2} {yy}l30 -11v22z' fill='#f08a24'/>")
         continue
     t(D,x+30,y+22,a,16); t(D,x+w-30,y+22,b,16)
     for sx,v in ((-1,va),(1,vb)):
         rc(D,X+sx*36-7,y0,14,y1-y0,'#e2e3dc')
-        yy=y1-(y1-y0)*v; rc(D,X+sx*36-7,yy,14,y1-yy,'#15181a'); D.append(f"<path d='M{X+sx*28} {yy}l{sx*24} -8v16z' fill='#f08a24'/>")
+        yy=y1-(y1-y0)*v
+        if not NU: rc(D,X+sx*36-7,yy,14,y1-yy,'#15181a'); D.append(f"<path d='M{X+sx*28} {yy}l{sx*24} -8v16z' fill='#f08a24'/>")
         for i in range(n+1):
             yy=y0+i*(y1-y0)/n; ln(D,X+sx*27,yy,X+sx*(17 if i%5==0 else 21),yy,1.8)
         rc(D,X+sx*36-7,y0+(y1-y0)*.2,3,(y1-y0)*.45,'#46b05a')
@@ -122,26 +134,38 @@ for x,y,ang,ti,ls_ in K:
 # abort
 x,y,w,h=ABORT; hazard(x,y,w,h,16,'a'); 
 t(D,x+92,y+h/2,'ABORT',23,c='#f3f3ee')
+LIT.append(f"<circle cx='{x+92}' cy='{y+h/2}' r='47' fill='#e0200c'/>"); t(LIT,x+92,y+h/2,'ABORT',23,c='#ffffff')
+rc(LIT,x+184,y+28,h+4,h-56,'#d02a10'); t(LIT,x+184+(h+4)/2,y+h/2,'ABORT\nSTAGE',27,c='#ffffff')
 rc(D,x+184,y+28,h+4,h-56,'#1f5f93'); t(D,x+184+(h+4)/2,y+h/2,'ABORT\nSTAGE',27,c='#eef4f8')
 # caution/warning
 t(D,CW[0]+CW[2]*.25,CW[1]-26,'WARNING',21); t(D,CW[0]+CW[2]*.75,CW[1]-26,'CAUTION',21)
 for i,(x,y,w,h,s) in enumerate(cw()):
     rc(D,x-w/2,y-h/2,w,h,'#23282b',4)
     lit=None
+    rc(LIT,x-w/2,y-h/2,w,h,'#ff3420' if i%4<2 else '#ffa81c',4); t(LIT,x,y,s,17.5,c='#160400',ls=0)
     if lit: rc(E,x-w/2,y-h/2,w,h,lit,4); t(E,x,y,s,17.5,c='#1c1200',ls=0)
     else: t(D,x,y,s,17.5,c='#8d9596',ls=0)
 # DSKY
 x,y,w,h=DSKY
 for (a,b,c,d,s) in legends():
-    lit=s in('PROG','ALT')and None
+    rc(LIT,a,b,c,d,'#ffb02a' if a>x+100 else '#f4eeda',3); t(LIT,a+c/2,b+d/2,s,16.5,c='#140a00',ls=0)
     rc(D,a,b,c,d,'#cfd2c8' if False else '#5d6460',3); t(D,a+c/2,b+d/2,s,16.5,c='#141616',ls=0)
 ex,ey,ew,eh=EL; rc(D,ex,ey,ew,eh,'#070b09',4); G='#7dffb0'
-rc(E,ex+22,ey+16,112,72,'#6fe89d',3); t(E,ex+78,ey+52,'COMP\nACTY',24,c='#08130c')
+if not NU:
+    rc(E,ex+22,ey+16,112,72,'#6fe89d',3); t(E,ex+78,ey+52,'COMP\nACTY',24,c='#08130c')
 def cap(x_,y_,s,n):
-    rc(E,x_,y_,112,24,'#6fe89d',2); t(E,x_+56,y_+12,s,19,c='#08130c'); seg(E,x_+14,y_+34,50,n,G)
+    rc(E,x_,y_,112,24,'#6fe89d',2); t(E,x_+56,y_+12,s,19,c='#08130c')
+    if not NU: seg(E,x_+14,y_+34,50,n,G)
+if NU: KEEP,E,(ex,ey)=E,PC,(130,180) # in pieces.png
 cap(ex+166,ey+16,'PROG','64'); cap(ex+22,ey+112,'VERB','06'); cap(ex+166,ey+112,'NOUN','64')
 for i,s in enumerate(('+16842','-00274','+07500')):
-    yy=ey+216+i*64; rc(E,ex+16,yy-8,ew-32,3,'#58c987'); seg(E,ex+24,yy+3,47,s,G)
+    yy=ey+216+i*64; rc(E,ex+16,yy-8,ew-32,3,'#58c987')
+    if not NU: seg(E,ex+24,yy+3,47,s,G)
+if NU:
+    rc(PC,4,184,112,72,'#6fe89d',3); t(PC,60,220,'COMP\nACTY',24,c='#08130c'); E=KEEP
+    for i,ch in enumerate('0123456789+-:'): seg(PC,i*78+20,20,64,ch,G)
+    for i in range(10): t(PC,i*40+20,138,str(i),48,c='#ffffff',ls=0)
+    for d in ('M428 126l24 -8v16z','M502 126l-24 -8v16z','M528 130l30 -11v22z'): PC.append(f"<path d='{d}' fill='#f08a24'/>")
 for a,b,s in keys(): t(D,a,b,s,{1:40}.get(len(s),21),c='#f1f3ee',ls=0)
 # lamp rack
 t(D,LCX,58-12,'MISSION SELECT',22,ls=2)
@@ -152,6 +176,9 @@ for i in range(5):
 DEF="""<defs><filter id='gl' x='-30%' y='-60%' width='160%' height='220%'><feGaussianBlur stdDeviation='7'/></filter>
 <pattern id='hz' width='34' height='34' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><rect width='34' height='34' fill='#e3b019'/><rect width='17' height='34' fill='#15161a'/></pattern></defs>"""
 def page(L,x=0,y=0,w=W,h=H,extra=''): return f"<!doctype html><meta charset='utf-8'><body style='margin:0;background:transparent'><svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='{x} {y} {w} {h}'>{DEF}{extra}{''.join(L)}</svg>"
+if NU:
+    for n,L in (('decal_nu',D),('emit_nu',E),('emit_lit',LIT)): open(n+'.html','w').write(page(L))
+    open('pieces.html','w').write(page(PC,0,0,1024,1300)); sys.exit()
 open('decal.html','w').write(page(D)); open('emit.html','w').write(page(E))
 P=60
 for i in range(5):

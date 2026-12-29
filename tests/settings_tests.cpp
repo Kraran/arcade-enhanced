@@ -522,6 +522,9 @@ void test_galaxian_rules() {
     dk = load_text("dkong.sh_bezel=0\n");
     dk.select_game("dkong");
     check(!dk.sh_bezel, "Donkey Kong's living bezel is its own setting");
+    dk = load_text("llander.sh_bezel=0\n");
+    dk.select_game("llander");
+    check(!dk.sh_bezel, "Lunar Lander's living bezel is its own setting");
     check(d.sp_spider == 1, "Spiders default: a spider by chance on the bezel");
     dk = load_text("spiders.sp_spider=3\n");
     dk.select_game("spiders");

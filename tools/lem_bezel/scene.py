@@ -1,17 +1,22 @@
 """The panel in 3D, rendered by Blender (pip install bpy).
-Options: scale=1 spp=64 crop=x0,y0,x1,y1 out=file light=1"""
+Options: scale=1 spp=64 crop=x0,y0,x1,y1 out=file light=1
+mode=bare  without what moves (living.py): needles, tapes, digits, the balls' drawing
+mode=lit   only what lights up on the panel, all at once
+mode=wires only the wires in front of the balls, on nothing
+mode=left, right, below, above: only a low light from there (left: for the right half)"""
 import bpy, math, random, sys, os
 HERE=os.getcwd()
 from layout import *
 random.seed(4)
 arg=lambda k,d: next((a.split('=')[1] for a in sys.argv if a.startswith(k+'=')),d)
-SC=float(arg('scale','1')); SPP=int(arg('spp','64')); CROP=arg('crop',''); OUT=arg('out',HERE+'/render.png')
+SC=float(arg('scale','1')); SPP=int(arg('spp','64')); CROP=arg('crop',''); OUT=arg('out',HERE+'/render.png'); MODE=arg('mode','')
 bpy.ops.wm.read_factory_settings(use_empty=True)
 s=bpy.context.scene; U=.01
 P=lambda x,y,z=0:((x-W/2)*U,(H/2-y)*U,z*U)
 def img(n,cs='sRGB'):
     i=bpy.data.images.load(f'{HERE}/{n}.png'); i.colorspace_settings.name=cs; return i
-DEC,EMI,BALL=img('decal'),img('emit'),img('ball')
+SUN={'left':(1,0),'right':(-1,0),'below':(0,1),'above':(0,-1)}.get(MODE); LIT=MODE=='lit'
+DEC,EMI,BALL=img('decal_nu' if MODE else 'decal'),img({'':'emit','lit':'emit_lit'}.get(MODE,'emit_nu')),img('ball')
 def mat(name,col,rough=.5,metal=0,decal=False,emit=False,bump=0,coat=0,wear=0):
     m=bpy.data.materials.new(name); m.use_nodes=True; n=m.node_tree; b=n.nodes['Principled BSDF']; N=n.nodes.new; L=n.links.new
     b.inputs['Roughness'].default_value=rough; b.inputs['Metallic'].default_value=metal; b.inputs['Coat Weight'].default_value=coat; b.inputs['Coat Roughness'].default_value=.08
@@ -28,7 +33,7 @@ def mat(name,col,rough=.5,metal=0,decal=False,emit=False,bump=0,coat=0,wear=0):
         mx=N('ShaderNodeMix'); mx.data_type='RGBA'; L(t.outputs[1],mx.inputs[0]); L(out,mx.inputs[6]); L(t.outputs[0],mx.inputs[7]); out=mx.outputs[2]
     if emit:
         t=N('ShaderNodeTexImage'); t.image=EMI; t.extension='CLIP'; L(mp.outputs[0],t.inputs[0])
-        mm=N('ShaderNodeVectorMath'); mm.operation='SCALE'; L(t.outputs[0],mm.inputs[0]); L(t.outputs[1],mm.inputs['Scale']); L(mm.outputs[0],b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=emit
+        mm=N('ShaderNodeVectorMath'); mm.operation='SCALE'; L(t.outputs[0],mm.inputs[0]); L(t.outputs[1],mm.inputs['Scale']); L(mm.outputs[0],b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=0 if SUN else emit
     L(out,b.inputs['Base Color'])
     if bump:
         no=N('ShaderNodeTexNoise'); no.inputs['Scale'].default_value=9; no.inputs['Detail'].default_value=3; L(geo.outputs['Position'],no.inputs['Vector'])
@@ -44,22 +49,13 @@ KEY=mat('key',(.06,.068,.075),.42,decal=True,bump=.1)
 BLACK=mat('black',(.012,.012,.013),.32)
 STEEL=mat('steel',(.62,.62,.60),.26,1); SCREW=mat('screw',(.30,.32,.33),.36,1)
 KNOB=mat('knob',(.045,.052,.058),.4); WHITE=mat('white',(.75,.75,.72),.5); BLUE=mat('blue',(.015,.07,.33),.12,coat=1); RED=mat('red',(.30,.012,.01),.2,coat=1)
+if LIT: q=BLUE.node_tree.nodes['Principled BSDF']; q.inputs['Emission Color'].default_value=(.10,.38,1,1); q.inputs['Emission Strength'].default_value=2.2
 def add(o,m): s.collection.objects.link(o); o.data.materials.append(m); return o
 def rrect(x,y,w,h,r,n=10):
     r=max(.1,min(r,w/2,h/2)); p=[]
     for cx,cy,a in((x+w-r,y+r,-90),(x+w-r,y+h-r,0),(x+r,y+h-r,90),(x+r,y+r,180)):
         for i in range(n+1): q=math.radians(a+90*i/n); p.append((cx+r*math.cos(q),cy+r*math.sin(q)))
     return p
-def rpoly(pts,r,n=14):
-    o=[]; k=len(pts)
-    for i in range(k):
-        a,b,c=pts[i-1],pts[i],pts[(i+1)%k]
-        u=[a[0]-b[0],a[1]-b[1]]; v=[c[0]-b[0],c[1]-b[1]]; lu,lv=math.hypot(*u),math.hypot(*v); u=[q/lu for q in u]; v=[q/lv for q in v]
-        th=math.acos(u[0]*v[0]+u[1]*v[1]); d=min(r/math.tan(th/2),.45*min(lu,lv)); rr=d*math.tan(th/2)
-        bi=[u[0]+v[0],u[1]+v[1]]; lb=math.hypot(*bi); C=[b[q]+bi[q]/lb*rr/math.sin(th/2) for q in(0,1)]
-        a0=math.atan2(b[1]+u[1]*d-C[1],b[0]+u[0]*d-C[0]); a1=math.atan2(b[1]+v[1]*d-C[1],b[0]+v[0]*d-C[0]); da=(a1-a0+math.pi)%(2*math.pi)-math.pi
-        o+=[(C[0]+rr*math.cos(a0+da*j/n),C[1]+rr*math.sin(a0+da*j/n)) for j in range(n+1)]
-    return o
 def ngon(cx,cy,r,n,rot=0): return [(cx+r*math.cos(rot+2*math.pi*i/n),cy+r*math.sin(rot+2*math.pi*i/n)) for i in range(n)]
 def plate(outs,z0,z1,m,bev=3,seg=3):
     """A filled shape (first outline) with holes (the others), between two heights."""
@@ -107,17 +103,6 @@ for p in PLATES:
     if p is R2: h.append(rrect(EL[0]+4,EL[1]+4,EL[2]-8,EL[3]-8,8))
     plate([rrect(*p,16)]+h,-TH,Z,PAINT,5)
 # window: a thick raised frame, its rubber seal, then the pane far behind
-def grow(k):
-    cx=sum(p[0] for p in WIN)/3; cy=sum(p[1] for p in WIN)/3
-    # offset each side outward by k
-    n=[];L=[]
-    for i in range(3):
-        a,b=WIN[i],WIN[(i+1)%3]; dx,dy=b[0]-a[0],b[1]-a[1]; l=math.hypot(dx,dy); nx,ny=dy/l,-dx/l
-        if (a[0]-cx)*nx+(a[1]-cy)*ny<0: nx,ny=-nx,-ny
-        L.append((nx,ny,nx*a[0]+ny*a[1]+k))
-    for i in range(3):
-        (a,b,c),(d,e,f)=L[i-1],L[i]; q=a*e-b*d; n.append(((c*e-b*f)/q,(a*f-c*d)/q))
-    return n
 WF=mat('wframe',(.17,.20,.215),.42,bump=.3,wear=.08)
 plate([rpoly(grow(46),84),rpoly(grow(4),50)],-6,26,WF,9,5)
 plate([rpoly(grow(10),54),rpoly(grow(-9),40)],-60,8,BLACK,5,4)
@@ -164,8 +149,8 @@ for a in M: bezel(*a[:4])
 for a in TIMERS: bezel(*a[:4],b=9,z=12,dep=-14)
 for cx,cy,r in XPTR: bezel(cx-r,cy-r,2*r,2*r,b=13,dep=-18)
 # ---- attitude indicators
-bm=bpy.data.materials.new('ball'); bm.use_nodes=True; nt=bm.node_tree; b=nt.nodes['Principled BSDF']; ti=nt.nodes.new('ShaderNodeTexImage'); ti.image=BALL; nt.links.new(ti.outputs[0],b.inputs['Base Color']); b.inputs['Roughness'].default_value=.4; b.inputs['Coat Weight'].default_value=.6; b.inputs['Coat Roughness'].default_value=.05
-ORG=mat('orange',(.85,.30,.02),.4)
+bm=bpy.data.materials.new('ball'); bm.use_nodes=True; nt=bm.node_tree; b=nt.nodes['Principled BSDF']; ti=nt.nodes.new('ShaderNodeTexImage'); ti.image=BALL; (b.inputs['Base Color'].__setattr__('default_value',(.95,.95,.95,1)) if MODE else nt.links.new(ti.outputs[0],b.inputs['Base Color'])); b.inputs['Roughness'].default_value=.4; b.inputs['Coat Weight'].default_value=.6; b.inputs['Coat Roughness'].default_value=.05
+ORG=mat('orange',(.85,.30,.02),.4); WIRES=[]
 for k,(cx,cy,r) in enumerate(FDAI):
     R=r/math.cos(math.pi/8)
     plate([ngon(cx,cy,R*1.03,8,math.pi/8),ngon(cx,cy,r*.985,72)],-10,14,DARK,8,5)
@@ -178,9 +163,9 @@ for k,(cx,cy,r) in enumerate(FDAI):
     o.rotation_euler=(Matrix.Rotation(math.radians([-13,9][k]),3,'Z')@Matrix.Rotation(math.radians([-90+13,-90-9][k]),3,'X')@Matrix.Rotation(math.radians(20+k*30),3,'Z')).to_euler()
     zt=br*.44
     for pts in ([(cx-14,cy-br*.96,zt*.2),(cx-14,cy,zt),(cx-14,cy+br*.96,zt*.2)],[(cx-br*.96,cy+18,zt*.2),(cx,cy+18,zt),(cx+br*.96,cy+18,zt*.2)]):
-        a,m_,c=pts; tube([tuple(a[j]*(1-u)**2+2*u*(1-u)*(2*m_[j]-(a[j]+c[j])/2)+c[j]*u*u for j in range(3)) for u in [i/16 for i in range(17)]],2.4,ORG)
+        a,m_,c=pts; WIRES.append(tube([tuple(a[j]*(1-u)**2+2*u*(1-u)*(2*m_[j]-(a[j]+c[j])/2)+c[j]*u*u for j in range(3)) for u in [i/16 for i in range(17)]],2.4,ORG))
     # fixed aircraft mark
-    tube([(cx-58,cy,zt+8),(cx-20,cy,zt+8),(cx,cy+18,zt+8),(cx+20,cy,zt+8),(cx+58,cy,zt+8)],2.8,STEEL)
+    WIRES.append(tube([(cx-58,cy,zt+8),(cx-20,cy,zt+8),(cx,cy+18,zt+8),(cx+20,cy,zt+8),(cx+58,cy,zt+8)],2.8,STEEL))
 # ---- toggles
 def toggle(x,y,d):
     rot(x,y,[(25,0),(25,3),(22,5)],SCREW,0,40); rot(x,y,[(20,0),(20,9),(18,11)],STEEL,3,6,smooth=False); rot(x,y,[(14,0),(14,18),(12,20)],STEEL,6,32)
@@ -199,15 +184,15 @@ for y,n,_ in BREAK:
         x=BX0+i*BDX; rot(x,y,[(25,0),(25,4),(22,7)],SCREW,0,6,smooth=False); rot(x,y,[(17,0),(17,14)],WHITE,5,32); rot(x,y,[(18.5,0),(18.5,24),(15,29),(.1,30)],BLACK,12,36)
 # ---- abort buttons, contact light
 x,y,w,h=ABORT
-plate([ngon(x+92,y+h/2,58,56),ngon(x+92,y+h/2,49,56)],-4,16,SCREW,4,4); plate([ngon(x+92,y+h/2,48,56)],-4,13,mat('abort',(.012,.012,.013),.35,decal=True,coat=.3),5,5)
+plate([ngon(x+92,y+h/2,58,56),ngon(x+92,y+h/2,49,56)],-4,16,SCREW,4,4); plate([ngon(x+92,y+h/2,48,56)],-4,13,mat('abort',(.012,.012,.013),.35,decal=True,coat=.3,emit=LIT and 1.0),5,5)
 a=(x+184,y+28,h+4,h-56)
-plate([rrect(a[0]-8,a[1]-8,a[2]+16,a[3]+16,14),rrect(a[0],a[1],a[2],a[3],7)],-4,15,SCREW,3,3); plate([rrect(a[0]+1,a[1]+1,a[2]-2,a[3]-2,6)],-4,12,mat('stage',(.01,.09,.27),.3,decal=True,coat=.4),4,4)
+plate([rrect(a[0]-8,a[1]-8,a[2]+16,a[3]+16,14),rrect(a[0],a[1],a[2],a[3],7)],-4,15,SCREW,3,3); plate([rrect(a[0]+1,a[1]+1,a[2]-2,a[3]-2,6)],-4,12,mat('stage',(.01,.09,.27),.3,decal=True,coat=.4,emit=LIT and 1.0),4,4)
 def light(x,y,m,r=27): rot(x,y,[(r+8,0),(r+8,8),(r+3,12),(r,12)],SCREW,0,48); rot(x,y,[(r,0),(r,8),(r*.85,16),(r*.5,21),(.1,23)],m,4,48)
 light(CONTACT[0],CONTACT[1]+4,BLUE,24)
 # ---- caution array: small tiles in a dark tray
 x,y,w,h,*_=CW
 plate([rrect(x-14,y-14,w+28,h+28,14)],-4,5,BLACK,3)
-TILE=mat('tile',(.02,.023,.025),.3,decal=True,coat=.35)
+TILE=mat('tile',(.02,.023,.025),.3,decal=True,coat=.35,emit=LIT and 1.0)
 for a,b,c,d,_ in cw(): plate([rrect(a-c/2,b-d/2,c,d,4)],4,11,TILE,2,3)
 # ---- DSKY
 x,y,w,h=DSKY
@@ -215,7 +200,7 @@ DB=mat('dskyb',(.085,.105,.12),.45,decal=True,bump=.3,wear=.08)
 xl=[l for l in legends()]
 plate([rrect(x,y,w,h,24),rrect(EL[0]+3,EL[1]+3,EL[2]-6,EL[3]-6,8)],-6,22,DB,7,4)
 plate([rrect(xl[0][0]-12,xl[0][1]-12,116+110+24,6*58+52+24,10)],20,26,BLACK,3)
-LG=mat('leg',(.1,.1,.1),.4,decal=True)
+LG=mat('leg',(.1,.1,.1),.4,decal=True,emit=LIT and 1.0)
 for a,b,c,d,_ in xl: plate([rrect(a,b,c,d,4)],25,30,LG,2,3)
 plate([rrect(EL[0]-10,EL[1]-10,EL[2]+20,EL[3]+20,16),rrect(EL[0]+3,EL[1]+3,EL[2]-6,EL[3]-6,8)],18,34,DARK,4,4)
 plate([rrect(*EL,4)],2,6,FACE,1)
@@ -227,14 +212,21 @@ def area(x,y,z,sx,sy,e,c,tx=None,ty=None):
     l=bpy.data.lights.new('a','AREA'); l.shape='RECTANGLE'; l.size=sx*U; l.size_y=sy*U; l.energy=e; l.color=c; o=bpy.data.objects.new('a',l); o.location=P(x,y,z); s.collection.objects.link(o)
     from mathutils import Vector
     d=Vector(P(tx if tx is not None else x,ty if ty is not None else y,0))-o.location; o.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
-K_=float(arg('light','1'))
+K_=0 if SUN or LIT else float(arg('light','1'))
 area(700,-900,1700,1500,700,5200*K_,(1,.96,.90),900,1000)
 area(4400,-900,1700,1500,700,5200*K_,(1,.96,.90),4300,1000)
 area(2560,3300,1500,4500,500,1500*K_,(.72,.84,1),2560,1300)
 w=bpy.data.worlds.new('w'); s.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(.5,.6,.72,1); w.node_tree.nodes['Background'].inputs[1].default_value=.16*K_
+if SUN:
+    from mathutils import Vector
+    l=bpy.data.lights.new('s','SUN'); l.energy=float(arg('light','5')); l.angle=.22; o=bpy.data.objects.new('s',l); s.collection.objects.link(o)
+    o.rotation_euler=Vector((SUN[0],SUN[1],-.42)).to_track_quat('-Z','Y').to_euler()
 c=bpy.data.cameras.new('c'); c.type='ORTHO'; c.ortho_scale=W*U; c.clip_end=200; o=bpy.data.objects.new('c',c); o.location=(0,0,60); s.collection.objects.link(o); s.camera=o
 r=s.render; r.engine='CYCLES'; r.resolution_x=W; r.resolution_y=H; r.resolution_percentage=int(100*SC); s.cycles.samples=SPP; s.cycles.use_adaptive_sampling=True; s.cycles.adaptive_threshold=.02; s.cycles.use_denoising=True; s.cycles.max_bounces=5; s.cycles.diffuse_bounces=2; s.cycles.sample_clamp_indirect=3
-s.view_settings.view_transform='Standard'; r.film_transparent=False; r.filepath=OUT; r.image_settings.color_mode='RGB'; s.cycles.pixel_filter_type='BLACKMAN_HARRIS'; s.cycles.filter_width=1.3
+s.view_settings.view_transform='Standard'; r.film_transparent=MODE=='wires'; r.filepath=OUT; r.image_settings.color_mode='RGBA' if MODE=='wires' else 'RGB'; s.cycles.pixel_filter_type='BLACKMAN_HARRIS'; s.cycles.filter_width=1.3
+if MODE: # the wires' shadow stays on the ball
+    for o in s.collection.objects:
+        if o.type in ('MESH','CURVE') and (o in WIRES)!=(MODE=='wires'): o.visible_camera=False
 if CROP:
     a=[float(v) for v in CROP.split(',')]; r.use_border=True; r.use_crop_to_border=True; r.border_min_x=a[0]/W; r.border_max_x=a[2]/W; r.border_max_y=1-a[1]/H; r.border_min_y=1-a[3]/H
 bpy.ops.render.render(write_still=True)
