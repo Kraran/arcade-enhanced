@@ -94,6 +94,7 @@ void App::update_time_mode() {
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();
+    ph_bezel.reset();
     }
     if (!test_lines.empty())
         SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -156,7 +157,10 @@ void App::rewind_frame() {
         bz_fx.reset();
         bz_bezel.reset();
     }
-    if (phoenix()) ph_fx.reset();
+    if (phoenix()) {
+        ph_fx.reset();
+        ph_bezel.reset();
+    }
     if (invaders()) {
         take_mono();
         // Going backwards, the gliding has no sense: every frame is shown as it was.
@@ -239,6 +243,7 @@ bool App::play_frame(bool shown) {
         ph_fx.glow = settings.gal_fx;
         ph_fx.motion = settings.smooth_motion;
         ph_fx.update(static_cast<const ae::Phoenix&>(*board));
+        ph_bezel.update(static_cast<const ae::Phoenix&>(*board));
     } else if (dkong()) {
         dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
         dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));

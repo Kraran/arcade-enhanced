@@ -43,6 +43,7 @@ void App::start_game() {
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();
+    ph_bezel.reset();
     rewind.clear();
     rewind_used = false;
     audio.synth.reset();
@@ -681,6 +682,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();
+    ph_bezel.reset();
     rewind.clear();
     audio.synth.reset();
     last_port3 = machine.sound_port3();

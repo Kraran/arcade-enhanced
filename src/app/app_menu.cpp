@@ -314,6 +314,7 @@ void App::abandon_game() {
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();
+    ph_bezel.reset();
     rewind.clear();
     recorder.clear();
     audio.synth.reset();
