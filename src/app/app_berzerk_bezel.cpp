@@ -115,11 +115,11 @@ void App::draw_berzerk_bezel(const SDL_FRect& region, const ae::Artwork::Options
                 for (const int n : {a, b, c, d}) used[size_t(n)] = 1;
             }
         if (corners.empty()) continue;
-        const auto draw = [&](SDL_Texture* texture) { SDL_RenderGeometry(renderer, texture, mesh.data(), int(mesh.size()), corners.data(), int(corners.size())); };
-        artwork.each_picture(renderer, region, o, {p.x, p.y, p.w, p.h}, [&](SDL_Texture* texture, const SDL_FRect&, const SDL_FRect&) {
-            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-            SDL_SetTextureColorModFloat(texture, 1.0f, 1.0f, 1.0f);
-            draw(texture);
+        const auto draw = [&](SDL_Texture* picture) { SDL_RenderGeometry(renderer, picture, mesh.data(), int(mesh.size()), corners.data(), int(corners.size())); };
+        artwork.each_picture(renderer, region, o, {p.x, p.y, p.w, p.h}, [&](SDL_Texture* picture, const SDL_FRect&, const SDL_FRect&) {
+            SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureColorModFloat(picture, 1.0f, 1.0f, 1.0f);
+            draw(picture);
         });
         SDL_SetRenderClipRect(renderer, &clip);
         std::vector<std::array<Bezel::Rgb, 4>> lit(mesh.size());
@@ -133,15 +133,15 @@ void App::draw_berzerk_bezel(const SDL_FRect& region, const ae::Artwork::Options
         }
         constexpr Show::Picture kFrom[] = {Show::Side, Show::Below, Show::Above, Show::Glow};
         for (size_t k = 0; k < 4; ++k) {
-            SDL_Texture* texture = pictures.at(kFrom[k]);
-            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_ADD);
+            SDL_Texture* picture = pictures.at(kFrom[k]);
+            SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_ADD);
             // A colour goes up to 1: what is over it in a second pass.
             for (float done = 0.0f; done < std::min(most[k], 2.0f); done += 1.0f) {
                 for (size_t n = 0; n < mesh.size(); ++n) {
                     const auto part = [&](size_t i) { return std::clamp(lit[n][k][i] - done, 0.0f, 1.0f); };
                     mesh[n].color = {part(0), part(1), part(2), 1.0f};
                 }
-                draw(texture);
+                draw(picture);
             }
         }
     }
