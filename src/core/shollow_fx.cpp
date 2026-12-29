@@ -26,7 +26,8 @@ void ShollowFx::reset() {
     sparks_.clear();
     pieces_.clear();
     blasts_.clear();
-    burning_ = false;
+    flashes_.clear();
+    burning_ = wreck_ = false;
     valid_ = false;
 }
 
@@ -52,7 +53,7 @@ void ShollowFx::burst(const SatansHollow& s, const SatansHollow::Sprite& what, f
             red += own.r;
             green += own.g;
             blue += own.b;
-            if (seen++ % 2 != 0) continue;
+            if (seen++ % 2 != 0 || !explosions) continue;
             if (sparks_.size() % 3 == 0) colour = hot[sparks_.size() % 2];
             const float dx = float(x) + 0.5f - kSide / 2.0f, dy = float(y) + 0.5f - kSide / 2.0f;
             const float a = std::atan2(dy, dx) + random(-0.5f, 0.5f), speed = random(0.5f, 4.2f) * size;
@@ -60,7 +61,10 @@ void ShollowFx::burst(const SatansHollow& s, const SatansHollow::Sprite& what, f
         }
     const float n = float(std::max(seen, 1));
     const Rgb own = mix({red / n, green / n, blue / n}, {255.0f, 185.0f, 80.0f}, 0.7f);
-    blasts_.push_back({cx, cy, scale, clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b), born, fire});
+    const uint32_t colour = clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b);
+    flashes_.push_back({cx, cy, size, colour, born, fire ? 60.0f : 28.0f * size});
+    if (!explosions) return; // the game's own drawings
+    blasts_.push_back({cx, cy, scale, colour, born, fire});
     if (!fire) return;
     for (int i = 0; i < 16; ++i) { // upwards mostly
         const float a = kTurn * (float(i) + random(-0.3f, 0.3f)) / 16.0f, speed = random(1.4f, 4.6f);
@@ -78,6 +82,7 @@ void ShollowFx::update(const SatansHollow& s, const ShollowMotion& motion) {
     std::erase_if(sparks_, [&](const Spark& p) { return now - p.born > p.life + 1.0; });
     std::erase_if(pieces_, [&](const Piece& p) { return now - p.born > p.life + 1.0; });
     std::erase_if(blasts_, [&](const Blast& b) { return now - b.born > (kBallFrames + 4.0f) * std::max(1.0f, b.scale); });
+    std::erase_if(flashes_, [&](const Flash& p) { return now - p.born > p.life + 1.0; });
 
     bool ship_burns = false;
     for (int k = 0; k < SatansHollow::kSlots; ++k) {
@@ -88,10 +93,10 @@ void ShollowFx::update(const SatansHollow& s, const ShollowMotion& motion) {
         const bool ship = k == SatansHollow::kShipSlot;
         if (ship) {
             ship_burns = true;
-            if (!burning_) fire_since_ = now;
+            if (!wreck_) fire_since_ = now;
             fire_x_ = float(slot.now.x) + kSide / 2.0f;
             fire_y_ = float(slot.now.y) + kSide / 2.0f;
-            if (burning_) continue;
+            if (wreck_) continue;
         }
         if (!follows || !slot.fresh) continue;
         // What was there is what is hit, where it now blows up.
@@ -101,9 +106,28 @@ void ShollowFx::update(const SatansHollow& s, const ShollowMotion& motion) {
         const bool satan = kind == ShollowMotion::Thing::Satan;
         const bool demon = kind == ShollowMotion::Thing::Demon || kind == ShollowMotion::Thing::RedDemon;
         (ship ? ships_ : satan ? satans_ : hits_)++;
-        if (explosions) burst(s, what, ship ? kShip : satan ? kSatan : demon ? kDemon : kSmall, ship || satan, now);
+        burst(s, what, ship ? kShip : satan ? kSatan : demon ? kDemon : kSmall, ship || satan, now);
     }
+    wreck_ = ship_burns;
     burning_ = ship_burns && explosions;
+}
+
+std::vector<ShollowFx::Shine> ShollowFx::shines(double t) const {
+    std::vector<Shine> out;
+    const auto add = [&](float x, float y, float size, Rgb own, float much) {
+        out.push_back({x, y, size, {own.r / 255.0f * much, own.g / 255.0f * much, own.b / 255.0f * much}});
+    };
+    for (const Flash& p : flashes_) {
+        const float age = float(t - p.born) + 1.0f, left = 1.0f - age / p.life;
+        // White hot at first, then its own colour, going out.
+        if (age >= 0.0f && left > 0.0f) add(p.x, p.y, p.size, mix(rgb(p.colour), {255.0f, 236.0f, 200.0f}, left * left * 0.35f), left * std::sqrt(left));
+    }
+    if (wreck_) { // the ship goes on burning
+        const float age = std::max(0.0f, float(t - fire_since_) + 1.0f);
+        const float low = 1.0f - 0.75f * std::min(1.0f, age / kBurnFrames), flicker = 1.0f + 0.14f * std::sin(0.8f * age) + 0.08f * std::sin(1.7f * age);
+        add(fire_x_, fire_y_, std::sqrt(kShip), {255.0f, 125.0f, 36.0f}, 0.40f * low * flicker);
+    }
+    return out;
 }
 
 void ShollowFx::draw_lights(const ShollowMotion& motion, double t, SpillCanvas& c, float k) const {

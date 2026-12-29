@@ -32,6 +32,15 @@ public:
     bool spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const;
 
     bool active() const { return !sparks_.empty() || !pieces_.empty() || !blasts_.empty() || burning_; }
+    // What the explosions shine with at display time t, for the bezel around
+    // the picture (shollow_bezel.h). Those the game draws itself too, when
+    // `explosions` is off.
+    struct Shine {
+        float x, y;                 // game pixels
+        float size;                 // 1: a demon's
+        std::array<float, 3> light; // 0 to 1 and a little more
+    };
+    std::vector<Shine> shines(double t) const;
     // Blown up since the start, for the tests.
     int hits() const { return hits_; }
     int satans() const { return satans_; }
@@ -55,6 +64,12 @@ private:
         double born;
         bool fire; // a fireball, not a flash alone
     };
+    struct Flash { // the light of a blast, on the bezel
+        float x, y, size;
+        uint32_t colour;
+        double born;
+        float life;
+    };
     void burst(const SatansHollow& s, const SatansHollow::Sprite& what, float scale, bool fire, double born);
     void draw_lights(const ShollowMotion& motion, double t, SpillCanvas& c, float k) const;
     void draw_explosions(SpillCanvas& c, double t, float k) const;
@@ -63,7 +78,9 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Piece> pieces_;
     std::vector<Blast> blasts_;
-    bool burning_ = false; // the ship
+    std::vector<Flash> flashes_;
+    bool burning_ = false; // the ship, by us
+    bool wreck_ = false;   // the ship, by the game or by us
     float fire_x_ = 0.0f, fire_y_ = 0.0f;
     double fire_since_ = 0.0;
     std::array<SatansHollow::Sprite, size_t(SatansHollow::kSlots)> before_{};

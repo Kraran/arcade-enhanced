@@ -9151,15 +9151,49 @@ void test_shollow_scene() {
               "shollow fire: in place of the game's drawings, the same for the same moment");
         // The bezel is lit from where the fire is, and answers.
         ae::ShollowGlow glow;
-        for (int i = 0; i < 60; ++i) glow.update(lair, m, nullptr, double(i));
+        for (int i = 0; i < 60; ++i) glow.update(lair, m, ae::ShollowFx(), nullptr, double(i));
         const float x = float(lair.sprite(0).x + 16);
         const auto near = glow.at(x - 60.0f, 256.0f, 0.0f), far = glow.at(x - 500.0f, 256.0f, 0.0f);
         check(m.fire().on && !glow.lamps().empty() && glow.heat() > 0.9f && near.side[0] > far.side[0] && far.side[0] > 0.0f && near.side[0] > near.side[2],
               "shollow bezel: lit by the fire, the nearer the more");
         ae::ShollowGlow dull;
-        dull.update(S(), ae::ShollowMotion(), nullptr, 0.0);
+        dull.update(S(), ae::ShollowMotion(), ae::ShollowFx(), nullptr, 0.0);
         check(dull.lamps().empty() && dull.heat() == 0.0f && dull.at(0.0f, 0.0f, 0.0f).side[0] == 0.0f && dull.at(0.0f, 500.0f, 1.0f).below[0] > 0.5f,
               "shollow bezel: nothing but its own flames otherwise");
+        { // a demon blown up: on the bezel near an edge only, the nearer the more
+            const auto shone = [&](int across, bool explosions, int wait) { // the brightest light on the left of the picture
+                S g2;
+                g2.load_image(drawn);
+                g2.run_frame();
+                g2.poke(0xFF82, 7);
+                ae::ShollowMotion move;
+                ae::ShollowFx fx;
+                fx.explosions = explosions;
+                const auto put_one = [&](int code) {
+                    const uint8_t b4[3] = {uint8_t(across), uint8_t(code), 130};
+                    for (int i = 0; i < 3; ++i) g2.poke(uint16_t(0xF000 + 80 + i), b4[i]);
+                    move.update(g2);
+                    fx.update(g2, move);
+                };
+                int demon = 0, blast = 0;
+                for (int code = 1; code < 128; ++code) {
+                    if (!demon && S::thing(uint8_t(code)) == ae::ShollowMotion::Thing::Demon) demon = code;
+                    if (!blast && S::thing(uint8_t(code)) == ae::ShollowMotion::Thing::Blast) blast = code;
+                }
+                put_one(demon);
+                g2.run_frame();
+                put_one(blast);
+                ae::ShollowGlow light;
+                light.update(g2, move, fx, nullptr, double(g2.frame_count() + uint64_t(wait)));
+                const float x = float(g2.sprite(20).x), y = float(g2.sprite(20).y + 16);
+                return std::pair{std::min(x, float(S::kScreenWidth) - x), light.at(x < 240.0f ? -40.0f : 520.0f, y, 0.0f).side[0]};
+            };
+            const auto against = shone(20, true, 0), close = shone(40, true, 0), middle = shone(136, true, 0);
+            check(against.first < close.first && close.first < middle.first && against.second > close.second * 1.3f && close.second > 0.05f && middle.second == 0.0f,
+                  "shollow bezel: an explosion near an edge lights it, the nearer the more, none from the middle");
+            check(shone(20, true, 12).second < against.second && shone(20, true, 60).second == 0.0f && shone(20, false, 0).second > 0.05f,
+                  "shollow bezel: that light goes out, and is there with the game's own explosions too");
+        }
         ae::ShollowFlames flames;
         std::vector<uint32_t> one, two;
         int w = 0, h = 0;
