@@ -310,6 +310,7 @@ void App::abandon_game() {
     sh_motion.reset();
     sh_fx.reset();
     bz_fx.reset();
+    bz_bezel.reset();
     ph_fx.reset();
     rewind.clear();
     recorder.clear();

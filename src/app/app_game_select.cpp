@@ -49,6 +49,7 @@ void App::select_board(const ae::GameEntry& g) {
     release_bezel_spider();
     release_shollow_bezel();
     release_gorf_bezel();
+    release_berzerk_bezel();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);
@@ -96,6 +97,7 @@ bool App::load_rom(const std::string& path, bool start) {
     sh_motion.reset();
     sh_fx.reset();
     bz_fx.reset();
+    bz_bezel.reset();
     ph_fx.reset();
     rewind.clear();
     recorder.clear();

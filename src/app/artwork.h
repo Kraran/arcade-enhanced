@@ -62,11 +62,12 @@ public:
     void release(); // textures only
     void close();
 
-private:
-    // For light(): each picture of the view that holds `part`, set to be added,
-    // with that part of it (0..1) and its place on screen.
+    // Each picture of the view that holds `part`, set to be added, with that
+    // part of it (0..1) and its place on screen. After draw(), as light().
     void each_picture(SDL_Renderer* r, const SDL_FRect& region, const Options& o, const layout::Rect& part,
                       const std::function<void(SDL_Texture*, const SDL_FRect&, const SDL_FRect&)>& draw);
+
+private:
     SDL_Texture* texture(SDL_Renderer* r, const layout::Component& c);
     SDL_Surface* surface(const layout::Component& c); // RGBA, alphafile applied; caller frees
     // The part of the view's screen not hidden by the opaque art drawn over it.

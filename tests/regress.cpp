@@ -28,6 +28,7 @@
 #include "core/gorf_fx.h"
 #include "core/gorf_motion.h"
 #include "core/gorf_panel.h"
+#include "core/berzerk_bezel.h"
 #include "core/spiders_fx.h"
 #include "core/spiders_motion.h"
 #include "core/gorf_text.h"
@@ -5591,6 +5592,62 @@ void test_berzerk_synthetic() {
 // Berzerk save states: round trip, and truncated or impossible states
 // refused without touching the board (no ROM: a small program driving the
 // sound board and the speech chip).
+// Berzerk's bezel, alive: on a machine that does nothing.
+void test_berzerk_bezel() {
+    std::printf("berzerk (bezel)\n");
+    using Z = ae::BerzerkBezel;
+    ae::Berzerk b;
+    std::vector<uint8_t> img(ae::Berzerk::kImageSize, 0);
+    img[0] = 0x76; // HALT
+    b.load_image(img);
+    b.run_frame();
+    ae::BerzerkFx fx;
+    Z bezel;
+    fx.update(b);
+    bezel.update(b, fx);
+    check(fx.shines(b, 1.0).empty() && bezel.lamps(b, fx, 1.0).empty(), "berzerk bezel: a black screen lights nothing");
+    bool seen = true, same = true, moves = false, inside = true, whole = true;
+    for (int i = 0; i < Z::kEyes; ++i)
+        for (double t = 1.0; t < 700.0; t += 7.0) {
+            const auto e = bezel.eye(i, t), again = bezel.eye(i, t);
+            seen = seen && e.light[0] > 0.1f && e.light[0] <= 1.5f;
+            same = same && e.x == again.x && e.light == again.light;
+            moves = moves || std::abs(e.x - bezel.eye(i, 1.0).x) > 30.0f;
+            // Never on the game.
+            inside = inside && (e.x < Z::kGameX || e.y < Z::kGameY || e.x > Z::kGameX + Z::kGameWide);
+        }
+    check(seen && same && moves && inside, "berzerk bezel: the robots' eyes slide, the same for the same moment");
+    // The drawing: whole (nothing folds over), still at the patches' edges and on the game.
+    float edge = 0.0f, farthest = 0.0f;
+    for (double t = 1.0; t < 400.0; t += 19.0) {
+        const auto pulls = bezel.pulls(t);
+        for (const Z::Patch& p : Z::patches())
+            for (int j = 0; j <= p.rows; ++j) {
+                float last = -1e9f;
+                for (int i = 0; i <= p.columns; ++i) {
+                    const float x = p.x + p.w * float(i) / float(p.columns), y = p.y + p.h * float(j) / float(p.rows);
+                    const auto to = Z::moved(pulls, x, y);
+                    const float far = std::hypot(to[0] - x, to[1] - y);
+                    whole = whole && to[0] > last;
+                    last = to[0];
+                    farthest = std::max(farthest, far);
+                    if (i == 0 || j == 0 || i == p.columns || j == p.rows || (x > Z::kGameX && x < Z::kGameX + Z::kGameWide && y > Z::kGameY && y < Z::kGameY + Z::kGameHigh)) edge = std::max(edge, far);
+                }
+            }
+    }
+    check(whole && edge < 1.0f && farthest > 5.0f && farthest < 60.0f, "berzerk bezel: the drawing moves, not its edges");
+    check(bezel.shot(1.0) > 2.0f && bezel.impact(1.0) == 0.0f, "berzerk bezel: no shot, no laser");
+    // Softly: nothing large jumps from dark to bright.
+    float jump = 0.0f, most = 0.0f;
+    for (double t = 1.0; t < 600.0; t += 1.0)
+        for (const float x : {300.0f, 2000.0f, 7000.0f}) {
+            const float now = bezel.glow(x, 900.0f, t)[0];
+            jump = std::max(jump, std::abs(bezel.glow(x, 900.0f, t + 1.0)[0] - now));
+            most = std::max(most, now);
+        }
+    check(jump < 0.02f && most > 0.05f && most < 0.3f, "berzerk bezel: the fire smoulders");
+}
+
 void test_berzerk_state() {
     std::printf("berzerk states (synthetic)\n");
     using B = ae::Berzerk;
@@ -11096,6 +11153,7 @@ void test_without_rom(int argc, char** argv) {
     test_achievements();
     test_game_texts();
     test_berzerk_synthetic();
+    test_berzerk_bezel();
     test_berzerk_state();
     test_phoenix_synthetic();
     test_dkong_synthetic();

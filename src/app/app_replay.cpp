@@ -112,6 +112,7 @@ void App::reset_effects() {
     sh_motion.reset();
     sh_fx.reset();
     bz_fx.reset();
+    bz_bezel.reset();
     ph_fx.reset();
     last_port3 = machine.sound_port3();
     pac_watch.reset();
