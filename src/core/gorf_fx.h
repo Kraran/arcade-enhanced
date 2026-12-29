@@ -52,6 +52,15 @@ public:
         uint32_t colour;
     };
     const std::vector<Dot>& dots() const { return dots_; }
+    // What the explosions shine with at display time t, for the bezel around
+    // the picture (gorf_panel.h). Those the game draws itself too, when
+    // `explosions` is off.
+    struct Shine {
+        float x, y;                 // game pixels
+        float size;                 // 1: an enemy's
+        std::array<float, 3> light; // 0 to 1
+    };
+    std::vector<Shine> shines(double t) const;
     // How much of the force field's halo there is, 0 to 1, for the tests.
     float field_light() const;
 
@@ -73,6 +82,12 @@ private:
         uint32_t colour;
         double born;
     };
+    struct Flash { // the light of a blast, on the bezel
+        float x, y, size;
+        uint32_t colour;
+        double born;
+        float life;
+    };
     struct Ray {
         Gorf::Ray way;
         int step = 0;
@@ -91,6 +106,7 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Piece> pieces_;
     std::vector<Blast> blasts_;
+    std::vector<Flash> flashes_;
     std::vector<Ray> rays_;     // still going
     std::vector<uint8_t> lit_;  // by the rays, the picture and its margins; drawn by exclusive or, as the game does
     std::vector<Dot> dots_;

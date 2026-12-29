@@ -27,6 +27,7 @@
 #include "core/gorf.h"
 #include "core/gorf_fx.h"
 #include "core/gorf_motion.h"
+#include "core/gorf_panel.h"
 #include "core/spiders_fx.h"
 #include "core/spiders_motion.h"
 #include "core/gorf_text.h"
@@ -8149,6 +8150,61 @@ void test_gorf_synthetic() {
     }
 }
 
+// Gorf's bezel, a dashboard at work.
+void test_gorf_panel() {
+    std::printf("gorf panel\n");
+    using P = ae::GorfPanel;
+    const auto pieces = P::pieces();
+    std::array<int, 5> kinds{};
+    bool placed = true;
+    for (const P::Piece& p : pieces) {
+        ++kinds[size_t(p.kind)];
+        placed = placed && p.x >= 0 && p.y >= 0 && p.w > 0 && p.h > 0 && p.x + p.w <= P::kWidth && p.y + p.h <= P::kHeight;
+        // Never on the game (its opening, without the round corners).
+        placed = placed && (p.x + p.w <= 3022 || p.x >= 4975 || p.y + p.h <= 479 || p.y >= 3081);
+    }
+    check(placed && kinds[P::Key] > 100 && kinds[P::Led] > 100 && kinds[P::Gauge] == 64 && kinds[P::Ship] == 6, "gorf panel: its pieces, all around the game");
+
+    ae::Gorf g;
+    g.load_image(std::vector<uint8_t>(ae::Gorf::kImageSize, 0), false);
+    g.reset();
+    g.run_frame();
+    ae::GorfMotion motion;
+    ae::GorfFx fx;
+    P panel;
+    motion.update(g);
+    fx.update(g, motion);
+    panel.update(g, motion);
+    bool sound = true, same = true, moves = false;
+    int lit = 0, beams = 0;
+    std::vector<P::Rgb> first;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        first.push_back(panel.lit(i, 5000.0));
+        for (double t = 5000.0; t < 5600.0; t += 37.0)
+            for (const float c : panel.lit(i, t)) sound = sound && c >= 0.0f && c <= 1.0f;
+        same = same && first[i] == panel.lit(i, 5000.0) && panel.beam(i, 5000.0) == panel.beam(i, 5000.0);
+        moves = moves || first[i] != panel.lit(i, 5090.0);
+        lit += pieces[i].kind == P::Key && first[i][0] > 0.3f;
+        beams += panel.beam(i, 5000.0) >= 0.0f;
+    }
+    check(sound && same && moves && lit > 0 && lit < kinds[P::Key] / 3 && beams > 5 && beams < 40, "gorf panel: a life of its own, the same for the same moment");
+    // No quick flashes: a piece at rest never jumps from dark to bright.
+    float jump = 0.0f;
+    for (size_t i = 0; i < pieces.size(); ++i)
+        if (pieces[i].kind != P::Led)
+            for (double t = 5000.0; t < 5300.0; t += 1.0) jump = std::max(jump, std::abs(panel.lit(i, t + 1.0)[1] - panel.lit(i, t)[1]));
+    check(jump < 0.2f, "gorf panel: its lights come and go softly");
+    check(panel.power(5000.0) == 1.0f && panel.lamps(g, motion, fx, 1.0).empty(), "gorf panel: a black screen lights nothing");
+
+    // Lights: from the side they are on, the nearer the stronger.
+    const std::vector<ae::BezelLamp> lamps = {{20.0f, 176.0f, {1.0f, 0.5f, 0.0f}, 60.0f, true}};
+    const auto near = ae::light_at(lamps, -20.0f, 176.0f), far = ae::light_at(lamps, -200.0f, 176.0f), over = ae::light_at(lamps, 20.0f, -20.0f);
+    check(near.side[0] > far.side[0] * 3.0f && near.side[0] > near.above[0] && over.below[0] > over.side[0] && near.side[2] == 0.0f && near.side[1] < near.side[0],
+          "bezel light: by the side and the distance");
+    check(ae::light_near_edge(10.0f, 100.0f, 240.0f, 352.0f, 24.0f, 104.0f) == 1.0f && ae::light_near_edge(60.0f, 100.0f, 240.0f, 352.0f, 24.0f, 104.0f) < 0.6f &&
+              ae::light_near_edge(120.0f, 176.0f, 240.0f, 352.0f, 0.0f, 100.0f) == 0.0f, "bezel light: an explosion near an edge");
+}
+
 // Gorf's translated texts, on a table of texts made up like the game's.
 void test_gorf_texts() {
     std::printf("gorf (texts)\n");
@@ -8284,6 +8340,8 @@ void test_gorf_rom(const std::string& path) {
         bool sky_even = true;
         ae::GorfMotion motion;
         ae::GorfFx fx;
+        ae::GorfPanel panel;
+        int panel_red = 0, panel_dark = 0, panel_wave = 0, panel_lamps = 0;
         int over_ship = 0, under_flagship = 0, warp_field = 0; // frames with a force field; in the Space Warp, which has none
         int field_lit = 0, dark = 0;
         float stray_light = 0.0f;
@@ -8349,6 +8407,22 @@ void test_gorf_rom(const std::string& path) {
             if (players == 1) {
                 motion.update(g);
                 fx.update(g, motion);
+                panel.update(g, motion);
+                if (f % 7 == 0) { // the bezel answers
+                    const double t = double(g.frame_count());
+                    const auto lamps = panel.lamps(g, motion, fx, t);
+                    panel_lamps += !lamps.empty();
+                    int red = 0, all = 0, on = 0;
+                    for (size_t i = 0; i < panel.pieces().size(); ++i) {
+                        const auto c = panel.lit(i, t);
+                        const bool bright = std::max({c[0], c[1], c[2]}) > 0.8f;
+                        if (panel.pieces()[i].colour == ae::GorfPanel::Red) ++all, red += bright;
+                        on += bright;
+                    }
+                    panel_red += red > all * 3 / 4;
+                    panel_wave += on > 250;
+                    panel_dark += panel.power(t) < 0.2f;
+                }
                 {
                     std::array<int, G::kFieldWidth> tops;
                     int left = 0;
@@ -8543,6 +8617,7 @@ void test_gorf_rom(const std::string& path) {
                         shots, hits, deaths, blown, fx.enemies(), fx.ships(), fx.flagships(), fx.chips(), aliens, rough, own_rough, glides);
             check(exact && still > 100, "gorf: without the gliding, exactly the game's bitmap");
             std::printf("  explosions out of the picture %d times, at most %d levels off at its edge\n", spills, spill_off);
+            check(panel_lamps > 500 && panel_red > 20 && panel_wave > 10 && panel_dark > 5, "gorf panel: a red alarm for a ship lost, a wave for a mission won, no power after the last ship");
             check(spills > 10 && spill_ok && spill_off < 8, "gorf: the explosions go on out of the picture");
             std::printf("  %d rays, %d cut by the game, at most %.1f pixels from its own (%d lost), %d pixels out of the picture\n", rays, cut_rays, ray_off, rays_lost, dots_out);
             check(rays > 100 && cut_rays > 0 && rays_lost == 0 && dots_out > 0 && fx.dots().empty(), "gorf: the last ship's rays go on past the edges, then go");
@@ -11025,6 +11100,7 @@ void test_without_rom(int argc, char** argv) {
     test_phoenix_synthetic();
     test_dkong_synthetic();
     test_gorf_synthetic();
+    test_gorf_panel();
     test_gorf_texts();
     test_shollow_synthetic();
     test_shollow_scene();

@@ -153,52 +153,16 @@ void App::draw_shollow_bezel(const SDL_FRect& region) {
     }
 
     // The lights, from place to place, added to it.
-    constexpr int kColumns = 44, kRows = 19, kAcross = kColumns + 1;
-    std::array<ae::ShollowGlow::Light, size_t(kAcross * (kRows + 1))> lit;
     const float per_x = float(pic_w()) / glass.w, per_y = float(pic_h()) / glass.h;
-    for (int j = 0; j <= kRows; ++j)
-        for (int i = 0; i <= kColumns; ++i) {
-            const float x = Show::kWidth * float(i) / float(kColumns), y = Show::kHeight * float(j) / float(kRows);
-            // The flames': strong over them, gone before the middle.
-            const float edge = std::min(x, Show::kWidth - x), over = (3150.0f - y) / 560.0f;
-            const float floor = 0.95f * std::clamp((2500.0f - edge) / 1500.0f, 0.0f, 1.0f) / (1.0f + over * over);
-            lit[size_t(j * kAcross + i)] = show.glow.at((x - glass.x) * per_x, (y - glass.y) * per_y, floor);
-        }
-    std::vector<SDL_Vertex> mesh(lit.size());
-    const auto shine = [&](SDL_Texture* t, ae::ShollowGlow::Rgb ae::ShollowGlow::Light::*from) {
-        float most = 0.0f;
-        for (const auto& l : lit) most = std::max({most, (l.*from)[0], (l.*from)[1], (l.*from)[2]});
-        // Only where there is some, and never on the glass.
-        const auto dark = [&](int n) { const auto& c = lit[size_t(n)].*from; return std::max({c[0], c[1], c[2]}) < 0.02f; };
-        std::vector<int> corners;
-        corners.reserve(size_t(kColumns * kRows * 6));
-        for (int j = 0; j < kRows; ++j)
-            for (int i = 0; i < kColumns; ++i) {
-                const float x0 = Show::kWidth * float(i) / float(kColumns), x1 = Show::kWidth * float(i + 1) / float(kColumns);
-                const float y0 = Show::kHeight * float(j) / float(kRows), y1 = Show::kHeight * float(j + 1) / float(kRows);
-                if (x0 > glass.x + 80 && x1 < glass.x + glass.w - 80 && y0 > glass.y + 80 && y1 < glass.y + glass.h - 80) continue;
-                const int a = j * kAcross + i, c = a + kAcross;
-                if (dark(a) && dark(a + 1) && dark(c) && dark(c + 1)) continue;
-                corners.insert(corners.end(), {a, a + 1, c, a + 1, c + 1, c});
-            }
-        if (corners.empty()) return;
-        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_ADD);
-        // A colour goes up to 1: what is over it in a second pass.
-        for (float done = 0.0f; done < std::min(most, 2.0f); done += 1.0f) {
-            for (size_t n = 0; n < mesh.size(); ++n) {
-                const float u = float(n % size_t(kAcross)) / float(kColumns), v = float(n / size_t(kAcross)) / float(kRows);
-                const auto& c = lit[n].*from;
-                const auto part = [&](size_t i) { return std::clamp(c[i] - done, 0.0f, 1.0f); };
-                mesh[n].position = {all.x + u * all.w, all.y + v * all.h};
-                mesh[n].tex_coord = {u, v};
-                mesh[n].color = {part(0), part(1), part(2), 1.0f};
-            }
-            SDL_RenderGeometry(renderer, t, mesh.data(), int(mesh.size()), corners.data(), int(corners.size()));
-        }
-    };
-    shine(show.pictures[Show::Side], &ae::ShollowGlow::Light::side);
-    shine(show.pictures[Show::Below], &ae::ShollowGlow::Light::below);
-    shine(show.pictures[Show::Above], &ae::ShollowGlow::Light::above);
+    const BezelShine shine(Show::kWidth, Show::kHeight, {glass.x, glass.y, glass.w, glass.h}, [&](float x, float y) {
+        // The flames': strong over them, gone before the middle.
+        const float edge = std::min(x, Show::kWidth - x), over = (3150.0f - y) / 560.0f;
+        const float floor = 0.95f * std::clamp((2500.0f - edge) / 1500.0f, 0.0f, 1.0f) / (1.0f + over * over);
+        return show.glow.at((x - glass.x) * per_x, (y - glass.y) * per_y, floor);
+    });
+    shine.draw(renderer, all, show.pictures[Show::Side], &ae::BezelLight::side);
+    shine.draw(renderer, all, show.pictures[Show::Below], &ae::BezelLight::below);
+    shine.draw(renderer, all, show.pictures[Show::Above], &ae::BezelLight::above);
 
     // The flames, in front: 30 pictures a second and no finer than this, to
     // leave the processor to the game (about 8 ms each at 1080 lines).

@@ -48,6 +48,7 @@ void App::select_board(const ae::GameEntry& g) {
     release_stage_plate();
     release_bezel_spider();
     release_shollow_bezel();
+    release_gorf_bezel();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);
@@ -89,6 +90,7 @@ bool App::load_rom(const std::string& path, bool start) {
     dk_fx.reset();
     gorf_motion.reset();
     gorf_fx.reset();
+    gorf_panel.reset();
     spiders_motion.reset();
     spiders_fx.reset();
     sh_motion.reset();

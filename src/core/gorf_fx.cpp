@@ -114,6 +114,7 @@ void GorfFx::reset() {
     sparks_.clear();
     pieces_.clear();
     blasts_.clear();
+    flashes_.clear();
     rays_.clear();
     lit_.clear();
     dots_.clear();
@@ -133,13 +134,16 @@ void GorfFx::burst(const Gorf& g, float x, float y, float scale, int sparks, dou
     const int px = std::clamp(int(x), 0, kW - 1), py = std::clamp(int(y), 0, kH - 1);
     uint32_t colours[4] = {0xFFE080u, 0, 0, 0};
     for (int v = 1; v < 4; ++v) colours[v] = g.shade(px, py, v);
+    const Rgb own = mix(rgb(colours[1]), {255.0f, 200.0f, 110.0f}, 0.5f);
+    const uint32_t colour = clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b);
+    flashes_.push_back({x, y, std::sqrt(scale), colour, born, scale > 3.0f ? 420.0f : scale > 1.0f ? 75.0f : 26.0f});
+    if (!explosions) return; // the game's own drawings
     for (int i = 0; i < sparks; ++i) {
         const float a = random(0.0f, kTurn), speed = random(0.25f, 2.0f) * std::sqrt(scale);
         sparks_.push_back({x + std::cos(a) * random(0.0f, 4.0f), y + std::sin(a) * random(0.0f, 4.0f), std::cos(a) * speed, std::sin(a) * speed,
                            colours[i % 4], born, random(16.0f, 34.0f) * std::sqrt(scale), random(0.7f, 1.4f)});
     }
-    const Rgb own = mix(rgb(colours[1]), {255.0f, 200.0f, 110.0f}, 0.5f);
-    blasts_.push_back({x, y, scale, clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b), born});
+    blasts_.push_back({x, y, scale, colour, born});
 }
 
 // The rest of each ray, at the pace of the game's own part.
@@ -199,8 +203,10 @@ void GorfFx::update(const Gorf& g, const GorfMotion& motion) {
     std::erase_if(pieces_, [&](const Piece& p) { return now - p.born > p.life + 1.0; });
     std::erase_if(blasts_, [&](const Blast& b) { return now - b.born > (kRingFrames + 4.0) * std::max(1.0f, b.scale); });
 
+    std::erase_if(flashes_, [&](const Flash& p) { return now - p.born > p.life + 1.0; });
+
     auto already = [&](float x, float y) { // the same one, drawn again
-        return std::any_of(blasts_.begin(), blasts_.end(), [&](const Blast& b) { return now - b.born < 20.0 && std::hypot(b.x - x, b.y - y) < 3.0f; });
+        return std::any_of(flashes_.begin(), flashes_.end(), [&](const Flash& b) { return b.life > 20.0f && now - b.born < 20.0 && std::hypot(b.x - x, b.y - y) < 3.0f; });
     };
     for (const GorfMotion::Thing& th : motion.things()) {
         const float x = float(th.now.left) + float(th.now.w) / 2.0f, y = float(th.now.top) + float(th.now.h) / 2.0f;
@@ -208,35 +214,50 @@ void GorfFx::update(const Gorf& g, const GorfMotion& motion) {
             flagship_x_ = x;
             flagship_y_ = y;
         }
-        if (!th.fresh || !explosions) continue;
+        if (!th.fresh) continue;
         if (th.source == Gorf::kFirstBlast && !already(x, y)) {
-            ++enemies_;
+            enemies_ += explosions;
             burst(g, x, y, 1.0f, 64, now);
         } else if (th.source == Gorf::kFirstShipBlast && std::abs(now - ship_born_) > kShipFrames) {
-            ++ships_; // (the game shows two clouds, one after the other)
+            ships_ += explosions; // (the game shows two clouds, one after the other)
             ship_born_ = now;
             burst(g, x, y, 2.4f, 170, now);
-            for (int i = 0; i < 12; ++i) {
+            for (int i = 0; explosions && i < 12; ++i) {
                 const float a = kTurn * (float(i) + random(-0.3f, 0.3f)) / 12.0f, speed = random(0.6f, 1.9f);
                 pieces_.push_back({x, y, std::cos(a) * speed, std::sin(a) * speed, i % 2 ? 0xFFB040u : 0xFFE8A0u, now, random(34.0f, 60.0f)});
             }
         } else if (th.source >= kFirstChip && th.source <= kLastChip) {
-            ++chips_;
-            for (int i = 0; i < 16; ++i) {
+            chips_ += explosions;
+            flashes_.push_back({x, y, 0.8f, 0xFFB060u, now, 14.0f});
+            for (int i = 0; explosions && i < 16; ++i) {
                 const float a = random(0.0f, kTurn), speed = random(0.3f, 1.5f);
                 sparks_.push_back({x, y, std::cos(a) * speed, std::sin(a) * speed, i % 2 ? 0xFFF4C0u : 0xFFA040u, now, random(9.0f, 20.0f), random(0.6f, 1.0f)});
             }
         }
     }
-    if (g.events().blown && explosions) {
-        ++flagships_;
+    if (g.events().blown) {
+        flagships_ += explosions;
         burst(g, flagship_x_, flagship_y_, 4.0f, 260, now);
-        for (int i = 0; i < 22; ++i) {
+        for (int i = 0; explosions && i < 22; ++i) {
             const float a = random(0.0f, kTurn), speed = random(0.8f, 2.8f);
             pieces_.push_back({flagship_x_ + random(-20.0f, 20.0f), flagship_y_, std::cos(a) * speed, std::sin(a) * speed,
                                i % 2 ? 0xFFB040u : 0xFFE8A0u, now, random(50.0f, 90.0f)});
         }
     }
+}
+
+std::vector<GorfFx::Shine> GorfFx::shines(double t) const {
+    std::vector<Shine> out;
+    for (const Flash& p : flashes_) {
+        const float age = float(t - p.born) + 1.0f, left = 1.0f - age / p.life;
+        if (age < 0.0f || left <= 0.0f) continue;
+        // White hot at first, then its own colour, going out; a big fire flickers.
+        const Rgb own = mix(rgb(p.colour), {255.0f, 236.0f, 200.0f}, left * left * 0.35f);
+        float much = left * std::sqrt(left) / 255.0f;
+        if (p.life > 60.0f) much *= 0.84f + 0.10f * std::sin(0.31f * age) + 0.06f * std::sin(0.73f * age);
+        out.push_back({p.x, p.y, p.size, {own.r * much, own.g * much, own.b * much}});
+    }
+    return out;
 }
 
 // Its light comes and goes in the time the motion fades the field.

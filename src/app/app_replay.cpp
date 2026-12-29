@@ -106,6 +106,7 @@ void App::reset_effects() {
     dk_fx.reset();
     gorf_motion.reset();
     gorf_fx.reset();
+    gorf_panel.reset();
     spiders_motion.reset();
     spiders_fx.reset();
     sh_motion.reset();
