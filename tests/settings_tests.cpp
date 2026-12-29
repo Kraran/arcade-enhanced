@@ -528,6 +528,9 @@ void test_galaxian_rules() {
     dk = load_text("phoenix.sh_bezel=0\n");
     dk.select_game("phoenix");
     check(!dk.sh_bezel, "Phoenix's living bezel is its own setting");
+    dk = load_text("galaga.sh_bezel=0\n");
+    dk.select_game("galaga");
+    check(!dk.sh_bezel, "Galaga's living bezel is its own setting");
     check(d.sp_spider == 1, "Spiders default: a spider by chance on the bezel");
     dk = load_text("spiders.sp_spider=3\n");
     dk.select_game("spiders");
