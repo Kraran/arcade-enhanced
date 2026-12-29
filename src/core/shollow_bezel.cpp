@@ -11,7 +11,14 @@ constexpr double kTurn = 6.283185307179586;
 float wave(double t, double frames, float ahead) { return float(std::sin(std::fmod(t / frames, 1.0) * kTurn + double(ahead))); }
 } // namespace
 
-void ShollowGlow::update(const SatansHollow& s, const ShollowMotion& motion, const ShollowScene* scene, double t) {
+float ShollowGlow::near_edge(float x, float y, float size) {
+    const float w = float(SatansHollow::kScreenWidth), h = float(SatansHollow::kScreenHeight);
+    const float in = std::max(0.0f, std::min({x, y, w - x, h - y}) - 16.0f); // half a demon: it touches the edge
+    const float left = std::max(0.0f, 1.0f - in / (140.0f * size));
+    return left * left;
+}
+
+void ShollowGlow::update(const SatansHollow& s, const ShollowMotion& motion, const ShollowFx& fx, const ShollowScene* scene, double t) {
     lamps_.clear();
     const double gone = t - last_;
     const bool follows = last_ >= 0.0 && gone >= 0.0 && gone < 30.0;
@@ -43,6 +50,12 @@ void ShollowGlow::update(const SatansHollow& s, const ShollowMotion& motion, con
         if (fire.ground) lamp(fire.x, fire.bottom - 12.0f, {1.0f, 0.46f, 0.10f}, 0.9f * flicker_, 480.0f);
         hot = 1.0f;
     }
+    // What blows up near an edge, on the reliefs beside it.
+    for (const ShollowFx::Shine& e : fx.shines(t))
+        if (const float much = near_edge(e.x, e.y, e.size); much > 0.0f) {
+            lamp(e.x, e.y, e.light, 5.0f * much * std::sqrt(e.size), 190.0f * e.size);
+            lamps_.back().close = true;
+        }
     // The corners' flames answer, and calm down slowly.
     const float step = follows ? float(gone) : 0.0f;
     heat_ += (hot - heat_) * (1.0f - std::exp(-step / (hot > heat_ ? 9.0f : 40.0f)));
@@ -58,7 +71,8 @@ void ShollowGlow::update(const SatansHollow& s, const ShollowMotion& motion, con
 ShollowGlow::Light ShollowGlow::at(float x, float y, float floor) const {
     Light out;
     for (const ShollowLamp& l : lamps_) {
-        const float dx = l.x - x, dy = l.y - y, far = std::sqrt(dx * dx + dy * dy) + 1.0f, near = l.reach * l.reach / (l.reach * l.reach + far * far);
+        const float dx = l.x - x, dy = l.y - y, far = std::sqrt(dx * dx + dy * dy) + 1.0f, half = l.reach * l.reach / (l.reach * l.reach + far * far);
+        const float near = l.close ? half * half : half;
         // It is in front of the glass a little: all sides get some.
         const float side = 0.25f + 0.75f * std::abs(dx) / far, below = 0.15f + 0.85f * std::max(0.0f, dy) / far, above = 0.15f + 0.85f * std::max(0.0f, -dy) / far;
         for (size_t i = 0; i < 3; ++i) {
@@ -68,6 +82,10 @@ ShollowGlow::Light ShollowGlow::at(float x, float y, float floor) const {
             out.above[i] += c * above;
         }
     }
+    // No more than can be shown, its colour kept.
+    for (Rgb* c : {&out.side, &out.below, &out.above})
+        if (const float most = std::max({(*c)[0], (*c)[1], (*c)[2]}); most > 2.0f)
+            for (float& v : *c) v *= 2.0f / most;
     const float glow = floor * flicker_ * (1.0f + 0.5f * heat_);
     out.below[0] += 1.0f * glow;
     out.below[1] += 0.50f * glow;
