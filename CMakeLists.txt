@@ -522,6 +522,10 @@ if(AE_BUILD_APP)
         artwork/shollow_hd/satan-ciel.png
         DESTINATION artwork/shollow_hd)
     install(FILES
+        artwork/shollow/default.lay
+        artwork/shollow/shollow_bezel_21x9.png
+        DESTINATION artwork/shollow)
+    install(FILES
         artwork/spiders/default.lay
         artwork/spiders/spiders_bezel_21x9.png
         DESTINATION artwork/spiders)

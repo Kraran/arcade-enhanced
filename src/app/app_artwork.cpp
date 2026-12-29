@@ -139,6 +139,13 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 11;
         }
+        // Satan's Hollow 21:9: the margin shows the tridents' points and the
+        // flames at the bottom.
+        if (shollow() && name == "Satans_Hollow_21:9") {
+            settings.artwork_zoom = 2;
+            settings.artwork_screen_size = 100;
+            settings.artwork_margin = 6;
+        }
         // Lunar Lander 21:9: the lunar module panel, the game filling its opening
         // (the lit mission lamps, beside it, stay in the picture).
         if (llander() && name == "Lunar_Module_21:9") {
