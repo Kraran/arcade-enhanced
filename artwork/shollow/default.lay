@@ -6,7 +6,7 @@
 
 	<view name="Satans_Hollow_21:9">
 		<screen index="0">
-			<bounds x="2864" y="305" width="2040" height="2720" />
+			<bounds x="2904" y="358" width="1960" height="2613" />
 		</screen>
 		<bezel element="bezel_21x9">
 			<bounds x="0" y="0" width="7768" height="3329" />
