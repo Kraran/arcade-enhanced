@@ -322,6 +322,7 @@ int main(int argc, char** argv) {
     app.release_berzerk_bezel();
     app.release_dkong_bezel();
     app.release_lander_bezel();
+    app.release_phoenix_bezel();
     app.release_demo();
     app.demo.reset();
     app.release_emblems();

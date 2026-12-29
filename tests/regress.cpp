@@ -38,6 +38,7 @@
 #include "core/mcs48.h"
 #include "core/mooncrst_plate.h"
 #include "core/phoenix.h"
+#include "core/phoenix_bezel.h"
 #include "core/phoenix_fx.h"
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
@@ -5739,6 +5740,113 @@ void test_lander_panel() {
     check(panel.power(0.0) == 1.0f && panel.altitude(0.0) == 0.0f, "lander panel: reset");
 }
 
+// Phoenix's living bezel without the ROM: a board that does nothing, whose memory
+// is written here.
+void test_phoenix_bezel() {
+    std::printf("phoenix (living bezel)\n");
+    using P = ae::Phoenix;
+    using Bz = ae::PhoenixBezel;
+    std::vector<uint8_t> img(P::kImageSize, 0); // NOPs, then back to 0
+    img[0x3FFD] = 0xC3;
+    P p;
+    p.load_image(img);
+    Bz z;
+    const auto poke = [&](int at, int v) { p.poke(uint16_t(0x4000 + at), uint8_t(v)); };
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            p.run_frame();
+            z.update(p);
+        }
+    };
+    const auto now = [&] { return double(p.frame_count()) + 1.0; };
+    const auto most = [](const Bz::Rgb& c) { return std::max({c[0], c[1], c[2]}); };
+    run(60);
+    check(z.lamps(now()).empty() && z.pose(0, now()).solid == 1.0f && z.pose(0, now()).fire == 0.0f, "phoenix bezel: calm when nobody plays");
+    check(most(z.row_light(Bz::Start, now())) > 0.05f && most(z.row_light(Bz::Over, now())) == 0.0f, "phoenix bezel: the card says how to start");
+
+    // Their wings beat, without a jump, within the bezel and off the game.
+    const auto flies = [&](double from, double to) {
+        float least = 1e9f, high = -1e9f, jump = 0.0f, right = 0.0f;
+        std::array<std::array<float, 2>, Bz::kBirds> was{};
+        for (double t = from; t < to; t += 0.25) {
+            for (int b = 0; b < Bz::kBirds; ++b) {
+                const auto pose = z.pose(b, t);
+                const auto tip = Bz::place(pose, -405.0f, 40.0f), other = Bz::place(pose, 405.0f, 40.0f);
+                if (t > from) jump = std::max(jump, std::hypot(tip[0] - was[size_t(b)][0], tip[1] - was[size_t(b)][1]));
+                was[size_t(b)] = tip;
+                right = std::max(right, other[0]);
+                if (b == 0) least = std::min(least, tip[1]), high = std::max(high, tip[1]);
+            }
+        }
+        return std::array{high - least, jump, right};
+    };
+    float beat = 0.0f, low = 1e9f, jump = 0.0f, right = 0.0f;
+    for (int i = 0; i < 200; ++i) {
+        run(1);
+        const auto f = flies(double(p.frame_count()), now());
+        const float y = Bz::place(z.pose(0, now()), -405.0f, 40.0f)[1];
+        beat = std::max(beat, y);
+        low = std::min(low, y);
+        jump = std::max(jump, f[1]);
+        right = std::max(right, f[2]);
+    }
+    check(beat - low > 120.0f && jump < 12.0f, "phoenix bezel: the wings beat, smoothly");
+    check(right < Bz::kGameX, "phoenix bezel: they stay off the game");
+    // The body holds: what is by the middle hardly moves from the drawing.
+    const auto pose = z.pose(0, now());
+    const auto chest = Bz::place(pose, 0.0f, 180.0f);
+    check(std::abs(chest[0] - 878.0f) < 45.0f && std::abs(chest[1] - 355.0f) < 60.0f, "phoenix bezel: the body in its place");
+
+    // A game, its force field, a wave done, a death.
+    poke(P::kBooted, 1);
+    poke(P::kPlayers, 1);
+    poke(P::kLives, 3);
+    poke(P::kPhase, P::kPhasePlay);
+    poke(0x3B8, 1);
+    run(300);
+    check(p.game_running() && z.pose(1, now()).fire == 0.0f && most(z.row_light(Bz::Start, now())) < 0.01f, "phoenix bezel: a game");
+    const float idle = most(z.halo(0.5f, now()));
+    poke(12 * 32 + 27, 0xE4);
+    run(20);
+    check(p.shield_on() && z.halo(0.5f, now())[2] > idle + 0.4f && most(z.row_light(Bz::Barrier, now())) > 0.3f && !z.lamps(now()).empty(), "phoenix bezel: the force field, in the logo and on the card");
+    poke(12 * 32 + 27, 0);
+    run(400);
+    const float still = z.star(3, now()).y;
+    poke(0x3B8, 2);
+    float burnt = 1.0f, fire = 0.0f, embers = 0.0f, trail = 0.0f, gold = 0.0f;
+    for (int i = 0; i < 260; ++i) {
+        run(1);
+        const auto b = z.pose(0, now());
+        burnt = std::min(burnt, b.solid);
+        fire = std::max(fire, b.fire);
+        gold = std::max(gold, most(z.letters(0.5f, now())));
+        for (int k = 0; k < Bz::kEmbers; ++k) embers = std::max(embers, z.ember(0, k, now()).light);
+        for (int k = 0; k < Bz::kStars; ++k) trail = std::max(trail, z.star(k, now()).trail);
+    }
+    check(fire > 0.95f && burnt < 0.01f && embers > 0.4f && gold > 0.9f, "phoenix bezel: a wave done, they burn away");
+    check(trail > 20.0f && z.star(3, now()).y != still, "phoenix bezel: the stars rush by");
+    run(120);
+    check(z.pose(0, now()).solid == 1.0f && z.pose(0, now()).fire == 0.0f, "phoenix bezel: ... and are born again");
+    poke(P::kPhase, P::kPhaseDeath);
+    run(30);
+    check(z.halo(0.5f, now())[0] > 0.85f && z.pose(0, now()).eyes > 0.9f, "phoenix bezel: they shriek when the ship is hit");
+    // Big lights beat softly, less than three times a second.
+    int beats = 0;
+    float was = 0.0f, step = 0.0f;
+    bool rising = false;
+    for (int i = 0; i < 61; ++i) {
+        run(1);
+        const float v = most(z.halo(0.5f, now()));
+        if (i) step = std::max(step, std::abs(v - was));
+        if (i && v > was + 0.002f && !rising) ++beats, rising = true;
+        if (v < was - 0.002f) rising = false;
+        was = v;
+    }
+    check(beats <= 3 && step < 0.15f, "phoenix bezel: no flicker");
+    z.reset();
+    check(z.lamps(0.0).empty() && z.pose(0, 0.0).fire == 0.0f, "phoenix bezel: reset");
+}
+
 void test_berzerk_state() {
     std::printf("berzerk states (synthetic)\n");
     using B = ae::Berzerk;
@@ -11319,6 +11427,7 @@ void test_without_rom(int argc, char** argv) {
     test_dkong_synthetic();
     test_dkong_bezel();
     test_lander_panel();
+    test_phoenix_bezel();
     test_gorf_synthetic();
     test_gorf_panel();
     test_gorf_texts();
