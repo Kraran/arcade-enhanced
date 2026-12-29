@@ -1,4 +1,5 @@
 """Everything's place, in pixels of the 5120x2160 picture."""
+import math
 W,H=5120,2160
 GAME=(1260,105,2600,1950)
 FRAME=(1180,24,2760,2112)
@@ -78,3 +79,28 @@ for j in range(1,6):
 # No fastener over a label or a control.
 _no=[(200,20,960,60),(160,850,1000,900),(200,2090,1000,2136),(1120,1150,1170,1800),(4600,470,4900,500),(5060,600,5100,1250),(4440,1322,5060,1350),(5060,1400,5100,2050),(4400,1400,4436,2050)]
 SCREWS=[(a,b) for a,b in SCREWS if not any(p<=a<=r and q<=b<=t for p,q,r,t in _no)]
+# The living bezel (living.py): the parts of the picture drawn again without
+# what moves, x0,y0,x1,y1, side by side in one picture.
+BARE=[(30,24,1130,1870),(4420,50,5090,1850)]
+def grow(k):
+    """The window's triangle, each side moved outwards by k."""
+    cx=sum(p[0] for p in WIN)/3; cy=sum(p[1] for p in WIN)/3
+    n=[];L=[]
+    for i in range(3):
+        a,b=WIN[i],WIN[(i+1)%3]; dx,dy=b[0]-a[0],b[1]-a[1]; l=math.hypot(dx,dy); nx,ny=dy/l,-dx/l
+        if (a[0]-cx)*nx+(a[1]-cy)*ny<0: nx,ny=-nx,-ny
+        L.append((nx,ny,nx*a[0]+ny*a[1]+k))
+    for i in range(3):
+        (a,b,c),(d,e,f)=L[i-1],L[i]; q=a*e-b*d; n.append(((c*e-b*f)/q,(a*f-c*d)/q))
+    return n
+def rpoly(pts,r,n=14):
+    """A polygon with rounded corners."""
+    o=[]; k=len(pts)
+    for i in range(k):
+        a,b,c=pts[i-1],pts[i],pts[(i+1)%k]
+        u=[a[0]-b[0],a[1]-b[1]]; v=[c[0]-b[0],c[1]-b[1]]; lu,lv=math.hypot(*u),math.hypot(*v); u=[q/lu for q in u]; v=[q/lv for q in v]
+        th=math.acos(u[0]*v[0]+u[1]*v[1]); d=min(r/math.tan(th/2),.45*min(lu,lv)); rr=d*math.tan(th/2)
+        bi=[u[0]+v[0],u[1]+v[1]]; lb=math.hypot(*bi); C=[b[q]+bi[q]/lb*rr/math.sin(th/2) for q in(0,1)]
+        a0=math.atan2(b[1]+u[1]*d-C[1],b[0]+u[0]*d-C[0]); a1=math.atan2(b[1]+v[1]*d-C[1],b[0]+v[0]*d-C[0]); da=(a1-a0+math.pi)%(2*math.pi)-math.pi
+        o+=[(C[0]+rr*math.cos(a0+da*j/n),C[1]+rr*math.sin(a0+da*j/n)) for j in range(n+1)]
+    return o

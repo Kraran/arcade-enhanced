@@ -63,6 +63,7 @@
 #include "gorf_bezel_show.h"
 #include "berzerk_bezel_show.h"
 #include "dkong_bezel_show.h"
+#include "lander_bezel_show.h"
 
 #include <SDL3/SDL.h>
 
@@ -308,6 +309,8 @@ struct App {
     std::unique_ptr<GorfBezelShow> gorf_bezel_show; // as the next one
     ae::DonkeyKongBezel dk_bezel;   // Donkey Kong's, alive
     std::unique_ptr<DonkeyKongBezelShow> dk_bezel_show;
+    ae::LanderPanel ll_panel;       // Lunar Lander's, its instruments at work
+    std::unique_ptr<LanderBezelShow> ll_bezel_show;
     std::unique_ptr<ShollowBezelShow> sh_bezel_show; // made the first time that bezel is seen
     std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
     int bezel_spider_kind = -1;    // the one chance gave
@@ -1013,6 +1016,11 @@ struct App {
     bool step_dkong_bezel(ae::Artwork::Options& o);
     void draw_dkong_bezel(const SDL_FRect& region, const SDL_FPoint& shift);
     void release_dkong_bezel();
+    // Lunar Lander's (app_lander_bezel.cpp).
+    bool lander_reliefs(const ae::Artwork::Options& o) const;
+    bool step_lander_bezel(ae::Artwork::Options& o);
+    void draw_lander_bezel(const SDL_FRect& region, const ae::Artwork::Options& o);
+    void release_lander_bezel();
     void release_stage_plate();
     struct PlateLayer {
         SDL_Texture* texture = nullptr;

@@ -146,11 +146,12 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 8;
         }
-        // Lunar Lander 21:9: the lunar module panel, the game filling its opening
-        // (the lit mission lamps, beside it, stay in the picture).
+        // Lunar Lander 21:9: the lunar module panel, the game filling its opening.
+        // The margin shows the panel whole on a 21:9 screen: all its instruments work.
         if (llander() && name == "Lunar_Module_21:9") {
             settings.artwork_zoom = 2;
             settings.artwork_screen_size = 100;
+            settings.artwork_margin = 5;
         }
         // The other wide bezels supplied with the program, framed as Franck
         // set them: Galaxian's game nearly fills the black centre, with a good

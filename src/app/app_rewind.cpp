@@ -90,6 +90,7 @@ void App::update_time_mode() {
         dk_motion.reset();
         dk_fx.reset();
         dk_bezel.reset();
+        ll_panel.reset();
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();
@@ -130,6 +131,10 @@ void App::rewind_frame() {
         dk_motion.reset();
         dk_fx.reset();
         dk_bezel.reset();
+    }
+    if (llander()) { // the instruments go back too
+        ll_panel.reset();
+        ll_panel.update(static_cast<const ae::LunarLander&>(*board));
     }
     if (gorf()) {
         gorf_motion.reset();
@@ -238,6 +243,8 @@ bool App::play_frame(bool shown) {
         dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
         dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));
         dk_bezel.update(static_cast<const ae::DonkeyKong&>(*board));
+    } else if (llander()) {
+        ll_panel.update(static_cast<const ae::LunarLander&>(*board));
     } else if (gorf()) {
         const auto& g = static_cast<const ae::Gorf&>(*board);
         gorf_motion.update(g);

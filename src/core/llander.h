@@ -136,6 +136,9 @@ public:
     static constexpr uint16_t kFuel = 0xAD;   // 2 bytes BCD, low byte first
     static constexpr uint16_t kAltitude = 0xAF; // 2 bytes BCD, low byte first: the ALTITUDE shown
     static constexpr uint16_t kHeading = 0x02;  // the lander's heading: 8 upright, 0 lying on its left side
+    // The two speeds shown, without their sign (the arrows), 2 bytes BCD, low
+    // byte first; the TIME of the game, BCD.
+    static constexpr uint16_t kDriftSpeed = 0xA6, kSinkSpeed = 0xA9, kSeconds = 0x9C, kMinutes = 0x9D;
     // The lander's place on the screen in 1/64 DVG units, 2 bytes low
     // first (>> 6: the absolute move the game draws it from), in the
     // normal and in the close (zoomed) view.
