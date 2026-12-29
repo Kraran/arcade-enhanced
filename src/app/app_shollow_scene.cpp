@@ -37,14 +37,15 @@ bool load_sheet(const fs::path& group, Scene& scene, Scene::Land land, Scene::Sh
 
 } // namespace
 
+fs::path App::shollow_files() const { return find_scenes(artwork_dir, base_dir); }
+
 bool App::shollow_scene() const { return shollow() && settings.gal_stars && sh_scene_state.load() == 3; }
 
 void App::shollow_scene_poll() {
     const int state = sh_scene_state.load();
     if (state == 0 && shollow() && settings.gal_stars) {
         sh_scene_state = 1;
-        sh_scene_thread = std::thread([this, art = artwork_dir, base = base_dir, k = Scene::factor(settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing)] {
-            const fs::path group = find_scenes(art, base);
+        sh_scene_thread = std::thread([this, group = shollow_files(), k = Scene::factor(settings.smoothing < 0 || settings.smoothing > 3 ? 0 : settings.smoothing)] {
             auto scene = std::make_unique<Scene>();
             bool ok = !group.empty();
             for (Scene::Land land : {Scene::Land::Valley, Scene::Land::Satan})

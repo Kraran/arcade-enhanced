@@ -116,7 +116,8 @@ void App::draw_artwork() {
     const ae::Theme& th = ui.th();
     const SDL_FRect region = layout.region, saved = layout.game;
     ui.fill(region, ae::Color{0, 0, 0, 255});
-    const ae::Artwork::Options o = artwork_options();
+    ae::Artwork::Options o = artwork_options();
+    const bool alive = step_shollow_bezel(o);
     SDL_FRect shown = saved;
     artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {
         layout.game = s;
@@ -125,6 +126,7 @@ void App::draw_artwork() {
         draw_game_texture();
         artwork_screen = false;
     });
+    if (alive) draw_shollow_bezel(region);
     draw_corridor_glow(region, o);
     draw_web_alarm(region, o);
     draw_bezel_spider(region, o);

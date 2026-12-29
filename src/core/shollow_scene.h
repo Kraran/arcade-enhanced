@@ -90,6 +90,13 @@ public:
     void reset() { valid_ = false; }
     bool storms = true; // the sky darkens while Satan is there
 
+    // The storm in the last picture made: how dark it has got (0 to 1), and the
+    // flash of lightning, if any, with the place it comes from (game pixels).
+    struct Storm {
+        float dark = 0.0f, flash = 0.0f, x = 0.0f, y = 0.0f;
+    };
+    const Storm& storm() const { return seen_storm_; }
+
     // For the tests: true while it goes from the colours of a step to the next.
     bool changing() const { return valid_ && (built_ < rows_ || fade_ < 1.0); }
 
@@ -138,6 +145,7 @@ private:
     double since_ = 0.0, last_ = 0.0;     // when the fade began; the last picture
     double fade_ = 1.0;
     bool storm_ = false;
+    Storm seen_storm_{};
     double satan_ = 0.0, storm_since_ = 0.0; // when Satan was last seen; when the storm came
     int build_frames_ = 1;
     double fade_frames_ = 1.0;

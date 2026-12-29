@@ -47,6 +47,7 @@ void App::select_board(const ae::GameEntry& g) {
     load_scores();
     release_stage_plate();
     release_bezel_spider();
+    release_shollow_bezel();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);

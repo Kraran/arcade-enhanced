@@ -68,6 +68,13 @@ public:
     // not of the same one: 1 for neighbours.
     static int steps(uint8_t from, uint8_t to);
 
+    // The fire Satan breathes, in game pixels: from his mouth down to `bottom`.
+    struct Fire {
+        bool on = false, ground = false;
+        float x = 0.0f, top = 0.0f, bottom = 0.0f;
+    };
+    Fire fire() const { return {breath_.on, breath_.ground, breath_.x, breath_.top, breath_.bottom}; }
+
     int turns() const { return turns_; } // seen since the start, for the tests
 
 private:
