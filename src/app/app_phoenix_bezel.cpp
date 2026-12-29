@@ -98,9 +98,9 @@ void App::draw_phoenix_bezel(const SDL_FRect& region) {
 
     // The sky, on each side of the recess: its drawn stars go, ours run behind the things.
     const float left = Bezel::kGameX - Bezel::kWall, right = Bezel::kGameX + Bezel::kGameWide + Bezel::kWall;
-    Mesh sky;
+    Mesh stars;
     const auto box = [&](float x0, float y0, float x1, float y1, const SDL_FColor& top, const SDL_FColor& foot) {
-        sky.quad({screen(x0, y0), top, {}}, {screen(x1, y0), top, {}}, {screen(x1, y1), foot, {}}, {screen(x0, y1), foot, {}});
+        stars.quad({screen(x0, y0), top, {}}, {screen(x1, y0), top, {}}, {screen(x1, y1), foot, {}}, {screen(x0, y1), foot, {}});
     };
     constexpr SDL_FColor kBlack{0.0f, 0.0f, 0.0f, 1.0f};
     box(0.0f, 0.0f, left, Bezel::kHeight, kBlack, kBlack);
@@ -114,7 +114,7 @@ void App::draw_phoenix_bezel(const SDL_FRect& region) {
         box(s.x, s.y, s.x + wide, s.y + high, c, c);
         if (s.trail > 1.0f) box(s.x, s.y - s.trail, s.x + wide, s.y, tail, c);
     }
-    sky.draw(renderer, nullptr, SDL_BLENDMODE_BLEND);
+    stars.draw(renderer, nullptr, SDL_BLENDMODE_BLEND);
     Mesh things;
     piece(things, kWallPart, kWallAt, 1, plain);
     piece(things, kLogo, kLogoAt, 1, plain);
