@@ -318,6 +318,7 @@ int main(int argc, char** argv) {
     app.release_stage_plate();
     app.release_bezel_spider();
     app.release_shollow_bezel();
+    app.release_gorf_bezel();
     app.release_demo();
     app.demo.reset();
     app.release_emblems();

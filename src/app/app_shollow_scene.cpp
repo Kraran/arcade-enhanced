@@ -9,21 +9,6 @@ namespace {
 
 using Scene = ae::ShollowScene;
 
-// Their folder, where the artwork is looked for.
-fs::path find_scenes(const fs::path& artwork_dir, fs::path dir) {
-    std::error_code ec;
-    const char* first = Scene::file(Scene::Land::Valley, Scene::Sheet::Sun);
-    if (!dir.has_filename()) dir = dir.parent_path();
-    for (int up = 0; up < 4 && !dir.empty(); ++up) {
-        const fs::path group = (up == 0 ? artwork_dir : dir / "artwork") / "shollow_hd";
-        if (fs::exists(group / first, ec)) return group;
-        const fs::path parent = dir.parent_path();
-        if (parent == dir) break;
-        dir = parent;
-    }
-    return {};
-}
-
 bool load_sheet(const fs::path& group, Scene& scene, Scene::Land land, Scene::Sheet sheet) {
     const fs::path file = group / Scene::file(land, sheet);
     SDL_Surface* raw = SDL_LoadPNG(path_str(file).c_str());
@@ -37,7 +22,7 @@ bool load_sheet(const fs::path& group, Scene& scene, Scene::Land land, Scene::Sh
 
 } // namespace
 
-fs::path App::shollow_files() const { return find_scenes(artwork_dir, base_dir); }
+fs::path App::shollow_files() const { return supplied_folder("shollow_hd", Scene::file(Scene::Land::Valley, Scene::Sheet::Sun)); }
 
 bool App::shollow_scene() const { return shollow() && settings.gal_stars && sh_scene_state.load() == 3; }
 

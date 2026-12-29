@@ -131,6 +131,7 @@ void App::rewind_frame() {
     if (gorf()) {
         gorf_motion.reset();
         gorf_fx.reset();
+        gorf_panel.reset();
     }
     if (spiders()) {
         spiders_motion.reset();
@@ -234,6 +235,7 @@ bool App::play_frame(bool shown) {
         gorf_motion.update(g);
         gorf_fx.explosions = settings.invader_explosions;
         gorf_fx.update(g, gorf_motion);
+        gorf_panel.update(g, gorf_motion);
     } else if (spiders()) {
         const auto& s = static_cast<const ae::Spiders&>(*board);
         spiders_motion.update(s);

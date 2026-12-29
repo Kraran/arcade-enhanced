@@ -12,10 +12,7 @@ float wave(double t, double frames, float ahead) { return float(std::sin(std::fm
 } // namespace
 
 float ShollowGlow::near_edge(float x, float y, float size) {
-    const float w = float(SatansHollow::kScreenWidth), h = float(SatansHollow::kScreenHeight);
-    const float in = std::max(0.0f, std::min({x, y, w - x, h - y}) - 16.0f); // half a demon: it touches the edge
-    const float left = std::max(0.0f, 1.0f - in / (140.0f * size));
-    return left * left;
+    return light_near_edge(x, y, float(SatansHollow::kScreenWidth), float(SatansHollow::kScreenHeight), 16.0f, 140.0f * size); // half a demon: it touches the edge
 }
 
 void ShollowGlow::update(const SatansHollow& s, const ShollowMotion& motion, const ShollowFx& fx, const ShollowScene* scene, double t) {
@@ -69,23 +66,7 @@ void ShollowGlow::update(const SatansHollow& s, const ShollowMotion& motion, con
 }
 
 ShollowGlow::Light ShollowGlow::at(float x, float y, float floor) const {
-    Light out;
-    for (const ShollowLamp& l : lamps_) {
-        const float dx = l.x - x, dy = l.y - y, far = std::sqrt(dx * dx + dy * dy) + 1.0f, half = l.reach * l.reach / (l.reach * l.reach + far * far);
-        const float near = l.close ? half * half : half;
-        // It is in front of the glass a little: all sides get some.
-        const float side = 0.25f + 0.75f * std::abs(dx) / far, below = 0.15f + 0.85f * std::max(0.0f, dy) / far, above = 0.15f + 0.85f * std::max(0.0f, -dy) / far;
-        for (size_t i = 0; i < 3; ++i) {
-            const float c = l.light[i] * near;
-            out.side[i] += c * side;
-            out.below[i] += c * below;
-            out.above[i] += c * above;
-        }
-    }
-    // No more than can be shown, its colour kept.
-    for (Rgb* c : {&out.side, &out.below, &out.above})
-        if (const float most = std::max({(*c)[0], (*c)[1], (*c)[2]}); most > 2.0f)
-            for (float& v : *c) v *= 2.0f / most;
+    Light out = light_at(lamps_, x, y);
     const float glow = floor * flicker_ * (1.0f + 0.5f * heat_);
     out.below[0] += 1.0f * glow;
     out.below[1] += 0.50f * glow;
