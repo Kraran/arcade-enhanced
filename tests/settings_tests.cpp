@@ -525,6 +525,9 @@ void test_galaxian_rules() {
     dk = load_text("llander.sh_bezel=0\n");
     dk.select_game("llander");
     check(!dk.sh_bezel, "Lunar Lander's living bezel is its own setting");
+    dk = load_text("galaxian.sh_bezel=0\n");
+    dk.select_game("galaxian");
+    check(!dk.sh_bezel, "Galaxian's living bezel is its own setting");
     dk = load_text("phoenix.sh_bezel=0\n");
     dk.select_game("phoenix");
     check(!dk.sh_bezel, "Phoenix's living bezel is its own setting");

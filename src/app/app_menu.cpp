@@ -316,6 +316,7 @@ void App::abandon_game() {
     ph_fx.reset();
     ph_bezel.reset();
     ga_bezel.reset();
+    gx_bezel.reset();
     rewind.clear();
     recorder.clear();
     audio.synth.reset();

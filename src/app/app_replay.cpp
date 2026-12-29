@@ -118,6 +118,7 @@ void App::reset_effects() {
     ph_fx.reset();
     ph_bezel.reset();
     ga_bezel.reset();
+    gx_bezel.reset();
     last_port3 = machine.sound_port3();
     pac_watch.reset();
     gal_watch.reset();
