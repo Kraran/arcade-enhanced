@@ -217,11 +217,11 @@ void ShollowFlames::draw(double t, float scale, float heat, std::vector<uint32_t
         if (row > 0)
             for (int y = std::max(0, h_ - int(110.0f * scale)); y < h_; ++y) {
                 const float deep = kTop + (float(y) + 0.5f) / scale - kBottom;
-                float* line = &deep_in[size_t(y) * size_t(w_)];
+                float* across = &deep_in[size_t(y) * size_t(w_)];
                 for (int x = 0; x < w_; ++x) {
                     const float gx = float(x) / scale, end = std::clamp((1760.0f - gx) / 900.0f, 0.0f, 1.0f);
                     const float d = deep + (row == 1 ? 74.0f : 52.0f) * std::sqrt(end) + 9.0f * sine(gx * 0.021f + float(row)) - 6.0f;
-                    if (end > 0.0f) line[x] = joined(line[x], d);
+                    if (end > 0.0f) across[x] = joined(across[x], d);
                 }
             }
     }
