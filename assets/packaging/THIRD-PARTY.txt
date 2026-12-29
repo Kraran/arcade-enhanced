@@ -98,6 +98,9 @@ Nichibutsu, Amstar, Nintendo, Stern, Sigma and others). The MAME artwork they st
 - Pac-Man: picture in the style of the Xbox Live Arcade version
 - Spiders: scanned bezel provided by TrevEB, vectorized by jcroach, converted
   for MAME by Mr. Do
+- Satan's Hollow: scanned bezel provided by Mr. Do, on loan from Gene at
+  www.vintagearcade.net, converted for MAME by Mr. Do; the sides are drawn
+  for this project
 - Phoenix: birds, logo and instructions of the original game
 The Lunar Lander one (the Apollo lunar module's panel) is a 3D model made for
 this project; only its mission lamps are redrawn from the cabinet's, below.
