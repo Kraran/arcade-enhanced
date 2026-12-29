@@ -519,6 +519,9 @@ void test_galaxian_rules() {
     check(!dk.sh_bezel, "Gorf's living bezel is its own setting");
     dk.select_game("shollow");
     check(dk.sh_bezel, "... and leaves Satan's Hollow's alone");
+    dk = load_text("dkong.sh_bezel=0\n");
+    dk.select_game("dkong");
+    check(!dk.sh_bezel, "Donkey Kong's living bezel is its own setting");
     check(d.sp_spider == 1, "Spiders default: a spider by chance on the bezel");
     dk = load_text("spiders.sp_spider=3\n");
     dk.select_game("spiders");

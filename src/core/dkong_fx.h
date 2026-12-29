@@ -34,6 +34,14 @@ public:
     // MoonCrestaFx::spill (the planks and the dust hide what is under them).
     bool spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box) const;
 
+    // What shines at display time t, for the bezel around the picture (dkong_bezel.h).
+    struct Shine {
+        float x, y;                 // game pixels
+        std::array<float, 3> light; // 0 to 1
+        bool blast;                 // something bursts; else a fire or the hammer
+    };
+    std::vector<Shine> shines(const DonkeyKongMotion& motion, double t) const;
+
     bool explosions = true; // what bursts, and Kong's crash
     bool lights = true;     // the lights, the dust as he lands and the heart (the motion then leaves the game's out)
 
@@ -74,6 +82,8 @@ private:
         uint32_t colour;
         bool held; // the hammer in his hands: where his swing has it
     };
+    // Where a lamp is at time t, and how strong.
+    void lamp_at(const Lamp& l, const DonkeyKongMotion& motion, double t, float& x, float& y, float& strength) const;
     void light_up(const DonkeyKong& dk, const DonkeyKong::SpriteList& now);
     void follow_heart(const DonkeyKong& dk, const uint8_t* heart, double born);
     void draw_heart(double t, int k, std::vector<uint32_t>& out) const;

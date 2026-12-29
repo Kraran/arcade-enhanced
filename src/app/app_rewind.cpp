@@ -89,6 +89,7 @@ void App::update_time_mode() {
         galaga_motion.reset();
         dk_motion.reset();
         dk_fx.reset();
+        dk_bezel.reset();
     bz_fx.reset();
     ph_fx.reset();
     }
@@ -127,6 +128,7 @@ void App::rewind_frame() {
     if (dkong()) {
         dk_motion.reset();
         dk_fx.reset();
+        dk_bezel.reset();
     }
     if (gorf()) {
         gorf_motion.reset();
@@ -230,6 +232,7 @@ bool App::play_frame(bool shown) {
     } else if (dkong()) {
         dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
         dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));
+        dk_bezel.update(static_cast<const ae::DonkeyKong&>(*board));
     } else if (gorf()) {
         const auto& g = static_cast<const ae::Gorf&>(*board);
         gorf_motion.update(g);

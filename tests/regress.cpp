@@ -28,6 +28,7 @@
 #include "core/gorf_fx.h"
 #include "core/gorf_motion.h"
 #include "core/gorf_panel.h"
+#include "core/dkong_bezel.h"
 #include "core/spiders_fx.h"
 #include "core/spiders_motion.h"
 #include "core/gorf_text.h"
@@ -7190,6 +7191,51 @@ void test_dkong_synthetic() {
     }
 }
 
+// Donkey Kong's bezel, alive.
+void test_dkong_bezel() {
+    std::printf("dkong bezel\n");
+    using B = ae::DonkeyKongBezel;
+    const auto pieces = B::pieces();
+    std::array<int, 11> kinds{};
+    bool placed = true;
+    for (const B::Piece& p : pieces) {
+        ++kinds[size_t(p.kind)];
+        placed = placed && p.x >= 0 && p.y >= 0 && p.w > 0 && p.h > 0 && p.x + p.w <= B::kWidth && p.y + p.h <= B::kHeight && p.u >= 0 && p.v >= 0 && p.bu >= 0 && p.bv >= 0;
+        // Never on the game.
+        placed = placed && (p.x + p.w <= B::kGameX || p.x >= B::kGameX + B::kGameWide || p.y >= B::kGameY + B::kGameHigh);
+    }
+    check(placed && kinds[B::Flame] == 4 && kinds[B::Mario] == 3 && kinds[B::Kong] == 3 && kinds[B::Fire] == 1 && kinds[B::BlueFire] == 1 && kinds[B::Barrel] > 10,
+          "dkong bezel: its pieces, all around the game");
+
+    ae::DonkeyKong d;
+    ae::DonkeyKongMotion motion;
+    ae::DonkeyKongFx fx;
+    B bezel;
+    for (int f = 0; f < 3; ++f) {
+        d.run_frame();
+        motion.update(d);
+        fx.update(d);
+        bezel.update(d);
+    }
+    bool same = true, soft = true, moves = false;
+    for (size_t i = 0; i < pieces.size(); ++i)
+        for (double t = 5000.0; t < 5400.0; t += 1.0) {
+            const auto a = bezel.pose(i, t), b = bezel.pose(i, t + 1.0), again = bezel.pose(i, t);
+            same = same && a.angle == again.angle && a.dx == again.dx && a.grow == again.grow;
+            soft = soft && std::abs(a.angle - b.angle) < 0.03f && std::abs(a.dx - b.dx) + std::abs(a.dy - b.dy) < 4.0f && std::abs(a.grow - b.grow) < 0.06f;
+            moves = moves || std::abs(a.angle - b.angle) > 0.001f;
+            if (pieces[i].kind == B::Flame) {
+                soft = soft && bezel.lean(i, 0.0f, t) == 0.0f && std::abs(bezel.lean(i, 1.0f, t) - bezel.lean(i, 1.0f, t + 1.0)) < 8.0f;
+                const auto e = bezel.ember(i, 0, t);
+                soft = soft && e.light >= 0.0f && e.light <= 1.0f;
+            }
+        }
+    check(same && soft && moves, "dkong bezel: a life of its own, soft, the same for the same moment");
+    const auto still = bezel.shake(5000.0);
+    check(still.x == 0.0f && still.y == 0.0f && bezel.blue(5000.0) == 0.0f && bezel.power(5000.0) == 1.0f && bezel.lamps(motion, fx, 5000.0).size() == 5,
+          "dkong bezel: a black screen adds nothing to its own fires");
+}
+
 // Donkey Kong with the player's ROM (dkong.zip): one and two player games
 // through the launcher to their end, the RAM facts, the scores, the texts,
 // the sound and the save states.
@@ -7250,6 +7296,9 @@ void test_dkong_rom(const std::string& path) {
         ae::DonkeyKongMotion motion;
         ae::DonkeyKongEvents seen;
         int deaths = 0, last_deaths = 0, glides = 0, jumps = 0, late_jumps = 0;
+        ae::DonkeyKongFx fx;
+        ae::DonkeyKongBezel bezel;
+        int shaken = 0, shaken_early = 0, hammered = 0, blue = 0, red = 0, low = 0, lit = 0;
         PosesCheck walks;
         double jolts = 0.0, shown_jolts = 0.0, late = 0.0;
         std::array<double, 3> own{}, shown{};
@@ -7304,6 +7353,23 @@ void test_dkong_rom(const std::string& path) {
             seen.stage_won |= ev.stage_won;
             for (float p : d.sound_places()) farthest = std::max(farthest, std::abs(p));
             motion.update(d);
+            fx.update(d);
+            bezel.update(d);
+            { // the bezel answers
+                const double t = double(d.frame_count());
+                const auto s = bezel.shake(t);
+                const bool moved = std::abs(s.x) + std::abs(s.y) > 1.0f;
+                shaken += moved;
+                shaken_early += moved && d.peek(0x600A) < 0x0B;
+                hammered += d.hammer_left() > 0.0;
+                blue += bezel.blue(t) > 0.9f;
+                low += bezel.power(t) < 0.5f;
+                if (f % 7 == 0) {
+                    const auto lamps = bezel.lamps(motion, fx, t);
+                    lit += lamps.size() > 5;
+                    for (const auto& l : lamps) red += !l.close && l.light[0] > 0.3f && l.light[1] < 0.1f;
+                }
+            }
             if (f % 5 == 0 && d.peek(0x6005) == 3 && d.peek(0x600A) >= 0x0C) walks.look(d, motion);
             if (d.game_running() && d.peek(0x600A) == 0x0C && d.peek(0x6200)) {
                 const auto sprites = d.sprite_list();
@@ -7377,6 +7443,10 @@ void test_dkong_rom(const std::string& path) {
               "dkong: every death seen, the last one known, the stage won");
         std::printf("  %d players: Kong lands %d times, %d after step 07\n", players, jumps, late_jumps);
         check(jumps == 6 * players && late_jumps == 0, "dkong: Kong lands six times before each player's game, not after");
+        std::printf("  bezel: %d frames shaken (%d before the game), %d blue for %d with the hammer, %d red lights, %d low, %d lit by the game\n", shaken, shaken_early, blue, hammered,
+                    red, low, lit);
+        check(shaken_early > 30 * players && red > 20 && low > 100 && lit > 100 && blue <= hammered + 20 && (hammered < 60 || blue > hammered / 2),
+              "dkong bezel: it shakes as Kong lands, red as Mario dies, low after the last life, lit by the fires");
         check(farthest > 0.3f && farthest <= 1.0f, "dkong: the noises have their places");
         check(jolts > 0.0 && shown_jolts < jolts / 3 && late < 3.0, "dkong: Mario walks at a steady speed, close behind the game");
         check(walks.between > 100 && walks.settled > 100 && walks.wrong == 0,
@@ -11099,6 +11169,7 @@ void test_without_rom(int argc, char** argv) {
     test_berzerk_state();
     test_phoenix_synthetic();
     test_dkong_synthetic();
+    test_dkong_bezel();
     test_gorf_synthetic();
     test_gorf_panel();
     test_gorf_texts();

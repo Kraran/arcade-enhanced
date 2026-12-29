@@ -9,7 +9,7 @@ BezelPictures::BezelPictures(const fs::path& folder, std::vector<std::string> fi
     : read_(files.size(), nullptr), textures_(files.size(), nullptr), thread_([this, folder, files = std::move(files)] {
           for (size_t i = 0; i < files.size(); ++i) {
               SDL_Surface* raw = folder.empty() ? nullptr : SDL_LoadPNG(path_str(folder / files[i]).c_str());
-              read_[i] = raw ? SDL_ConvertSurface(raw, SDL_PIXELFORMAT_XRGB8888) : nullptr;
+              read_[i] = raw ? SDL_ConvertSurface(raw, SDL_PIXELFORMAT_ARGB8888) : nullptr;
               SDL_DestroySurface(raw);
               if (!read_[i]) {
                   SDL_Log("living bezel: %s cannot be used", files[i].c_str());
