@@ -30,6 +30,7 @@ void App::start_game() {
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();
+    dk_bezel.reset();
     gorf_motion.reset();
     gorf_fx.reset();
     gorf_panel.reset();
@@ -666,6 +667,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();
+    dk_bezel.reset();
     gorf_motion.reset();
     gorf_fx.reset();
     gorf_panel.reset();

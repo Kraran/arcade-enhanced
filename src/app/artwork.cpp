@@ -479,6 +479,12 @@ bool Artwork::draw_view(SDL_Renderer* r, const SDL_FRect& region, const Options&
             SDL_SetTextureAlphaModFloat(t, ca);
             if (it.rotate == 0) {
                 SDL_RenderTexture(r, t, nullptr, &pd);
+                // Moved: over itself, so that nothing opens at its edges.
+                if (screen && (o.shift.x != 0.0f || o.shift.y != 0.0f)) {
+                    const layout::Rect b = part_rect(placed, *e, part);
+                    const SDL_FRect moved = map({b.x + o.shift.x, b.y + o.shift.y, b.w, b.h});
+                    SDL_RenderTexture(r, t, nullptr, &moved);
+                }
             } else if (it.rotate == 180) {
                 SDL_RenderTextureRotated(r, t, nullptr, &pd, 180.0, nullptr, SDL_FLIP_NONE);
             } else {
