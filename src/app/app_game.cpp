@@ -40,6 +40,7 @@ void App::start_game() {
     sh_fx.reset();
     web_alarm.reset();
     bz_fx.reset();
+    bz_bezel.reset();
     ph_fx.reset();
     rewind.clear();
     rewind_used = false;
@@ -676,6 +677,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     sh_fx.reset();
     web_alarm.reset();
     bz_fx.reset();
+    bz_bezel.reset();
     ph_fx.reset();
     rewind.clear();
     audio.synth.reset();

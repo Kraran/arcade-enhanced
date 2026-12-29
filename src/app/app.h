@@ -61,6 +61,7 @@
 #include "bezel_spider_show.h"
 #include "shollow_bezel_show.h"
 #include "gorf_bezel_show.h"
+#include "berzerk_bezel_show.h"
 #include "dkong_bezel_show.h"
 
 #include <SDL3/SDL.h>
@@ -316,6 +317,8 @@ struct App {
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
     ae::GalagaMotion galaga_motion; // and of Galaga's sprites and stars
     ae::BerzerkFx bz_fx;            // Berzerk's light effects
+    ae::BerzerkBezel bz_bezel;      // its bezel, alive
+    std::unique_ptr<BerzerkBezelShow> bz_bezel_show;
     ae::PhoenixFx ph_fx;            // Phoenix's light effects
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
@@ -1000,6 +1003,11 @@ struct App {
     bool step_gorf_bezel(ae::Artwork::Options& o);
     void draw_gorf_bezel(const SDL_FRect& region);
     void release_gorf_bezel();
+    // Berzerk's (app_berzerk_bezel.cpp).
+    bool berzerk_reliefs(const ae::Artwork::Options& o) const;
+    bool step_berzerk_bezel(ae::Artwork::Options& o);
+    void draw_berzerk_bezel(const SDL_FRect& region, const ae::Artwork::Options& o);
+    void release_berzerk_bezel();
     // Donkey Kong's (app_dkong_bezel.cpp).
     bool dkong_reliefs(const ae::Artwork::Options& o) const;
     bool step_dkong_bezel(ae::Artwork::Options& o);

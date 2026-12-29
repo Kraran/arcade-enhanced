@@ -91,6 +91,7 @@ void App::update_time_mode() {
         dk_fx.reset();
         dk_bezel.reset();
     bz_fx.reset();
+    bz_bezel.reset();
     ph_fx.reset();
     }
     if (!test_lines.empty())
@@ -146,7 +147,10 @@ void App::rewind_frame() {
     }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
-    if (berzerk()) bz_fx.reset();
+    if (berzerk()) {
+        bz_fx.reset();
+        bz_bezel.reset();
+    }
     if (phoenix()) ph_fx.reset();
     if (invaders()) {
         take_mono();
@@ -224,6 +228,7 @@ bool App::play_frame(bool shown) {
         bz_fx.motion = settings.smooth_motion;
         bz_fx.poses = settings.invader_poses;
         bz_fx.update(static_cast<const ae::Berzerk&>(*board));
+        bz_bezel.update(static_cast<const ae::Berzerk&>(*board), bz_fx);
     } else if (phoenix()) {
         ph_fx.explosions = settings.invader_explosions;
         ph_fx.glow = settings.gal_fx;

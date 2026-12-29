@@ -29,6 +29,8 @@ public:
     static constexpr int kMazeHeight = 208;        // lines of the room (below: score and lives)
     static constexpr int kRobotPoints = 10;        // the room's bonus, per robot, when all are destroyed
 
+    using Rgb = std::array<float, 3>;
+
     bool explosions = true; // robots' sparks, the player's death flash
     bool glow = true;       // halo around Evil Otto and the shots
     bool rooms = true;      // smooth room changes (glide, fades)
@@ -58,6 +60,27 @@ public:
     Room room_change() const { return room_; }
     // The old room's offset at time t while it glides out (game pixels).
     double slide_offset(double t) const;
+    // The same as a share of the whole way, 0 to 1, and which way it goes: 0
+    // up, 1 down, 2 left, 3 right.
+    float slide_share(double t) const;
+    int slide_way() const { return slide_dir_; }
+
+    // The last robots blown up, wherever the player's settings have them shown.
+    struct Burst {
+        float x, y;
+        Rgb light;
+        double born;
+    };
+    const std::vector<Burst>& bursts() const { return bursts_; }
+    // What shines in the picture at time t, for the bezel around it, in game
+    // pixels: the light is 1 at most, 0 once it is over.
+    struct Shine {
+        enum Kind { Shot, Burst, Zap, Shock, Otto };
+        Kind kind;
+        float x, y;
+        Rgb light;
+    };
+    std::vector<Shine> shines(const Berzerk& b, double t) const;
 
     // The robots: left in the room (not counting Evil Otto), and how many
     // the room had (0 until known); the bonus is kRobotPoints for each when
@@ -100,6 +123,11 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Flash> flashes_;
     std::vector<Zap> zaps_;
+    std::vector<Burst> bursts_;
+    struct Shock { // the player, electrocuted
+        float x = 0, y = 0;
+        double born = -1e9;
+    } shock_;
     Electro electro_;
     BerzerkMotion motion_;
     // Room changes.

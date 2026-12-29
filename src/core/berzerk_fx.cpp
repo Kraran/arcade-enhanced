@@ -31,6 +31,14 @@ void rgb(uint32_t c, float& r, float& g, float& b) {
     b = float(c & 255);
 }
 
+// A colour at its brightest, 1 at most.
+BerzerkFx::Rgb full(uint32_t c) {
+    float r, g, b;
+    rgb(c, r, g, b);
+    const float m = std::max({r, g, b, 1.0f});
+    return {r / m, g / m, b / m};
+}
+
 // The walls are drawn in blue alone (everything else has red or green).
 bool wall_pixel(uint32_t c) { return c != 0 && (c & 0xFFFF00) == 0; }
 
@@ -90,6 +98,8 @@ void BerzerkFx::reset() {
     sparks_.clear();
     flashes_.clear();
     zaps_.clear();
+    bursts_.clear();
+    shock_ = {};
     electro_ = {};
     prev_.clear();
     snap_.clear();
@@ -135,6 +145,10 @@ double BerzerkFx::slide_offset(double t) const {
     return slide_was_ + (slide_now_ - slide_was_) * u;
 }
 
+float BerzerkFx::slide_share(double t) const {
+    return room_ == Room::Slide && slide_steps_ ? float(slide_offset(t) / double(slide_steps_ * Berzerk::kScrollStep)) : 0.0f;
+}
+
 // Whether a record is Evil Otto's; after a death, that of the last room stays.
 static bool is_otto(const Berzerk& b, int i) {
     const uint16_t rec = uint16_t(Berzerk::kObjects + i * Berzerk::kObjectSize);
@@ -159,6 +173,7 @@ void BerzerkFx::update(const Berzerk& b) {
                   sparks_.end());
     flashes_.erase(std::remove_if(flashes_.begin(), flashes_.end(), [&](const Flash& s) { return f - s.born > kFlashFrames + 1.0; }),
                    flashes_.end());
+    std::erase_if(bursts_, [&](const Burst& s) { return f - s.born > kSparkFrames + 1.0; });
     std::array<uint8_t, Berzerk::kObjectCount> flags{}, xs{}, ys{};
     for (int i = 0; i < Berzerk::kObjectCount; ++i) {
         const uint16_t rec = uint16_t(Berzerk::kObjects + i * Berzerk::kObjectSize);
@@ -178,12 +193,14 @@ void BerzerkFx::update(const Berzerk& b) {
             if (is_otto(b, i)) continue;
             if (std::abs(x - px) + std::abs(y - py) <= 2) {
                 // The player, electrocuted.
+                shock_ = {float(px) + 4.0f, float(py) + 8.0f, f};
                 if (explosions) {
                     flashes_.push_back({float(px) + 4.0f, float(py) + 8.0f, f});
                     touch_wall(px, py, f);
                 }
                 continue;
             }
+            bursts_.push_back({float(xs_[size_t(i)]) + 4.0f, float(ys_[size_t(i)]) + 5.5f, full(robot_colour_), f});
             if (!explosions) continue;
             // A robot: its picture of the last frame (8 x 11, at its place then) bursts.
             const int rx = xs_[size_t(i)], ry = ys_[size_t(i)];
@@ -641,6 +658,46 @@ void BerzerkFx::compose(const Berzerk& b, double t, std::vector<uint32_t>& out) 
             }
         }
     }
+}
+
+std::vector<BerzerkFx::Shine> BerzerkFx::shines(const Berzerk& b, double t) const {
+    std::vector<Shine> out;
+    const auto add = [&](Shine::Kind kind, float x, float y, Rgb c, float much) {
+        if (much <= 0.0f) return;
+        for (float& v : c) v *= std::min(1.0f, much);
+        out.push_back({kind, x, y, c});
+    };
+    for (const Burst& s : bursts_) {
+        const float age = float(t - s.born) + 1.0f, hot = std::clamp(1.0f - age / 10.0f, 0.0f, 1.0f);
+        Rgb c = s.light;
+        for (float& v : c) v += (1.0f - v) * 0.7f * hot; // white at first
+        if (age > 0.0f) add(Shine::Burst, s.x, s.y, c, std::min(1.0f, age / 3.0f) * std::max(0.0f, 1.0f - age / float(kSparkFrames)));
+    }
+    if (const float age = float(t - shock_.born) + 1.0f; age > 0.0f && age < 120.0f)
+        // It quivers, less than three times a second.
+        add(Shine::Shock, shock_.x, shock_.y, {0.62f, 0.80f, 1.0f}, std::min(1.0f, age / 4.0f) * std::exp(-age / 34.0f) * (0.82f + 0.18f * std::cos(age * 0.30f)));
+    for (const Zap& z : zaps_)
+        if (const double age = t - z.born; age >= 0.0 && age <= double(z.life)) add(Shine::Zap, z.x, z.y, {0.55f, 0.75f, 1.0f}, 1.0f - float(age) / z.life);
+    if (!b.game_running() || room_ == Room::Slide || room_ == Room::FadeOut) return out;
+    float x = 0.0f, y = 0.0f;
+    uint32_t colour = 0;
+    if (const BerzerkPoses::Cel* cel = motion_.otto(t, !motion, x, y, colour))
+        add(Shine::Otto, x + (float(cel->x) + float(cel->w) / 2.0f) / float(kF), y + (float(cel->y) + float(cel->h) / 2.0f) / float(kF), full(colour), 1.0f);
+    for (int s = 0; s < Berzerk::kShotCount; ++s) {
+        const uint16_t a = uint16_t(Berzerk::kShots + s * Berzerk::kShotSize);
+        const int hx = b.peek(uint16_t(a + 2)), hy = b.peek(uint16_t(a + 3));
+        if (!b.peek(a) || hx >= kW || hy >= kMazeHeight || prev_.size() != size_t(kW) * kH) continue;
+        // Its colour, near its head; not a wall's.
+        uint32_t c = 0;
+        for (int j = std::max(0, hy - 2); j <= std::min(kH - 1, hy + 2) && !c; ++j)
+            for (int i = std::max(0, hx - 2); i <= std::min(kW - 1, hx + 2) && !c; ++i)
+                if (const uint32_t p = prev_[size_t(j) * kW + size_t(i)]; p && !wall_pixel(p)) c = p;
+        if (!c) continue;
+        float gx = 0.0f, gy = 0.0f;
+        if (motion) motion_.shot_offset(s, t, gx, gy);
+        add(Shine::Shot, float(hx) + 0.5f + gx, float(hy) + 0.5f + gy, full(c), 1.0f);
+    }
+    return out;
 }
 
 bool BerzerkFx::spill(double t, std::vector<uint32_t>& out, SpillBox& box) const {
