@@ -363,27 +363,55 @@ void DonkeyKongFx::draw_heart(double t, int k, std::vector<uint32_t>& out) const
     }
 }
 
+void DonkeyKongFx::lamp_at(const Lamp& l, const DonkeyKongMotion& motion, double t, float& x, float& y, float& strength) const {
+    DonkeyKongMotion::Place at = motion.place(l.slot, t);
+    x = l.x;
+    y = l.y;
+    strength = l.strength * flicker(t, l.slot);
+    if (l.held) {
+        double hx = 0.0, hy = 0.0;
+        if (motion.mario().hammer_head(t, hx, hy)) {
+            at = motion.place(DonkeyKongMario::kSlot, t);
+            x = float(hx);
+            y = float(hy);
+        }
+        // Its last two seconds: it goes on and off.
+        strength = l.strength * (hammer_left_ < 0.24f ? 0.55f + 0.45f * float(std::sin(t * 0.45)) : 0.9f + 0.1f * float(std::sin(t * 0.2)));
+    } else if (l.radius < 20.0f) { // waiting to be taken
+        strength = l.strength * (0.65f + 0.35f * float(std::sin(t * 0.07 + l.slot)));
+    }
+    x += float(at.x);
+    y += float(at.y);
+}
+
+std::vector<DonkeyKongFx::Shine> DonkeyKongFx::shines(const DonkeyKongMotion& motion, double t) const {
+    std::vector<Shine> out;
+    const auto add = [&](float x, float y, uint32_t colour, float much, bool blast) {
+        const Rgb c = rgb(colour);
+        much /= 255.0f;
+        out.push_back({x, y, {c.r * much, c.g * much, c.b * much}, blast});
+    };
+    for (const Lamp& l : lamps_) {
+        float x, y, s;
+        lamp_at(l, motion, t, x, y, s);
+        // On the bezel nothing beats that fast.
+        add(x, y, l.colour, l.held ? l.strength * 0.8f : s, false);
+    }
+    for (const Blast& b : blasts_)
+        if (const float left = 1.0f - (float(t - b.born) + 1.0f) / float(kRingFrames); left > 0.0f && left <= 1.0f)
+            add(b.x, b.y, b.colour, left * std::sqrt(left) * b.scale, true);
+    return out;
+}
+
 void DonkeyKongFx::draw(const DonkeyKongMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     Canvas c{{out, kW * k, kH * k}};
     if (out.size() != size_t(c.w) * size_t(c.h)) return;
     const float z = float(k);
     if (lights) {
         for (const Lamp& l : lamps_) {
-            DonkeyKongMotion::Place at = motion.place(l.slot, t);
-            float x = l.x, y = l.y, s = l.strength * flicker(t, l.slot);
-            if (l.held) {
-                double hx = 0.0, hy = 0.0;
-                if (motion.mario().hammer_head(t, hx, hy)) {
-                    at = motion.place(DonkeyKongMario::kSlot, t);
-                    x = float(hx);
-                    y = float(hy);
-                }
-                // Its last two seconds: it goes on and off.
-                s = l.strength * (hammer_left_ < 0.24f ? 0.55f + 0.45f * float(std::sin(t * 0.45)) : 0.9f + 0.1f * float(std::sin(t * 0.2)));
-            } else if (l.radius < 20.0f) { // waiting to be taken
-                s = l.strength * (0.65f + 0.35f * float(std::sin(t * 0.07 + l.slot)));
-            }
-            shine(c, (float(at.x) + x) * z, (float(at.y) + y) * z, l.radius * z, rgb(l.colour), s);
+            float x, y, s;
+            lamp_at(l, motion, t, x, y, s);
+            shine(c, x * z, y * z, l.radius * z, rgb(l.colour), s);
         }
         for (const Dust& d : puffs_) cloud(c, d, t, z, 0.46f, {205.0f, 196.0f, 188.0f});
         draw_heart(t, k, out);

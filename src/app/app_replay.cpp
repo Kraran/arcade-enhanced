@@ -104,6 +104,7 @@ void App::reset_effects() {
     galaga_motion.reset();
     dk_motion.reset();
     dk_fx.reset();
+    dk_bezel.reset();
     gorf_motion.reset();
     gorf_fx.reset();
     gorf_panel.reset();
