@@ -20,6 +20,7 @@
 #include "core/llander.h"
 #include "core/galaxian.h"
 #include "core/galaga.h"
+#include "core/galaga_bezel.h"
 #include "core/berzerk.h"
 #include "core/dkong.h"
 #include "core/dkong_fx.h"
@@ -5455,6 +5456,143 @@ void test_galaga_state() {
     bool finite = true;
     for (float v : snd) finite = finite && std::isfinite(v);
     check(finite, "galaga: sound finite after the loads");
+}
+
+// Galaga's living bezel without the ROM: a board that only turns its stars on, whose
+// memory is written here.
+void test_galaga_bezel() {
+    std::printf("galaga (living bezel)\n");
+    using G = ae::Galaga;
+    using Bz = ae::GalagaBezel;
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    const uint8_t prog[] = {0xF3, 0x3E, 0x01, 0x32, 0x23, 0x68, 0x32, 0x05, 0xA0, 0x18, 0xFE}; // DI ; 6823 and A005 set ; JR $
+    std::copy(std::begin(prog), std::end(prog), img.begin());
+    G g;
+    g.load_image(img);
+    Bz z;
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            g.run_frame();
+            z.update(g);
+        }
+    };
+    const auto now = [&] { return double(g.frame_count()) + 1.0; };
+    const auto pieces = Bz::pieces();
+    const auto middle = [&](size_t i, double t) {
+        const auto& b = pieces[i].box;
+        return Bz::place(pieces[i], z.pose(i, t), b.x + b.w / 2, b.y + b.h / 2);
+    };
+    // How far the furthest one is from its place in the drawing.
+    const auto away = [&](double t) {
+        float most = 0.0f;
+        for (size_t i = 0; i < pieces.size(); ++i) {
+            const auto pose = z.pose(i, t);
+            most = std::max(most, std::hypot(pose.x, pose.y));
+        }
+        return most;
+    };
+    run(20);
+    check(!g.booting() && pieces.size() == 35, "galaga bezel: 35 creatures");
+    check(z.lamps(now()).empty() && !z.flying(now()), "galaga bezel: calm when nobody plays");
+
+    // They move without a jump, and stay about their places but for a loop.
+    std::vector<std::array<float, 2>> was(pieces.size());
+    float jump = 0.0f, far = 0.0f, beat = 0.0f;
+    const auto watch = [&](int frames, float& leap) {
+        for (int f = 0; f < frames; ++f) {
+            run(1);
+            for (size_t i = 0; i < pieces.size(); ++i) {
+                const auto m = middle(i, now());
+                if (f) leap = std::max(leap, std::hypot(m[0] - was[i][0], m[1] - was[i][1]));
+                was[i] = m;
+            }
+            far = std::max(far, away(now()));
+            const auto pose = z.pose(10, now());
+            beat = std::max(beat, std::abs(pose.beat[0]));
+        }
+    };
+    watch(500, jump);
+    check(jump < 12.0f && far > 60.0f && far < 200.0f && beat > 0.95f, "galaga bezel: they hover, beat their wings, one loops");
+
+    // A game, a stage: all leave, and come back one behind the other.
+    g.poke(G::kReserve, 2);
+    g.poke(G::kState, 3);
+    g.poke(0x9821, 1);
+    run(1);
+    check(g.game_running() && z.flying(now()), "galaga bezel: a new stage, they take off");
+    float leap = 0.0f, high = 0.0f, tail = 0.0f;
+    bool out = true;
+    for (int f = 0; f < 405; ++f) {
+        run(1);
+        high = std::max(high, away(now()));
+        for (int i = 0; i < Bz::kStars; ++i) tail = std::max(tail, z.star(i, now()).tail);
+        for (size_t i = 0; i < pieces.size(); ++i) {
+            const auto m = middle(i, now());
+            const bool seen = m[1] > -200.0f && m[1] < Bz::kHeight + 200.0f, before = was[i][1] > -200.0f && was[i][1] < Bz::kHeight + 200.0f;
+            if (f && seen && before) leap = std::max(leap, std::hypot(m[0] - was[i][0], m[1] - was[i][1]));
+            // Left, right or above: never behind the game.
+            if (seen && pieces[i].squad != 6 && m[0] > Bz::kOpenLeft && m[0] < Bz::kOpenRight && m[1] > Bz::kOpenTop) out = false;
+            was[i] = m;
+        }
+    }
+    check(high > 1000.0f && leap < 90.0f, "galaga bezel: off, and back round a loop, without a jump");
+    check(out, "galaga bezel: never over the game");
+    check(tail > 20.0f, "galaga bezel: the stars rush by");
+    check(!z.flying(now()) && away(now()) < 200.0f, "galaga bezel: all are back");
+
+    // A bee blows up on the left: a fly is knocked, on that side.
+    run(int((150 - g.frame_count() % 150) + 110)); // the last loop is over
+    const auto sprite = [&](int code, int x, int y) { // slot 3
+        g.poke(0x8B80 + 6, uint8_t(code));
+        g.poke(0x9380 + 6, uint8_t(257 - 32 - (216 - x)));
+        g.poke(0x9381 + 6, uint8_t(y - 8 + 40));
+        g.poke(0x9B80 + 6, 0);
+        g.poke(0x9B81 + 6, 0);
+    };
+    sprite(0x1E, 20, 120);
+    run(1);
+    sprite(0x41, 20, 120);
+    run(3);
+    int hit = -1, hits = 0;
+    for (size_t i = 0; i < pieces.size(); ++i)
+        if (z.pose(i, now()).glow > 0.3f) hit = int(i), ++hits;
+    check(hits == 1 && pieces[size_t(hit)].kind == Bz::Fly && pieces[size_t(hit)].box.x < 1500.0f, "galaga bezel: one of the same family is knocked");
+    const auto lamps = z.lamps(now());
+    check(lamps.size() == 1 && std::abs(lamps[0].x - 20.0f) < 2.0f && std::abs(lamps[0].y - 120.0f) < 2.0f, "galaga bezel: the explosion shines where it is");
+    sprite(0, 0, 0);
+    run(100);
+
+    // The tractor beam, in the trails.
+    const auto trail = [&] { return z.trail(1000.0f, 800.0f, now()); };
+    check(trail()[2] > 2.0f * trail()[1], "galaga bezel: the trails are blue");
+    for (int i = 0; i < 6; ++i) g.poke(uint16_t(0x8000 + ((12 + i) << 5) + 18), 0x50);
+    run(90);
+    check(trail()[1] > 0.35f && z.lamps(now()).size() == 1, "galaga bezel: the tractor beam lights them");
+    for (int i = 0; i < 6; ++i) g.poke(uint16_t(0x8000 + ((12 + i) << 5) + 18), 0x24);
+    run(120);
+    // A fighter won.
+    g.poke(G::kReserve, 3);
+    float gold = 0.0f;
+    for (int i = 0; i < 130; ++i) {
+        run(1);
+        gold = std::max(gold, trail()[0]);
+    }
+    check(gold > 0.8f, "galaga bezel: gold for a fighter won");
+    // The large lights never flicker.
+    int beats = 0;
+    bool rising = false;
+    float last = trail()[2], step = 0.0f;
+    for (int i = 0; i < 61; ++i) {
+        run(1);
+        const float v = trail()[2];
+        step = std::max(step, std::abs(v - last));
+        if (v > last + 0.002f && !rising) ++beats, rising = true;
+        if (v < last - 0.002f) rising = false;
+        last = v;
+    }
+    check(beats <= 3 && step < 0.1f, "galaga bezel: no flicker");
+    z.reset();
+    check(z.lamps(0.0).empty() && !z.flying(0.0), "galaga bezel: reset");
 }
 
 void test_berzerk_synthetic() {
@@ -11428,6 +11566,7 @@ void test_without_rom(int argc, char** argv) {
     test_dkong_bezel();
     test_lander_panel();
     test_phoenix_bezel();
+    test_galaga_bezel();
     test_gorf_synthetic();
     test_gorf_panel();
     test_gorf_texts();

@@ -65,6 +65,7 @@
 #include "dkong_bezel_show.h"
 #include "lander_bezel_show.h"
 #include "phoenix_bezel_show.h"
+#include "galaga_bezel_show.h"
 
 #include <SDL3/SDL.h>
 
@@ -326,6 +327,8 @@ struct App {
     ae::PhoenixFx ph_fx;            // Phoenix's light effects
     ae::PhoenixBezel ph_bezel;      // its bezel, alive
     std::unique_ptr<PhoenixBezelShow> ph_bezel_show;
+    ae::GalagaBezel ga_bezel;       // Galaga's bezel, alive
+    std::unique_ptr<GalagaBezelShow> ga_bezel_show;
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
@@ -1029,6 +1032,11 @@ struct App {
     bool step_phoenix_bezel(ae::Artwork::Options& o);
     void draw_phoenix_bezel(const SDL_FRect& region);
     void release_phoenix_bezel();
+    // Galaga's (app_galaga_bezel.cpp).
+    bool galaga_reliefs(const ae::Artwork::Options& o) const;
+    bool step_galaga_bezel(ae::Artwork::Options& o);
+    void draw_galaga_bezel(const SDL_FRect& region);
+    void release_galaga_bezel();
     void release_stage_plate();
     struct PlateLayer {
         SDL_Texture* texture = nullptr;
