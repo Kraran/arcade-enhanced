@@ -59,6 +59,7 @@ void App::select_board(const ae::GameEntry& g) {
     release_astdelux_bezel();
     release_pacman_bezel();
     release_scramble_bezel();
+    release_bezel_walls();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);

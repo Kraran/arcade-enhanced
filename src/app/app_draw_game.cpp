@@ -138,6 +138,7 @@ void App::draw_artwork() {
     if (drives) draw_astdelux_bezel(region, shown, o);
     if (plays_along) draw_pacman_bezel(region);
     if (scrambles) draw_scramble_bezel(region, o);
+    draw_bezel_walls(region, o);
     draw_corridor_glow(region, o);
     draw_web_alarm(region, o);
     draw_bezel_spider(region, o);

@@ -101,6 +101,7 @@ add_library(ae_core STATIC
     src/core/gorf_text.cpp
     src/core/bezel_light.cpp
     src/core/bezel_mirror.cpp
+    src/core/bezel_walls.cpp
     src/core/gorf_panel.cpp
     src/core/berzerk_bezel.cpp
     src/core/dkong_bezel.cpp
@@ -368,7 +369,7 @@ if(AE_BUILD_APP)
         set(AE_VIDEO_LINK /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
     endif()
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_shollow_scene.cpp src/app/app_shollow_bezel.cpp src/app/app_gorf_bezel.cpp src/app/app_dkong_bezel.cpp src/app/app_lander_bezel.cpp src/app/app_phoenix_bezel.cpp src/app/app_galaga_bezel.cpp src/app/app_galaxian_bezel.cpp src/app/app_mooncrst_bezel.cpp src/app/app_astdelux_bezel.cpp src/app/app_pacman_bezel.cpp src/app/app_scramble_bezel.cpp src/app/app_berzerk_bezel.cpp src/app/app_bezel_spider.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_stats.cpp src/app/app_draw_stats.cpp src/app/app_replay.cpp src/app/app_film.cpp src/app/video_file.cpp ${AE_VIDEO_ENCODER} src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_shollow_scene.cpp src/app/app_shollow_bezel.cpp src/app/app_gorf_bezel.cpp src/app/app_dkong_bezel.cpp src/app/app_lander_bezel.cpp src/app/app_phoenix_bezel.cpp src/app/app_galaga_bezel.cpp src/app/app_galaxian_bezel.cpp src/app/app_mooncrst_bezel.cpp src/app/app_astdelux_bezel.cpp src/app/app_pacman_bezel.cpp src/app/app_scramble_bezel.cpp src/app/app_bezel_walls.cpp src/app/app_berzerk_bezel.cpp src/app/app_bezel_spider.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_stats.cpp src/app/app_draw_stats.cpp src/app/app_replay.cpp src/app/app_film.cpp src/app/video_file.cpp ${AE_VIDEO_ENCODER} src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
@@ -550,18 +551,21 @@ if(AE_BUILD_APP)
         artwork/shollow_hd/cadre-cote.png
         artwork/shollow_hd/cadre-bas.png
         artwork/shollow_hd/cadre-haut.png
+        artwork/shollow_hd/cadre-parois.png
         DESTINATION artwork/shollow_hd)
     install(FILES
         artwork/gorf_hd/tableau-cote.png
         artwork/gorf_hd/tableau-bas.png
         artwork/gorf_hd/tableau-haut.png
         artwork/gorf_hd/tableau-allume.png
+        artwork/gorf_hd/cadre-parois.png
         DESTINATION artwork/gorf_hd)
     install(FILES
         artwork/berzerk_hd/cadre-cote.png
         artwork/berzerk_hd/cadre-bas.png
         artwork/berzerk_hd/cadre-haut.png
         artwork/berzerk_hd/cadre-lueur.png
+        artwork/berzerk_hd/cadre-parois.png
         DESTINATION artwork/berzerk_hd)
     install(FILES
         artwork/scramble_hd/cadre-cote.png
@@ -570,12 +574,14 @@ if(AE_BUILD_APP)
         artwork/scramble_hd/cadre-lueur.png
         artwork/scramble_hd/cadre-parois.png
         DESTINATION artwork/scramble_hd)
+    install(FILES artwork/spiders_hd/cadre-parois.png DESTINATION artwork/spiders_hd)
     install(FILES
         artwork/dkong_hd/cadre-pieces.png
         artwork/dkong_hd/cadre-fond.png
         artwork/dkong_hd/cadre-cote.png
         artwork/dkong_hd/cadre-bas.png
         artwork/dkong_hd/cadre-haut.png
+        artwork/dkong_hd/cadre-parois.png
         DESTINATION artwork/dkong_hd)
     install(FILES
         artwork/llander_hd/tableau-nu.png
@@ -586,12 +592,14 @@ if(AE_BUILD_APP)
         artwork/llander_hd/boule.png
         artwork/llander_hd/lune.png
         artwork/llander_hd/pieces.png
+        artwork/llander_hd/cadre-parois.png
         DESTINATION artwork/llander_hd)
     install(FILES
         artwork/phoenix_hd/pieces.png
         artwork/phoenix_hd/cadre-cote.png
         artwork/phoenix_hd/cadre-bas.png
         artwork/phoenix_hd/cadre-haut.png
+        artwork/phoenix_hd/cadre-parois.png
         DESTINATION artwork/phoenix_hd)
     install(FILES
         artwork/galaga_hd/pieces.png
@@ -599,6 +607,7 @@ if(AE_BUILD_APP)
         artwork/galaga_hd/cadre-cote.png
         artwork/galaga_hd/cadre-bas.png
         artwork/galaga_hd/cadre-haut.png
+        artwork/galaga_hd/cadre-parois.png
         DESTINATION artwork/galaga_hd)
     install(FILES
         artwork/galaxian_hd/planetes.png
@@ -607,12 +616,14 @@ if(AE_BUILD_APP)
         artwork/galaxian_hd/creux-cote.png
         artwork/galaxian_hd/creux-bas.png
         artwork/galaxian_hd/creux-haut.png
+        artwork/galaxian_hd/cadre-parois.png
         DESTINATION artwork/galaxian_hd)
     install(FILES
         artwork/mouncrst_hd/dehors.png
         artwork/mouncrst_hd/cockpit.png
         artwork/mouncrst_hd/pieces.png
         artwork/mouncrst_hd/lumiere.png
+        artwork/mouncrst_hd/cadre-parois.png
         DESTINATION artwork/mouncrst_hd)
     install(FILES
         artwork/astdelux_hd/cadre.png
