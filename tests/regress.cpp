@@ -55,6 +55,7 @@
 #include "core/mb88.h"
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
+#include "core/galaxian_bezel.h"
 #include "core/galaxian_fx.h"
 #include "core/mooncrst_fx.h"
 #include "core/spill.h"
@@ -3294,6 +3295,147 @@ void test_galaxian_fx_synthetic() {
     check(fx.live(g) && g.load_state(state), "the state loads");
     fx.reset();
     check(!fx.live(g) && fx.sparks() == 0, "nothing of ours after a jump in time");
+}
+
+// Galaxian's living bezel without the ROM: a board that only passes on its sound
+// latches, whose memory is written here.
+void test_galaxian_bezel() {
+    std::printf("galaxian (living bezel)\n");
+    using G = ae::Galaxian;
+    using Bz = ae::GalaxianBezel;
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    // The frame's interrupt on, then for ever HIT <- (4300h), FIRE <- (4301h)
+    const uint8_t program[] = {0x31, 0x00, 0x44, 0x3E, 0x01, 0x32, 0x01, 0x70, 0x3A, 0x00, 0x43, 0x32, 0x03, 0x68, 0x3A, 0x01, 0x43, 0x32, 0x05, 0x68, 0x18, 0xF2};
+    std::copy(std::begin(program), std::end(program), img.begin() + G::kProgram);
+    img[G::kProgram + 0x66] = 0xED; // RETN
+    img[G::kProgram + 0x67] = 0x45;
+    std::fill_n(img.begin() + G::kGfx, 0x1000, uint8_t(0xFF));
+    for (const uint32_t plane : {0u, 0x800u}) std::fill_n(img.begin() + G::kGfx + plane + 0x10 * 8, 8, uint8_t(0)); // the empty tile
+    std::fill_n(img.begin() + G::kColours, 0x20, uint8_t(0x07));                                                   // all red
+    G g;
+    g.load_image(img);
+    Bz z;
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            g.run_frame();
+            z.update(g);
+        }
+    };
+    const auto now = [&] { return double(g.frame_count()) + 1.0; };
+    const auto sprite = [&](int slot, int x, int y, int code) { // its middle, upright
+        const uint16_t at = uint16_t(0x5840 + 4 * slot);
+        g.poke(at, uint8_t(x + 8 + (slot < 3 ? 1 : 0)));
+        g.poke(uint16_t(at + 1), uint8_t(code));
+        g.poke(uint16_t(at + 3), uint8_t(y - 8));
+    };
+    const auto swarm = [&](int tile) {
+        for (int line = 6; line < 22; ++line)
+            for (int col = 4; col <= 12; ++col) g.poke(uint16_t(0x5000 + line * 32 + col), uint8_t(tile));
+    };
+    const auto most = [](const Bz::Rgb& c) { return std::max({c[0], c[1], c[2]}); };
+    const auto towards = [&](size_t planet) { // the light on the side it turns to the screen, on the other
+        const auto b = z.ball(planet, now(), z.lamps(now()));
+        const float side = b.x < Bz::kWidth / 2.0f ? 1.0f : -1.0f;
+        return std::array{Bz::lit(b, side, 0.0f, 0.0f), Bz::lit(b, -side, 0.0f, 0.0f)};
+    };
+    for (int i = 0; i < 1024; ++i) g.poke(uint16_t(0x5000 + i), 0x10);
+    for (int i = 0; i < 8; ++i) sprite(i, 112, 0, 0x1F); // parked
+    g.poke(G::kState, 3);
+    g.poke(G::kLives, 3);
+    swarm(0x41);
+    run(60);
+    check(!g.booting() && g.game_running() && z.lamps(now()).empty() && z.comets(now()).empty() && z.eclipse(now()) == 0.0f, "galaxian bezel: calm");
+    const auto planets = Bz::planets();
+    bool sunny = planets.size() == 50, clear = true;
+    for (size_t i = 0; i < planets.size(); ++i) {
+        const auto s = towards(i);
+        sunny = sunny && Bz::dots(s[0])[4] > 0.9f && Bz::dots(s[1])[4] == 0.0f;
+        // Never over the game.
+        const auto& p = planets[i];
+        const float dx = std::max({Bz::kGameX - p.x, p.x - Bz::kGameX - Bz::kGameWide, 0.0f}), dy = std::max({Bz::kGameY - p.y, p.y - Bz::kGameY - Bz::kGameHigh, 0.0f});
+        clear = clear && std::hypot(dx, dy) > std::max(p.r, 0.0f) + 8.0f;
+    }
+    check(sunny, "galaxian bezel: the screen lights the side of each planet it faces");
+    check(clear, "galaxian bezel: the planets are off the game");
+    // They turn, without a jump, and the stars go down.
+    float jump = 0.0f, way = 0.0f, fall = 0.0f;
+    for (int i = 0; i < 100; ++i) {
+        const float before = z.ball(9, now(), {}).turned, y = z.star(3, now()).y;
+        run(1);
+        const float d = std::remainder(z.ball(9, now(), {}).turned - before, 1.0f);
+        way += d;
+        jump = std::max(jump, std::fabs(d));
+        fall = std::max(fall, z.star(3, now()).y - y);
+    }
+    check(std::fabs(way) > 0.02f && jump < 0.002f, "galaxian bezel: the planets turn, smoothly");
+    check(fall > 0.3f && fall < 6.0f, "galaxian bezel: the stars go down");
+
+    // One leaves the swarm on the left: a comet of its colour, on that side.
+    sprite(3, 40, 60, 0x12);
+    run(12);
+    auto comets = z.comets(now());
+    check(comets.size() == 1 && comets[0].light[0] > 3.0f * comets[0].light[1] && Bz::trails()[comets[0].trail].line[14][0] < Bz::kWidth / 2.0f, "galaxian bezel: an alien that leaves sends a comet of its colour, on its side");
+    const float along = comets.empty() ? 1.0f : comets[0].along;
+    run(20);
+    comets = z.comets(now());
+    check(!comets.empty() && comets[0].along > along + 0.1f, "galaxian bezel: the comet climbs its trail");
+    // It blows up near the left edge: red light there, hardly any on the right.
+    sprite(3, 34, 120, 0x1C);
+    run(5);
+    const auto left = towards(12), right = towards(32); // big ones, each side
+    check(left[0][0] > left[0][1] + 0.4f && right[0][0] - right[0][1] < 0.3f, "galaxian bezel: an explosion lights the planets near it");
+    sprite(3, 112, 0, 0x1F);
+    run(150);
+    // A flagship: a golden wave.
+    sprite(4, 150, 90, 0x2A);
+    run(3);
+    sprite(4, 150, 90, 0x1C);
+    float gold = 0.0f, push = 0.0f;
+    for (int i = 0; i < 90; ++i) {
+        run(1);
+        if (i == 30) sprite(4, 112, 0, 0x1F);
+        for (int s = 0; s < 400; ++s) {
+            const auto c = z.star(s, now()).light;
+            gold = std::max(gold, c[0] - c[2]);
+        }
+        push = std::max(push, std::fabs(z.ball(12, now(), {}).x - planets[12].x));
+    }
+    check(gold > 0.3f && push > 1.0f, "galaxian bezel: a flagship shot down sends a wave through the stars");
+    run(120);
+
+    // The ship is lost: the sun sets, softly, and rises again.
+    g.poke(0x4300, 1);
+    g.poke(G::kLives, 2);
+    float step = 0.0f, was = 0.0f, dark = 0.0f;
+    for (int i = 0; i < 150; ++i) {
+        run(1);
+        const float e = z.eclipse(now());
+        step = std::max(step, std::fabs(e - was));
+        dark = std::max(dark, was = e);
+    }
+    g.poke(0x4300, 0);
+    check(dark > 0.98f && step < 0.06f && Bz::dots(towards(9)[1])[3] < 0.01f && most(z.trail(0, 0.5f, now())) < 0.35f, "galaxian bezel: the ship lost, their sun goes out");
+    run(330);
+    check(z.eclipse(now()) < 0.01f && Bz::dots(towards(9)[0])[4] > 0.9f, "galaxian bezel: ... and rises again");
+
+    // A new swarm: all the comets, and the stars rush by.
+    swarm(0x10);
+    run(120);
+    swarm(0x41);
+    size_t together = 0;
+    float tail = 0.0f;
+    std::vector<bool> gone(Bz::trails().size());
+    for (int i = 0; i < 200; ++i) {
+        run(1);
+        const auto c = z.comets(now());
+        together = std::max(together, c.size());
+        for (const auto& one : c) gone[one.trail] = true;
+        for (int s = 0; s < 200; ++s) tail = std::max(tail, z.star(s, now()).tail);
+    }
+    check(together > 6 && std::count(gone.begin(), gone.end(), true) == std::ptrdiff_t(gone.size()), "galaxian bezel: a new swarm launches them all");
+    check(tail > 20.0f, "galaxian bezel: the stars rush by");
+    z.reset();
+    check(z.lamps(0.0).empty() && z.comets(0.0).empty() && z.eclipse(0.0) == 0.0f, "galaxian bezel: reset");
 }
 
 // What a game's explosions put out of its picture (the `spill` functions):
@@ -11566,6 +11708,7 @@ void test_without_rom(int argc, char** argv) {
     test_dkong_bezel();
     test_lander_panel();
     test_phoenix_bezel();
+    test_galaxian_bezel();
     test_galaga_bezel();
     test_gorf_synthetic();
     test_gorf_panel();
