@@ -1,8 +1,8 @@
 # Options > Game for each game, without any ROM: Pac-Man keeps the
-# profile, the smooth motion, the in-between poses, the pixel smoothing, the afterglow, the time controls and its own cabinet rules; Space Invaders has every line.
+# profile, the smooth motion, the in-between poses, the pixel smoothing, the afterglow, the living bezel, the time controls and its own cabinet rules; Space Invaders has every line.
 # Galaxian: the profile, the smooth motion, the in-between poses, the explosions, the smoothing, the afterglow, the time controls and its cabinet rules.
 # expect GAME pacman
-# expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Lissage des pixels | Rémanence | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Difficulté | Noms des fantômes | Retour
+# expect ITEMS page=3 title=Jeu n=16: Profil | Mouvements fluides | Poses intermédiaires | Lissage des pixels | Rémanence | Cadre vivant | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Difficulté | Noms des fantômes | Retour
 # expect GAME invaders
 # expect ITEMS page=3 title=Jeu n=15: Version du jeu | Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
 # expect GAME galaxian
