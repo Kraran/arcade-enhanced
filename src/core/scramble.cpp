@@ -498,10 +498,13 @@ void Scramble::find_blasts() {
     }
 }
 
+static bool is_sudden(uint8_t sound) { return sound == kShotSound || sound == kBombSound || (sound >= 0x13 && sound <= 0x15); }
+
 // Each voice's place: where the thing it is the sound of is. The sound board
 // keeps the number of what each voice plays in its first bytes.
 void Scramble::place_sounds() {
     places_before_ = places_;
+    KonamiSound::Voices echoes{};
     if (peek(kShip) & 1) ship_x_ = 231.0f - float(peek(kShip + 4));
     int bombs = 0;
     float across = 0.0f;
@@ -529,7 +532,10 @@ void Scramble::place_sounds() {
         if (heard_[v] != sound) places_before_[v] = places_[v] = place; // it begins
         else places_[v] += (place - places_[v]) * 0.25f;
         heard_[v] = sound;
+        // What is sudden comes back from the walls; what goes on for ever would only blur.
+        echoes[v] = is_sudden(sound) ? 1.0f : 0.15f;
     }
+    sound_.set_cave(cave_echo && in_cave() ? 1.0f : 0.0f, echoes);
 }
 
 // ---------------------------------------------------------------- the game's memory

@@ -15,8 +15,7 @@ namespace {
 constexpr double kSupply = 5.0;
 constexpr double kInner = 1000.0, kOuter = 5000.0, kSwitch = 270.0;
 constexpr std::array<double, 2> kFarads = {0.22e-6, 0.047e-6};
-constexpr double kFeedback = 2200.0; // of the amplifier: it adds up the voices...
-constexpr double kLowest = 4.0;      // ...and goes no lower than this many volts under 0
+constexpr double kFeedback = 2200.0; // of the amplifier: it adds up the voices
 
 struct Divider {
     float supply; // the voltage of the point without the capacitors
@@ -50,7 +49,38 @@ const std::array<float, 2>& paces() {
 }
 
 // Volts to full scale: in play about as loud as Pac-Man.
-constexpr float kGain = 0.75f;
+constexpr float kGain = 0.62f;
+constexpr float kFull = 0.95f; // the most that goes out
+
+// The filter the samples are read through, at kPhases places between two of
+// them: a sine cardinal under Kaiser's window. Flat to 18 kHz, nothing left from 26 kHz.
+constexpr size_t kTapCount = 64, kPhases = 32;
+using Taps = std::array<float, kTapCount>;
+const std::array<Taps, kPhases + 1>& reader() {
+    static const auto table = [] {
+        constexpr double kPi = 3.14159265358979, kBeta = 5.65;
+        constexpr double cut = 22000.0 / (KonamiSound::kClockHz / (Ay8910::kClocksPerSample * KonamiSound::kTicksPerSample));
+        const auto bessel = [](double x) {
+            double sum = 1.0, term = 1.0;
+            for (int k = 1; k < 30; ++k) sum += term *= (x / (2 * k)) * (x / (2 * k));
+            return sum;
+        };
+        std::array<Taps, kPhases + 1> t{};
+        for (size_t p = 0; p <= kPhases; ++p) {
+            std::array<double, kTapCount> h{};
+            double all = 0.0;
+            for (size_t k = 0; k < kTapCount; ++k) {
+                const double x = double(k) - (double(kTapCount) / 2.0 - 1.0) - double(p) / double(kPhases);
+                const double r = x / (double(kTapCount) / 2.0), a = 2.0 * cut * kPi * x;
+                h[k] = std::abs(r) >= 1.0 ? 0.0 : (std::abs(a) < 1e-9 ? 1.0 : std::sin(a) / a) * bessel(kBeta * std::sqrt(1.0 - r * r));
+                all += h[k];
+            }
+            for (size_t k = 0; k < kTapCount; ++k) t[p][k] = float(h[k] / all);
+        }
+        return t;
+    }();
+    return table;
+}
 
 } // namespace
 
@@ -77,9 +107,27 @@ void KonamiSound::reset() {
     ticks_ = 0;
     sum_ = {};
     samples_.clear();
+    quiet();
+    loud_ = 0.0f;
+}
+
+// Nothing was heard before.
+void KonamiSound::quiet() {
     slow_ = {};
     settled_ = false;
-    loud_ = 0.0f;
+    wait_ = {};
+    room_.fill(1.0f);
+    wait_at_ = 0;
+    held_ = 1.0f;
+    turned_ = double(kAhead);
+    echo_.clear();
+}
+
+void KonamiSound::begin_frame() {
+    if (samples_.size() >= kPast) std::copy(samples_.end() - std::ptrdiff_t(kPast), samples_.end(), past_.begin());
+    else if (!samples_.empty()) past_.fill(samples_.back());
+    samples_.clear();
+    first_ = next_tick_ + (kTicksPerSample - 1 - ticks_) * tick_units();
 }
 
 void KonamiSound::control(uint8_t v) {
@@ -130,7 +178,7 @@ KonamiSound::Voices KonamiSound::tick() {
     Voices own;
     const auto& table = dividers();
     const auto& pace = paces();
-    float volts = 0.0f;
+    constexpr float kGiven = float(kFeedback / kOuter);
     for (size_t k = 0; k < 2; ++k) {
         const Ay8910::Volumes loud = chips_[k].sample_volumes();
         for (size_t v = 0; v < 3; ++v) {
@@ -142,14 +190,9 @@ KonamiSound::Voices KonamiSound::tick() {
                 if (f >> c & 1) at += d.share * held[c];
             for (size_t c = 0; c < 2; ++c)
                 if (f >> c & 1) held[c] += (at - held[c]) * pace[c];
-            volts += at;
-            own[3 * k + v] = at;
+            own[3 * k + v] = at * kGiven;
         }
     }
-    // The amplifier goes no lower: all of them are held back.
-    constexpr float kGiven = float(kFeedback / kOuter);
-    const float much = volts * kGiven > float(kLowest) ? float(kLowest) / volts : kGiven;
-    for (float& v : own) v *= much;
     return own;
 }
 
@@ -174,16 +217,42 @@ void KonamiSound::run_to(int64_t t) {
 
 void KonamiSound::end_frame(int64_t units) {
     run_to(units);
+    length_ = units;
     t_ -= units;
     next_tick_ -= units;
+}
+
+// The sample given goes in; the one of kAhead samples ago comes out, turned
+// down if anything since then needs it.
+void KonamiSound::limit(float* sample, int rate) {
+    const float peak = std::max(std::abs(sample[0]), std::abs(sample[1]));
+    const float need = peak > kFull ? kFull / peak : 1.0f;
+    held_ = std::min(need, held_ + (1.0f - held_) * (8.0f / float(rate))); // back up in an eighth of a second
+    turned_ += double(held_) - double(room_[wait_at_]);
+    room_[wait_at_] = held_;
+    std::array<float, 2>& slot = wait_[wait_at_];
+    if (++wait_at_ == kAhead) wait_at_ = 0;
+    const std::array<float, 2> now = {sample[0], sample[1]};
+    // The average of the gains over the wait: none is a step.
+    const float gain = std::min(1.0f, float(turned_ / double(kAhead)));
+    for (size_t side = 0; side < 2; ++side) sample[side] = std::clamp(slot[side] * gain, -1.0f, 1.0f);
+    slot = now;
 }
 
 void KonamiSound::mix(float* out, int frames, int rate, const Voices& from, const Voices& to, float width) {
     const size_t n = samples_.size();
     if (!n || frames <= 0 || rate <= 0) return;
-    if (!settled_) std::copy(samples_.front().begin(), samples_.front().end(), slow_.begin());
+    if (!settled_) {
+        std::copy(samples_.front().begin(), samples_.front().end(), slow_.begin());
+        past_.fill(samples_.front());
+    }
     settled_ = true;
-    const double step = double(n) / frames;
+    read_.assign(past_.begin(), past_.end());
+    read_.insert(read_.end(), samples_.begin(), samples_.end());
+    const auto& taps = reader();
+    const double each = double(kTicksPerSample * tick_units());
+    const double begin = length_ ? double(kPast) - double(first_) / each : double(kPast);
+    const double step = (length_ ? double(length_) / each : double(n)) / frames;
     const double pace = 1.0 - std::exp(-2.0 * 3.14159265358979 * 10.6 / rate);
     const float loud = muted() ? 0.0f : 1.0f, before = loud_;
     loud_ = loud;
@@ -194,15 +263,36 @@ void KonamiSound::mix(float* out, int frames, int rate, const Voices& from, cons
         pan_gains(width * to[v], end[v].data());
     }
     for (int j = 0; j < frames; ++j) {
-        const double at = j * step;
-        const size_t k = std::min(size_t(at), n - 1), next = std::min(k + 1, n - 1);
-        const float part = float(at - double(k)), gone = float(j) / float(frames), gain = kGain * (before + (loud - before) * gone);
-        for (size_t v = 0; v < 6; ++v) {
-            const float level = samples_[k][v] + (samples_[next][v] - samples_[k][v]) * part;
-            slow_[v] += (double(level) - slow_[v]) * pace;
-            const float s = float(double(level) - slow_[v]) * gain;
-            for (size_t side = 0; side < 2; ++side) out[2 * j + int(side)] += s * (start[v][side] + (end[v][side] - start[v][side]) * gone);
+        const double at = std::max(begin + j * step, double(kTaps));
+        const size_t k = std::min(size_t(at), kPast + n - 1);
+        const float part = std::min(float(at - double(k)), 1.0f) * float(kPhases), gone = float(j) / float(frames), gain = kGain * (before + (loud - before) * gone);
+        const size_t phase = std::min(size_t(part), kPhases - 1);
+        const float rest = part - float(phase);
+        const Taps &low = taps[phase], &high = taps[phase + 1];
+        const Voices* const first = &read_[k + 1 - kTaps]; // its last one is sample k
+        Voices level{};
+        for (size_t t = 0; t < kTaps; ++t) {
+            const float much = low[t] + (high[t] - low[t]) * rest;
+            for (size_t v = 0; v < 6; ++v) level[v] += first[t][v] * much;
         }
+        std::array<float, 2> dry{}, sent{};
+        for (size_t v = 0; v < 6; ++v) {
+            slow_[v] += (double(level[v]) - slow_[v]) * pace;
+            const float s = float(double(level[v]) - slow_[v]) * gain;
+            for (size_t side = 0; side < 2; ++side) {
+                const float heard = s * (start[v][side] + (end[v][side] - start[v][side]) * gone);
+                dry[side] += heard;
+                sent[side] += heard * echoes_[v];
+            }
+        }
+        if (!echo_.silent()) {
+            std::array<float, 2> back{};
+            echo_.run(sent.data(), back.data(), rate);
+            const float middle = 0.5f * (back[0] + back[1]); // mono stays mono
+            for (size_t side = 0; side < 2; ++side) dry[side] += middle + (back[side] - middle) * width;
+        }
+        limit(dry.data(), rate);
+        for (size_t side = 0; side < 2; ++side) out[2 * j + int(side)] += dry[side];
     }
 }
 
@@ -219,7 +309,7 @@ bool KonamiSound::possible() const {
 void KonamiSound::loaded() {
     sum_ = {};
     samples_.clear();
-    settled_ = false;
+    quiet();
 }
 
 } // namespace ae
