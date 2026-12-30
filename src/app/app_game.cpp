@@ -442,6 +442,7 @@ void App::skip_initials() {
     initials.reset();
     beep(UiSound::Back);
     if (next_entry()) return;
+    if (scramble() && board->high_score() > best_score()) board->set_high_score(best_score()); // not kept: not the game's record either
     if (!fresh_ranks.empty()) show_scores_after_game();
     else close_menu();
 }
