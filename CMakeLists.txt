@@ -117,6 +117,7 @@ add_library(ae_core STATIC
     src/core/konami_sound.cpp
     src/core/scramble.cpp
     src/core/scramble_motion.cpp
+    src/core/scramble_poses.cpp
     src/core/scramble_fx.cpp
     src/core/scramble_sky.cpp
     src/core/scramble_bezel.cpp
