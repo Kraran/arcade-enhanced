@@ -12380,9 +12380,10 @@ void test_scramble_effects(const std::string& path) {
     m.hide_blasts = true;
     ae::ScrambleFx fx;
     std::mt19937 rng(21);
-    std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), big, spilt;
+    std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), big, spilt, edge(size_t(S::kScreenHeight), 0);
     int way = 0, compared = 0, same = 0, hits = 0, ships = 0, even = 0, uneven = 0, fallen = 0, late = 0, spills = 0, sided = 0, sounds = 0, seen = 0;
     double before = 0.0, last_y = 0.0;
+    int strips = 0, edges = 0;
     bool halfway = true, followed = false, blasts_right = true;
     int last_down = 0;
     std::vector<float> snd;
@@ -12417,6 +12418,18 @@ void test_scramble_effects(const std::string& path) {
             same += apart == 0;
             late += apart > 128 * k * k; // more than a few tiles that changed as the beam went by
         }
+        // At the left edge, between two places: what was there a frame ago, never what the
+        // game has already written for the other side.
+        if (s.game_running() && s.peek(0x400A) == 5 && s.row_shift(16) % 16 == 0) {
+            m.compose(s, t - 0.5, 0, big);
+            constexpr int k = ae::ScrambleMotion::kFactor;
+            int apart = 0;
+            for (int y = 64; y < 236; ++y) apart += big[size_t(y * k + 1) * S::kScreenWidth * k] != edge[size_t(y)];
+            ++edges;
+            strips += apart > 8;
+        }
+        m.compose(s, t, 0, big);
+        for (int y = 0; y < S::kScreenHeight; ++y) edge[size_t(y)] = big[size_t(y * ae::ScrambleMotion::kFactor + 1) * S::kScreenWidth * ae::ScrambleMotion::kFactor];
         halfway = halfway && std::abs(m.ground(t - 0.5) - (m.ground(t) + m.ground(t - 1.0)) / 2.0) < 1e-9 && std::abs(m.ground(t - 1.0) - before) < 1e-9;
         before = m.ground(t);
         // A bomb falls by 0 or 1 pixel a frame, and here by less than a jolt.
@@ -12454,6 +12467,8 @@ void test_scramble_effects(const std::string& path) {
     std::printf("  effects: %d targets, %d ships, %d/%d pictures the same, %d falling (%d part steps, %d jolts), %d past the edge, %d/%d shots at the ship\n", hits, ships, same,
                 compared, fallen, even, uneven, spills, sided, sounds);
     check(compared > 50 && same * 10 >= compared * 8 && late == 0, "scramble: without its effects, the smooth picture is the board's");
+    std::printf("  left edge: %d strips in %d\n", strips, edges);
+    check(edges > 100 && strips == 0, "scramble: nothing of the other side at the left edge");
     check(halfway && fallen > 500 && even > 50 && uneven == 0, "scramble: the ground and the bombs glide");
     check(hits > 10 && ships > 1 && blasts_right && fx.hits() == hits && fx.ships() == ships, "scramble: everything that blows up is seen, once");
     check(spills > 0 && seen > 10, "scramble: the explosions go past the picture's edge");

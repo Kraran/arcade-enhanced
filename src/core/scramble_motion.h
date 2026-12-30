@@ -80,6 +80,11 @@ private:
     std::array<Slot, size_t(Scramble::kSpriteSlots)> slots_{};
     std::array<Shot, size_t(Scramble::kShotSlots)> shots_{};
     std::array<int, size_t(Scramble::kRows)> shift_{}, step_{}; // the rows' and their last step
+    // The rows' tiles, now and a frame ago: as soon as one is out of sight, the
+    // game writes there what comes next on the other side.
+    using Tiles = std::array<uint8_t, size_t(Scramble::kRows* Scramble::kRowLength / 8)>;
+    Tiles tiles_{}, tiles_before_{};
+    uint8_t tile(int row, int column) const;
     double gone_ = 0.0, going_ = 0.0;                           // the ground's
     uint64_t frame_ = 0;
     double push_ = 0.0, pushed_ = 0.0; // the ship's engine, -1 back to 1 forward, now and a frame ago

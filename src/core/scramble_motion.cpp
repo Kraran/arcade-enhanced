@@ -137,6 +137,10 @@ void ScrambleMotion::update(const Scramble& s) {
         step_[size_t(row)] = follows && std::abs(step) <= kMaxStep ? step : 0;
         shift_[size_t(row)] = now;
     }
+    if (follows) tiles_before_ = tiles_;
+    for (int row = 0; row < Scramble::kRows; ++row)
+        for (int column = 0; column < kLong / kTile; ++column) tiles_[size_t(row * (kLong / kTile) + column)] = s.row_tile(row, column);
+    if (!follows) tiles_before_ = tiles_;
     find_ground_blasts(s, follows);
     going_ = -double(step_[kGroundRow]);
     gone_ += going_;
@@ -161,6 +165,15 @@ double ScrambleMotion::flame(double t) const {
 
 double ScrambleMotion::ground(double t) const { return gone_ - going_ * age(t); }
 
+// What a row shows there on its way to its new place: a tile that has just gone
+// out of the picture is still partly in it.
+uint8_t ScrambleMotion::tile(int row, int column) const {
+    const size_t at = size_t(row * (kLong / kTile) + column);
+    if (!glide || !step_[size_t(row)]) return tiles_[at];
+    const int x = (column * kTile + shift_[size_t(row)] - (kLong - kW) / 2 + kLong + kTile) % kLong - kTile;
+    return x <= -kTile || x >= kW ? tiles_before_[at] : tiles_[at];
+}
+
 void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::vector<uint32_t>& out) {
     if (level_ != level) {
         bands_.clear();
@@ -177,11 +190,11 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
         work_.assign(size_t(kLong) * size_t(high), 0);
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
-                const uint8_t tile = s.row_tile(r, c);
-                if ((hide_blasts && Scramble::is_blast_tile(tile)) || (posed && posed_[size_t(r * (kLong / kTile) + c)])) continue;
+                const uint8_t shown = tile(r, c);
+                if ((hide_blasts && Scramble::is_blast_tile(shown)) || (posed && posed_[size_t(r * (kLong / kTile) + c)])) continue;
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
-                        if (const uint8_t dot = s.tile_dot(tile, x, y))
+                        if (const uint8_t dot = s.tile_dot(shown, x, y))
                             work_[size_t((r - first) * kTile + y) * kLong + size_t(c * kTile + x)] = 0xFF000000u | s.colour(s.row_colour(r), dot);
             }
         if (used == bands_.size()) bands_.emplace_back();
