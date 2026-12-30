@@ -98,6 +98,7 @@ void App::update_time_mode() {
     ga_bezel.reset();
     gx_bezel.reset();
     mc_bezel.reset();
+    ad_bezel.reset();
     }
     if (!test_lines.empty())
         SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -136,6 +137,7 @@ void App::rewind_frame() {
         mc_fx.reset();
         mc_bezel.reset();
     }
+    if (astdelux()) ad_bezel.reset();
     if (galaga()) {
         galaga_motion.reset();
         ga_bezel.reset();
@@ -246,6 +248,8 @@ bool App::play_frame(bool shown) {
             mc_fx.update(static_cast<const ae::Galaxian&>(*board));
             mc_bezel.update(static_cast<const ae::Galaxian&>(*board));
         }
+    } else if (astdelux()) {
+        ad_bezel.update(static_cast<const ae::AsteroidsDeluxe&>(*board));
     } else if (galaga()) {
         galaga_motion.update(static_cast<const ae::Galaga&>(*board));
         ga_bezel.update(static_cast<const ae::Galaga&>(*board));

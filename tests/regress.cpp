@@ -57,6 +57,7 @@
 #include "core/galaxian_motion.h"
 #include "core/galaxian_bezel.h"
 #include "core/mooncrst_bezel.h"
+#include "core/astdelux_bezel.h"
 #include "core/galaxian_fx.h"
 #include "core/mooncrst_fx.h"
 #include "core/spill.h"
@@ -3592,6 +3593,142 @@ void test_mooncrst_bezel() {
     check(z.power(now()) == 1.0f, "moon cresta bezel: and comes back");
     const auto still = z.fighter(1, now());
     check(still.x == z.fighter(1, now()).x && still.turn == z.fighter(1, now()).turn, "moon cresta bezel: a pause holds it still");
+}
+
+// Asteroids Deluxe's living bezel without the ROM: the game's memory is written by hand.
+void test_astdelux_bezel() {
+    std::printf("asteroids deluxe (living bezel)\n");
+    using A = ae::AsteroidsDeluxe;
+    using Bz = ae::AstdeluxBezel;
+    std::vector<uint8_t> img(A::kImageSize, 0);
+    const uint8_t program[] = {0x8D, 0x00, 0x30, 0x4C, 0x03, 0x60}; // STA $3000 (DVG GO), then for ever
+    std::copy(std::begin(program), std::end(program), img.begin() + 0x6000);
+    img[0x7FFA] = 0x00; // NMI: RTI
+    img[0x7FFB] = 0x61;
+    img[0x6100] = 0x40;
+    img[0x7FFD] = 0x60;
+    A a;
+    a.load_image(img);
+    a.poke(0x4001, 0xB0); // HALT
+    Bz z;
+    const auto now = [&] { return double(a.frame_count()); };
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            a.run_frame();
+            z.update(a);
+        }
+    };
+    const auto object = [&](int i, int status, float x, float y) { // game pixels
+        const int px = int((x + float(A::kLeftX)) * 8.0f), py = int((float(A::kTopY) - y - 128.0f) * 8.0f);
+        a.poke(uint16_t(A::kXHigh + i), uint8_t(px >> 8));
+        a.poke(uint16_t(A::kXLow + i), uint8_t(px));
+        a.poke(uint16_t(A::kYHigh + i), uint8_t(py >> 8));
+        a.poke(uint16_t(A::kYLow + i), uint8_t(py));
+        a.poke(uint16_t(A::kStatus + i), uint8_t(status));
+    };
+    const auto middle = z.placed(522.0f, 394.0f);
+    check(std::fabs(middle[0] - 2000.0f) < 60.0f && std::fabs(middle[1] - 1220.0f) < 60.0f, "astdelux bezel: the game's middle on it");
+    z.place(1000.0f, 500.0f, 2000.0f, 1500.0f);
+    check(z.placed(0.0f, 0.0f)[0] == 1000.0f && z.placed(0.0f, 0.0f)[1] == 500.0f && z.placed(float(A::kScreenWidth), 0.0f)[0] == 3000.0f, "astdelux bezel: also with a smaller game");
+    z.place(Bz::kGameX, Bz::kGameY, Bz::kGameWide, Bz::kGameHigh);
+
+    // A game: a ship in the middle, a large rock far from it.
+    a.poke(A::kPlayers, 1);
+    a.poke(A::kLives1, 3);
+    object(A::kShip, 1, 522.0f, 394.0f);
+    object(0, 4, 200.0f, 200.0f);
+    run(220);
+    const auto calm = [&] { return z.power(now()) == 1.0f && z.rail(0, 900.0f, now())[0] < 0.01f && z.launch(0, now()).fire == 0.0f; };
+    check(a.game_running() && calm() && z.launches() == 0, "astdelux bezel: calm");
+
+    // It turns to the right: its sign lights.
+    int heading = 0;
+    for (int i = 0; i < 40; ++i) {
+        heading -= 3;
+        a.poke(A::kHeading, uint8_t(heading));
+        run(1);
+    }
+    check(z.lit(Bz::TurnRight, now())[0] > 0.9f && z.lit(Bz::TurnLeft, now())[0] < 0.05f, "astdelux bezel: a turn lights its sign");
+    run(90);
+    check(z.lit(Bz::TurnRight, now())[0] < 0.05f, "astdelux bezel: then the sign goes off");
+    // The shield.
+    a.poke(A::kShieldState, 0xAA);
+    run(30);
+    check(z.lit(Bz::Shield, now())[2] > 0.9f, "astdelux bezel: the shield lights its sign");
+    a.poke(A::kShieldState, 0);
+    run(120);
+    // A shot: a pulse climbs the rails.
+    object(A::kShipShot, 0x12, 540.0f, 394.0f);
+    run(3);
+    const auto top = [&](int side) {
+        float best = 0.0f, where = 0.0f;
+        for (float y = 0.0f; y < Bz::kRailFoot; y += 10.0f)
+            if (const float v = z.rail(side, y, now())[2]; v > best) best = v, where = y;
+        return where;
+    };
+    const float low = top(0);
+    check(z.lit(Bz::Fire, now())[0] > 0.5f && low > 1700.0f, "astdelux bezel: a shot sends a pulse");
+    run(12);
+    check(top(0) < low - 500.0f, "astdelux bezel: the pulse climbs");
+    object(A::kShipShot, 0, 540.0f, 394.0f);
+    run(120);
+    check(calm(), "astdelux bezel: then calm again");
+
+    // A large rock blows up on the left: the left rail lights at its height, its box in the table.
+    object(1, 4, 500.0f, 700.0f); // another, so that the wave goes on
+    run(5);
+    a.poke(A::kStatus, 0xA0);
+    run(6);
+    check(z.hits() == 1 && z.points(0, now()) > 0.7f && z.points(1, now()) == 0.0f, "astdelux bezel: a rock hit lights its box in the table");
+    run(8);
+    const float height = Bz::kGameY + 200.0f * Bz::kGameHigh / float(A::kScreenHeight);
+    float left = 0.0f, right = 0.0f;
+    for (float y = height - 600.0f; y < height + 600.0f; y += 30.0f) left = std::max(left, z.rail(0, y, now())[0]), right = std::max(right, z.rail(1, y, now())[0]);
+    check(left > 0.4f && left > 3.0f * right, "astdelux bezel: a pulse on the nearest rail");
+    a.poke(A::kStatus, 0);
+    run(200);
+
+    // The saucer: its sign beats.
+    object(A::kSaucer, 2, 60.0f, 300.0f);
+    run(120);
+    check(z.lit(Bz::Saucer, now())[1] > 0.4f, "astdelux bezel: a saucer lights its sign");
+    a.poke(uint16_t(A::kStatus + A::kSaucer), 0);
+    run(250);
+    // All the rocks gone: the rockets leave, others come.
+    a.poke(uint16_t(A::kStatus + 1), 0);
+    run(60);
+    const auto up = z.launch(0, now());
+    check(z.launches() == 1 && up.up > 200.0f && up.fire > 0.8f && z.launch(1, now()).up < up.up, "astdelux bezel: the last rock gone, the rockets are launched");
+    run(60);
+    check(z.launch(0, now()).gone && z.launch(0, now()).next > 50.0f, "astdelux bezel: others come up");
+    object(0, 4, 200.0f, 200.0f);
+    run(150);
+    check(!z.launch(0, now()).gone && calm(), "astdelux bezel: and stand ready");
+
+    // The ship lost: the alarm.
+    a.poke(A::kLives1, 2);
+    a.poke(uint16_t(A::kStatus + A::kShip), 0xB0);
+    float x0 = 0.0f, x1 = 0.0f;
+    int beats = 0;
+    for (int i = 0; i < 61; ++i) {
+        run(1);
+        const float v = z.lit(Bz::Thrust, now())[0];
+        beats += x1 > x0 && x1 > v && x1 > 0.4f;
+        x0 = x1;
+        x1 = v;
+    }
+    check(beats >= 1 && beats <= 3 && z.power(now()) == 1.0f, "astdelux bezel: the alarm beats three times a second at most");
+    object(A::kShip, 1, 522.0f, 394.0f);
+    run(400);
+    check(calm(), "astdelux bezel: calm with the next ship");
+    a.poke(A::kLives1, 0);
+    a.poke(uint16_t(A::kStatus + A::kShip), 0xB0);
+    run(180);
+    check(z.power(now()) < 0.2f && z.dim(now()) < 0.3f, "astdelux bezel: the last one, the power goes down");
+    run(300);
+    check(z.power(now()) == 1.0f, "astdelux bezel: and comes back");
+    z.reset();
+    check(z.hits() == 0 && z.launches() == 0 && z.beats() == 0, "astdelux bezel: reset");
 }
 
 // What a game's explosions put out of its picture (the `spill` functions):
@@ -11866,6 +12003,7 @@ void test_without_rom(int argc, char** argv) {
     test_phoenix_bezel();
     test_galaxian_bezel();
     test_mooncrst_bezel();
+    test_astdelux_bezel();
     test_galaga_bezel();
     test_gorf_synthetic();
     test_gorf_panel();
