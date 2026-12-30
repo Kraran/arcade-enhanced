@@ -94,7 +94,9 @@ void PacManBezelShow::draw(SDL_Renderer* renderer, const SDL_FRect& all, const S
         const Bezel::Pose pose = bezel.pose(id, t);
         if (pose.alpha <= 0.0f) return;
         const pieces::Piece &from = pieces::kPieces[pose.shut ? shut(id) : id], &q = pieces::kPieces[id];
-        const int across = pose.pulls.empty() ? 1 : int(std::ceil(q.w / 9.0f)), down = pose.pulls.empty() ? 1 : int(std::ceil(q.h / 9.0f));
+        // Small meshes even for a piece at rest: SDL's software renderer loses a large
+        // one that crosses the left edge.
+        const int across = int(std::ceil(q.w / 9.0f)), down = int(std::ceil(q.h / 9.0f));
         Mesh m;
         m.points.reserve(size_t((across + 1) * (down + 1)));
         float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;

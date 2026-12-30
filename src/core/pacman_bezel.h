@@ -1,12 +1,12 @@
-// Pac-Man's 21:9 bezel, alive: its drawing is a cartoon, and plays along. The
-// four Pac-Men of the corners bounce, blink and look at the player's; they chew
-// with each dot. The boxer strikes for each ghost eaten. On the right the blue
-// ghost trembles before the runner: an energizer makes both of them faster, it
-// turns white when the game's do, and once one is eaten only its eyes are left,
-// which fly away; it comes back from under the ring. The cherries swing while a
-// fruit is out. Beads run on the white line of the ring for each dot, waves for
-// the rest. All of them slump when a life is lost, and dance at the end of a maze.
-// Everything but the events is a function of time: a pause holds it still.
+// Pac-Man's 21:9 bezel, alive: still as its drawing, but when something that
+// matters happens in the game, and then only those it is about move. An
+// energizer: the ring's white line goes blue and the blue ghost trembles, white
+// when the game's are. A ghost eaten: the boxer strikes, and only the eyes of the
+// bezel's ghost are left, which fly away; it comes back from under the ring. A
+// fruit eaten: the cherries jump. A life lost: all of them slump. A maze done or
+// an extra life: the four Pac-Men of the corners dance.
+// Dots, the player's moves and the time that goes by move nothing (Franck's wish).
+// A function of time but for the events: a pause holds it still.
 // No light over a large part of it beats more than three times a second.
 #pragma once
 
@@ -70,11 +70,9 @@ public:
 
     // For the tests: what was seen.
     int punches() const { return punches_; }
-    int chews() const { return chews_; }
     int wins() const { return wins_; }
     int fruits() const { return fruits_; }
     bool scared() const { return scared_; }
-    bool fruit_out() const { return fruit_out_; }
 
 private:
     // The last ones, enough for what overlaps.
@@ -97,17 +95,14 @@ private:
     float slump(double t) const;
     float dance(double t) const;
     float ghost_gone(double t) const;
-    double steps(double t) const;
 
     PacManWatcher watch_;
-    Last<24> dots_;
     Last<4> hits_;
-    double power_, dead_, won_, extra_, fruit_, back_;
+    double dead_, won_, extra_, fruit_, back_;
     bool last_ = false, scared_ = false, fruit_out_ = false, away_ = false;
-    Soft fear_, white_, chew_, swing_, look_x_, look_y_, slump_;
-    double step_ = 0.0, step_was_ = 0.0; // the beat they all bounce on
+    Soft fear_, white_, slump_;
     int score_ = 0, dots_eaten_ = 0, player_ = 0;
-    int punches_ = 0, chews_ = 0, wins_ = 0, fruits_ = 0;
+    int punches_ = 0, wins_ = 0, fruits_ = 0;
     uint64_t frame_ = 0;
     bool valid_ = false, played_ = false;
 };

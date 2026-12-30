@@ -3629,36 +3629,39 @@ void test_pacman_bezel() {
     p.poke(P::kState, 3);
     p.poke(P::kLives, 3);
     run(200);
-    check(p.game_running() && z.light(now()) == 1.0f && z.punches() == 0 && z.chews() == 0 && z.ring(0.6f, now()).much < 0.01f && z.eyes(now()).alpha == 0.0f, "pac-man bezel: calm");
-    float shift = 0.0f;
-    for (int i = 0; i < 90; ++i) {
-        run(1);
-        shift = std::max(shift, std::fabs(glove() - 653.0f));
-    }
-    check(shift < 25.0f, "pac-man bezel: the boxer only skips on the spot");
-
-    // Dots: they chew, and beads leave the foot of the ring.
-    float shut = 0.0f;
-    for (int i = 1; i <= 8; ++i) {
+    check(p.game_running() && z.light(now()) == 1.0f && z.punches() == 0 && z.ring(0.6f, now()).much < 0.01f && z.eyes(now()).alpha == 0.0f, "pac-man bezel: calm");
+    // Nothing moves, whatever the time and the dots.
+    const auto still = [&] {
+        bool all = true;
+        for (int i = 0; i <= id::TraitsCoureur; ++i) {
+            const auto& q = id::kPieces[i];
+            const auto pose = z.pose(i, now());
+            all = all && pose.alpha == 1.0f && !pose.shut && pose.white < 0.01f;
+            for (const float u : {0.1f, 0.5f, 0.9f})
+                for (const float v : {0.1f, 0.5f, 0.9f}) {
+                    const float x = q.x + u * q.w, y = q.y + v * q.h;
+                    const auto at = pose.at(x, y);
+                    all = all && std::hypot(at[0] - x, at[1] - y) < 0.1f;
+                }
+        }
+        for (float turn = 0.0f; turn < 1.0f; turn += 0.01f) all = all && z.ring(turn, now()).much < 0.01f;
+        return all && z.light(now()) > 0.999f;
+    };
+    bool quiet = true;
+    for (int i = 1; i <= 40; ++i) {
         p.poke(kDotsEaten, uint8_t(i));
         points(i * 10);
-        for (int k = 0; k < 8; ++k) {
-            run(1);
-            const auto pose = z.pose(id::BasGauche, now());
-            shut = std::max(shut, 60.0f - (pose.at(520.0f, 777.0f)[1] - pose.at(520.0f, 717.0f)[1]));
-        }
+        run(8);
+        quiet = quiet && still();
     }
-    float bead = 0.0f;
-    for (float turn = 0.0f; turn < 1.0f; turn += 0.002f) bead = std::max(bead, z.ring(turn, now()).much);
-    check(z.chews() == 8 && shut > 12.0f && bead > 0.9f, "pac-man bezel: they chew with the dots");
-    run(150);
+    check(quiet, "pac-man bezel: dots and time move nothing");
 
     // The energizer, a ghost eaten: the glove goes, only the eyes are left.
     p.poke(P::kEnergizer, 1);
     run(60);
     check(z.scared() && z.ring(0.3f, now()).much > 0.5f && z.ring(0.3f, now()).colour[2] > 0.9f, "pac-man bezel: the ring goes blue with the ghosts");
     p.poke(P::kGhostsEaten, 1);
-    points(280);
+    points(680);
     run(9);
     check(z.punches() == 1 && glove() > 715.0f && glove() < Bz::kGameX, "pac-man bezel: the boxer strikes for a ghost, not as far as the game");
     check(z.pose(id::Fantome, now()).alpha == 0.0f && z.eyes(now()).alpha > 0.9f && z.fruits() == 0, "pac-man bezel: the eaten ghost leaves its eyes");
@@ -3671,22 +3674,15 @@ void test_pacman_bezel() {
     check(std::fabs(z.pose(id::Fantome, now()).dx) < 8.0f, "pac-man bezel: ... to its place");
 
     // The fruit.
-    const auto swing = [&] {
-        float most = 0.0f;
-        for (int i = 0; i < 104; ++i) {
-            run(1);
-            most = std::max(most, std::fabs(z.pose(id::Cerises0, now()).turn));
-        }
-        return most;
-    };
-    const float before = swing();
     p.poke(kFruitPlace, 0x94);
     run(80);
-    check(z.fruit_out() && swing() > 3.0f * before, "pac-man bezel: the cherries swing with a fruit");
+    check(still(), "pac-man bezel: a fruit that comes out moves nothing");
     p.poke(kFruitPlace, 0);
-    points(380);
+    points(780);
     run(5);
-    check(z.fruits() == 1 && z.pose(id::Cerises0, now()).dy < -8.0f, "pac-man bezel: ... and jump when it is eaten");
+    check(z.fruits() == 1 && z.pose(id::Cerises0, now()).dy < -8.0f && z.pose(id::BasGauche, now()).dy == 0.0f, "pac-man bezel: the cherries jump when it is eaten");
+    run(260);
+    check(still(), "pac-man bezel: ... then hang still");
 
     // The maze is done, then a life is lost.
     p.poke(kDotsEaten, 243);
@@ -3699,21 +3695,25 @@ void test_pacman_bezel() {
     p.poke(P::kDeath, 1);
     run(60);
     check(z.light(now()) < 0.65f && z.ring(0.3f, now()).colour[0] > 0.8f && z.ring(0.3f, now()).colour[2] < 0.05f, "pac-man bezel: it slumps with a life lost");
-    const auto still = z.pose(id::BasGauche, now()), same = z.pose(id::BasGauche, now());
-    check(still.dy == same.dy && still.turn == same.turn, "pac-man bezel: a pause holds it still");
+    const auto one = z.pose(id::BasGauche, now()), same = z.pose(id::BasGauche, now());
+    check(one.dy == same.dy && one.turn == same.turn, "pac-man bezel: a pause holds it still");
     p.poke(P::kDeath, 0);
     run(260);
-    check(z.light(now()) > 0.99f, "pac-man bezel: then gets up");
-    // Never a jump from a frame to the next, but when something happens.
-    float most = 0.0f;
+    check(still(), "pac-man bezel: then gets up, and is still again");
+    // The dance: never a jump from a frame to the next.
+    p.poke(kDotsEaten, 243);
+    run(1);
+    p.poke(kDotsEaten, 244);
+    float most = 0.0f, far = 0.0f;
     auto last = z.pose(id::HautDroite, now()).at(1487.0f, 104.0f);
     for (int i = 0; i < 300; ++i) {
         run(1);
         const auto at = z.pose(id::HautDroite, now()).at(1487.0f, 104.0f);
         most = std::max(most, std::hypot(at[0] - last[0], at[1] - last[1]));
+        far = std::max(far, std::hypot(at[0] - 1487.0f, at[1] - 104.0f));
         last = at;
     }
-    check(most < 2.0f, "pac-man bezel: it moves smoothly");
+    check(far > 10.0f && most < 8.0f && still(), "pac-man bezel: they dance smoothly, then stop");
 }
 
 // Asteroids Deluxe's living bezel without the ROM: the game's memory is written by hand.
