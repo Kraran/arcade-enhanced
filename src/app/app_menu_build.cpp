@@ -1013,6 +1013,10 @@ void App::build_menus() {
          [this](int) { settings.ui_sounds = !settings.ui_sounds; }, nullptr, nullptr},
         back_item(),
     };
+    if (scramble())
+        s.items.insert(s.items.begin() + 3,
+                       {fixed(T("Écho des cavernes", "Cave echo")), [this] { return on_off(settings.sc_echo); }, nullptr,
+                        [this](int) { settings.sc_echo = !settings.sc_echo; profile_touched(); }, nullptr, nullptr});
     // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
     // voices) and Galaxian (its four sources). A board that does not place
     // its sounds gets no such setting.

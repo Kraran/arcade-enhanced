@@ -87,6 +87,7 @@ struct Settings {
     bool mc_clunk = true;    // Moon Cresta: a metallic clunk when a stage docks (not on the board)
     bool mc_counter = true;  // Moon Cresta: the rocket's stages (docked, to come, lost) shown beside the game
     bool mc_flame = true;    // Moon Cresta: a livelier flame for the rocket's engine (in place of the game's); Scramble: the ship's follows its motion
+    bool sc_echo = true;     // Scramble: the sounds echo in the caves (not on the board)
     int mc_bonus = 30000;    // Moon Cresta: extra life at 30000 or 50000
     bool gorf_quick = true;  // Gorf: the missions without the cabinet's processor falling behind
     bool quick = true;       // Asteroids Deluxe, Moon Cresta, Spiders: no frame lost by the cabinet's processor
@@ -162,7 +163,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 52> kGameKeys;
+    static const std::array<const char*, 53> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

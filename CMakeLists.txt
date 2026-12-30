@@ -116,6 +116,7 @@ add_library(ae_core STATIC
     src/core/ay8910.cpp
     src/core/shollow.cpp
     src/core/konami_sound.cpp
+    src/core/cave_echo.cpp
     src/core/scramble.cpp
     src/core/scramble_motion.cpp
     src/core/scramble_poses.cpp

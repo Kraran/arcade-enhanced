@@ -9996,6 +9996,84 @@ void test_scramble_synthetic() {
             apart = std::max(apart, std::abs(mono[2 * j] - mono[2 * j + 1]) + std::abs(mono[2 * j] * 1.41421356f - left[2 * j]));
         }
         check(most > 0.01f && right < 0.001f && apart < 0.001f, "konami sound: a voice on one side, or all in the middle");
+        // Heard alone, it is a clean 2 kHz: its harmonics, and no note between them.
+        std::vector<float> line;
+        for (int f = 0; f < 60; ++f) {
+            k.begin_frame();
+            k.run_to(29830);
+            k.end_frame(29830);
+            std::vector<float> out(1600, 0.0f);
+            k.mix(out.data(), 800, 48000, at, at, 0.0f);
+            for (size_t j = 0; j < 800 && f >= 10; ++j) line.push_back(out[2 * j]);
+        }
+        const double note = ae::KonamiSound::kClockHz / 16.0 / 56.0 * (29830.0 * 60.0 / ae::KonamiSound::kClockHz);
+        std::vector<double> rest(line.begin(), line.end());
+        double all = 0.0, left_over = 0.0;
+        for (double v : rest) all += v * v;
+        for (int h = 1; h * note < 24000.0; ++h) { // take each harmonic away
+            double a = 0.0, b = 0.0;
+            const double w = 6.283185307179586 * h * note / 48000.0;
+            for (size_t j = 0; j < rest.size(); ++j) {
+                a += rest[j] * std::cos(w * double(j));
+                b += rest[j] * std::sin(w * double(j));
+            }
+            a *= 2.0 / double(rest.size());
+            b *= 2.0 / double(rest.size());
+            for (size_t j = 0; j < rest.size(); ++j) rest[j] -= a * std::cos(w * double(j)) + b * std::sin(w * double(j));
+        }
+        for (double v : rest) left_over += v * v;
+        const double clean = 10.0 * std::log10(all / std::max(left_over, 1e-12));
+        std::printf("  konami sound: a note %.0f dB above what is not in it\n", clean);
+        check(clean > 45.0, "konami sound: no false notes");
+    }
+    { // All six voices at their loudest: each keeps its share, and nothing passes full scale.
+        std::vector<uint8_t> loud_rom(image.begin() + S::kSoundRom, image.begin() + S::kSoundRom + 0x2000);
+        const std::vector<uint8_t> both = {
+            0x31, 0x00, 0x84, 0x21, 0x60, 0x00, 0x06, 0x05, // as before, with the second chip's ports too
+            0x7E, 0xD3, 0x40, 0xD3, 0x10, 0x23, 0x7E, 0xD3, 0x80, 0xD3, 0x20, 0x23, 0x10, 0xF2, 0x18, 0xFE,
+        };
+        const std::vector<uint8_t> three = {0x00, 0x38, 0x02, 0x38, 0x04, 0x38, 0x07, 0x38, 0x08, 0x0F, 0x09, 0x0F, 0x0A, 0x0F};
+        std::copy(both.begin(), both.end(), loud_rom.begin());
+        loud_rom[7] = 7;
+        std::copy(three.begin(), three.end(), loud_rom.begin() + 0x60);
+        ae::KonamiSound k;
+        k.load_rom(loud_rom.data());
+        k.reset();
+        float most = 0.0f, high = 0.0f;
+        for (int f = 0; f < 60; ++f) {
+            k.begin_frame();
+            k.run_to(29830);
+            for (const auto& v : k.samples()) high = std::max(high, std::accumulate(v.begin(), v.end(), 0.0f));
+            k.end_frame(29830);
+            std::vector<float> out(1600, 0.0f);
+            k.mix(out.data(), 800, 48000, {}, {}, 0.0f);
+            for (float v : out) most = std::max(most, std::abs(v));
+        }
+        std::printf("  konami sound: six voices, %.2f V, %.2f out\n", double(high), double(most));
+        check(high > 5.0f, "konami sound: the amplifier does not cut the tops off");
+        check(most > 0.7f && most <= 0.97f, "konami sound: turned down before full scale");
+    }
+    { // The cave's echo: later, softer, dying; nothing once closed.
+        ae::CaveEcho e;
+        std::array<float, 2> in{}, out{};
+        check(e.silent(), "cave echo: nothing to compute outside the caves");
+        e.open(1.0f);
+        std::vector<float> back;
+        float early = 0.0f;
+        for (int j = 0; j < 48000 * 5; ++j) {
+            if (j == 48000 * 4) e.open(0.0f);
+            in = {};
+            if (j >= 48000 && j < 48000 + 480) in[0] = in[1] = float(std::sin(0.13 * j)); // 1 kHz, 10 ms
+            out = {};
+            e.run(in.data(), out.data(), 48000);
+            if (j < 48000 + int(0.16f * 48000)) early = std::max(early, std::abs(out[0]) + std::abs(out[1]));
+            back.push_back(std::max(std::abs(out[0]), std::abs(out[1])));
+        }
+        const auto most = [&](double a, double b) { return *std::max_element(back.begin() + int(a * 48000), back.begin() + int(b * 48000)); };
+        const float first = most(1.0, 1.35), later = most(1.7, 2.0), last = most(3.0, 4.0);
+        std::printf("  cave echo: %.3f, then %.3f, then %.5f\n", double(first), double(later), double(last));
+        check(early == 0.0f && first > 0.03f && first < 0.45f && later < 0.5f * first && last < 0.01f * first, "cave echo: later, softer, and it dies");
+        check(e.silent(), "cave echo: closed, it stops");
     }
     // The game's board: a tile, a sprite, a shot, the sky, the protection and
     // the controls.
@@ -12593,6 +12671,47 @@ void test_scramble_over(const std::string& path) {
     check(record, "scramble: a record refused stays out");
 }
 
+// The caves echo, the open sky does not; the game itself is the same.
+void test_scramble_echo(const std::string& path) {
+    using S = ae::Scramble;
+    S with, without;
+    for (S* s : {&with, &without}) {
+        s->load_roms(path);
+        while (s->booting()) s->run_frame();
+    }
+    with.cave_echo = true;
+    ae::Launcher la, lb;
+    la.request(1);
+    lb.request(1);
+    bool outside = true, same = true, full = true;
+    int in = 0, heard = 0;
+    for (int f = 0; f < 2400; ++f) {
+        std::vector<float> a(1600, 0.0f), b(1600, 0.0f);
+        for (S* s : {&with, &without}) {
+            (s == &with ? la : lb).drive(*s, s->inputs);
+            s->inputs.p1_fire = f % 10 < 5;
+            s->inputs.p1_button2 = f % 26 < 13;
+            if (s->game_running() && s->peek(0x400A) == 5) s->poke(0x4108, 2);
+            if (f == 500) { // straight to the caves
+                uint16_t at = uint16_t(s->peek(0x4118) | s->peek(0x4119) << 8);
+                while (s->peek(at) != 0xFF) ++at;
+                s->poke(0x4118, uint8_t(at));
+                s->poke(0x4119, uint8_t(at >> 8));
+            }
+            s->run_frame();
+            s->mix_sound((s == &with ? a : b).data(), 800, 48000);
+        }
+        in += with.in_cave();
+        if (!in) outside = outside && a == b;
+        else heard += a != b;
+        for (float v : a) full = full && std::abs(v) <= 1.0f;
+        same = same && with.save_state() == without.save_state();
+    }
+    std::printf("  echo: %d frames in the caves, heard in %d\n", in, heard);
+    check(in > 300 && outside && heard > 250, "scramble: the caves echo, the open sky does not");
+    check(same && full, "scramble: the echo changes nothing in the game, nor passes full scale");
+}
+
 void test_scramble_rom(const std::string& path) {
     std::printf("scramble (ROM)\n");
     using S = ae::Scramble;
@@ -12669,6 +12788,7 @@ void test_scramble_rom(const std::string& path) {
         check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
     }
     test_scramble_over(path);
+    test_scramble_echo(path);
     test_scramble_poses(path);
     test_scramble_flame(path);
     test_scramble_effects(path);

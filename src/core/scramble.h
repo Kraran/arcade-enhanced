@@ -56,6 +56,9 @@ public:
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override { sound_.mix(out, frames, rate, places_before_, places_, stereo_); }
     void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
+    // The sounds echo in the caves (not in the cabinet).
+    bool cave_echo = false;
+    bool in_cave() const { return game_running() && (peek(0x4111) & 1); }
 
     // Over as soon as "GAME OVER" is there for the last player: the game itself
     // plays its tune and waits, six seconds more.
