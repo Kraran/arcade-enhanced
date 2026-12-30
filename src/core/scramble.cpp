@@ -106,7 +106,8 @@ constexpr int kTargetCount = 8, kBombCount = 2, kFlyerCount = 4;
 // Letters among the tiles; the figures are 0 to 9.
 constexpr uint8_t kBlank = 0x10, kLetterC = 0x13, kLetterP = 0x20;
 constexpr uint8_t kShotSound = 0x06, kBombSound = 0x20; // asked of the sound board
-constexpr uint8_t kFlying = 5, kVictory = 8;
+constexpr uint8_t kFlying = 5, kTurnEnds = 7, kVictory = 8, kGameOver = 9;
+constexpr uint16_t kSavedShips = 0x4148, kSavedNext = 0x40; // each player's, while the other one plays
 // The program leaves its small jobs in a ring of pairs: job 3 adds the points
 // of a list (1: a rocket on the ground, 3: a fuel tank, 12: the time flown, 13: a base).
 constexpr uint16_t kJobs = 0x40C0, kJobsEnd = 0x4100;
@@ -533,7 +534,13 @@ void Scramble::place_sounds() {
 
 // ---------------------------------------------------------------- the game's memory
 
-bool Scramble::game_running() const { return booted_ && peek(kState) >= 3; }
+bool Scramble::last_game_over() const {
+    const uint8_t step = peek(kStep);
+    if (peek(kState) < 3 || (step != kGameOver && step != kTurnEnds) || peek(kShips) != 0) return false;
+    return players() == 1 || peek(uint16_t(kSavedShips + (current_player() ? 0 : kSavedNext))) == 0;
+}
+
+bool Scramble::game_running() const { return booted_ && peek(kState) >= 3 && !last_game_over(); }
 int Scramble::credits() const { return booted_ ? peek(kCredits) : 0; }
 int Scramble::players() const { return peek(kTwoPlayers) == 1 ? 2 : 1; }
 int Scramble::current_player() const { return peek(kPlayerUp) & 1; }

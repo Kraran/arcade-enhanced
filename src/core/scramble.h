@@ -57,7 +57,10 @@ public:
     void mix_sound(float* out, int frames, int rate) override { sound_.mix(out, frames, rate, places_before_, places_, stereo_); }
     void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
+    // Over as soon as "GAME OVER" is there for the last player: the game itself
+    // plays its tune and waits, six seconds more.
     bool game_running() const override;
+    bool speaking() const override { return booted_ && last_game_over(); }
     int credits() const override;
     int players() const override;
     int current_player() const override;
@@ -154,6 +157,7 @@ private:
     void draw_to(int line);
     void draw_sky(int line, uint32_t* to) const;
     int rows_shown() const;
+    bool last_game_over() const;
     void find_blasts();
     void place_sounds();
     uint32_t blowing() const;

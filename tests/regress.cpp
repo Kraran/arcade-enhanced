@@ -12491,6 +12491,70 @@ void test_scramble_effects(const std::string& path) {
     check(again.load_state(s.save_state()) && again.blasts().empty(), "scramble: no explosion told after a state");
 }
 
+// The game is over as soon as "GAME OVER" comes for the last player, whoever it is.
+void test_scramble_over(const std::string& path) {
+    using S = ae::Scramble;
+    for (int kind = 0; kind < 3; ++kind) { // one player; two, the first one out first; two, the other way round
+        S s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        ae::GameOverWatch watch;
+        watch.reset(s);
+        l.request(kind ? 2 : 1);
+        int died = 0, last_player = -1, over = -1, attract = -1;
+        bool again = false, spoke = true, second_out = false;
+        for (int f = 0; f < 20000 && attract < 0; ++f) {
+            l.drive(s, s.inputs);
+            if (s.game_running()) s.inputs.p1_down = s.inputs.p1_right = true;
+            // One ship each, but for the one that is to be last.
+            if (s.game_running() && s.peek(0x400A) == 5 && over < 0) s.poke(0x4108, kind == 2 && s.current_player() == 0 && !second_out ? 1 : 0);
+            s.run_frame();
+            if (s.events().death) {
+                died = f;
+                last_player = s.current_player();
+                second_out = second_out || last_player == 1;
+            }
+            if (watch.update(s)) over = f;
+            if (over < 0) continue;
+            again = again || s.game_running();
+            if (s.peek(0x4005) == 1) attract = f;
+            else spoke = spoke && s.speaking();
+        }
+        std::printf("  over (%d): %d frames after player %d's last ship, attract mode %d later\n", kind, over - died, last_player + 1, attract - over);
+        check(over > 0 && over - died <= 115 && last_player == (kind == 1 ? 1 : 0) && !again, "scramble: the game is over at once after the last ship's explosion");
+        check(attract - over > 300 && spoke && !s.speaking(), "scramble: its tune goes on until the attract mode");
+    }
+    S s; // a new game asked for meanwhile
+    s.load_roms(path);
+    while (s.booting()) s.run_frame();
+    ae::Launcher l;
+    l.request(1);
+    int over = -1, started = -1;
+    bool record = true;
+    for (int f = 0; f < 8000 && started < 0; ++f) {
+        const bool now = l.drive(s, s.inputs) == ae::Launcher::Result::Started;
+        if (over >= 0 && now) started = f;
+        if (s.game_running() && over < 0) s.inputs.p1_down = true;
+        if (over < 0 && s.game_running() && s.peek(0x400A) == 5) s.poke(0x4108, 0);
+        s.run_frame();
+        if (over < 0 && s.speaking()) over = f;
+        if (over >= 0 && f == over + 10) { // the score just made was not kept
+            s.poke(0x40AA, 0x05);
+            s.set_high_score(1230);
+        }
+        if (over >= 0 && f > over + 10) record = record && s.high_score() == 1230;
+        if (over >= 0 && f == over + 20) l.request(1);
+    }
+    for (int f = 0; f < 60; ++f) {
+        l.drive(s, s.inputs);
+        s.run_frame();
+    }
+    std::printf("  over: a new game %d frames after\n", started - over);
+    check(started > 0 && s.game_running() && s.lives() == 3 && s.credits() == 0, "scramble: a new game can be asked for before it ends");
+    check(record, "scramble: a record refused stays out");
+}
+
 void test_scramble_rom(const std::string& path) {
     std::printf("scramble (ROM)\n");
     using S = ae::Scramble;
@@ -12566,6 +12630,7 @@ void test_scramble_rom(const std::string& path) {
         check(hidden && shown && own.save_state() == s.save_state(), "scramble: the coins' count hidden, nothing else changed");
         check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
     }
+    test_scramble_over(path);
     test_scramble_poses(path);
     test_scramble_flame(path);
     test_scramble_effects(path);
