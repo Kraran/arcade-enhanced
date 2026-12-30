@@ -35,6 +35,7 @@ videos/
 !/artwork/mouncrst_hd/
 !/artwork/astdelux_hd/
 !/artwork/pacman_hd/
+!/artwork/scramble_hd/
 *.lay
 !/artwork/phoenix/
 /artwork/phoenix/*
@@ -70,6 +71,10 @@ videos/
 /artwork/spiders/*
 !/artwork/spiders/default.lay
 !/artwork/spiders/spiders_bezel_21x9.png
+!/artwork/scramble/
+/artwork/scramble/*
+!/artwork/scramble/default.lay
+!/artwork/scramble/scramble_bezel_21x9.png
 !/artwork/shollow/
 /artwork/shollow/*
 !/artwork/shollow/default.lay

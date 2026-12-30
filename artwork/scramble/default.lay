@@ -1,0 +1,15 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_21x9">
+		<image file="scramble_bezel_21x9.png" />
+	</element>
+
+	<view name="Scramble_21:9">
+		<screen index="0">
+			<bounds x="2786" y="607" width="1486" height="1981" />
+		</screen>
+		<bezel element="bezel_21x9">
+			<bounds x="0" y="0" width="7044" height="3019" />
+		</bezel>
+	</view>
+</mamelayout>

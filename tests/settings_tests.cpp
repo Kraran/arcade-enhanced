@@ -540,6 +540,9 @@ void test_galaxian_rules() {
     dk = load_text("pacman.sh_bezel=0\n");
     dk.select_game("pacman");
     check(!dk.sh_bezel, "Pac-Man's living bezel is its own setting");
+    dk = load_text("scramble.sh_bezel=0\n");
+    dk.select_game("scramble");
+    check(!dk.sh_bezel, "Scramble's living bezel is its own setting");
     check(d.sp_spider == 1, "Spiders default: a spider by chance on the bezel");
     dk = load_text("spiders.sp_spider=3\n");
     dk.select_game("spiders");
