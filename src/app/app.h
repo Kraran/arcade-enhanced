@@ -24,6 +24,7 @@
 #include "../core/gorf_motion.h"
 #include "../core/scramble_fx.h"
 #include "../core/scramble_motion.h"
+#include "../core/scramble_sky.h"
 #include "../core/shollow_fx.h"
 #include "../core/shollow_motion.h"
 #include "../core/shollow_scene.h"
@@ -311,6 +312,7 @@ struct App {
     ae::ShollowFx sh_fx;
     ae::ScrambleMotion sc_motion; // and for Scramble
     ae::ScrambleFx sc_fx;
+    ae::ScrambleSky sc_sky;
     // Its painted landscapes (artwork/shollow_hd), read in the background.
     std::unique_ptr<ae::ShollowScene> sh_scene;
     std::thread sh_scene_thread;

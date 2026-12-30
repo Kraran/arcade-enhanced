@@ -9985,6 +9985,20 @@ void test_scramble_synthetic() {
         bool same = big.size() == a.size() * k * k;
         for (size_t i = 0; same && i < big.size(); ++i) same = big[i] == a[i / (S::kScreenWidth * k) / k * S::kScreenWidth + i % (S::kScreenWidth * k) / k];
         check(same, "scramble: the smooth motion's picture of still things is the board's");
+        // The deep sky: blue here, so dusk; it glides, and is the same again at the same place.
+        ae::ScrambleSky sky;
+        sky.update(g);
+        std::vector<uint32_t> one, two, three;
+        sky.paint(100.0, 50.0, 2, one);
+        sky.paint(100.0, 54.0, 2, two);
+        sky.paint(100.0, 50.0, 2, three);
+        const auto bright = [](uint32_t c) { return (c >> 16 & 255) + (c >> 8 & 255) + (c & 255) > 400; };
+        check(sky.dusk() == 1.0f && one.size() == a.size() * 4 && one == three && one != two && std::count_if(one.begin(), one.end(), bright) > 5 &&
+                  std::count_if(one.begin(), one.end(), bright) < 2000,
+              "scramble: the deep sky, a few bright stars");
+        m.compose(g, double(g.frame_count()), 0, big, &sky);
+        const auto dot = [&](int line, int along) { return big[(size_t(along) * k + 1) * S::kScreenWidth * k + size_t(239 - line) * k + 1]; };
+        check(dot(16, 0) == 0x00FF00 && dot(63, 115) == 0xFF0000 && dot(200, 200) != 0x000056, "scramble: the sky stays behind the game");
     }
     check((g.peek(0x4000) & 0xF0) == 0x40, "scramble: the protection answers");
     check(g.peek(0x4001) == 0xED && g.peek(0x4006) == 0xE1, "scramble: the stick at an angle, and the bombs");
@@ -12272,6 +12286,19 @@ void test_scramble_effects(const std::string& path) {
     check(hits > 10 && ships > 1 && blasts_right && fx.hits() == hits && fx.ships() == ships, "scramble: everything that blows up is seen, once");
     check(spills > 0 && seen > 10, "scramble: the explosions go past the picture's edge");
     check(sounds > 100 && sided * 10 >= sounds * 8, "scramble: the shot is heard where the ship is");
+    { // a rewind: the ground, so the sky behind it, goes back as far
+        const double t = double(s.frame_count());
+        const std::vector<uint8_t> there = s.save_state();
+        const double from = m.ground(t);
+        for (int k = 0; k < 30; ++k) {
+            s.run_frame();
+            m.update(s);
+        }
+        const bool moved = s.load_state(there);
+        m.reset();
+        m.update(s);
+        check(moved && std::abs(m.ground(t) - from) < 1e-9, "scramble: the sky goes back in a rewind, without a jump");
+    }
     S again;
     again.load_roms(path);
     check(again.load_state(s.save_state()) && again.blasts().empty(), "scramble: no explosion told after a state");
@@ -12409,6 +12436,8 @@ void test_scramble_rom(const std::string& path) {
         std::mt19937 rng(4);
         int sectors = 0, bases = 0, tanks = 0, way = 0, frames = 0, ships = 0, flown = 0;
         bool order = true;
+        ae::ScrambleSky sky;
+        int dusks = 0, darks = 0, dawns = 0;
         for (; frames < 60 * 400 && !bases; ++frames) {
             l.drive(s, s.inputs);
             if (frames % 20 == 0) way = int(rng() % 9);
@@ -12420,6 +12449,10 @@ void test_scramble_rom(const std::string& path) {
             s.inputs.p1_button2 = frames % 26 < 13;
             s.run_frame();
             t.update(s, true, "2026-12-30", rec);
+            sky.update(s);
+            dusks += sky.dusk() >= 1.0f && s.sky();
+            dawns += sky.dusk() > 0.0f && sky.dusk() < 1.0f;
+            darks += sky.light() <= 0.0f && !s.sky() && !s.stars();
             const auto& e = s.events();
             tanks += e.tanks;
             sectors += e.sector;
@@ -12427,6 +12460,7 @@ void test_scramble_rom(const std::string& path) {
             if (e.sector) order = order && s.peek(0x411E) == sectors;
             if (s.game_running()) {
                 s.poke(0x4105, 0xFF); // a full tank, and ships to spare
+                if (!dusks) s.poke(0x4117, 3); // the next sky, out of the caves, is a blue one
                 if (s.peek(0x4108) < 2) s.poke(0x4108, 2);
                 // On to the end of the sector's list of grounds (4118).
                 flown = s.peek(0x400A) == 5 ? flown + 1 : 0;
@@ -12452,6 +12486,8 @@ void test_scramble_rom(const std::string& path) {
         }
         std::printf("  %d sectors, %d bases, %d tanks in %d frames; on again after %d, mission %d, %d ships (%d before)\n", sectors, bases, tanks, frames, next,
                     s.peek(0x4100), s.lives(), ships);
+        std::printf("  sky: %d frames of dusk, %d in the dark, %d between\n", dusks, darks, dawns);
+        check(darks > 60 && dusks > 60 && dawns >= 80, "scramble: the sky follows the game's, blue or without stars");
         check(order && sectors >= 5 && bases == 1, "scramble: the five passages from a sector to the next, then the base");
         check(s.peek(0x4100) == 1 && s.peek(0x411E) == 0 && s.lives() == ships && ships >= 3, "scramble: a new mission with the same ships");
         check(rec.total[size_t(ae::Metric::Special)] == 1 && rec.total[size_t(ae::Metric::Levels)] == 5 && rec.total[size_t(ae::Metric::Feat)] == tanks &&

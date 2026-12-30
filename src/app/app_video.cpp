@@ -365,13 +365,13 @@ void App::upload_colour_frame() {
         return;
     }
     // Scramble's, the same way.
-    if (scramble() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx) && !(capture_pending || !test_shot.empty())) {
+    if (scramble() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || settings.gal_stars) && !(capture_pending || !test_shot.empty())) {
         const int kg = ae::ScrambleMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         sc_motion.glide = settings.smooth_motion;
         sc_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        sc_motion.compose(static_cast<const ae::Scramble&>(*board), tg, level, frame_rgb);
+        sc_motion.compose(static_cast<const ae::Scramble&>(*board), tg, level, frame_rgb, settings.gal_stars ? &sc_sky : nullptr);
         sc_fx.explosions = settings.invader_explosions;
         sc_fx.lights = settings.gal_fx;
         sc_fx.draw(sc_motion, tg, kg, frame_rgb);
