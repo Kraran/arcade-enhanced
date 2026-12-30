@@ -52,6 +52,35 @@ void ScrambleMotion::reset() {
     going_ = 0.0; // the ground stays where it is: the sky behind does not jump
     bands_.clear(); // perhaps another set of graphics
     drawings_.clear();
+    ground_blasts_.clear();
+    posed_ = {};
+}
+
+// Four tiles that show one explosion, and the drawing they showed before.
+void ScrambleMotion::find_ground_blasts(const Scramble& s, bool follows) {
+    ground_before_.swap(ground_blasts_);
+    ground_blasts_.clear();
+    posed_ = {};
+    constexpr int kColumns = kLong / kTile;
+    for (int row = 0; row + 1 < Scramble::kRows && s.row_shown(row + 1); ++row)
+        for (int column = 0; column < kColumns; ++column) {
+            const uint8_t tile = s.row_tile(row, column);
+            if (tile % 4 != 2 || tile < 56 * 4 || tile >= 60 * 4) continue;
+            const int beside = (column + 1) % kColumns;
+            if (s.row_tile(row, beside) != tile - 2 || s.row_tile(row + 1, column) != tile + 1 || s.row_tile(row + 1, beside) != tile - 1 ||
+                shift_[size_t(row)] != shift_[size_t(row + 1)])
+                continue;
+            GroundBlast now{row, column, uint8_t(tile / 4), uint8_t(tile / 4), frame_};
+            if (follows)
+                for (const GroundBlast& b : ground_before_) {
+                    if (b.row != row || b.column != column) continue;
+                    if (b.code == now.code) now = b;
+                    else now.from = b.code;
+                }
+            ground_blasts_.push_back(now);
+            if (!glide || !poses || now.from >= now.code) continue;
+            for (const int c : {column, beside}) posed_[size_t(row * kColumns + c)] = posed_[size_t((row + 1) * kColumns + c)] = true;
+        }
 }
 
 void ScrambleMotion::update(const Scramble& s) {
@@ -73,6 +102,14 @@ void ScrambleMotion::update(const Scramble& s) {
             slot.x.start(now.x);
             slot.y.start(now.y);
         }
+        const bool goes_on = follows && slot.what == was && now.flips == before.flips && now.colour == before.colour;
+        if (!goes_on) {
+            slot.from = -1;
+            slot.since = f;
+        } else if (now.code != before.code) {
+            slot.from = before.code;
+            slot.since = f;
+        }
         slot.x.pace = slot.y.pace = slot.what == Thing::Bomb || slot.what == Thing::Saucer ? kUneven : 1.0;
     }
     for (int k = 0; k < Scramble::kShotSlots; ++k) {
@@ -89,6 +126,7 @@ void ScrambleMotion::update(const Scramble& s) {
         step_[size_t(row)] = follows && std::abs(step) <= kMaxStep ? step : 0;
         shift_[size_t(row)] = now;
     }
+    find_ground_blasts(s, follows);
     going_ = -double(step_[kGroundRow]);
     gone_ += going_;
     if (std::abs(back) <= kFarthestBack) gone_ -= back;
@@ -113,6 +151,7 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
         level_ = level;
     }
     const int w = kW * k, around = kLong * k;
+    const bool posed = glide && poses && level <= 0;
     size_t used = 0;
     for (int row = 0; row < Scramble::kRows && s.row_shown(row); ++used) {
         const int shift = shift_[size_t(row)], step = step_[size_t(row)], first = row;
@@ -122,7 +161,7 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
                 const uint8_t tile = s.row_tile(r, c);
-                if (hide_blasts && Scramble::is_blast_tile(tile)) continue;
+                if ((hide_blasts && Scramble::is_blast_tile(tile)) || (posed && posed_[size_t(r * (kLong / kTile) + c)])) continue;
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
                         if (const uint8_t dot = s.tile_dot(tile, x, y))
@@ -152,6 +191,15 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
             }
         }
     }
+}
+
+// A picture of ScramblePoses whose drawing has its corner at x, y.
+void ScrambleMotion::lay(const std::vector<uint32_t>& cel, double x, double y, int k, int first_line, std::vector<uint32_t>& out) const {
+    constexpr int kM = ScramblePoses::kMargin;
+    const int left = int(std::lround(x * k)) - kM * k, top = int(std::lround(y * k)) - kM * k, wide = ScramblePoses::kWide * k;
+    for (int j = std::max(0, first_line * k - top); j < wide && top + j < kH * k; ++j)
+        for (int i = std::max(0, -left); i < wide && left + i < kW * k; ++i)
+            if (const uint32_t dot = cel[size_t(j) * size_t(wide) + size_t(i)]) out[size_t(top + j) * size_t(kW * k) + size_t(left + i)] = dot & 0xFFFFFFu;
 }
 
 const std::vector<uint32_t>& ScrambleMotion::drawing(const Scramble& s, const Scramble::Sprite& p, int level, int k) {
@@ -184,10 +232,24 @@ void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector
         enlarge(sky_, kW, kH, 0, k, out);
     }
     rows(s, t, level, k, out);
+    const bool posed = glide && poses && level <= 0;
+    if (posed && !hide_blasts)
+        for (const GroundBlast& b : ground_blasts_) {
+            if (!posed_[size_t(b.row * (kLong / kTile) + b.column)]) continue;
+            ScramblePoses::blast(s, b.from, b.code, s.row_colour(b.row), s.row_colour(b.row + 1), way(b.since, kGroundHold, t), k, cel_);
+            // Where rows() puts the tile: it goes round.
+            const double shift = shift_[size_t(b.row)] - step_[size_t(b.row)] * age(t);
+            const double x = std::fmod(b.column * kTile + shift - (kLong - kW) / 2 + kLong + kSide, double(kLong)) - kSide;
+            lay(cel_, x, b.row * kTile, k, 0, out);
+        }
     for (int i = Scramble::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];
         if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
         const Place at = place(slot, t);
+        if (posed && slot.from >= 0 && ScramblePoses::between(s, uint8_t(slot.from), slot.now, way(slot.since, ScramblePoses::hold(slot.now), t), k, cel_)) {
+            lay(cel_, at.x, at.y, k, Scramble::kSpritesTop, out);
+            continue;
+        }
         const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k)), side = kSide * k, wide = (kSide + 2 * kEdge) * k;
         const std::vector<uint32_t>& dots = drawing(s, slot.now, level, k);
         for (int y = std::max(0, Scramble::kSpritesTop * k - top); y < side && top + y < h; ++y)

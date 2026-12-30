@@ -50,6 +50,7 @@
 #include "core/shollow_fx.h"
 #include "core/scramble_fx.h"
 #include "core/scramble_motion.h"
+#include "core/scramble_poses.h"
 #include "core/shollow_motion.h"
 #include "core/shollow_scene.h"
 #include "core/berzerk_fx.h"
@@ -12221,6 +12222,93 @@ void test_shollow_rom(const std::string& path) {
 // Scramble with the player's ROM: one and two player games to their end, then
 // each sector and the base, brought closer.
 // The smooth motion, the explosions and the stereo, in a game.
+// The pictures between the game's drawings: each pair begins and ends as the
+// game's own, and changes a little at a time.
+void test_scramble_poses(const std::string& path) {
+    using S = ae::Scramble;
+    using P = ae::ScramblePoses;
+    S s;
+    s.load_roms(path);
+    constexpr int k = ae::ScrambleMotion::kFactor, kWide = P::kWide * k;
+    std::vector<uint32_t> cel, last;
+    // The dots of a drawing that are not on the picture, a point in the middle of each.
+    auto apart = [&](const S::Sprite& p) {
+        int n = 0;
+        for (int y = 0; y < P::kWide; ++y)
+            for (int x = 0; x < P::kWide; ++x) {
+                const int u = x - P::kMargin, v = y - P::kMargin;
+                const uint8_t dot = u >= 0 && v >= 0 && u < 16 && v < 16 ? s.sprite_dot(p, u, v) : uint8_t(0);
+                n += cel[size_t((y * k + k / 2) * kWide + x * k + k / 2)] != (dot ? 0xFF000000u | s.colour(p.colour, dot) : 0u);
+            }
+        return n;
+    };
+    struct Chain {
+        std::vector<uint8_t> codes;
+        uint8_t colour;
+        int most; // dots that may differ from the game's own drawing: two rough ones, windows at an even pace
+    };
+    const Chain chains[] = {{{39, 41, 43, 45, 39}, 0, 0}, {{40, 42, 44, 46, 40}, 6, 18}, {{33, 34, 33}, 6, 1}, {{36, 37}, 6, 2}, {{29, 30, 29}, 3, 0},
+                            {{53, 54, 55, 48, 55, 54, 53}, 0, 0}, {{56, 57, 58, 59, 56}, 6, 0}, {{60, 61, 60, 61, 62}, 4, 0}};
+    bool made = true, ends = true, moving = true;
+    for (const Chain& c : chains)
+        for (size_t i = 1; i < c.codes.size(); ++i) {
+            S::Sprite p;
+            p.code = c.codes[i];
+            p.colour = c.colour;
+            made = made && P::hold(p) > 0 && P::between(s, c.codes[i - 1], p, 1.0, k, cel);
+            ends = ends && apart(p) <= c.most;
+            int changes = 0;
+            for (int step = 0; step <= 8; ++step) {
+                P::between(s, c.codes[i - 1], p, step / 8.0, k, cel);
+                changes += step && cel != last;
+                last = cel;
+            }
+            moving = moving && changes >= 5;
+        }
+    check(made && ends, "scramble: the in-between pictures end as the game's drawings");
+    check(moving, "scramble: and change all along");
+    S::Sprite p;
+    p.code = 26;
+    check(P::hold(p) == 0 && !P::between(s, 29, p, 0.5, k, cel), "scramble: nothing between two different things");
+
+    // In a game: more pictures on the screen than the game has.
+    while (s.booting()) s.run_frame();
+    ae::Launcher l;
+    l.request(1);
+    ae::ScrambleMotion plain, posed;
+    posed.poses = true;
+    std::vector<uint32_t> a, b;
+    int differ = 0, shown = 0, ground = 0;
+    std::mt19937 rng(21);
+    int way = 0;
+    for (int f = 0; f < 3000; ++f) {
+        l.drive(s, s.inputs);
+        if (f % 20 == 0) way = int(rng() % 9);
+        s.inputs.p1_left = way % 3 == 1;
+        s.inputs.p1_right = way % 3 == 2;
+        s.inputs.p1_up = way / 3 == 1;
+        s.inputs.p1_down = way / 3 == 2;
+        if (s.game_running() && s.peek(0x4108) < 2) s.poke(0x4108, 2);
+        s.inputs.p1_button2 = f % 26 < 13;
+        s.inputs.p1_fire = f % 10 < 5;
+        s.run_frame();
+        plain.update(s);
+        posed.update(s);
+        if (!s.game_running() || s.peek(0x400A) != 5 || f % 5) continue;
+        plain.compose(s, double(s.frame_count()) - 0.5, 0, a);
+        posed.compose(s, double(s.frame_count()) - 0.5, 0, b);
+        differ += a != b;
+        ++shown;
+        for (int row = 8; row < 28; ++row)
+            for (int column = 0; column < 32; ++column) ground += S::is_blast_tile(s.row_tile(row, column));
+    }
+    std::printf("  poses: %d of %d pictures differ, %d explosion tiles\n", differ, shown, ground);
+    check(shown > 100 && differ * 10 > shown * 9 && ground > 20, "scramble: the in-between pictures are seen in a game");
+    plain.compose(s, double(s.frame_count()), 2, a);
+    posed.compose(s, double(s.frame_count()), 2, b);
+    check(a == b, "scramble: not with the pixel smoothing");
+}
+
 void test_scramble_effects(const std::string& path) {
     using S = ae::Scramble;
     using Thing = ae::ScrambleMotion::Thing;
@@ -12405,6 +12493,7 @@ void test_scramble_rom(const std::string& path) {
         check(hidden && shown && own.save_state() == s.save_state(), "scramble: the coins' count hidden, nothing else changed");
         check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
     }
+    test_scramble_poses(path);
     test_scramble_effects(path);
     std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), other(px.size());
     for (int players = 1; players <= 2; ++players) {
