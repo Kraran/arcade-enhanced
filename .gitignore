@@ -32,6 +32,7 @@ videos/
 !/artwork/phoenix_hd/
 !/artwork/galaga_hd/
 !/artwork/galaxian_hd/
+!/artwork/mouncrst_hd/
 *.lay
 !/artwork/phoenix/
 /artwork/phoenix/*
