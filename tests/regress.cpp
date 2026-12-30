@@ -62,6 +62,7 @@
 #include "core/mooncrst_bezel.h"
 #include "core/astdelux_bezel.h"
 #include "core/pacman_bezel.h"
+#include "core/scramble_bezel.h"
 #include "core/galaxian_fx.h"
 #include "core/mooncrst_fx.h"
 #include "core/spill.h"
@@ -9855,6 +9856,31 @@ void test_gorf_rom(const std::string& path) {
 // a small program of our own.
 // Scramble without its ROM: the 8255, the sound board, then the game's board
 // on small programs.
+// Scramble's living bezel on a board that does nothing: as it was drawn.
+void test_scramble_bezel() {
+    std::printf("scramble (living bezel)\n");
+    using Z = ae::ScrambleBezel;
+    ae::Scramble s;
+    std::vector<uint8_t> img(ae::Scramble::kImageSize, 0);
+    img[0] = 0x76; // HALT
+    s.load_image(img);
+    Z z;
+    bool still = true;
+    for (int f = 0; f < 600; ++f) {
+        s.run_frame();
+        z.update(s);
+        const double t = double(s.frame_count());
+        const auto lit = z.glow(700.0f, 700.0f, t);
+        still = still && z.pulls(t).empty() && z.lamps(t).empty() && z.notes(t).empty() && z.light(t) == Z::kDim && lit[0] == 0.0f && z.gauge(t).shown < 0.001f && z.gauge(t).alarm < 0.001f;
+        for (int i = 0; i < Z::kHeads; ++i) still = still && z.eyes(i, t)[0].much < 0.001f;
+        for (int i = 0; i < Z::kGuns; ++i) still = still && z.muzzle(i, t).much == 0.0f;
+    }
+    check(still && z.salvos() == 0 && z.surges() == 0, "scramble bezel: the time that goes by moves nothing");
+    bool inside = true;
+    for (const Z::Patch& p : Z::patches()) inside = inside && p.x >= 0.0f && p.y >= 0.0f && p.x + p.w <= Z::kWidth && p.y + p.h <= Z::kHeight;
+    check(inside, "scramble bezel: its parts are within the drawing");
+}
+
 void test_scramble_synthetic() {
     std::printf("scramble (synthetic)\n");
     using S = ae::Scramble;
@@ -12474,6 +12500,10 @@ void test_scramble_rom(const std::string& path) {
         bool order = true;
         ae::ScrambleSky sky;
         int dusks = 0, darks = 0, dawns = 0;
+        ae::ScrambleBezel bezel;
+        using Z = ae::ScrambleBezel;
+        float at_rest = 0.0f, farthest = 0.0f, pinned = 0.0f;
+        bool whole = true;
         for (; frames < 60 * 400 && !bases; ++frames) {
             l.drive(s, s.inputs);
             if (frames % 20 == 0) way = int(rng() % 9);
@@ -12489,6 +12519,25 @@ void test_scramble_rom(const std::string& path) {
             dusks += sky.dusk() >= 1.0f && s.sky();
             dawns += sky.dusk() > 0.0f && sky.dusk() < 1.0f;
             darks += sky.light() <= 0.0f && !s.sky() && !s.stars();
+            bezel.update(s);
+            if (frames % 5 == 0) {
+                const auto pulls = bezel.pulls(double(s.frame_count()));
+                for (const Z::Patch& p : Z::patches())
+                    for (int j = 0; j <= p.rows; ++j) {
+                        float last = -1e9f;
+                        for (int i = 0; i <= p.columns; ++i) {
+                            const float x = p.x + p.w * float(i) / float(p.columns), y = p.y + p.h * float(j) / float(p.rows);
+                            const auto to = Z::moved(pulls, x, y);
+                            const float far = std::hypot(to[0] - x, to[1] - y);
+                            whole = whole && to[0] > last;
+                            last = to[0];
+                            farthest = std::max(farthest, far);
+                            const bool game = x > Z::kGameX && x < Z::kGameX + Z::kGameWide && y > Z::kGameY && y < Z::kGameY + Z::kGameHigh;
+                            if (game || i == 0 || j == 0 || i == p.columns || j == p.rows) pinned = std::max(pinned, far);
+                        }
+                    }
+                if (!s.game_running()) at_rest = std::max(at_rest, pulls.empty() ? 0.0f : 1.0f);
+            }
             const auto& e = s.events();
             tanks += e.tanks;
             sectors += e.sector;
@@ -12524,6 +12573,9 @@ void test_scramble_rom(const std::string& path) {
                     s.peek(0x4100), s.lives(), ships);
         std::printf("  sky: %d frames of dusk, %d in the dark, %d between\n", dusks, darks, dawns);
         check(darks > 60 && dusks > 60 && dawns >= 80, "scramble: the sky follows the game's, blue or without stars");
+        std::printf("  bezel: %d salvos, %d surges, moved by %.1f, %.2f at the edges and on the game\n", bezel.salvos(), bezel.surges(), double(farthest), double(pinned));
+        check(bezel.surges() == sectors && bezel.salvos() > 0 && farthest > 15.0f && farthest < 70.0f, "scramble bezel: it moves with the game");
+        check(whole && pinned < 0.5f && at_rest == 0.0f, "scramble bezel: nothing folds, nothing moves over the game or at a seam");
         check(order && sectors >= 5 && bases == 1, "scramble: the five passages from a sector to the next, then the base");
         check(s.peek(0x4100) == 1 && s.peek(0x411E) == 0 && s.lives() == ships && ships >= 3, "scramble: a new mission with the same ships");
         check(rec.total[size_t(ae::Metric::Special)] == 1 && rec.total[size_t(ae::Metric::Levels)] == 5 && rec.total[size_t(ae::Metric::Feat)] == tanks &&
@@ -12662,6 +12714,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_texts();
     test_shollow_synthetic();
     test_scramble_synthetic();
+    test_scramble_bezel();
     test_shollow_scene();
     test_spiders_synthetic();
     test_spiders_glow();

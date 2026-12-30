@@ -73,6 +73,7 @@
 #include "mooncrst_bezel_show.h"
 #include "astdelux_bezel_show.h"
 #include "pacman_bezel_show.h"
+#include "scramble_bezel_show.h"
 
 #include <SDL3/SDL.h>
 
@@ -348,6 +349,8 @@ struct App {
     std::unique_ptr<AstdeluxBezelShow> ad_bezel_show;
     ae::PacManBezel pm_bezel;       // Pac-Man's bezel, alive
     std::unique_ptr<PacManBezelShow> pm_bezel_show;
+    ae::ScrambleBezel sc_bezel;     // Scramble's bezel, alive
+    std::unique_ptr<ScrambleBezelShow> sc_bezel_show;
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
@@ -1074,6 +1077,11 @@ struct App {
     bool step_pacman_bezel(ae::Artwork::Options& o);
     void draw_pacman_bezel(const SDL_FRect& region);
     void release_pacman_bezel();
+    // Scramble's (app_scramble_bezel.cpp).
+    bool scramble_reliefs(const ae::Artwork::Options& o) const;
+    bool step_scramble_bezel(ae::Artwork::Options& o);
+    void draw_scramble_bezel(const SDL_FRect& region, const ae::Artwork::Options& o);
+    void release_scramble_bezel();
     void release_stage_plate();
     struct PlateLayer {
         SDL_Texture* texture = nullptr;

@@ -35,6 +35,7 @@ videos/
 !/artwork/mouncrst_hd/
 !/artwork/astdelux_hd/
 !/artwork/pacman_hd/
+!/artwork/scramble_hd/
 *.lay
 !/artwork/phoenix/
 /artwork/phoenix/*

@@ -66,7 +66,7 @@ struct Settings {
     int gal_bonus = 7000;    // extra life at 7000, 10000, 12000 or 20000
     int dk_lives = 3;        // Donkey Kong: 3 to 6
     bool dk_time_alert = true; // Donkey Kong: the bonus blinks and the pad beats when time is nearly up
-    bool sh_bezel = true;     // Satan's Hollow, Gorf, Donkey Kong, Berzerk, Lunar Lander, Phoenix, Galaga, Galaxian, Moon Cresta, Asteroids Deluxe, Pac-Man: the supplied 21:9 bezel alive (each its own setting): flames or dashboard, the game lights its reliefs
+    bool sh_bezel = true;     // Satan's Hollow, Gorf, Donkey Kong, Berzerk, Lunar Lander, Phoenix, Galaga, Galaxian, Moon Cresta, Asteroids Deluxe, Pac-Man, Scramble: the supplied 21:9 bezel alive (each its own setting): flames or dashboard, the game lights its reliefs
     bool sp_web_alert = true; // Spiders: the bezel's red panels beat when the web is nearly closed
     int sp_spider = 1;        // Spiders: the lifelike spider on the 21:9 bezel: 0 none, 1 one by chance at each game, 2 to 4 always that kind
     bool dk_level22 = true;  // Donkey Kong: the bonus counter repaired from level 22

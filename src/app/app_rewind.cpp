@@ -100,6 +100,7 @@ void App::update_time_mode() {
     mc_bezel.reset();
     ad_bezel.reset();
     pm_bezel.reset();
+    sc_bezel.reset();
     }
     if (!test_lines.empty())
         SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -170,6 +171,7 @@ void App::rewind_frame() {
     if (scramble()) {
         sc_motion.reset();
         sc_fx.reset();
+        sc_bezel.reset();
     }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
@@ -303,6 +305,7 @@ bool App::play_frame(bool shown) {
         sc_fx.explosions = settings.invader_explosions;
         sc_fx.update(s, sc_motion);
         sc_sky.update(s);
+        sc_bezel.update(s);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
