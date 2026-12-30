@@ -613,8 +613,8 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.shollow_only && !shollow()) || (m.living_only && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.translated_only && scramble()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow()) ||
-               (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow());
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.shollow_only && !shollow()) || (m.living_only && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.translated_only && scramble()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble()) ||
+               (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow() && !scramble());
     });
     if (!invaders()) {
         // Pac-Man: the same profiles, without the explosions of Space Invaders.
@@ -966,6 +966,13 @@ void App::build_menus() {
                                  "Stereo: the ship's shot, shield and explosion come from where it is, a hit demon is heard "
                                  "where it blows up, what falls and Satan where they are. The rest comes from the cabinet's two "
                                  "sound chips, one on the left, the other on the right. Mono: all in the middle."));
+        if (scramble())
+            return std::string(T("Stéréo : le tir et l'explosion du vaisseau viennent de sa place, une bombe s'entend siffler là où "
+                                 "elle tombe et une cible là où elle explose. Le reste vient du centre, et les voix des musiques "
+                                 "des deux côtés. Mono : comme la borne.",
+                                 "Stereo: the ship's shot and explosion come from where it is, a bomb is heard whistling where it "
+                                 "falls and a target where it blows up. The rest comes from the middle, and the voices of the tunes "
+                                 "from both sides. Mono: as the cabinet."));
         if (dkong())
             return std::string(T("Stéréo : les pas et le saut de Mario viennent de sa place, les coups de Kong de la sienne, "
                                  "les points gagnés et les chutes de l'endroit où ils ont lieu. Les musiques restent au centre. "
@@ -1004,7 +1011,7 @@ void App::build_menus() {
     // Positional stereo: Space Invaders (synthesized sound), Pac-Man (its
     // voices) and Galaxian (its four sources). A board that does not place
     // its sounds gets no such setting.
-    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow()) {
+    if (!invaders() && !pacman() && !gal_board() && !galaga() && !astdelux() && !llander() && !berzerk() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow() && !scramble()) {
         s.items.erase(s.items.begin() + 2);
         s.body = nullptr;
     }

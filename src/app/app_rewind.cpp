@@ -167,6 +167,10 @@ void App::rewind_frame() {
         sh_motion.reset();
         sh_fx.reset();
     }
+    if (scramble()) {
+        sc_motion.reset();
+        sc_fx.reset();
+    }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) {
@@ -293,6 +297,11 @@ bool App::play_frame(bool shown) {
         sh_motion.update(s);
         sh_fx.explosions = settings.invader_explosions;
         sh_fx.update(s, sh_motion);
+    } else if (scramble()) {
+        const auto& s = static_cast<const ae::Scramble&>(*board);
+        sc_motion.update(s);
+        sc_fx.explosions = settings.invader_explosions;
+        sc_fx.update(s, sc_motion);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
@@ -530,6 +539,26 @@ void App::on_shollow_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_scramble_events() {
+    const auto& ev = static_cast<const ae::Scramble&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("SCRAMBLE f=%llu shot=%d hits=%d tanks=%d death=%d last=%d sector=%d base=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), ev.hits, ev.tanks, int(ev.death), int(ev.last_life), int(ev.sector), int(ev.base), int(ev.extra_life));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.base) {
+        rumble(Rumble::Death); // the only one of the mission
+        flash_light(0.8);
+    } else if (ev.sector || ev.tanks) {
+        rumble(Rumble::Landing);
+    } else if (ev.shot || ev.hits) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -630,6 +659,10 @@ void App::on_pacman_events() {
     }
     if (shollow()) {
         on_shollow_events();
+        return;
+    }
+    if (scramble()) {
+        on_scramble_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

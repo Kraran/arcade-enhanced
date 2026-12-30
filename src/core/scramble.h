@@ -54,7 +54,8 @@ public:
     bool load_state(const std::vector<uint8_t>& data) override;
 
     void render_rgb(uint32_t* out) const override;
-    void mix_sound(float* out, int frames, int rate) override { sound_.mix(out, frames, rate); }
+    void mix_sound(float* out, int frames, int rate) override { sound_.mix(out, frames, rate, places_before_, places_, stereo_); }
+    void set_stereo(float width) override { stereo_ = std::clamp(width, 0.0f, 1.0f); }
 
     bool game_running() const override;
     int credits() const override;
@@ -76,7 +77,8 @@ public:
         bool death = false;      // the ship blows up
         bool last_life = false;  // ... and it was the last one
         bool extra_life = false; // for the points
-        bool any() const { return hits || tanks || sector || base || death || extra_life; }
+        bool shot = false;       // the ship fires
+        bool any() const { return hits || tanks || sector || base || death || extra_life || shot; }
     };
     const Events& events() const { return events_; }
 
@@ -86,7 +88,57 @@ public:
     // The application puts the coins in itself: their count is not shown.
     bool hide_credit_text = true;
 
+    // ---- For the smooth motion and the effects (scramble_motion.h, scramble_fx.h).
+    // Places are the upright picture's pixels.
+    static constexpr int kSpriteSize = 16, kSpriteSlots = 8, kShotSlots = 8;
+    static constexpr int kSpritesTop = 17; // the board shows none of their dots above this line
+    struct Sprite {
+        int x = 0, y = 0;    // the top left corner
+        uint8_t code = 0;    // the drawing, 0 to 63
+        uint8_t flips = 0;   // 1: left and right, 2: top and bottom
+        uint8_t colour = 0;
+        bool shown = false;
+    };
+    Sprite sprite(int k) const; // 0 on top
+    uint8_t sprite_dot(const Sprite& s, int x, int y) const { // 0 to 3, 0 clear
+        const int across = kSpriteSize - 1 - x; // the beam goes down the picture, its lines from right to left
+        return sprites_[size_t(s.code) * 256 + size_t(s.flips & 1 ? kSpriteSize - 1 - across : across) * 16 + size_t(s.flips & 2 ? kSpriteSize - 1 - y : y)];
+    }
+    uint32_t colour(int set, uint8_t dot) const { return palette_[size_t(set & 7) * 4 + dot]; }
+    // The two dots of a shot, one above the other: the upper one's place.
+    struct Shot {
+        int x = 0, y = 0;
+        bool shown = false;
+    };
+    Shot shot(int k) const;
+    static constexpr uint32_t kShotColour = 0xFFFF00;
+    // A row of tiles goes round 256 pixels: its pixel u is shown at u - 16 + shift.
+    static constexpr int kRows = 32, kRowLength = 256;
+    int row_shift(int row) const { return obj_[size_t(row) * 2]; }
+    int row_colour(int row) const { return obj_[size_t(row) * 2 + 1] & 7; }
+    bool row_shown(int row) const { return row < rows_shown(); }
+    uint8_t row_tile(int row, int column) const { return video_[size_t(31 - column) * 32 + size_t(row)]; } // from left to right
+    uint8_t tile_dot(uint8_t tile, int x, int y) const { return tiles_[size_t(tile) * 64 + size_t(7 - x) * 8 + size_t(y)]; }
+    // What is behind everything, upright.
+    void sky_picture(std::vector<uint32_t>& out) const;
+
+    // What the drawings are.
+    static bool is_blast(uint8_t sprite_code) { return sprite_code >= 56 && sprite_code <= 62; }
+    static bool is_blast_tile(uint8_t tile) { return is_blast(tile / 4); }
+
+    // What began to blow up in the last frame, in a game or in the demonstration.
+    struct Blast {
+        enum class Kind { Bomb, Rocket, Tank, Mystery, Base, Flyer, Ship };
+        Kind kind;
+        float x, y;   // its middle
+        uint8_t code; // the drawing it had, and its colours
+        uint8_t colour;
+    };
+    const std::vector<Blast>& blasts() const { return blasts_; }
+    bool ship_wrecked() const { return peek(0x4381) & 1; }
+
     const KonamiSound& sound() const { return sound_; }
+    const KonamiSound::Voices& places() const { return places_; } // of the voices, for the tests
     bool sky() const { return sky_on_; }
     bool stars() const { return stars_on_; }
     // Which of the four looks of the blinking stars is on.
@@ -101,6 +153,10 @@ private:
     void draw_line(int line);
     void draw_to(int line);
     void draw_sky(int line, uint32_t* to) const;
+    int rows_shown() const;
+    void find_blasts();
+    void place_sounds();
+    uint32_t blowing() const;
     int score_at(uint16_t addr) const;
     void watch(uint16_t addr, uint8_t v);
     template <class Ar> void visit(Ar& ar);
@@ -130,6 +186,12 @@ private:
     bool booted_ = false;
     static constexpr int kRanked = 10;
     Events events_;
+    std::vector<Blast> blasts_;
+    uint32_t alive_ = 0, blown_ = 0; // the things of find_blasts() a frame ago, a bit each
+    float ship_x_ = 0.0f, bomb_x_ = 0.0f, blast_x_ = 0.0f; // pixels
+    float stereo_ = 1.0f;
+    KonamiSound::Voices places_{}, places_before_{};
+    std::array<uint8_t, 6> heard_{}; // the sound each voice was making
 };
 
 } // namespace ae

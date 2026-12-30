@@ -48,6 +48,8 @@
 #include "core/shollow_bezel.h"
 #include "core/shollow_flames.h"
 #include "core/shollow_fx.h"
+#include "core/scramble_fx.h"
+#include "core/scramble_motion.h"
 #include "core/shollow_motion.h"
 #include "core/shollow_scene.h"
 #include "core/berzerk_fx.h"
@@ -9897,9 +9899,12 @@ void test_scramble_synthetic() {
         auto swing = [&] {
             k.begin_frame();
             k.run_to(40000);
-            const auto [low, high] = std::minmax_element(k.samples().begin() + 500, k.samples().end());
+            std::vector<float> all;
+            for (const auto& voices : k.samples()) all.push_back(std::accumulate(voices.begin(), voices.end(), 0.0f));
+            const auto [low, high] = std::minmax_element(all.begin() + 500, all.end());
+            const float swung = *high - *low;
             k.end_frame(40000);
-            return *high - *low;
+            return swung;
         };
         const float loud = swing();
         k.order(0xC5);
@@ -9910,6 +9915,22 @@ void test_scramble_synthetic() {
         // 21.95 then 8.345 kohm, 2.2 kohm around the amplifier.
         check(std::abs(loud - 11000.0f * (1 / 8345.0f - 1 / 21950.0f)) < 0.05f, "konami sound: as loud as its resistors say");
         check(k.peek(0x8000) == 0xC5 && (k.peek(0x8001) & 0x0F) == 0x0E, "konami sound: an order reaches its program");
+        // The tone is the first voice's: put on one side, it is only heard there.
+        k.begin_frame();
+        k.run_to(40000);
+        ae::KonamiSound other = k;
+        std::vector<float> mono(1600, 0.0f), left(1600, 0.0f);
+        ae::KonamiSound::Voices at{};
+        at[0] = -1.0f;
+        k.mix(mono.data(), 800, 48000, at, at, 0.0f);
+        other.mix(left.data(), 800, 48000, at, at, 1.0f);
+        float most = 0.0f, right = 0.0f, apart = 0.0f;
+        for (size_t j = 0; j < 800; ++j) {
+            most = std::max(most, std::abs(left[2 * j]));
+            right = std::max(right, std::abs(left[2 * j + 1]));
+            apart = std::max(apart, std::abs(mono[2 * j] - mono[2 * j + 1]) + std::abs(mono[2 * j] * 1.41421356f - left[2 * j]));
+        }
+        check(most > 0.01f && right < 0.001f && apart < 0.001f, "konami sound: a voice on one side, or all in the middle");
     }
     // The game's board: a tile, a sprite, a shot, the sky, the protection and
     // the controls.
@@ -9955,6 +9976,16 @@ void test_scramble_synthetic() {
     check(sprite == 256 && at(48, 100) == 0xFF0000 && at(63, 115) == 0xFF0000, "scramble: a sprite at its place");
     check(shot == 2 && at(100, 194) == 0xFFFF00 && at(100, 195) == 0xFFFF00, "scramble: a shot, two pixels long");
     check(at(200, 200) == 0x000056, "scramble: the blue sky");
+    {
+        ae::ScrambleMotion m;
+        std::vector<uint32_t> big;
+        m.update(g);
+        m.compose(g, double(g.frame_count()), 0, big);
+        constexpr size_t k = ae::ScrambleMotion::kFactor;
+        bool same = big.size() == a.size() * k * k;
+        for (size_t i = 0; same && i < big.size(); ++i) same = big[i] == a[i / (S::kScreenWidth * k) / k * S::kScreenWidth + i % (S::kScreenWidth * k) / k];
+        check(same, "scramble: the smooth motion's picture of still things is the board's");
+    }
     check((g.peek(0x4000) & 0xF0) == 0x40, "scramble: the protection answers");
     check(g.peek(0x4001) == 0xED && g.peek(0x4006) == 0xE1, "scramble: the stick at an angle, and the bombs");
     check(g.booting() && !g.game_running() && g.lives() == 0 && g.credits() == 0 && g.score(0) == 0, "scramble: nothing taken for a game");
@@ -12149,6 +12180,103 @@ void test_shollow_rom(const std::string& path) {
 
 // Scramble with the player's ROM: one and two player games to their end, then
 // each sector and the base, brought closer.
+// The smooth motion, the explosions and the stereo, in a game.
+void test_scramble_effects(const std::string& path) {
+    using S = ae::Scramble;
+    using Thing = ae::ScrambleMotion::Thing;
+    S s;
+    s.load_roms(path);
+    while (s.booting()) s.run_frame();
+    ae::Launcher l;
+    l.request(1);
+    ae::ScrambleMotion plain, m;
+    plain.glide = false;
+    m.hide_blasts = true;
+    ae::ScrambleFx fx;
+    std::mt19937 rng(21);
+    std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), big, spilt;
+    int way = 0, compared = 0, same = 0, hits = 0, ships = 0, even = 0, uneven = 0, fallen = 0, late = 0, spills = 0, sided = 0, sounds = 0, seen = 0;
+    double before = 0.0, last_y = 0.0;
+    bool halfway = true, followed = false, blasts_right = true;
+    int last_down = 0;
+    std::vector<float> snd;
+    for (int f = 0; f < 6000; ++f) {
+        l.drive(s, s.inputs);
+        if (f % 20 == 0) way = int(rng() % 9);
+        s.inputs.p1_left = way % 3 == 1;
+        s.inputs.p1_right = way % 3 == 2;
+        s.inputs.p1_up = way / 3 == 1;
+        s.inputs.p1_down = way / 3 == 2;
+        s.inputs.p1_fire = f % 10 < 5;
+        s.inputs.p1_button2 = f % 26 < 13;
+        if (s.game_running() && s.peek(0x4108) < 2) s.poke(0x4108, 2);
+        s.run_frame();
+        plain.update(s);
+        m.update(s);
+        fx.update(s, m);
+        const double t = double(s.frame_count());
+        for (const S::Blast& b : s.blasts()) {
+            ++(b.kind == S::Blast::Kind::Ship ? ships : hits);
+            blasts_right = blasts_right && b.x > -16.0f && b.x < S::kScreenWidth + 16.0f && b.y > 16.0f && b.y < S::kScreenHeight;
+        }
+        if (f % 97 == 0) { // without the glide nor the effects: the board's own picture
+            plain.compose(s, t, 0, big);
+            s.render_rgb(px.data());
+            constexpr int k = ae::ScrambleMotion::kFactor;
+            size_t apart = 0;
+            for (size_t y = 0; y < size_t(S::kScreenHeight) * k; ++y)
+                for (size_t x = 0; x < size_t(S::kScreenWidth) * k; ++x)
+                    apart += big[y * S::kScreenWidth * k + x] != px[y / k * S::kScreenWidth + x / k];
+            ++compared;
+            same += apart == 0;
+            late += apart > 128 * k * k; // more than a few tiles that changed as the beam went by
+        }
+        halfway = halfway && std::abs(m.ground(t - 0.5) - (m.ground(t) + m.ground(t - 1.0)) / 2.0) < 1e-9 && std::abs(m.ground(t - 1.0) - before) < 1e-9;
+        before = m.ground(t);
+        // A bomb falls by 0 or 1 pixel a frame, and here by less than a jolt.
+        const auto& bomb = m.slots()[2];
+        const double y = m.place(bomb, t).y;
+        if (bomb.what == Thing::Bomb && followed) {
+            const double step = y - last_y;
+            const int down = bomb.now.y - last_down;
+            ++fallen;
+            even += std::abs(step - std::round(step)) > 0.01;
+            uneven += std::abs(step) > std::max(1.01, double(std::abs(down)));
+        }
+        followed = bomb.what == Thing::Bomb;
+        last_y = y;
+        last_down = bomb.now.y;
+        if (fx.active() && f % 8 == 0) {
+            ae::SpillBox box;
+            spills += fx.spill(m, t, 2, spilt, box) && !box.empty();
+        }
+        if (f % 397 == 0) {
+            m.compose(s, t - 0.3, 1 + f % 3, big);
+            fx.draw(m, t - 0.3, ae::ScrambleMotion::factor(1 + f % 3), big);
+            ++seen;
+        }
+        snd.assign(1600, 0.0f);
+        s.mix_sound(snd.data(), 800, 48000);
+        if (!s.game_running()) continue;
+        for (size_t v = 0; v < 6; ++v) {
+            if (s.sound().peek(uint16_t(2 * v)) != 0x06) continue; // the shot: on the ship's side
+            ++sounds;
+            const float at = 2.0f * (231.0f - float(s.peek(0x4384))) / float(S::kScreenWidth) - 1.0f;
+            sided += std::abs(s.places()[v] - at) < 0.15f;
+        }
+    }
+    std::printf("  effects: %d targets, %d ships, %d/%d pictures the same, %d falling (%d part steps, %d jolts), %d past the edge, %d/%d shots at the ship\n", hits, ships, same,
+                compared, fallen, even, uneven, spills, sided, sounds);
+    check(compared > 50 && same * 10 >= compared * 8 && late == 0, "scramble: without its effects, the smooth picture is the board's");
+    check(halfway && fallen > 500 && even > 50 && uneven == 0, "scramble: the ground and the bombs glide");
+    check(hits > 10 && ships > 1 && blasts_right && fx.hits() == hits && fx.ships() == ships, "scramble: everything that blows up is seen, once");
+    check(spills > 0 && seen > 10, "scramble: the explosions go past the picture's edge");
+    check(sounds > 100 && sided * 10 >= sounds * 8, "scramble: the shot is heard where the ship is");
+    S again;
+    again.load_roms(path);
+    check(again.load_state(s.save_state()) && again.blasts().empty(), "scramble: no explosion told after a state");
+}
+
 void test_scramble_rom(const std::string& path) {
     std::printf("scramble (ROM)\n");
     using S = ae::Scramble;
@@ -12188,6 +12316,7 @@ void test_scramble_rom(const std::string& path) {
         check(hidden && shown && own.save_state() == s.save_state(), "scramble: the coins' count hidden, nothing else changed");
         check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
     }
+    test_scramble_effects(path);
     std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), other(px.size());
     for (int players = 1; players <= 2; ++players) {
         S s;

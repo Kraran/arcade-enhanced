@@ -1,0 +1,198 @@
+#include "core/scramble_motion.h"
+
+#include "core/scale.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+namespace ae {
+
+namespace {
+
+constexpr int kW = Scramble::kScreenWidth, kH = Scramble::kScreenHeight, kSide = Scramble::kSpriteSize, kLong = Scramble::kRowLength;
+constexpr int kTile = 8, kEdge = 2; // a clear border, for the pixel smoothing
+constexpr int kGroundRow = 16;      // one of those that show the ground
+
+int wrapped(int d) { return (d + 384) % 256 - 128; }
+
+// `src`, w x h, k times larger.
+void enlarge(const std::vector<uint32_t>& src, int w, int h, int level, int k, std::vector<uint32_t>& dst) {
+    if (level > 0) {
+        smooth(src.data(), w, h, level, dst);
+        return;
+    }
+    dst.resize(size_t(w * k) * size_t(h * k));
+    for (int y = 0; y < h; ++y) {
+        uint32_t* line = &dst[size_t(y * k) * size_t(w * k)];
+        for (int x = 0; x < w; ++x) std::fill_n(line + x * k, k, src[size_t(y * w + x)]);
+        for (int i = 1; i < k; ++i) std::copy_n(line, w * k, line + i * w * k);
+    }
+}
+
+} // namespace
+
+int ScrambleMotion::factor(int level) { return level <= 0 ? kFactor : smooth_factor(level); }
+
+ScrambleMotion::Thing ScrambleMotion::thing(uint8_t code) {
+    if (Scramble::is_blast(code)) return Thing::Blast;
+    if (code >= 39 && code <= 46) return Thing::Ship;
+    if (code >= 33 && code <= 37) return Thing::Bomb;
+    if (code == 29 || code == 30) return Thing::Rocket;
+    if (code == 26) return Thing::Saucer;
+    if (code == 48 || (code >= 53 && code <= 55)) return Thing::Meteor;
+    return Thing::Other;
+}
+
+void ScrambleMotion::reset() {
+    valid_ = false;
+    slots_ = {};
+    shots_ = {};
+    gone_ = going_ = 0.0;
+    bands_.clear(); // perhaps another set of graphics
+    drawings_.clear();
+}
+
+void ScrambleMotion::update(const Scramble& s) {
+    const uint64_t f = s.frame_count();
+    const bool follows = valid_ && f == frame_ + 1; // else a state, a rewind
+    valid_ = true;
+    frame_ = f;
+    for (int k = 0; k < Scramble::kSpriteSlots; ++k) {
+        Slot& slot = slots_[size_t(k)];
+        const Scramble::Sprite before = slot.now, now = s.sprite(k);
+        const Thing was = slot.what;
+        slot.now = now;
+        slot.what = now.shown ? thing(now.code) : Thing::None;
+        const int dx = now.x - before.x, dy = now.y - before.y;
+        if (follows && slot.what == was && was != Thing::None && std::abs(dx) <= kMaxStep && std::abs(dy) <= kMaxStep) {
+            slot.x.move(dx, true);
+            slot.y.move(dy, true);
+        } else {
+            slot.x.start(now.x);
+            slot.y.start(now.y);
+        }
+        slot.x.pace = slot.y.pace = slot.what == Thing::Bomb || slot.what == Thing::Saucer ? kUneven : 1.0;
+    }
+    for (int k = 0; k < Scramble::kShotSlots; ++k) {
+        Shot& shot = shots_[size_t(k)];
+        const Scramble::Shot before = shot.now;
+        shot.now = s.shot(k);
+        shot.dx = shot.now.x - before.x;
+        shot.dy = shot.now.y - before.y;
+        if (!follows || !before.shown || std::abs(shot.dx) > kMaxStep || std::abs(shot.dy) > kMaxStep) shot.dx = shot.dy = 0;
+    }
+    for (int row = 0; row < Scramble::kRows; ++row) {
+        const int now = s.row_shift(row), step = wrapped(now - shift_[size_t(row)]);
+        step_[size_t(row)] = follows && std::abs(step) <= kMaxStep ? step : 0;
+        shift_[size_t(row)] = now;
+    }
+    going_ = -double(step_[kGroundRow]);
+    gone_ += going_;
+}
+
+ScrambleMotion::Place ScrambleMotion::place(const Slot& s, double t) const {
+    if (!glide) return {double(s.now.x), double(s.now.y)};
+    return {s.x.mean(age(t)), s.y.mean(age(t))};
+}
+
+ScrambleMotion::Place ScrambleMotion::place(const Shot& s, double t) const {
+    return {double(s.now.x) - s.dx * age(t), double(s.now.y) - s.dy * age(t)};
+}
+
+double ScrambleMotion::ground(double t) const { return gone_ - going_ * age(t); }
+
+void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::vector<uint32_t>& out) {
+    if (level_ != level) {
+        bands_.clear();
+        drawings_.clear();
+        level_ = level;
+    }
+    const int w = kW * k, around = kLong * k;
+    size_t used = 0;
+    for (int row = 0; row < Scramble::kRows && s.row_shown(row); ++used) {
+        const int shift = shift_[size_t(row)], step = step_[size_t(row)], first = row;
+        while (row < Scramble::kRows && s.row_shown(row) && shift_[size_t(row)] == shift && step_[size_t(row)] == step) ++row;
+        const int high = (row - first) * kTile;
+        work_.assign(size_t(kLong) * size_t(high), 0);
+        for (int r = first; r < row; ++r)
+            for (int c = 0; c < kLong / kTile; ++c) {
+                const uint8_t tile = s.row_tile(r, c);
+                if (hide_blasts && Scramble::is_blast_tile(tile)) continue;
+                for (int y = 0; y < kTile; ++y)
+                    for (int x = 0; x < kTile; ++x)
+                        if (const uint8_t dot = s.tile_dot(tile, x, y))
+                            work_[size_t((r - first) * kTile + y) * kLong + size_t(c * kTile + x)] = 0xFF000000u | s.colour(s.row_colour(r), dot);
+            }
+        if (used == bands_.size()) bands_.emplace_back();
+        Band& band = bands_[used];
+        const int wide = kLong + 2 * kEdge;
+        if (band.first != first || band.count != row - first || band.small != work_) {
+            band.first = first;
+            band.count = row - first;
+            wide_.assign(size_t(wide) * size_t(high + 2 * kEdge), 0);
+            for (int y = 0; y < high; ++y)
+                for (int x = 0; x < wide; ++x) wide_[size_t((y + kEdge) * wide + x)] = work_[size_t(y * kLong + (x - kEdge + kLong) % kLong)];
+            enlarge(wide_, wide, high + 2 * kEdge, level, k, band.fine);
+            band.small = work_;
+        }
+        // Where the band's first pixel is.
+        const int left = int(std::lround((shift - step * age(t)) * k)) - (kLong - kW) / 2 * k;
+        for (int y = 0; y < high * k; ++y) {
+            const uint32_t* from = &band.fine[size_t(y + kEdge * k) * size_t(wide * k) + size_t(kEdge * k)];
+            uint32_t* to = &out[size_t(first * kTile * k + y) * size_t(w)];
+            int u = ((-left) % around + around) % around;
+            for (int x = 0; x < w; ++x) {
+                if (from[u]) to[x] = from[u] & 0xFFFFFFu;
+                if (++u == around) u = 0;
+            }
+        }
+    }
+}
+
+const std::vector<uint32_t>& ScrambleMotion::drawing(const Scramble& s, const Scramble::Sprite& p, int level, int k) {
+    const int key = p.code | p.flips << 6 | p.colour << 8;
+    for (const Drawing& d : drawings_)
+        if (d.key == key) return d.fine;
+    constexpr int kWide = kSide + 2 * kEdge;
+    work_.assign(size_t(kWide * kWide), 0);
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x)
+            if (const uint8_t dot = s.sprite_dot(p, x, y)) work_[size_t((y + kEdge) * kWide + x + kEdge)] = 0xFF000000u | s.colour(p.colour, dot);
+    if (drawings_.size() >= 256) drawings_.clear();
+    drawings_.push_back({key, {}});
+    enlarge(work_, kWide, kWide, level, k, drawings_.back().fine);
+    return drawings_.back().fine;
+}
+
+void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out) {
+    const int k = factor(level), w = kW * k, h = kH * k;
+    if (!valid_ || frame_ != s.frame_count()) { // the picture as it is
+        work_.resize(size_t(kW) * kH);
+        s.render_rgb(work_.data());
+        enlarge(work_, kW, kH, 0, k, out);
+        return;
+    }
+    s.sky_picture(sky_);
+    enlarge(sky_, kW, kH, 0, k, out);
+    rows(s, t, level, k, out);
+    for (int i = Scramble::kSpriteSlots - 1; i >= 0; --i) {
+        const Slot& slot = slots_[size_t(i)];
+        if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
+        const Place at = place(slot, t);
+        const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k)), side = kSide * k, wide = (kSide + 2 * kEdge) * k;
+        const std::vector<uint32_t>& dots = drawing(s, slot.now, level, k);
+        for (int y = std::max(0, Scramble::kSpritesTop * k - top); y < side && top + y < h; ++y)
+            for (int x = std::max(0, -left); x < side && left + x < w; ++x)
+                if (const uint32_t dot = dots[size_t((y + kEdge * k) * wide + x + kEdge * k)]) out[size_t(top + y) * size_t(w) + size_t(left + x)] = dot & 0xFFFFFFu;
+    }
+    for (const Shot& shot : shots_) {
+        if (!shot.now.shown) continue;
+        const Place at = place(shot, t);
+        const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k));
+        for (int y = std::max(0, top); y < std::min(h, top + 2 * k); ++y)
+            for (int x = std::max(0, left); x < std::min(w, left + k); ++x) out[size_t(y) * size_t(w) + size_t(x)] = Scramble::kShotColour;
+    }
+}
+
+} // namespace ae
