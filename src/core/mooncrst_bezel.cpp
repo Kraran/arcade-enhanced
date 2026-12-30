@@ -344,8 +344,8 @@ std::vector<MoonCrestaBezel::Bolt> MoonCrestaBezel::bolts(double t) const {
                 const Point at = spot(s);
                 to = drift(at[0], at[1], t);
             } else if (near_) { // as they were drawn: one far to the side, the other down
-                const float out = s.fighter ? 1.0f : -1.0f;
-                to = gun ? Point{from[0] - 0.10f * out * std::abs(panes_[0].wide), kSill + 90.0f} : Point{panes_[size_t(s.fighter)].place(-0.25f), kSill + 20.0f};
+                const float side = s.fighter ? 1.0f : -1.0f;
+                to = gun ? Point{from[0] - 0.10f * side * std::abs(panes_[0].wide), kSill + 90.0f} : Point{panes_[size_t(s.fighter)].place(-0.25f), kSill + 20.0f};
             }
             // Nearer, it is larger and faster.
             const auto along = [&](float u) { return std::clamp(u, 0.0f, 1.0f) * (0.6f + 0.4f * std::clamp(u, 0.0f, 1.0f)); };
