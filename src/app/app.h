@@ -336,9 +336,8 @@ struct App {
     std::unique_ptr<GalaxianBezelShow> gx_bezel_show;
     ae::MoonCrestaBezel mc_bezel;   // Moon Cresta's bezel, alive
     std::unique_ptr<MoonCrestaBezelShow> mc_bezel_show;
-    ae::AstdeluxBezel ad_bezel;     // Asteroids Deluxe's bezel and painting, alive
+    ae::AstdeluxBezel ad_bezel;     // Asteroids Deluxe's bezel, alive
     std::unique_ptr<AstdeluxBezelShow> ad_bezel_show;
-    bool ad_painting = false;       // the painting behind the game is drawn by it
     std::vector<uint32_t> pac_canvas; // Pac-Man's picture, PacManMotion::kFactor times larger
     std::vector<uint8_t> canvas;    // picture composed by `motion`, finer than the game
     double frame_alpha = 1.0;       // display between the last two frames (timer pacing)
@@ -1056,10 +1055,9 @@ struct App {
     bool step_mooncrst_bezel();
     void draw_mooncrst_bezel(const SDL_FRect& region);
     void release_mooncrst_bezel();
-    // Asteroids Deluxe's, and the painting behind the game (app_astdelux_bezel.cpp).
+    // Asteroids Deluxe's (app_astdelux_bezel.cpp).
     bool step_astdelux_bezel(ae::Artwork::Options& o);
-    void draw_astdelux_painting(const SDL_FRect& region, const SDL_FRect& played, const ae::Artwork::Options& o);
-    void draw_astdelux_bezel(const SDL_FRect& region, const ae::Artwork::Options& o);
+    void draw_astdelux_bezel(const SDL_FRect& region, const SDL_FRect& played, const ae::Artwork::Options& o);
     void release_astdelux_bezel();
     void release_stage_plate();
     struct PlateLayer {

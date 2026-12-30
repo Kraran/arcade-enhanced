@@ -594,8 +594,6 @@ if(AE_BUILD_APP)
         artwork/mouncrst_hd/lumiere.png
         DESTINATION artwork/mouncrst_hd)
     install(FILES
-        artwork/astdelux_hd/ciel.png
-        artwork/astdelux_hd/peinture.png
         artwork/astdelux_hd/cadre.png
         DESTINATION artwork/astdelux_hd)
     install(FILES

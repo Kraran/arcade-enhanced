@@ -13,27 +13,18 @@ namespace {
 using A = AsteroidsDeluxe;
 using B = AstdeluxBezel;
 constexpr double kTurn = 2.0 * std::numbers::pi, kNever = -1.0e6;
-constexpr float kAlarmFrames = 150.0f, kOverFrames = 420.0f, kBoltFrames = 13.0f, kPulse = 62.0f; // a pulse: pixels a frame
+constexpr float kAlarmFrames = 150.0f, kOverFrames = 420.0f, kPulse = 62.0f; // a pulse: pixels a frame
 constexpr float kIgnition = 26.0f, kClimb = 74.0f, kReload = 90.0f; // of a launch
 constexpr B::Rgb kCyan{0.45f, 0.90f, 1.0f}, kAmber{1.0f, 0.62f, 0.22f}, kGreen{0.42f, 1.0f, 0.48f}, kPink{1.0f, 0.35f, 0.94f}, kRed{1.0f, 0.12f, 0.06f}, kOrange{1.0f, 0.31f, 0.0f};
 
 // Exact however long the game lasts.
 float wave(double t, double frames, double ahead) { return float(std::sin((std::fmod(t / frames, 1.0) + ahead) * kTurn)); }
 float since(double t, double at) { return float(t - at) + 1.0f; }
-float knock(float age, float rise, float fall) { return age <= 0.0f || age > fall * 8.0f ? 0.0f : std::min(1.0f, age / rise) * std::exp(-age / fall); }
 float smooth(float u) {
     u = std::clamp(u, 0.0f, 1.0f);
     return u * u * (3.0f - 2.0f * u);
 }
 float bell(float far, float half) { return std::exp(-(far * far) / (half * half)); }
-
-// Always the same number in [0, 1) for the same two.
-float chance(uint32_t a, uint32_t b) {
-    uint32_t v = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu;
-    v = (v ^ v >> 15) * 0xC2B2AE35u;
-    v = (v ^ v >> 13) * 0x297A2D39u;
-    return float((v ^ v >> 16) >> 8) / 16777216.0f;
-}
 
 void add(B::Rgb& to, const B::Rgb& c, float much) {
     for (size_t k = 0; k < 3; ++k) to[k] += c[k] * much;
@@ -41,24 +32,18 @@ void add(B::Rgb& to, const B::Rgb& c, float much) {
 
 } // namespace
 
-std::span<const AstdeluxBezel::Piece> AstdeluxBezel::pieces() { return astdelux_pieces::kPieces; }
-std::span<const AstdeluxBezel::Star> AstdeluxBezel::stars() { return astdelux_pieces::kStars; }
 const AstdeluxBezel::Sign& AstdeluxBezel::sign(int i) { return astdelux_pieces::kSigns[i]; }
 
 void AstdeluxBezel::reset() {
     hits_seen_.clear();
     shots_.clear();
     beat_at_.clear();
-    glows_.clear();
     status_.fill(0);
-    at_ = {};
     points_at_.fill(kNever);
-    slide_ = slide_was_ = {};
     dead_ = launch_ = extra_ = started_ = turned_[0] = turned_[1] = kNever;
     over_ = running_ = ringing_ = false;
-    hits_ = fired_ = launches_ = beats_ = rocks_ = heading_ = 0;
+    hits_ = launches_ = beats_ = rocks_ = heading_ = 0;
     player_ = -1;
-    lean_ = burn_ = halo_ = chase_ = dark_ = {};
     signs_ = {};
     watch_.reset();
     valid_ = false;
@@ -66,11 +51,6 @@ void AstdeluxBezel::reset() {
 
 std::array<float, 2> AstdeluxBezel::placed(float x, float y) const {
     return {game_[0] + x * game_[2] / float(A::kScreenWidth), game_[1] + y * game_[3] / float(A::kScreenHeight)};
-}
-
-std::array<float, 2> AstdeluxBezel::painted(float x, float y) const {
-    const auto on = placed(x, y);
-    return {(on[0] - kPaintX) * kPaintColumns / kPaintWide, (on[1] - kPaintY) * kPaintRows / kPaintHigh};
 }
 
 void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
@@ -81,7 +61,6 @@ void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
     std::erase_if(hits_seen_, [&](const Hit& h) { return now - h.at > 160.0; });
     std::erase_if(shots_, [&](double at) { return now - at > 60.0; });
     std::erase_if(beat_at_, [&](double at) { return now - at > 60.0; });
-    glows_.clear();
     if (a.booting()) return;
     const bool game = a.game_running();
     const AsteroidsEvents e = watch_.update(a);
@@ -99,19 +78,10 @@ void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
         const float x = a.object_x(i) - float(A::kLeftX);
         const float y = float(A::kTopY) - (float(a.peek(uint16_t(A::kYHigh + i)) * 256 + a.peek(uint16_t(A::kYLow + i))) / 8.0f + 128.0f);
         const bool here = s != 0 && !(s & 0x80);
-        auto& at = at_[size_t(i)];
         if (here) {
             const bool mine = i < A::kShip && (s & 0x40);
             rocks += i < A::kShip && !mine;
             mines += mine;
-            // What shines as it goes.
-            const bool moved = was != 0 && !(was & 0x80) && std::hypot(x - at[0], y - at[1]) < 60.0f;
-            const float x0 = moved ? at[0] : x, y0 = moved ? at[1] : y;
-            if (i >= A::kShipShot) glows_.push_back({x0, y0, x, y, 0.55f, 46.0f, kCyan});
-            else if (i >= A::kSaucerShot) glows_.push_back({x0, y0, x, y, 0.60f, 46.0f, kRed});
-            else if (i == A::kSaucer) glows_.push_back({x0, y0, x, y, 0.55f, 85.0f, kGreen});
-            else if (mine) glows_.push_back({x0, y0, x, y, 0.30f, 70.0f, kPink});
-            else if (i == A::kShip) glows_.push_back({x0, y0, x, y, 0.30f + 0.80f * burn_.now, 80.0f, burn_.now > 0.3f ? kAmber : kCyan});
         } else if (same && (s & 0x80) && was != 0 && !(was & 0x80) && i <= A::kSaucer) {
             // It has just blown up.
             Hit h{x, y, 1.0f, kAmber, now};
@@ -128,7 +98,6 @@ void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
                 points_at_[size_t(box)] = now;
             }
         }
-        at = {x, y};
         status_[size_t(i)] = s;
     }
     // All the rocks gone: the rockets leave.
@@ -138,7 +107,7 @@ void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
     }
     rocks_ = rocks;
 
-    if (e.shot) shots_.push_back(now), ++fired_;
+    if (e.shot) shots_.push_back(now);
     if (e.death) dead_ = now, over_ = e.last_life;
     if (e.extra_life) extra_ = now;
 
@@ -158,18 +127,6 @@ void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
     const bool thrust = flying && (a.latch() & 0x08), shield = flying && a.shield_on();
     const uint8_t saucer = status_[A::kSaucer];
     const bool hunted = game && saucer != 0 && !(saucer & 0x80);
-    lean_.follow(right ? 1.0f : left ? -1.0f : 0.0f, 0.07f);
-    burn_.follow(thrust ? 1.0f : 0.0f, thrust ? 0.22f : 0.09f);
-    halo_.follow(shield ? 1.0f : 0.0f, shield ? 0.25f : 0.10f);
-    chase_.follow(hunted ? 1.0f : 0.0f, 0.03f);
-    const double gone = now - dead_;
-    dark_.follow(gone < (over_ ? 260.0 : 130.0) ? 1.0f : 0.0f, gone < 60.0 ? 0.12f : 0.03f);
-    // The painting slides against the ship; what leaves by an edge comes back by the
-    // other: both have the same slide.
-    slide_was_ = slide_;
-    const std::array<float, 2> to = flying ? std::array{-std::sin(float(kTurn) * (at_[A::kShip][0] - 522.0f) / 1024.0f), -std::sin(float(kTurn) * (at_[A::kShip][1] - 394.0f) / 768.0f)} : std::array{0.0f, 0.0f};
-    for (size_t k = 0; k < 2; ++k) slide_[k] += (to[k] - slide_[k]) * 0.03f;
-
     const std::array<bool, kSigns> on{right, !shots_.empty() && now - shots_.back() < 7.0, shield, thrust, game && now - extra_ < 150.0, hunted, game && mines > 0, left};
     for (size_t i = 0; i < on.size(); ++i) signs_[i].follow(on[i] ? 1.0f : 0.0f, on[i] ? 0.45f : 0.12f);
 }
@@ -191,125 +148,6 @@ float AstdeluxBezel::alarm(double t) const {
     if (age <= 0.0f || age > kAlarmFrames) return 0.0f;
     const float beat = 0.5f - 0.5f * std::cos(float(kTurn) * age / 40.0f);
     return beat * std::min(1.0f, (kAlarmFrames - age) / 40.0f) * power(t);
-}
-
-std::vector<BezelLamp> AstdeluxBezel::lamps(double t) const {
-    std::vector<BezelLamp> out;
-    const float u = between(t);
-    for (const Glow& g : glows_) {
-        BezelLamp l{g.x0 + (g.x1 - g.x0) * u, g.y0 + (g.y1 - g.y0) * u, g.light, g.reach, true};
-        for (float& v : l.light) v *= g.much;
-        out.push_back(l);
-    }
-    for (const Hit& h : hits_seen_) {
-        const float much = 2.1f * h.size * knock(since(t, h.at), 2.0f, h.size > 1.5f ? 26.0f : 13.0f);
-        if (much < 0.02f) continue;
-        BezelLamp l{h.x, h.y, h.light, 110.0f + 70.0f * h.size, false};
-        for (float& v : l.light) v *= much;
-        out.push_back(l);
-    }
-    return out;
-}
-
-AstdeluxBezel::Rgb AstdeluxBezel::flash(const std::vector<BezelLamp>& lamps, float x, float y) const {
-    Rgb sum{};
-    for (const BezelLamp& l : lamps) {
-        const auto p = painted(l.x, l.y);
-        const float dx = x - p[0], dy = y - p[1], r = l.reach * 1.2f, near = r * r / (r * r + dx * dx + dy * dy);
-        add(sum, l.light, near * near);
-    }
-    if (const float most = std::max({sum[0], sum[1], sum[2]}); most > 2.0f)
-        for (float& v : sum) v *= 2.0f / most;
-    return sum;
-}
-
-std::array<float, 2> AstdeluxBezel::drift(float depth, double t) const {
-    const float u = between(t), near = 3.0f + 21.0f * depth;
-    return {near * (slide_was_[0] + (slide_[0] - slide_was_[0]) * u), 0.7f * near * (slide_was_[1] + (slide_[1] - slide_was_[1]) * u)};
-}
-
-AstdeluxBezel::Pose AstdeluxBezel::pose(size_t piece, double t) const {
-    const Piece& p = pieces()[piece];
-    Pose out;
-    out.light = 1.0f - 0.45f * smooth(dark_.at(between(t)));
-    if (p.kind == Edge) return out;
-    const float u = between(t), mx = float(p.x) + float(p.w) / 2.0f, my = float(p.y) + float(p.h) / 2.0f;
-    const auto by = [&](uint32_t n) { return chance(uint32_t(piece), n); };
-    const auto slide = drift(p.depth, t);
-    // It floats, each piece its own way: the near ones more.
-    const float loose = p.kind == Rock ? 1.6f + 3.2f * p.depth : p.kind == Blast ? 0.0f : 3.0f;
-    out.dx = slide[0] + loose * wave(t, 560.0 + 420.0 * double(by(1)), double(by(2)));
-    out.dy = slide[1] + loose * wave(t, 480.0 + 390.0 * double(by(3)), double(by(4)));
-    if (p.kind == Rock) out.turn = (0.022f + 0.030f * by(5)) * wave(t, 900.0 + 800.0 * double(by(6)), double(by(7)));
-    // The shocks push it away, one after the other.
-    if (p.kind != Blast)
-        for (const Hit& h : hits_seen_) {
-            const auto at = painted(h.x, h.y);
-            const float dx = mx - at[0], dy = my - at[1], far = std::max(20.0f, std::hypot(dx, dy)), age = since(t, h.at) - far / 14.0f;
-            const float push = (h.size > 1.5f ? 26.0f : 9.0f) * h.size * std::exp(-far / (h.size > 1.5f ? 420.0f : 190.0f)) * knock(age, 5.0f, 22.0f);
-            if (push < 0.02f) continue;
-            out.dx += push * dx / far;
-            out.dy += push * dy / far;
-            if (p.kind == Rock) out.turn += 0.006f * push * (by(8) < 0.5f ? -1.0f : 1.0f);
-        }
-    if (p.kind == Blast) {
-        // It smoulders, and flares at each hit and each of the fighter's shots.
-        float flare = 0.0f;
-        for (const Hit& h : hits_seen_) flare += h.size * knock(since(t, h.at), 4.0f, 14.0f);
-        for (const double at : shots_) flare += 0.14f * knock(since(t, at) - kBoltFrames, 2.0f, 7.0f);
-        flare = std::min(flare, 1.5f);
-        out.size = 1.0f + 0.030f * wave(t, 130.0, 0.0) + 0.24f * flare;
-        out.turn = 0.10f * wave(t, 1400.0, 0.0) + 0.05f * flare;
-        out.light = (0.80f + 0.08f * wave(t, 87.0, 0.2) + 0.9f * flare) * (0.4f + 0.6f * power(t));
-    } else if (p.kind == Raider) {
-        const float go = 58.0f * p.depth / 0.6f * smooth(chase_.at(u));
-        out.dx += 0.77f * go;
-        out.dy += 0.63f * go;
-        out.turn = 0.02f * wave(t, 420.0, double(by(9)));
-        out.light *= 0.85f + 0.55f * chase_.at(u);
-    } else if (p.kind == Ship) {
-        const float on = burn_.at(u), lost = dark_.at(u);
-        out.dx += 17.0f * on - 10.0f * lost;
-        out.dy += -4.0f * on + 9.0f * lost;
-        out.turn = 0.075f * lean_.at(u) + 0.012f * wave(t, 610.0, 0.3) + 0.05f * lost;
-        out.size = 1.0f + 0.012f * wave(t, 730.0, 0.1);
-        for (const double at : shots_) out.dx -= 2.6f * knock(since(t, at), 2.0f, 5.0f);
-        out.light *= (0.95f + 0.25f * on + 0.10f * halo_.at(u)) * (0.35f + 0.65f * power(t));
-    }
-    return out;
-}
-
-float AstdeluxBezel::twinkle(size_t star, double t) const {
-    const uint32_t n = uint32_t(star);
-    const float v = 0.5f + 0.5f * wave(t, 90.0 + 260.0 * double(chance(n, 1)), double(chance(n, 2)));
-    return (0.45f + 0.75f * v * v) * (1.0f - 0.4f * dark_.at(between(t)));
-}
-
-float AstdeluxBezel::burn(double t) const { return burn_.at(between(t)); }
-float AstdeluxBezel::flicker(int engine, double t) const { return 1.0f + 0.13f * wave(t, 5.3, 0.4 * engine) + 0.09f * wave(t, 3.1, 0.7 * engine); }
-float AstdeluxBezel::halo(double t) const { return halo_.at(between(t)) * (0.85f + 0.15f * wave(t, 34.0, 0.0)); }
-float AstdeluxBezel::chase(double t) const { return chase_.at(between(t)); }
-
-std::vector<AstdeluxBezel::Bolt> AstdeluxBezel::bolts(double t) const {
-    std::vector<Bolt> out;
-    int n = fired_ - int(shots_.size());
-    for (const double at : shots_) {
-        const float along = since(t, at) / kBoltFrames;
-        if (along > 0.0f && along < 1.0f) out.push_back({n & 1, along});
-        ++n;
-    }
-    return out;
-}
-
-std::vector<AstdeluxBezel::Ring> AstdeluxBezel::rings(double t) const {
-    std::vector<Ring> out;
-    for (const Hit& h : hits_seen_) {
-        const float age = since(t, h.at), life = h.size > 1.5f ? 80.0f : 34.0f;
-        if (age <= 0.0f || age >= life) continue;
-        const float left = 1.0f - age / life;
-        out.push_back({50.0f + age * (h.size > 1.5f ? 9.0f : 5.0f), 0.8f * std::min(1.0f, h.size) * left * left, h.light});
-    }
-    return out;
 }
 
 float AstdeluxBezel::dim(double t) const {

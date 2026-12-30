@@ -3626,24 +3626,10 @@ void test_astdelux_bezel() {
         a.poke(uint16_t(A::kYLow + i), uint8_t(py));
         a.poke(uint16_t(A::kStatus + i), uint8_t(status));
     };
-    const auto pieces = Bz::pieces();
-    size_t ship = 0, blast = 0, raider = 0, near = 0, edge = 0;
-    bool sound = pieces.size() > 40 && Bz::stars().size() > 100;
-    for (size_t i = 0; i < pieces.size(); ++i) {
-        const auto& p = pieces[i];
-        sound = sound && p.w > 0 && p.h > 0 && p.x >= 0 && p.y >= 0 && float(p.x + p.w) <= Bz::kPaintColumns && float(p.y + p.h) <= Bz::kPaintRows;
-        if (p.kind == Bz::Ship) ship = i;
-        if (p.kind == Bz::Blast) blast = i;
-        if (p.kind == Bz::Raider) raider = i;
-        if (p.kind == Bz::Rock && p.depth > 0.8f && p.x < 500) near = i;
-        if (p.kind == Bz::Edge) edge = i;
-    }
-    check(sound && ship && blast && raider && near && edge, "astdelux bezel: its pieces, all within the painting");
-    const auto middle = z.painted(522.0f, 394.0f);
-    check(std::fabs(middle[0] - 787.0f) < 2.0f && std::fabs(middle[1] - 522.0f) < 2.0f, "astdelux bezel: the painting under the game");
+    const auto middle = z.placed(522.0f, 394.0f);
+    check(std::fabs(middle[0] - 2000.0f) < 60.0f && std::fabs(middle[1] - 1220.0f) < 60.0f, "astdelux bezel: the game's middle on it");
     z.place(1000.0f, 500.0f, 2000.0f, 1500.0f);
-    const auto small = z.painted(522.0f, 394.0f);
-    check(std::fabs(small[0] - 787.0f) < 2.0f && std::fabs(small[1] - 536.5f) < 2.0f && z.painted(0.0f, 0.0f)[0] > 300.0f, "astdelux bezel: also with a smaller game");
+    check(z.placed(0.0f, 0.0f)[0] == 1000.0f && z.placed(0.0f, 0.0f)[1] == 500.0f && z.placed(float(A::kScreenWidth), 0.0f)[0] == 3000.0f, "astdelux bezel: also with a smaller game");
     z.place(Bz::kGameX, Bz::kGameY, Bz::kGameWide, Bz::kGameHigh);
 
     // A game: a ship in the middle, a large rock far from it.
@@ -3652,50 +3638,26 @@ void test_astdelux_bezel() {
     object(A::kShip, 1, 522.0f, 394.0f);
     object(0, 4, 200.0f, 200.0f);
     run(220);
-    const auto calm = [&] { return z.rings(now()).empty() && z.bolts(now()).empty() && z.burn(now()) < 0.01f && z.halo(now()) < 0.01f && z.power(now()) == 1.0f && z.rail(0, 900.0f, now())[0] < 0.01f && z.launch(0, now()).fire == 0.0f; };
+    const auto calm = [&] { return z.power(now()) == 1.0f && z.rail(0, 900.0f, now())[0] < 0.01f && z.launch(0, now()).fire == 0.0f; };
     check(a.game_running() && calm() && z.launches() == 0, "astdelux bezel: calm");
-    float jump = 0.0f, way = 0.0f;
-    const auto from = z.pose(near, now());
-    for (int i = 0; i < 400; ++i) {
-        const auto p = z.pose(near, now()), m = z.pose(near, now() + 0.5);
-        run(1);
-        const auto q = z.pose(near, now());
-        jump = std::max({jump, std::hypot(q.dx - p.dx, q.dy - p.dy), 2.0f * std::hypot(m.dx - p.dx, m.dy - p.dy)});
-        way = std::max(way, std::hypot(q.dx - from.dx, q.dy - from.dy));
-    }
-    const auto still = z.pose(edge, now());
-    check(way > 2.0f && jump < 0.3f && still.dx == 0.0f && still.turn == 0.0f, "astdelux bezel: the rocks float, slowly, those on the edges stay");
 
-    // The ship goes to the right: the painting slides the other way, the near rocks most.
-    object(A::kShip, 1, 760.0f, 394.0f);
-    run(200);
-    check(z.drift(1.0f, now())[0] < -15.0f && z.drift(0.1f, now())[0] > -8.0f, "astdelux bezel: the painting slides against the ship, the near rocks most");
-    // From an edge to the other: no leap.
-    object(A::kShip, 1, 1022.0f, 394.0f);
-    run(300);
-    const float at_edge = z.drift(1.0f, now())[0];
-    object(A::kShip, 1, 14.0f, 394.0f);
-    run(300);
-    check(std::fabs(z.drift(1.0f, now())[0] - at_edge) < 4.0f, "astdelux bezel: no leap when the ship goes round the screen");
-    object(A::kShip, 1, 522.0f, 394.0f);
-
-    // It turns to the right: the sign lights, the painted fighter leans.
+    // It turns to the right: its sign lights.
     int heading = 0;
     for (int i = 0; i < 40; ++i) {
         heading -= 3;
         a.poke(A::kHeading, uint8_t(heading));
         run(1);
     }
-    check(z.lit(Bz::TurnRight, now())[0] > 0.9f && z.lit(Bz::TurnLeft, now())[0] < 0.05f && z.pose(ship, now()).turn > 0.05f, "astdelux bezel: a turn lights its sign and the fighter leans");
+    check(z.lit(Bz::TurnRight, now())[0] > 0.9f && z.lit(Bz::TurnLeft, now())[0] < 0.05f, "astdelux bezel: a turn lights its sign");
     run(90);
     check(z.lit(Bz::TurnRight, now())[0] < 0.05f, "astdelux bezel: then the sign goes off");
     // The shield.
     a.poke(A::kShieldState, 0xAA);
     run(30);
-    check(z.halo(now()) > 0.6f && z.lit(Bz::Shield, now())[2] > 0.9f, "astdelux bezel: the shield surrounds the painted fighter");
+    check(z.lit(Bz::Shield, now())[2] > 0.9f, "astdelux bezel: the shield lights its sign");
     a.poke(A::kShieldState, 0);
     run(120);
-    // A shot: a pulse climbs the rails, a bolt leaves for the painted explosion.
+    // A shot: a pulse climbs the rails.
     object(A::kShipShot, 0x12, 540.0f, 394.0f);
     run(3);
     const auto top = [&](int side) {
@@ -3705,24 +3667,19 @@ void test_astdelux_bezel() {
         return where;
     };
     const float low = top(0);
-    check(z.bolts(now()).size() == 1 && z.lit(Bz::Fire, now())[0] > 0.5f && low > 1700.0f, "astdelux bezel: a shot sends a bolt and a pulse");
+    check(z.lit(Bz::Fire, now())[0] > 0.5f && low > 1700.0f, "astdelux bezel: a shot sends a pulse");
     run(12);
-    check(top(0) < low - 500.0f && z.bolts(now()).empty(), "astdelux bezel: the pulse climbs");
+    check(top(0) < low - 500.0f, "astdelux bezel: the pulse climbs");
     object(A::kShipShot, 0, 540.0f, 394.0f);
     run(120);
     check(calm(), "astdelux bezel: then calm again");
 
-    // A large rock blows up on the left: the painted explosion flares, the rocks near it
-    // are pushed away, the left rail lights at its height, its box in the table.
+    // A large rock blows up on the left: the left rail lights at its height, its box in the table.
     object(1, 4, 500.0f, 700.0f); // another, so that the wave goes on
     run(5);
-    const float quiet = z.pose(blast, now()).size;
     a.poke(A::kStatus, 0xA0);
     run(6);
-    check(z.hits() == 1 && z.pose(blast, now()).size > quiet + 0.08f && z.points(0, now()) > 0.7f && z.points(1, now()) == 0.0f && !z.rings(now()).empty(), "astdelux bezel: a rock hit makes the painted explosion flare");
-    const auto lamps = z.lamps(now());
-    const auto here = z.painted(200.0f, 200.0f);
-    check(z.flash(lamps, here[0], here[1])[0] > 0.5f && z.flash(lamps, 1400.0f, 800.0f)[0] < 0.1f, "astdelux bezel: it lights the painting around it");
+    check(z.hits() == 1 && z.points(0, now()) > 0.7f && z.points(1, now()) == 0.0f, "astdelux bezel: a rock hit lights its box in the table");
     run(8);
     const float height = Bz::kGameY + 200.0f * Bz::kGameHigh / float(A::kScreenHeight);
     float left = 0.0f, right = 0.0f;
@@ -3731,11 +3688,10 @@ void test_astdelux_bezel() {
     a.poke(A::kStatus, 0);
     run(200);
 
-    // The saucer: the two ships come forward, its sign beats.
-    const auto home = z.pose(raider, now());
+    // The saucer: its sign beats.
     object(A::kSaucer, 2, 60.0f, 300.0f);
     run(120);
-    check(z.pose(raider, now()).dx > home.dx + 25.0f && z.chase(now()) > 0.9f && z.lit(Bz::Saucer, now())[1] > 0.4f, "astdelux bezel: a saucer, the two ships come forward");
+    check(z.lit(Bz::Saucer, now())[1] > 0.4f, "astdelux bezel: a saucer lights its sign");
     a.poke(uint16_t(A::kStatus + A::kSaucer), 0);
     run(250);
     // All the rocks gone: the rockets leave, others come.
@@ -3749,22 +3705,18 @@ void test_astdelux_bezel() {
     run(150);
     check(!z.launch(0, now()).gone && calm(), "astdelux bezel: and stand ready");
 
-    // The ship lost: a shock, the alarm.
-    const auto before = z.pose(near, now());
+    // The ship lost: the alarm.
     a.poke(A::kLives1, 2);
     a.poke(uint16_t(A::kStatus + A::kShip), 0xB0);
-    float most = 0.0f, x0 = 0.0f, x1 = 0.0f;
+    float x0 = 0.0f, x1 = 0.0f;
     int beats = 0;
     for (int i = 0; i < 61; ++i) {
         run(1);
-        const auto p = z.pose(near, now());
-        most = std::max(most, std::hypot(p.dx - before.dx, p.dy - before.dy));
         const float v = z.lit(Bz::Thrust, now())[0];
         beats += x1 > x0 && x1 > v && x1 > 0.4f;
         x0 = x1;
         x1 = v;
     }
-    check(most > 4.0f && most < 60.0f, "astdelux bezel: the ship lost, a shock pushes the rocks");
     check(beats >= 1 && beats <= 3 && z.power(now()) == 1.0f, "astdelux bezel: the alarm beats three times a second at most");
     object(A::kShip, 1, 522.0f, 394.0f);
     run(400);
@@ -3776,7 +3728,7 @@ void test_astdelux_bezel() {
     run(300);
     check(z.power(now()) == 1.0f, "astdelux bezel: and comes back");
     z.reset();
-    check(z.lamps(0.0).empty() && z.rings(0.0).empty() && z.hits() == 0, "astdelux bezel: reset");
+    check(z.hits() == 0 && z.launches() == 0 && z.beats() == 0, "astdelux bezel: reset");
 }
 
 // What a game's explosions put out of its picture (the `spill` functions):
