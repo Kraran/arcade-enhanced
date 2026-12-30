@@ -6,6 +6,7 @@
 // The shots, the bombs, the engines, the meteors light what is around them.
 #pragma once
 
+#include "bezel_mirror.h"
 #include "scramble.h"
 #include "scramble_motion.h"
 #include "spill.h"
@@ -29,6 +30,9 @@ public:
     void draw(const ScrambleMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
     // What of the explosions leaves the picture (see spill.h): false when nothing does.
     bool spill(const ScrambleMotion& motion, double t, int k, std::vector<uint32_t>& out, SpillBox& box) const;
+
+    // The engines and the meteors, for the walls of the bezel around the picture.
+    static std::vector<BezelMirror::Flame> flames(const ScrambleMotion& motion, double t);
 
     bool active() const { return !sparks_.empty() || !pieces_.empty() || !blasts_.empty() || burning_; }
     int hits() const { return hits_; } // blown up since the start, for the tests
