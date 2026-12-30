@@ -99,6 +99,7 @@ void App::update_time_mode() {
     gx_bezel.reset();
     mc_bezel.reset();
     ad_bezel.reset();
+    pm_bezel.reset();
     }
     if (!test_lines.empty())
         SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -125,6 +126,7 @@ void App::rewind_frame() {
     }
     if (pacman()) {
         // Going backwards, the gliding has no sense: every frame is shown as it was.
+        pm_bezel.reset();
         pac_motion.reset();
         pac_motion.update(static_cast<const ae::PacMan&>(*board));
     }
@@ -238,6 +240,7 @@ bool App::play_frame(bool shown) {
         motion.update(machine, mono.data());
     } else if (pacman()) {
         pac_motion.update(static_cast<const ae::PacMan&>(*board));
+        pm_bezel.update(static_cast<const ae::PacMan&>(*board));
     } else if (gal_board()) {
         gal_motion.update(static_cast<const ae::Galaxian&>(*board));
         if (galaxian()) {
