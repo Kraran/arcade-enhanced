@@ -117,7 +117,7 @@ void App::draw_artwork() {
     const SDL_FRect region = layout.region, saved = layout.game;
     ui.fill(region, ae::Color{0, 0, 0, 255});
     ae::Artwork::Options o = artwork_options();
-    const bool alive = step_shollow_bezel(o), works = step_gorf_bezel(o), hops = step_dkong_bezel(o), plays = step_berzerk_bezel(o), flies = step_lander_bezel(o), burns = step_phoenix_bezel(o), swarms = step_galaga_bezel(o), turns = step_galaxian_bezel(o);
+    const bool alive = step_shollow_bezel(o), works = step_gorf_bezel(o), hops = step_dkong_bezel(o), plays = step_berzerk_bezel(o), flies = step_lander_bezel(o), burns = step_phoenix_bezel(o), swarms = step_galaga_bezel(o), turns = step_galaxian_bezel(o), pilots = step_mooncrst_bezel();
     SDL_FRect shown = saved;
     artwork.draw(renderer, region, o, [&](const SDL_FRect& s) {
         layout.game = s;
@@ -134,6 +134,7 @@ void App::draw_artwork() {
     if (burns) draw_phoenix_bezel(region);
     if (swarms) draw_galaga_bezel(region);
     if (turns) draw_galaxian_bezel(region);
+    if (pilots) draw_mooncrst_bezel(region);
     draw_corridor_glow(region, o);
     draw_web_alarm(region, o);
     draw_bezel_spider(region, o);

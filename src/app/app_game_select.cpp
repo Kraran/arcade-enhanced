@@ -55,6 +55,7 @@ void App::select_board(const ae::GameEntry& g) {
     release_phoenix_bezel();
     release_galaga_bezel();
     release_galaxian_bezel();
+    release_mooncrst_bezel();
     upscaled_w = upscaled_h = 0; // the picture size may change
     if (upscaled) {
         SDL_DestroyTexture(upscaled);
@@ -109,6 +110,7 @@ bool App::load_rom(const std::string& path, bool start) {
     ph_bezel.reset();
     ga_bezel.reset();
     gx_bezel.reset();
+    mc_bezel.reset();
     rewind.clear();
     recorder.clear();
     audio.synth.reset();

@@ -56,6 +56,7 @@
 #include "core/galaxian_sound.h"
 #include "core/galaxian_motion.h"
 #include "core/galaxian_bezel.h"
+#include "core/mooncrst_bezel.h"
 #include "core/galaxian_fx.h"
 #include "core/mooncrst_fx.h"
 #include "core/spill.h"
@@ -3436,6 +3437,161 @@ void test_galaxian_bezel() {
     check(tail > 20.0f, "galaxian bezel: the stars rush by");
     z.reset();
     check(z.lamps(0.0).empty() && z.comets(0.0).empty() && z.eclipse(0.0) == 0.0f, "galaxian bezel: reset");
+}
+
+// Moon Cresta's living bezel without the ROM, the same way.
+void test_mooncrst_bezel() {
+    std::printf("moon cresta (living bezel)\n");
+    using G = ae::Galaxian;
+    using Bz = ae::MoonCrestaBezel;
+    std::vector<uint8_t> img(G::kImageSize, 0);
+    // The frame's interrupt on, then for ever HIT <- (8300h), FIRE <- (8301h)
+    const uint8_t program[] = {0x31, 0x00, 0x84, 0x3E, 0x01, 0x32, 0x00, 0xB0, 0x3A, 0x00, 0x83, 0x32, 0x03, 0xA8, 0x3A, 0x01, 0x83, 0x32, 0x05, 0xA8, 0x18, 0xF2};
+    std::copy(std::begin(program), std::end(program), img.begin() + G::kProgram);
+    img[G::kProgram + 0x66] = 0xED; // RETN
+    img[G::kProgram + 0x67] = 0x45;
+    std::fill_n(img.begin() + G::kGfx, 0x2000, uint8_t(0xFF));
+    std::fill_n(img.begin() + G::kColours, 0x20, uint8_t(0x07)); // all red
+    G g(G::Variant::MoonCresta);
+    g.load_image(img);
+    Bz z;
+    const auto now = [&] { return double(g.frame_count()); };
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            g.run_frame();
+            z.update(g);
+        }
+    };
+    const auto rocket = [&](int x) { // its flame's columns
+        for (int col = 24; col < 28; ++col) g.poke(uint16_t(0x9800 + 2 * col), uint8_t(x + 8));
+    };
+    const auto sprite = [&](int slot, int x, int y, int code) { // its middle, upright
+        const uint16_t at = uint16_t(0x9840 + 4 * slot);
+        g.poke(at, uint8_t(x + 8 + (slot < 3 ? 1 : 0)));
+        g.poke(uint16_t(at + 1), uint8_t(code));
+        g.poke(uint16_t(at + 3), uint8_t(y - 8));
+    };
+    const auto fire = [&] {
+        g.poke(0x8301, 1);
+        run(3);
+        g.poke(0x8301, 0);
+        run(1);
+    };
+    const auto pieces = Bz::pieces();
+    const auto first = [&](Bz::Kind k) { return size_t(std::find_if(pieces.begin(), pieces.end(), [&](const Bz::Piece& p) { return p.kind == k; }) - pieces.begin()); };
+    const auto count = [&](Bz::Kind k) { return std::count_if(pieces.begin(), pieces.end(), [&](const Bz::Piece& p) { return p.kind == k; }); };
+    bool clear = count(Bz::Fighter) == 2 && first(Bz::Fighter) == 0 && count(Bz::Lever) == 2 && count(Bz::Key) == 10 && count(Bz::Cell) == 10 && count(Bz::Light) > 40;
+    for (const Bz::Piece& p : pieces) clear = clear && p.w > 0 && p.h > 0 && (p.x + p.w <= Bz::kOpenX || p.x >= Bz::kOpenX + Bz::kOpenWide || p.y + p.h <= Bz::kOpenY);
+    check(clear, "moon cresta bezel: its pieces, all off the game");
+    const size_t lever = first(Bz::Lever), key = first(Bz::Key), cell = first(Bz::Cell);
+
+    g.poke(0x8036, 1);
+    run(40);
+    for (int i = 0; i < 1024; ++i) g.poke(uint16_t(0x9000 + i), 0x24);
+    for (int i = 0; i < 8; ++i) sprite(i, 112, 0, 0x09); // parked
+    g.poke(0x9000 + 13 * 32 + 24, 0x54);
+    rocket(112);
+    g.poke(0x8034, 1);
+    g.poke(0x8035, 1);
+    g.poke(0x8097, 3);
+    g.poke(0x8140, 1); // the first stage in play, the others wait
+    g.poke(0x8145, 3);
+    g.poke(0x814A, 3);
+    g.poke(0x809B, 1);
+    run(200);
+    check(g.game_running() && z.lamps(now()).empty() && z.bolts(now()).empty() && z.blasts(now()).empty() && z.power(now()) == 1.0f && z.daylight(now())[1] > 0.99f, "moon cresta bezel: calm");
+    float jump = 0.0f, way = 0.0f;
+    auto from = z.fighter(0, now());
+    for (int i = 0; i < 200; ++i) {
+        const auto a = z.fighter(0, now());
+        run(1);
+        const auto b = z.fighter(0, now());
+        jump = std::max(jump, std::hypot(b.x - a.x, b.y - a.y));
+        way = std::max(way, std::hypot(b.x - from.x, b.y - from.y));
+        // Between two frames it is on its way.
+        const auto m = z.fighter(0, now() - 0.5);
+        jump = std::max(jump, 2.0f * std::hypot(m.x - a.x, m.y - a.y));
+    }
+    check(way > 5.0f && jump < 1.0f, "moon cresta bezel: the fighters hover, smoothly");
+
+    // It goes to the right: the ground slides the other way, more than the sky, the levers part.
+    const float ground = z.drift(300.0f, 560.0f, now())[0], sky = z.drift(300.0f, 330.0f, now())[0];
+    for (int x = 112; x <= 200; x += 2) {
+        rocket(x);
+        run(1);
+    }
+    check(z.pushed(lever, now()) < -4.0f && z.pushed(lever + 1, now()) > 4.0f, "moon cresta bezel: a lever forward, the other back, in a turn");
+    check(z.fighter(0, now()).turn > 0.08f, "moon cresta bezel: the fighters lean with the rocket");
+    run(100);
+    const float slid = z.drift(300.0f, 560.0f, now())[0] - ground, above = z.drift(300.0f, 330.0f, now())[0] - sky;
+    check(slid < -20.0f && above < -4.0f && slid < 2.0f * above, "moon cresta bezel: the landscape slides, the ground most");
+    bool covered = true;
+    for (float x = 0.0f; x <= Bz::kWidth; x += 76.0f) covered = covered && z.drift(x, Bz::kOutsideY, now())[1] < 0.0f;
+    check(covered, "moon cresta bezel: no gap over the landscape");
+
+    // A shot: a key goes down, a fighter fires both its guns; the next one, the other.
+    fire();
+    auto bolts = z.bolts(now());
+    check(z.pressed(key, now()) > 0.8f && z.pressed(key + 1, now()) == 0.0f && bolts.size() == 2 && bolts[0].head[0] < bolts[0].tail[0], "moon cresta bezel: a shot presses a key and a fighter fires");
+    run(40);
+    check(z.pressed(key, now()) == 0.0f && z.bolts(now()).empty(), "moon cresta bezel: then the key is up again");
+    fire();
+    bolts = z.bolts(now());
+    check(z.pressed(key + 1, now()) > 0.8f && bolts.size() == 2 && bolts[0].head[0] > bolts[0].tail[0], "moon cresta bezel: the next shot is the other fighter's");
+    run(40);
+
+    // Framed on the game, as a 21:9 screen shows it: the fighters are in the side windows.
+    z.look(504.0f, 362.0f, 1624.0f);
+    const auto left = z.fighter(0, now()), right = z.fighter(1, now());
+    check(left.x > 560.0f && left.x < 740.0f && right.x > 1388.0f && right.x < 1568.0f && left.y > 370.0f && left.y < 440.0f && left.size < 0.7f, "moon cresta bezel: framed on the game, a fighter in each side window");
+    // An alien shot down on the left: an explosion over the plain, on that side; a number.
+    sprite(3, 40, 90, 0x22);
+    run(3);
+    sprite(3, 40, 90, 0x1C);
+    run(3);
+    check(z.aliens_down() == 1 && !z.lamps(now()).empty() && z.lit(cell, now()) > 1.0f && z.lit(cell + 1, now()) < 0.2f, "moon cresta bezel: an alien shot down lights the cockpit and a number");
+    sprite(3, 40, 90, 0x1E);
+    run(12);
+    const auto blasts = z.blasts(now());
+    check(blasts.size() == 1 && blasts[0].x > 470.0f && blasts[0].x < 640.0f && blasts[0].y > 350.0f && blasts[0].y < 500.0f && blasts[0].light[0] > 3.0f * blasts[0].light[1] && z.flash(blasts[0].x, blasts[0].y, now())[0] > 0.2f, "moon cresta bezel: a fighter blows one up on its side, in its colour");
+    z.look(0.0f, 0.0f, Bz::kWidth);
+    check(z.fighter(0, now()).y < 250.0f && z.blasts(now())[0].x < 520.0f, "moon cresta bezel: the whole bezel seen, they fly in the top window");
+    sprite(3, 40, 0, 0x09);
+    run(120);
+    check(z.blasts(now()).empty() && z.lamps(now()).empty() && z.aliens_down() == 1, "moon cresta bezel: then calm again");
+
+    // The ship lost: an alarm, the sky darkens, the fighters leave, then come back.
+    g.poke(0x8300, 1);
+    run(1);
+    g.poke(0x8300, 0);
+    run(59);
+    check(z.daylight(now())[1] < 0.5f && !z.lamps(now()).empty() && z.power(now()) == 1.0f, "moon cresta bezel: a ship lost, the sky darkens");
+    run(100);
+    check(z.fighter(0, now()).y < -60.0f && z.fighter(1, now()).y < -60.0f, "moon cresta bezel: the fighters break away");
+    int beats = 0; // of the alarm in a second
+    run(400);
+    check(z.fighter(0, now()).y > 100.0f && std::fabs(z.fighter(0, now()).turn) < 0.2f && z.daylight(now())[1] > 0.95f, "moon cresta bezel: and come back");
+    // The last one: the power goes down, then comes back.
+    g.poke(0x8097, 1);
+    run(2);
+    g.poke(0x8300, 1);
+    run(2);
+    float a = 0.0f, b = 0.0f;
+    for (int i = 0; i < 61; ++i) {
+        run(1);
+        const float c = z.lit(cell + 3, now());
+        beats += b > a && b > c && b > 0.5f;
+        a = b;
+        b = c;
+    }
+    check(beats >= 1 && beats <= 3, "moon cresta bezel: the alarm beats three times a second at most");
+    g.poke(0x8300, 0);
+    run(100);
+    check(z.power(now()) < 0.2f && z.lit(cell + 3, now()) < 0.2f, "moon cresta bezel: the power goes down after the last ship");
+    run(400);
+    check(z.power(now()) == 1.0f, "moon cresta bezel: and comes back");
+    const auto still = z.fighter(1, now());
+    check(still.x == z.fighter(1, now()).x && still.turn == z.fighter(1, now()).turn, "moon cresta bezel: a pause holds it still");
 }
 
 // What a game's explosions put out of its picture (the `spill` functions):
@@ -11709,6 +11865,7 @@ void test_without_rom(int argc, char** argv) {
     test_lander_panel();
     test_phoenix_bezel();
     test_galaxian_bezel();
+    test_mooncrst_bezel();
     test_galaga_bezel();
     test_gorf_synthetic();
     test_gorf_panel();

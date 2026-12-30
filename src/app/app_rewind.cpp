@@ -97,6 +97,7 @@ void App::update_time_mode() {
     ph_bezel.reset();
     ga_bezel.reset();
     gx_bezel.reset();
+    mc_bezel.reset();
     }
     if (!test_lines.empty())
         SDL_Log("TIME mode=%d f=%llu depth=%zu kb=%zu", int(want), (unsigned long long)board->frame_count(),
@@ -131,7 +132,10 @@ void App::rewind_frame() {
         galaxian_fx.reset();
         gx_bezel.reset();
     }
-    if (mooncrst()) mc_fx.reset();
+    if (mooncrst()) {
+        mc_fx.reset();
+        mc_bezel.reset();
+    }
     if (galaga()) {
         galaga_motion.reset();
         ga_bezel.reset();
@@ -238,7 +242,10 @@ bool App::play_frame(bool shown) {
             galaxian_fx.update(static_cast<const ae::Galaxian&>(*board));
             gx_bezel.update(static_cast<const ae::Galaxian&>(*board));
         }
-        if (mooncrst()) mc_fx.update(static_cast<const ae::Galaxian&>(*board));
+        if (mooncrst()) {
+            mc_fx.update(static_cast<const ae::Galaxian&>(*board));
+            mc_bezel.update(static_cast<const ae::Galaxian&>(*board));
+        }
     } else if (galaga()) {
         galaga_motion.update(static_cast<const ae::Galaga&>(*board));
         ga_bezel.update(static_cast<const ae::Galaga&>(*board));
