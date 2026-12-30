@@ -192,9 +192,9 @@ void App::draw_scramble_bezel(const SDL_FRect& region, const ae::Artwork::Option
     for (int i = 0; i < Bezel::kHeads; ++i)
         for (const Bezel::Eye& e : sc_bezel.eyes(i, t)) {
             if (e.much < 0.01f) continue;
-            const SDL_FPoint at = screen(e.x, e.y);
-            shining.spot(at, 3.6f * e.size * kx, 2.8f * e.size * ky, {0.60f * e.much, 0.06f * e.much, 0.02f * e.much, 1.0f}, off);
-            shining.spot(at, 1.2f * e.size * kx, 0.9f * e.size * ky, {e.much, 0.50f * e.much, 0.25f * e.much, 1.0f}, off);
+            const SDL_FPoint eye = screen(e.x, e.y);
+            shining.spot(eye, 3.6f * e.size * kx, 2.8f * e.size * ky, {0.60f * e.much, 0.06f * e.much, 0.02f * e.much, 1.0f}, off);
+            shining.spot(eye, 1.2f * e.size * kx, 0.9f * e.size * ky, {e.much, 0.50f * e.much, 0.25f * e.much, 1.0f}, off);
         }
     for (int i = 0; i < Bezel::kGuns; ++i) {
         const Bezel::Muzzle m = sc_bezel.muzzle(i, t);
@@ -220,19 +220,19 @@ void App::draw_scramble_bezel(const SDL_FRect& region, const ae::Artwork::Option
     for (const Bezel::Note& n : sc_bezel.notes(t)) {
         constexpr SDL_FColor kInk[] = {{1.0f, 0.85f, 0.05f, 1.0f}, {0.35f, 0.85f, 1.0f, 1.0f}, {0.10f, 0.95f, 0.35f, 1.0f}, {1.0f, 0.70f, 0.60f, 1.0f}};
         const float c = std::cos(n.turn), s = std::sin(n.turn);
-        const auto at = [&](float x, float y) { return screen(n.x + c * x - s * y, n.y + s * x + c * y); };
+        const auto put = [&](float x, float y) { return screen(n.x + c * x - s * y, n.y + s * x + c * y); };
         const auto shape = [&](float fat, SDL_FColor ink) {
             ink.a = n.alpha;
             const auto head = [&](float x, float y) {
-                const int middle = notes.add(at(x, y), ink);
+                const int middle = notes.add(put(x, y), ink);
                 constexpr int kSides = 22;
                 for (int i = 0; i < kSides; ++i) {
                     const float a = 6.2831853f * float(i) / float(kSides), ex = (27.0f + fat) * std::cos(a), ey = (19.0f + fat) * std::sin(a);
-                    notes.add(at(x + 0.94f * ex + 0.34f * ey, y - 0.34f * ex + 0.94f * ey), ink);
+                    notes.add(put(x + 0.94f * ex + 0.34f * ey, y - 0.34f * ex + 0.94f * ey), ink);
                     notes.corners.insert(notes.corners.end(), {middle, middle + 1 + i, middle + 1 + (i + 1) % kSides});
                 }
             };
-            const auto bar = [&](float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) { quad(notes, at(x0, y0), at(x1, y1), at(x2, y2), at(x3, y3), ink, ink); };
+            const auto bar = [&](float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) { quad(notes, put(x0, y0), put(x1, y1), put(x2, y2), put(x3, y3), ink, ink); };
             head(0.0f, 0.0f);
             bar(19.0f - fat, -108.0f - fat, 27.0f + fat, -108.0f - fat, 27.0f + fat, 0.0f, 19.0f - fat, 0.0f);
             if (n.kind % 2) { // two of them, joined
