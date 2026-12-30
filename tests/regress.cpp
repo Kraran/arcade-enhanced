@@ -10,6 +10,7 @@
 
 #include "../src/core/score_format.h"
 #include "core/bezel_spider.h"
+#include "core/bezel_walls.h"
 #include "core/clear_speech.h"
 #include "core/achievements.h"
 #include "core/game_text.h"
@@ -9896,6 +9897,55 @@ void test_bezel_mirror() {
     check(shown, "mirror: never more than can be shown");
 }
 
+void test_bezel_walls() {
+    std::printf("bezel walls\n");
+    using M = ae::BezelMirror;
+    using W = ae::BezelWalls;
+    const auto far = [](std::array<float, 2> a, std::array<float, 2> b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
+    const auto lum = [](const M::Rgb& c) { return c[0] + c[1] + c[2]; };
+    check(W::find("Pacman_XBLA_21:9_Wide") == nullptr && W::find("") == nullptr, "walls: none for a bezel without a recess");
+    constexpr int w = 224, h = 256;
+    std::vector<uint32_t> pic(size_t(w * h), 0);
+    M m;
+    bool closed = true, out = true, lit = true;
+    for (const char* view : {"Scramble_21:9", "Berzerk_21:9", "Donkey_Kong_21:9", "Galaga_21:9", "Galaxian_21:9", "Gorf_21:9", "Phoenix_21:9", "Satans_Hollow_21:9", "Spiders_21:9", "Lunar_Module_21:9", "Moon_Cresta_21:9"}) {
+        const W* walls = W::find(view);
+        check(walls != nullptr, "walls: every bezel with a recess has its own");
+        if (!walls) continue;
+        for (const float v : {0.0f, 0.5f, 1.0f})
+            closed = closed && far(walls->at(M::Left, 0, v), walls->at(M::Top, 0, v)) < 0.01f && far(walls->at(M::Left, 1, v), walls->at(M::Bottom, 0, v)) < 0.01f &&
+                     far(walls->at(M::Right, 0, v), walls->at(M::Top, 1, v)) < 0.01f && far(walls->at(M::Right, 1, v), walls->at(M::Bottom, 1, v)) < 0.01f;
+        for (int i = 0; i <= 20; ++i) {
+            const float u = float(i) / 20.0f;
+            out = out && walls->at(M::Left, u, 1)[0] < walls->at(M::Left, u, 0)[0] && walls->at(M::Right, u, 1)[0] > walls->at(M::Right, u, 0)[0] && walls->at(M::Top, u, 1)[1] < walls->at(M::Top, u, 0)[1] && walls->at(M::Bottom, u, 1)[1] > walls->at(M::Bottom, u, 0)[1];
+        }
+        // A light at the middle of the left edge: there, not elsewhere.
+        std::fill(pic.begin(), pic.end(), 0u);
+        for (int y = 124; y < 132; ++y)
+            for (int x = 0; x < 8; ++x) pic[size_t(y * w + x)] = 0xFFFFFF;
+        m.update(pic.data(), w, h, 1, {}, walls->ground);
+        const float there = (walls->game_y + 0.5f * walls->game_high - walls->at(M::Left, 0, 0)[1]) / (walls->at(M::Left, 1, 0)[1] - walls->at(M::Left, 0, 0)[1]);
+        lit = lit && lum(walls->light(m, M::Left, there, 1)) > 0.8f && lum(walls->light(m, M::Left, 0.1f, 1)) == 0.0f && lum(walls->light(m, M::Right, there, 1)) == 0.0f;
+    }
+    check(closed, "walls: they meet at the corners");
+    check(out, "walls: their rim is outside");
+    check(lit, "walls: a light is on the one beside it, at its height");
+    // A bright sky everywhere, a light in it: the sky counts less, the light stays.
+    std::fill(pic.begin(), pic.end(), 0x4080C0u);
+    for (int y = 124; y < 132; ++y)
+        for (int x = 0; x < 8; ++x) pic[size_t(y * w + x)] = 0xFFFFFF;
+    m.update(pic.data(), w, h, 1);
+    const float sky = lum(m.at(M::Left, 20, 1)), light = lum(m.at(M::Left, 64, 1));
+    m.update(pic.data(), w, h, 1, {}, 0.65f);
+    check(lum(m.at(M::Left, 20, 1)) < 0.8f * sky && lum(m.at(M::Left, 20, 1)) > 0.0f && lum(m.at(M::Left, 64, 1)) > 0.9f * light, "mirror: a sky counts less, a light in it stays");
+    // A thin line of a vector game, brought to cells.
+    std::vector<uint32_t> fine(1000 * 800, 0), cells;
+    for (int x = 0; x < 1000; ++x) fine[size_t(3 * 1000 + x)] = 0xFFFFFF;
+    M::gather(fine.data(), 1000, 800, 250, 200, cells);
+    m.update(cells.data(), 250, 200, 2);
+    check(cells.size() == 500 * 400 && m.most(M::Top) > 0.2f && m.most(M::Bottom) == 0.0f, "mirror: a vector game's thin line shows");
+}
+
 void test_scramble_bezel() {
     std::printf("scramble (living bezel)\n");
     using Z = ae::ScrambleBezel;
@@ -13102,6 +13152,7 @@ void test_without_rom(int argc, char** argv) {
     test_scramble_synthetic();
     test_scramble_bezel();
     test_bezel_mirror();
+    test_bezel_walls();
     test_shollow_scene();
     test_spiders_synthetic();
     test_spiders_glow();

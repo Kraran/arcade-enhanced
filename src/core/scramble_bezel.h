@@ -29,8 +29,6 @@ public:
     // The bezel and the game in it, in the bezel's units.
     static constexpr float kWidth = 7044.0f, kHeight = 3019.0f;
     static constexpr float kGameX = 2786.0f, kGameY = 607.0f, kGameWide = 1486.0f, kGameHigh = 1981.0f;
-    // The recess around it: where its walls start, and its rim (left, top, right, bottom).
-    static constexpr float kFloor[4] = {2770.0f, 590.0f, 4288.0f, 2624.0f}, kRim[4] = {2630.0f, 468.0f, 4434.0f, 2852.0f};
     // How much of the bezel's own light is left: it shares it with the lamps.
     static constexpr float kDim = 0.90f;
     static constexpr uint16_t kFuel = 0x4105; // 255: full
