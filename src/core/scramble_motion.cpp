@@ -13,6 +13,7 @@ namespace {
 constexpr int kW = Scramble::kScreenWidth, kH = Scramble::kScreenHeight, kSide = Scramble::kSpriteSize, kLong = Scramble::kRowLength;
 constexpr int kTile = 8, kEdge = 2; // a clear border, for the pixel smoothing
 constexpr int kGroundRow = 16;      // one of those that show the ground
+constexpr int kFarthestBack = 64;   // pixels from a picture to the next one of a rewind
 
 int wrapped(int d) { return (d + 384) % 256 - 128; }
 
@@ -48,7 +49,7 @@ void ScrambleMotion::reset() {
     valid_ = false;
     slots_ = {};
     shots_ = {};
-    gone_ = going_ = 0.0;
+    going_ = 0.0; // the ground stays where it is: the sky behind does not jump
     bands_.clear(); // perhaps another set of graphics
     drawings_.clear();
 }
@@ -82,6 +83,7 @@ void ScrambleMotion::update(const Scramble& s) {
         shot.dy = shot.now.y - before.y;
         if (!follows || !before.shown || std::abs(shot.dx) > kMaxStep || std::abs(shot.dy) > kMaxStep) shot.dx = shot.dy = 0;
     }
+    const int back = seen_ && !follows ? wrapped(s.row_shift(kGroundRow) - shift_[kGroundRow]) : 0;
     for (int row = 0; row < Scramble::kRows; ++row) {
         const int now = s.row_shift(row), step = wrapped(now - shift_[size_t(row)]);
         step_[size_t(row)] = follows && std::abs(step) <= kMaxStep ? step : 0;
@@ -89,6 +91,8 @@ void ScrambleMotion::update(const Scramble& s) {
     }
     going_ = -double(step_[kGroundRow]);
     gone_ += going_;
+    if (std::abs(back) <= kFarthestBack) gone_ -= back;
+    seen_ = true;
 }
 
 ScrambleMotion::Place ScrambleMotion::place(const Slot& s, double t) const {
@@ -165,7 +169,7 @@ const std::vector<uint32_t>& ScrambleMotion::drawing(const Scramble& s, const Sc
     return drawings_.back().fine;
 }
 
-void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out) {
+void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out, ScrambleSky* sky) {
     const int k = factor(level), w = kW * k, h = kH * k;
     if (!valid_ || frame_ != s.frame_count()) { // the picture as it is
         work_.resize(size_t(kW) * kH);
@@ -173,8 +177,12 @@ void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector
         enlarge(work_, kW, kH, 0, k, out);
         return;
     }
-    s.sky_picture(sky_);
-    enlarge(sky_, kW, kH, 0, k, out);
+    if (sky) {
+        sky->paint(t, ground(t), k, out);
+    } else {
+        s.sky_picture(sky_);
+        enlarge(sky_, kW, kH, 0, k, out);
+    }
     rows(s, t, level, k, out);
     for (int i = Scramble::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];

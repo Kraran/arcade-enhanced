@@ -8,6 +8,7 @@
 
 #include "paced_axis.h"
 #include "scramble.h"
+#include "scramble_sky.h"
 
 #include <array>
 #include <cstdint>
@@ -49,11 +50,11 @@ public:
     // frame_count() - 1 and frame_count()).
     Place place(const Slot& s, double t) const;
     Place place(const Shot& s, double t) const;
-    // How far the ground has gone to the left since the start, in pixels.
+    // How far the ground has gone to the left since the start, in pixels: back again in a rewind.
     double ground(double t) const;
 
-    // The picture, factor(level) times larger, upright.
-    void compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out);
+    // The picture, factor(level) times larger, upright; `sky` takes the place of the board's.
+    void compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out, ScrambleSky* sky = nullptr);
 
 private:
     double age(double t) const { return glide ? (t >= double(frame_) ? 0.0 : t <= double(frame_) - 1.0 ? 1.0 : double(frame_) - t) : 0.0; }
@@ -65,7 +66,7 @@ private:
     std::array<int, size_t(Scramble::kRows)> shift_{}, step_{}; // the rows' and their last step
     double gone_ = 0.0, going_ = 0.0;                           // the ground's
     uint64_t frame_ = 0;
-    bool valid_ = false;
+    bool valid_ = false, seen_ = false;
 
     // Rows of tiles side by side that go together, enlarged only when they change.
     struct Band {

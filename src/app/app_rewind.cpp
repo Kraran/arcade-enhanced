@@ -302,6 +302,7 @@ bool App::play_frame(bool shown) {
         sc_motion.update(s);
         sc_fx.explosions = settings.invader_explosions;
         sc_fx.update(s, sc_motion);
+        sc_sky.update(s);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
