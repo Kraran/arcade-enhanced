@@ -1058,7 +1058,7 @@ struct App {
     void release_mooncrst_bezel();
     // Asteroids Deluxe's, and the painting behind the game (app_astdelux_bezel.cpp).
     bool step_astdelux_bezel(ae::Artwork::Options& o);
-    void draw_astdelux_painting(const SDL_FRect& region, const SDL_FRect& game, const ae::Artwork::Options& o);
+    void draw_astdelux_painting(const SDL_FRect& region, const SDL_FRect& played, const ae::Artwork::Options& o);
     void draw_astdelux_bezel(const SDL_FRect& region, const ae::Artwork::Options& o);
     void release_astdelux_bezel();
     void release_stage_plate();

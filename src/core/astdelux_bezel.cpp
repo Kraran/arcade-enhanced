@@ -326,8 +326,8 @@ AstdeluxBezel::Rgb AstdeluxBezel::rail(int side, float y, double t) const {
     }
     for (const Hit& h : hits_seen_) {
         // The nearer that side, the sooner and the stronger.
-        const auto on = placed(h.x, h.y);
-        const float hy = on[1], far = std::abs(on[0] - x), age = since(t, h.at) - far / 170.0f;
+        const auto spot = placed(h.x, h.y);
+        const float hy = spot[1], far = std::abs(spot[0] - x), age = since(t, h.at) - far / 170.0f;
         if (age <= 0.0f || age > 70.0f) continue;
         const float run = age * 34.0f, near = bell(std::abs(y - hy) - run, 90.0f);
         add(out, h.light, std::min(1.2f, h.size * (0.45f + 0.75f * std::max(0.0f, 1.0f - far / 2600.0f))) * near * std::max(0.0f, 1.0f - age / 60.0f));

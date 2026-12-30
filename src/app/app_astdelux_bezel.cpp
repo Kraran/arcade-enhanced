@@ -105,16 +105,16 @@ SDL_Rect inside(const SDL_FRect& r) { return {int(r.x), int(r.y), int(std::ceil(
 } // namespace
 
 // Called with the game just drawn: the colour overlay, the bezel come over it.
-void App::draw_astdelux_painting(const SDL_FRect& region, const SDL_FRect& game, const ae::Artwork::Options& o) {
+void App::draw_astdelux_painting(const SDL_FRect& region, const SDL_FRect& played, const ae::Artwork::Options& o) {
     const auto& at = artwork.placing();
     if (at.scale <= 0.0f) return;
-    ad_bezel.place((game.x - at.origin.x) / at.scale, (game.y - at.origin.y) / at.scale, game.w / at.scale, game.h / at.scale);
+    ad_bezel.place((played.x - at.origin.x) / at.scale, (played.y - at.origin.y) / at.scale, played.w / at.scale, played.h / at.scale);
     if (!ad_painting) return;
     // The overlay is laid over it too, where the game is: that much more of each colour.
     const auto tint = artwork.screen_tint(o);
     std::array<float, 3> light{};
     for (size_t k = 0; k < 3; ++k) light[k] = std::min(1.0f, Bezel::kPaint / std::max(0.05f, tint[k]));
-    ad_bezel_show->draw_painting(renderer, whole(at), game, inside(region), light, ad_bezel, display_time());
+    ad_bezel_show->draw_painting(renderer, whole(at), played, inside(region), light, ad_bezel, display_time());
 }
 
 void App::draw_astdelux_bezel(const SDL_FRect& region, const ae::Artwork::Options& o) {
