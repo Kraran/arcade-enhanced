@@ -30,6 +30,7 @@ public:
 
     bool glide = true;        // off: everything at the game's own places
     bool poses = false;       // the pictures between the game's drawings, while it glides, without the pixel smoothing
+    bool lively_flame = false; // the ship's flame, long on its way forward, short on its way back
     bool hide_blasts = false; // the game's explosions are left out: drawn elsewhere (scramble_fx.h)
 
     void reset();
@@ -58,6 +59,10 @@ public:
     Place place(const Shot& s, double t) const;
     // How far the ground has gone to the left since the start, in pixels: back again in a rewind.
     double ground(double t) const;
+    // The length of the ship's flame, 1 for the game's own.
+    static constexpr double kFlameLong = 1.75, kFlameShort = 0.45;
+    static constexpr int kNozzle = 13; // where it comes out of the tail's drawing, pixels
+    double flame(double t) const;
 
     // The picture, factor(level) times larger, upright; `sky` takes the place of the board's.
     void compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out, ScrambleSky* sky = nullptr);
@@ -67,7 +72,8 @@ private:
     void rows(const Scramble& s, double t, int level, int k, std::vector<uint32_t>& out);
     // How far a drawing is on its way from the one before, 0 to 1; `hold`: how long the game shows it.
     double way(uint64_t since, int hold, double t) const { return hold > 0 ? std::clamp((double(frame_) - age(t) - double(since) + 1.0) / hold, 0.0, 1.0) : 1.0; }
-    void lay(const std::vector<uint32_t>& cel, double x, double y, int k, int first_line, std::vector<uint32_t>& out) const;
+    // `margin`: clear pixels around the drawing; `stretch`: of what is left of the nozzle.
+    void lay(const std::vector<uint32_t>& cel, int margin, double x, double y, int k, int first_line, double stretch, std::vector<uint32_t>& out) const;
     void find_ground_blasts(const Scramble& s, bool follows);
     const std::vector<uint32_t>& drawing(const Scramble& s, const Scramble::Sprite& p, int level, int k);
 
@@ -76,6 +82,7 @@ private:
     std::array<int, size_t(Scramble::kRows)> shift_{}, step_{}; // the rows' and their last step
     double gone_ = 0.0, going_ = 0.0;                           // the ground's
     uint64_t frame_ = 0;
+    double push_ = 0.0, pushed_ = 0.0; // the ship's engine, -1 back to 1 forward, now and a frame ago
     // The explosions made of tiles, two by two: the place of the first one.
     struct GroundBlast {
         int row = 0, column = 0;

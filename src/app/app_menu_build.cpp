@@ -66,6 +66,10 @@ void App::build_menus() {
         m.gorf_only = true;
         return m;
     };
+    auto flame_only = [](MenuItem m) {
+        m.flame_only = true;
+        return m;
+    };
     auto mooncrst_only = [](MenuItem m) {
         m.mooncrst_only = true;
         return m;
@@ -432,8 +436,9 @@ void App::build_menus() {
              apply_settings_to_machine();
          },
          nullptr, nullptr}),
-        // Moon Cresta: a livelier flame for the rocket's engine (drawn with the effects).
-        mooncrst_only({fixed(T("Flamme du réacteur", "Engine flame")),
+        // Moon Cresta: a livelier flame for the rocket's engine (drawn with the effects). Scramble: one that
+        // follows the ship, long forward, short backward.
+        flame_only({fixed(T("Flamme du réacteur", "Engine flame")),
          [this] { return std::string(settings.mc_flame ? T("Vivante", "Lively") : T("Originale", "Original")); }, nullptr,
          [this](int) { settings.mc_flame = !settings.mc_flame; profile_touched(); }, nullptr, nullptr}),
         // Moon Cresta: the rocket's stages beside the game.
@@ -613,7 +618,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix() && !scramble()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.shollow_only && !shollow()) || (m.living_only && !scramble() && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.translated_only && scramble()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix() && !scramble()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.flame_only && !mooncrst() && !scramble()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.shollow_only && !shollow()) || (m.living_only && !scramble() && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.translated_only && scramble()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow() && !scramble());
     });
     if (!invaders()) {

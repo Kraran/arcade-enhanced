@@ -284,6 +284,7 @@ struct MenuItem {
     bool living_only = false;                  // Options > Game: the bezel that comes alive (Gorf, Satan's Hollow, Donkey Kong, Berzerk, Lunar Lander, Phoenix, Galaga, Galaxian, Moon Cresta, Asteroids Deluxe, Pac-Man, Scramble)
     bool translated_only = false;              // Options > Game: the language of the texts, for the games that have translations
     bool shollow_only = false;                 // Options > Game: a Satan's Hollow setting
+    bool flame_only = false;                   // Options > Game: Moon Cresta's or Scramble's engine flame
     bool mooncrst_only = false;                // Options > Game: a Moon Cresta setting
     bool dkong_only = false;                   // Options > Game: a Donkey Kong setting
     bool spiders_only = false;                 // Options > Game: a Spiders setting
