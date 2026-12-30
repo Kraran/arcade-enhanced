@@ -3639,8 +3639,12 @@ void test_astdelux_bezel() {
         if (p.kind == Bz::Edge) edge = i;
     }
     check(sound && ship && blast && raider && near && edge, "astdelux bezel: its pieces, all within the painting");
-    const auto middle = Bz::painted(522.0f, 394.0f);
+    const auto middle = z.painted(522.0f, 394.0f);
     check(std::fabs(middle[0] - 787.0f) < 2.0f && std::fabs(middle[1] - 522.0f) < 2.0f, "astdelux bezel: the painting under the game");
+    z.place(1000.0f, 500.0f, 2000.0f, 1500.0f);
+    const auto small = z.painted(522.0f, 394.0f);
+    check(std::fabs(small[0] - 787.0f) < 2.0f && std::fabs(small[1] - 536.5f) < 2.0f && z.painted(0.0f, 0.0f)[0] > 300.0f, "astdelux bezel: also with a smaller game");
+    z.place(Bz::kGameX, Bz::kGameY, Bz::kGameWide, Bz::kGameHigh);
 
     // A game: a ship in the middle, a large rock far from it.
     a.poke(A::kPlayers, 1);
@@ -3717,8 +3721,8 @@ void test_astdelux_bezel() {
     run(6);
     check(z.hits() == 1 && z.pose(blast, now()).size > quiet + 0.08f && z.points(0, now()) > 0.7f && z.points(1, now()) == 0.0f && !z.rings(now()).empty(), "astdelux bezel: a rock hit makes the painted explosion flare");
     const auto lamps = z.lamps(now());
-    const auto here = Bz::painted(200.0f, 200.0f);
-    check(Bz::flash(lamps, here[0], here[1])[0] > 0.5f && Bz::flash(lamps, 1400.0f, 800.0f)[0] < 0.1f, "astdelux bezel: it lights the painting around it");
+    const auto here = z.painted(200.0f, 200.0f);
+    check(z.flash(lamps, here[0], here[1])[0] > 0.5f && z.flash(lamps, 1400.0f, 800.0f)[0] < 0.1f, "astdelux bezel: it lights the painting around it");
     run(8);
     const float height = Bz::kGameY + 200.0f * Bz::kGameHigh / float(A::kScreenHeight);
     float left = 0.0f, right = 0.0f;

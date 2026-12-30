@@ -64,9 +64,13 @@ void AstdeluxBezel::reset() {
     valid_ = false;
 }
 
-std::array<float, 2> AstdeluxBezel::painted(float x, float y) {
-    const float vx = kGameX + x * kGameWide / float(A::kScreenWidth), vy = kGameY + y * kGameHigh / float(A::kScreenHeight);
-    return {(vx - kPaintX) * kPaintColumns / kPaintWide, (vy - kPaintY) * kPaintRows / kPaintHigh};
+std::array<float, 2> AstdeluxBezel::placed(float x, float y) const {
+    return {game_[0] + x * game_[2] / float(A::kScreenWidth), game_[1] + y * game_[3] / float(A::kScreenHeight)};
+}
+
+std::array<float, 2> AstdeluxBezel::painted(float x, float y) const {
+    const auto on = placed(x, y);
+    return {(on[0] - kPaintX) * kPaintColumns / kPaintWide, (on[1] - kPaintY) * kPaintRows / kPaintHigh};
 }
 
 void AstdeluxBezel::update(const AsteroidsDeluxe& a) {
@@ -207,7 +211,7 @@ std::vector<BezelLamp> AstdeluxBezel::lamps(double t) const {
     return out;
 }
 
-AstdeluxBezel::Rgb AstdeluxBezel::flash(const std::vector<BezelLamp>& lamps, float x, float y) {
+AstdeluxBezel::Rgb AstdeluxBezel::flash(const std::vector<BezelLamp>& lamps, float x, float y) const {
     Rgb sum{};
     for (const BezelLamp& l : lamps) {
         const auto p = painted(l.x, l.y);
@@ -322,8 +326,8 @@ AstdeluxBezel::Rgb AstdeluxBezel::rail(int side, float y, double t) const {
     }
     for (const Hit& h : hits_seen_) {
         // The nearer that side, the sooner and the stronger.
-        const float hx = kGameX + h.x * kGameWide / float(A::kScreenWidth), hy = kGameY + h.y * kGameHigh / float(A::kScreenHeight);
-        const float far = std::abs(hx - x), age = since(t, h.at) - far / 170.0f;
+        const auto on = placed(h.x, h.y);
+        const float hy = on[1], far = std::abs(on[0] - x), age = since(t, h.at) - far / 170.0f;
         if (age <= 0.0f || age > 70.0f) continue;
         const float run = age * 34.0f, near = bell(std::abs(y - hy) - run, 90.0f);
         add(out, h.light, std::min(1.2f, h.size * (0.45f + 0.75f * std::max(0.0f, 1.0f - far / 2600.0f))) * near * std::max(0.0f, 1.0f - age / 60.0f));

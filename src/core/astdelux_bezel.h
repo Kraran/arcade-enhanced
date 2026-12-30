@@ -67,8 +67,11 @@ public:
 
     // What shines in the game at time t, in game pixels.
     std::vector<BezelLamp> lamps(double t) const;
-    // Game pixels to the painting's.
-    static std::array<float, 2> painted(float x, float y);
+    // Where the game is on the bezel: smaller than its opening, as the player has it.
+    void place(float x, float y, float w, float h) { game_ = {x, y, w, h}; }
+    // Game pixels to the bezel's, to the painting's.
+    std::array<float, 2> placed(float x, float y) const;
+    std::array<float, 2> painted(float x, float y) const;
 
     // How a piece of the painting is moved, turned (radians, about its middle), sized
     // and lit (1: as painted).
@@ -77,7 +80,7 @@ public:
     };
     Pose pose(size_t piece, double t) const;
     // What the lamps add to the light of the painting at a place of it: 2 at most.
-    static Rgb flash(const std::vector<BezelLamp>& lamps, float x, float y);
+    Rgb flash(const std::vector<BezelLamp>& lamps, float x, float y) const;
     float twinkle(size_t star, double t) const;
     std::array<float, 2> drift(float depth, double t) const; // of all that is that far
 
@@ -143,6 +146,7 @@ private:
     float between(double t) const;
     float alarm(double t) const;
 
+    std::array<float, 4> game_{kGameX, kGameY, kGameWide, kGameHigh};
     std::vector<Hit> hits_seen_;
     std::vector<double> shots_, beat_at_;
     std::vector<Glow> glows_;

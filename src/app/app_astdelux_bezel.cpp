@@ -105,14 +105,16 @@ SDL_Rect inside(const SDL_FRect& r) { return {int(r.x), int(r.y), int(std::ceil(
 } // namespace
 
 // Called with the game just drawn: the colour overlay, the bezel come over it.
-void App::draw_astdelux_painting(const SDL_FRect& region, const ae::Artwork::Options& o) {
+void App::draw_astdelux_painting(const SDL_FRect& region, const SDL_FRect& game, const ae::Artwork::Options& o) {
     const auto& at = artwork.placing();
-    if (!ad_painting || at.scale <= 0.0f) return;
+    if (at.scale <= 0.0f) return;
+    ad_bezel.place((game.x - at.origin.x) / at.scale, (game.y - at.origin.y) / at.scale, game.w / at.scale, game.h / at.scale);
+    if (!ad_painting) return;
     // The overlay is laid over it too, where the game is: that much more of each colour.
     const auto tint = artwork.screen_tint(o);
     std::array<float, 3> light{};
     for (size_t k = 0; k < 3; ++k) light[k] = std::min(1.0f, Bezel::kPaint / std::max(0.05f, tint[k]));
-    ad_bezel_show->draw_painting(renderer, whole(at), inside(region), light, ad_bezel, display_time());
+    ad_bezel_show->draw_painting(renderer, whole(at), game, inside(region), light, ad_bezel, display_time());
 }
 
 void App::draw_astdelux_bezel(const SDL_FRect& region, const ae::Artwork::Options& o) {
@@ -121,7 +123,7 @@ void App::draw_astdelux_bezel(const SDL_FRect& region, const ae::Artwork::Option
     ad_bezel_show->draw_bezel(renderer, whole(at), inside(region), ad_bezel, display_time());
 }
 
-void AstdeluxBezelShow::draw_painting(SDL_Renderer* renderer, const SDL_FRect& all, const SDL_Rect& clip, const std::array<float, 3>& light, const ae::AstdeluxBezel& bezel, double t) {
+void AstdeluxBezelShow::draw_painting(SDL_Renderer* renderer, const SDL_FRect& all, const SDL_FRect& game, const SDL_Rect& clip, const std::array<float, 3>& light, const ae::AstdeluxBezel& bezel, double t) {
     const float k = all.w / Bezel::kWidth;
     const SDL_FRect whole{all.x + Bezel::kPaintX * k, all.y + Bezel::kPaintY * k, Bezel::kPaintWide * k, Bezel::kPaintHigh * k};
     // Only what is seen of it, put together apart: its pieces hide one another, not the game.
@@ -237,7 +239,7 @@ void AstdeluxBezelShow::draw_painting(SDL_Renderer* renderer, const SDL_FRect& a
                 const float fx = float(p.w) * float(a) / float(across), fy = float(p.h) * float(b) / float(down), rx = float(p.x) + fx - mx, ry = float(p.y) + fy - my;
                 const float x = mx + pose.dx + rx * cs - ry * sn, y = my + pose.dy + rx * sn + ry * cs;
                 const SDL_FPoint where = screen(x, y), on{(float(p.u) + fx) / float(paint->w), (float(p.v) + fy) / float(paint->h)};
-                Bezel::Rgb extra = lamps.empty() || p.kind == Bezel::Blast ? Bezel::Rgb{} : Bezel::flash(lamps, x, y);
+                Bezel::Rgb extra = lamps.empty() || p.kind == Bezel::Blast ? Bezel::Rgb{} : bezel.flash(lamps, x, y);
                 for (float& v : extra) v = std::min(1.0f, v + std::max(0.0f, pose.light - 1.0f)); // brighter than painted
                 added = std::max(added, most(extra));
                 const float own = std::min(1.0f, pose.light);
@@ -281,9 +283,8 @@ void AstdeluxBezelShow::draw_painting(SDL_Renderer* renderer, const SDL_FRect& a
     SDL_SetRenderTarget(renderer, before);
     SDL_SetTextureBlendMode(scene_, SDL_BLENDMODE_ADD);
     const SDL_FRect to{float(seen.x), float(seen.y), float(seen.w), float(seen.h)};
-    // Over the game, then around it: placed as the overlay is, to the pixel.
-    const int x0 = int(std::round(all.x + Bezel::kGameX * k)), y0 = int(std::round(all.y + Bezel::kGameY * k));
-    const int x1 = x0 + int(std::round(Bezel::kGameWide * k)), y1 = y0 + int(std::round(Bezel::kGameHigh * k)), right = clip.x + clip.w, foot = clip.y + clip.h;
+    // Over the game, where the overlay comes, then around it.
+    const int x0 = int(game.x), y0 = int(game.y), x1 = int(game.x + game.w), y1 = int(game.y + game.h), right = clip.x + clip.w, foot = clip.y + clip.h;
     const auto lay = [&](int xa, int ya, int xb, int yb, const std::array<float, 3>& c) {
         const SDL_Rect part{xa, ya, xb - xa, yb - ya};
         SDL_Rect in;

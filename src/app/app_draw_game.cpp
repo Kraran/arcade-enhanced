@@ -125,7 +125,7 @@ void App::draw_artwork() {
         artwork_screen = true;
         draw_game_texture();
         artwork_screen = false;
-        if (drifts) draw_astdelux_painting(region, o);
+        if (drifts) draw_astdelux_painting(region, s, o);
     });
     if (alive) draw_shollow_bezel(region);
     if (works) draw_gorf_bezel(region);
