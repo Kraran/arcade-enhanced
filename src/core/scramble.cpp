@@ -103,6 +103,8 @@ constexpr uint16_t kRanking = 0x4200; // ten scores
 // the ground) what it is, 18h and 19h (there too) where its tiles are.
 constexpr uint16_t kTargets = 0x4280, kShip = 0x4380, kBombs = 0x43C0, kFlyers = 0x4400, kThing = 0x20;
 constexpr int kTargetCount = 8, kBombCount = 2, kFlyerCount = 4;
+// Letters among the tiles; the figures are 0 to 9.
+constexpr uint8_t kBlank = 0x10, kLetterC = 0x13, kLetterP = 0x20;
 constexpr uint8_t kShotSound = 0x06, kBombSound = 0x20; // asked of the sound board
 constexpr uint8_t kFlying = 5, kVictory = 8;
 // The program leaves its small jobs in a ring of pairs: job 3 adds the points
@@ -224,6 +226,7 @@ void Scramble::reset() {
     alive_ = blown_ = 0;
     places_ = places_before_ = {};
     heard_ = {};
+    listed_.clear();
 }
 
 // ---------------------------------------------------------------- the processor's memory
@@ -555,19 +558,41 @@ int Scramble::high_score() const { return score_at(kHighScore); }
 
 void Scramble::set_high_score(int score) {
     score = std::clamp(score, 0, kInfo.max_score);
-    if (!booted_ || score == high_score()) return;
-    for (int k = 0; k < 3; ++k, score /= 100) poke(uint16_t(kHighScore + k), uint8_t(score / 10 % 10 << 4 | score % 10));
+    if (!booted_) return;
+    if (score != high_score()) put_score(kHighScore, score);
+    // The program only writes it at the top when it is beaten.
+    if (video(12, 0) == kLetterC && video(18, 1) <= 9) show_score(13, 1, score);
 }
 
-// The game's own ranking is only shown: ten scores without a name, 10,000
-// points each from the factory.
+// The game's ranking is the application's, and so is its record: the ten
+// scores of 10,000 points from the factory make way. It has no names.
 void Scramble::set_score_list(const std::vector<ScoreEntry>& list) {
     if (!booted_ || game_running()) return;
-    std::vector<int> all(kRanked, 10000);
+    std::vector<int> all;
     for (const ScoreEntry& e : list) all.push_back(std::clamp(e.score, 0, kInfo.max_score));
     std::stable_sort(all.begin(), all.end(), std::greater<>());
-    for (int k = 0; k < kRanked; ++k)
-        for (int d = 0, v = all[size_t(k)]; d < 3; ++d, v /= 100) poke(uint16_t(kRanking + 3 * k + d), uint8_t(v / 10 % 10 << 4 | v % 10));
+    all.resize(size_t(kRanked), 0);
+    // The page of the ranking is written once: put right while it is there.
+    const bool page = video(8, 7) == 1 && video(21, 7) == kLetterP && video(21, 7 + 2 * (kRanked - 1)) == kLetterP;
+    for (int k = 0; k < kRanked; ++k) {
+        put_score(uint16_t(kRanking + 3 * k), all[size_t(k)]);
+        if (page && video(19, 7 + 2 * k) <= 9) show_score(14, 7 + 2 * k, all[size_t(k)]);
+    }
+    // Between games the record follows the list, but a score that has just
+    // been made stays until the list has it, or not.
+    if (all != listed_) {
+        listed_ = all;
+        set_high_score(all.front());
+    }
+}
+
+void Scramble::put_score(uint16_t at, int score) {
+    for (int k = 0; k < 3; ++k, score /= 100) poke(uint16_t(at + k), uint8_t(score / 10 % 10 << 4 | score % 10));
+}
+
+// Six figures on a line of the picture, as the program writes its scores: "00" for none.
+void Scramble::show_score(int column, int row, int score) {
+    for (int k = 5; k >= 0; --k, score /= 10) poke(tile_at(column + k, row), score || k >= 4 ? uint8_t(score % 10) : kBlank);
 }
 
 // What the program writes in its memory, before it is there.
@@ -673,6 +698,7 @@ bool Scramble::load_state(const std::vector<uint8_t>& data) {
     alive_ = 0;
     places_ = places_before_ = {};
     heard_ = {};
+    listed_.clear();
     sound_.loaded();
     next_line_ = kFirstLine;
     draw_to(kLines);

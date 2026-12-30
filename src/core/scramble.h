@@ -158,6 +158,11 @@ private:
     void place_sounds();
     uint32_t blowing() const;
     int score_at(uint16_t addr) const;
+    void put_score(uint16_t at, int score);
+    // The tile at a place of the upright picture, 32 x 32 of them (two columns out of sight on each side).
+    static uint16_t tile_at(int column, int row) { return uint16_t(0x4800 + (31 - column) * 32 + row); }
+    uint8_t video(int column, int row) const { return peek(tile_at(column, row)); }
+    void show_score(int column, int row, int score);
     void watch(uint16_t addr, uint8_t v);
     template <class Ar> void visit(Ar& ar);
 
@@ -185,6 +190,7 @@ private:
     uint64_t frames_ = 0;
     bool booted_ = false;
     static constexpr int kRanked = 10;
+    std::vector<int> listed_; // the application's scores, as last given
     Events events_;
     std::vector<Blast> blasts_;
     uint32_t alive_ = 0, blown_ = 0; // the things of find_blasts() a frame ago, a bit each

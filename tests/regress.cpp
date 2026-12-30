@@ -12318,10 +12318,46 @@ void test_scramble_rom(const std::string& path) {
         int booted = 0;
         for (; s.booting() && booted < 2000; ++booted) s.run_frame();
         check(booted > 100 && booted < 400 && s.high_score() == 10000 && s.peek(0x4202) == 0x01, "scramble: boots, with its factory ranking");
-        s.set_score_list({{"FRK", 123450}, {"-A-", 40}});
-        s.set_high_score(123450);
-        check(s.high_score() == 123450 && s.peek(0x4200) == 0x50 && s.peek(0x4201) == 0x34 && s.peek(0x4202) == 0x12 && s.peek(0x4205) == 0x01,
-              "scramble: the application's scores in the game's ranking");
+        const std::vector<ae::ScoreEntry> mine = {{"-A-", 40}, {"FRK", 123450}};
+        s.set_score_list(mine);
+        check(s.high_score() == 123450 && s.peek(0x4200) == 0x50 && s.peek(0x4201) == 0x34 && s.peek(0x4202) == 0x12 && s.peek(0x4203) == 0x40 &&
+                  s.peek(0x4205) == 0 && s.peek(0x421D) == 0,
+              "scramble: the application's scores are the game's ranking, without the factory's");
+        {
+            // A figure on the picture: 32 tiles across, 32 rows of them.
+            S page;
+            page.load_roms(path);
+            page.load_state(s.save_state());
+            auto read = [&](int column, int row) {
+                int v = 0;
+                for (int k = 0; k < 6; ++k) {
+                    const uint8_t tile = page.peek(uint16_t(0x4800 + (31 - column - k) * 32 + row));
+                    v = v * 10 + (tile < 10 ? tile : 0);
+                }
+                return v;
+            };
+            std::vector<ae::ScoreEntry> list = mine;
+            auto run = [&](int frames) {
+                for (int f = 0; f < frames; ++f) {
+                    page.set_score_list(list);
+                    page.run_frame();
+                }
+            };
+            int waited = 0;
+            for (; waited < 1000 && read(14, 7) != 123450; ++waited) run(1);
+            run(60);
+            const bool first = read(13, 1) == 123450 && read(14, 9) == 40 && read(14, 11) == 0 && page.peek(0x4989 + 0x40) == 0x10;
+            list.push_back({"NEW", 200000});
+            run(2);
+            check(waited < 1000 && first && read(13, 1) == 200000 && read(14, 7) == 200000 && read(14, 9) == 123450 && read(14, 11) == 40,
+                  "scramble: they are seen at the top and on the ranking's page, at once");
+            page.set_high_score(250000); // just made, not in the list yet
+            run(2);
+            const bool kept = page.high_score() == 250000;
+            list.clear();
+            run(2);
+            check(kept && page.high_score() == 0 && read(13, 1) == 0 && read(14, 7) == 0, "scramble: and cleared with them");
+        }
         bool any = false, hidden = true, shown = false;
         S own;
         own.load_roms(path);
