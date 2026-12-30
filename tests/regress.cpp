@@ -9858,6 +9858,44 @@ void test_gorf_rom(const std::string& path) {
 // Scramble without its ROM: the 8255, the sound board, then the game's board
 // on small programs.
 // Scramble's living bezel on a board that does nothing: as it was drawn.
+void test_bezel_mirror() {
+    std::printf("bezel mirror\n");
+    using M = ae::BezelMirror;
+    constexpr int w = 224, h = 256, k = 4;
+    std::vector<uint32_t> pic(size_t(w * k * h * k), 0);
+    const auto dot = [&](int x, int y, int size, uint32_t c) {
+        for (int v = y * k; v < (y + size) * k; ++v)
+            for (int u = x * k; u < (x + size) * k; ++u) pic[size_t(v * w * k + u)] = c;
+    };
+    const auto lum = [](const M::Rgb& c) { return c[0] + c[1] + c[2]; };
+    M m;
+    m.update(pic.data(), w, h, k);
+    check(m.most(M::Left) == 0.0f && m.most(M::Right) == 0.0f && m.most(M::Top) == 0.0f && m.most(M::Bottom) == 0.0f && m.along(M::Left) == h / M::kStep + 1 && m.along(M::Top) == w / M::kStep + 1,
+          "mirror: a black picture lights no wall");
+    dot(w / 2, h / 2, 8, 0xFFFFFF);
+    m.update(pic.data(), w, h, k);
+    check(m.most(M::Left) == 0.0f && m.most(M::Right) == 0.0f && m.most(M::Top) == 0.0f && m.most(M::Bottom) == 0.0f, "mirror: nor what shines far from the edges");
+    // An orange light against the left edge.
+    dot(0, 100, 6, 0xFFA040);
+    m.update(pic.data(), w, h, k);
+    const auto& foot = m.at(M::Left, 103 / M::kStep, 1);
+    check(foot[0] > 0.4f && foot[0] > foot[1] && foot[1] > foot[2] && lum(foot) > 2.0f * lum(m.at(M::Left, 103 / M::kStep, M::kDeep)) && lum(m.at(M::Left, 20, 1)) == 0.0f && m.most(M::Right) == 0.0f && m.most(M::Top) == 0.0f,
+          "mirror: its colour on the wall beside it, at its height, the most at the foot");
+    // Further in: higher on the wall.
+    std::fill(pic.begin(), pic.end(), 0u);
+    dot(w - 14, 100, 4, 0xFFFFFF);
+    m.update(pic.data(), w, h, k);
+    check(lum(m.at(M::Right, 51, 8)) > lum(m.at(M::Right, 51, 0)) && m.most(M::Left) == 0.0f, "mirror: what is further in shows higher on the wall");
+    std::fill(pic.begin(), pic.end(), 0u);
+    m.update(pic.data(), w, h, k, {{3.0f, 60.0f, 3.0f, {1.0f, 0.3f, 0.1f}}});
+    check(m.at(M::Left, 30, 1)[0] > 0.3f && m.most(M::Right) == 0.0f, "mirror: a flame counts by itself");
+    bool shown = true;
+    std::fill(pic.begin(), pic.end(), 0xFFFFFFu);
+    m.update(pic.data(), w, h, k);
+    for (const M::Side s : {M::Left, M::Right, M::Top, M::Bottom}) shown = shown && m.most(s) > 0.5f && m.most(s) <= 1.0f;
+    check(shown, "mirror: never more than can be shown");
+}
+
 void test_scramble_bezel() {
     std::printf("scramble (living bezel)\n");
     using Z = ae::ScrambleBezel;
@@ -12943,6 +12981,7 @@ void test_without_rom(int argc, char** argv) {
     test_shollow_synthetic();
     test_scramble_synthetic();
     test_scramble_bezel();
+    test_bezel_mirror();
     test_shollow_scene();
     test_spiders_synthetic();
     test_spiders_glow();

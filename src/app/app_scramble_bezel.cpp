@@ -147,6 +147,43 @@ void App::draw_scramble_bezel(const SDL_FRect& region, const ae::Artwork::Option
         }
     }
 
+    // The walls of the recess: what shines near the edges of the picture.
+    if (const int k = texture_factor; !vector_texture && k > 0 && frame_rgb.size() == size_t(pic_w() * k) * size_t(pic_h() * k)) {
+        using Mirror = ae::BezelMirror;
+        Mirror& mirror = sc_bezel_show->mirror;
+        mirror.update(frame_rgb.data(), pic_w(), pic_h(), k, ae::ScrambleFx::flames(sc_motion, t));
+        std::vector<SDL_Vertex> knots;
+        std::vector<int> corners;
+        for (const Mirror::Side s : {Mirror::Left, Mirror::Right, Mirror::Top, Mirror::Bottom}) {
+            if (mirror.most(s) <= 0.0f) continue;
+            const bool upright = s == Mirror::Left || s == Mirror::Right;
+            // From the game's own edge at the bottom of the recess, corner to corner at the rim.
+            const size_t across = s == Mirror::Left ? 0 : s == Mirror::Right ? 2 : s == Mirror::Top ? 1 : 3, first = upright ? 1 : 0;
+            const int along = mirror.along(s), row = Mirror::kDeep + 1, start = int(knots.size());
+            for (int i = 0; i < along; ++i)
+                for (int j = 0; j < row; ++j) {
+                    const float u = float(i) / float(along - 1), v = float(j) / float(Mirror::kDeep);
+                    const float from = Bezel::kFloor[first] + (Bezel::kFloor[first + 2] - Bezel::kFloor[first]) * u, to = Bezel::kRim[first] + (Bezel::kRim[first + 2] - Bezel::kRim[first]) * u;
+                    const float a = from + (to - from) * v, b = Bezel::kFloor[across] + (Bezel::kRim[across] - Bezel::kFloor[across]) * v;
+                    const float x = upright ? b : a, y = upright ? a : b;
+                    const Mirror::Rgb& c = mirror.at(s, i, j);
+                    knots.push_back({{all.x + x * kx, all.y + y * ky}, {c[0], c[1], c[2], 1.0f}, {x / Bezel::kWidth, y / Bezel::kHeight}});
+                }
+            const auto dark = [&](int n) { return knots[size_t(n)].color.r + knots[size_t(n)].color.g + knots[size_t(n)].color.b <= 0.0f; };
+            for (int i = 0; i + 1 < along; ++i)
+                for (int j = 0; j + 1 < row; ++j) {
+                    const int p = start + i * row + j, q = p + row;
+                    if (dark(p) && dark(p + 1) && dark(q) && dark(q + 1)) continue;
+                    corners.insert(corners.end(), {p, p + 1, q, p + 1, q + 1, q});
+                }
+        }
+        if (!corners.empty()) {
+            SDL_Texture* walls = pictures.at(Show::Walls);
+            SDL_SetTextureBlendMode(walls, SDL_BLENDMODE_ADD);
+            SDL_RenderGeometry(renderer, walls, knots.data(), int(knots.size()), corners.data(), int(corners.size()));
+        }
+    }
+
     const auto screen = [&](float x, float y) { return SDL_FPoint{all.x + x * kx, all.y + y * ky}; };
     const auto quad = [](Mesh& m, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, const SDL_FColor& ab, const SDL_FColor& cd) {
         const int first = m.add(a, ab);
