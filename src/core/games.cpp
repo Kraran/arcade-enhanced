@@ -12,6 +12,7 @@
 #include "core/phoenix.h"
 #include "core/spiders.h"
 #include "core/shollow.h"
+#include "core/scramble.h"
 #include "core/dkong.h"
 #include "core/gorf.h"
 
@@ -36,6 +37,7 @@ std::unique_ptr<Board> make_phoenix() { return std::make_unique<Phoenix>(); }
 std::unique_ptr<Board> make_dkong() { return std::make_unique<DonkeyKong>(); }
 std::unique_ptr<Board> make_gorf() { return std::make_unique<Gorf>(); }
 std::unique_ptr<Board> make_spiders() { return std::make_unique<Spiders>(); }
+std::unique_ptr<Board> make_scramble() { return std::make_unique<Scramble>(); }
 std::unique_ptr<Board> make_shollow() { return std::make_unique<SatansHollow>(); }
 
 std::string lower(std::string s) {
@@ -56,6 +58,7 @@ const std::vector<GameEntry>& game_catalogue() {
         {&Galaxian::kMoonCrestaInfo, {"mouncrst", "mooncrst"}, &make_moon_cresta},
         {&Berzerk::kInfo, {"berzerkf", "berzerk"}, &make_berzerk},
         {&Phoenix::kInfo, {"phoenix"}, &make_phoenix},
+        {&Scramble::kInfo, {"scramblebf", "scramble", "scrambles", "scrambles2"}, &make_scramble},
         {&Gorf::kInfo, {"gorf"}, &make_gorf},
         {&AsteroidsDeluxe::kInfo, {"astdelux"}, &make_astdelux},
         {&DonkeyKong::kInfo, {"dkong"}, &make_dkong},

@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Scramble, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Scramble, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -301,6 +301,18 @@ Le meilleur score de l'appli s'affiche dans « TOP SCORE ». Avec la ROM, `cmake
 
 **Effets** (`src/core/spiders_fx.cpp`) : avec « Explosions animées », ce que tu touches éclate en étincelles de ses couleurs, avec un éclair et une onde de choc, à la place du petit nuage du jeu. Le vaisseau part en boule de feu avec des morceaux enflammés, puis la grande explosion d'origine prend la suite. Une explosion près du bord continue par-dessus ce qui entoure l'image. Avec « Effets lumineux », un halo doux entoure les tirs et ce qui descend, et chaque explosion éclaire les parois en relief du cadre 21:9, surtout les plus proches (`SpidersFx::glows`) : c'est le dessin du cadre ajouté à lui-même, donc son relief et ses couleurs restent.
 
+### Scramble
+
+Pilote `src/core/scramble.cpp`, d'après MAME (`galaxian.cpp`, `galaxian_v.cpp`), carte de Konami dérivée de celle de Galaxian : un Z80 à 3,072 MHz, une interruption par image (60,6 images/s), 32 × 32 tuiles dont les colonnes défilent une à une, huit sprites et des tirs tracés par le matériel. Elle ajoute un ciel bleu, des étoiles qui clignotent sur place (quatre aspects, un toutes les 0,83 s), deux 8255 (`src/core/i8255.h`) pour les commandes et le son, et une petite puce de protection. L'image est tracée ligne à ligne, avec ce que la mémoire contient quand le faisceau passe.
+
+**Son** (`src/core/konami_sound.cpp`) : la carte son de Konami, un second Z80 à 1,79 MHz et deux AY-3-8910, dont chaque voix passe par un filtre que le programme change en jouant, puis par un ampli qui sature. Il est mono, comme sur la borne.
+
+**Comparé à MAME** avec les mêmes commandes, sur 9 000 images : image identique au pixel près, étoiles comprises, une image plus tôt ; la mémoire de travail est la même, sauf la pile et de rares travaux que le programme finit une image plus tôt ou plus tard. Son au même équilibre, à 2 dB près par bande entre 50 Hz et 12 kHz ; MAME sature, l'appli le joue moins fort, au niveau de Pac-Man.
+
+**Commandes** : le stick ou la croix dans les huit directions, tir, et bombe (le bouton de la poussée, B sur une manette). **Mémoire du jeu** (vérifiée sur la vraie ROM) : crédits `4002`, état `4005` (1 démo, 2 crédit mis, 3 et 4 le joueur 1 ou 2 joue), étape du tour `400A` (5 en vol, 8 base détruite), joueur en cours `400D`, partie à deux `400E`, scores `40A2` et `40A5` et record `40A8` (BCD sur 3 octets, poids faible d'abord), missions réussies `4100`, carburant `4105`, vaisseau bonus donné `4107` (à 10 000 points), réserve `4108`, secteur `411E`, vaisseau `4380` (en vol) et `4381` (il explose). Le programme note les points à donner dans une file de travaux (`40C0`) : c'est là que l'appli compte les cibles et les réservoirs.
+
+Le classement de la borne garde dix scores sans nom (`4200`) : l'appli y écrit les siens. Le compteur « CREDIT » est caché, puisque l'appli met les pièces. Jeux acceptés : `scramblebf.zip` (la version française de Karateco, dont les textes restent tels quels), `scramble.zip` (Konami) ou `scrambles.zip` (Stern). Avec la ROM, `cmake -DAE_SCRAMBLE_ROM=<chemin>` ajoute `regress_scramble` à ctest.
+
 ### Satan's Hollow
 
 Pilote `src/core/shollow.cpp`, d'après MAME (`mcr.cpp`, `mcr_v.cpp`, `midway.cpp`), carte MCR II de Bally Midway : un Z80 à 2,5 MHz dont les interruptions passent par un CTC (`src/core/z80_ctc.h`), un fond de 32 × 30 tuiles, des sprites de 32 × 32 deux fois plus fins et 64 couleurs en 9 bits. L'image fait 480 × 512 à la verticale, quatre fois plus de pixels que celle des autres bornes ; l'effet CRT y trace une ligne pour deux pixels, pour garder la même trame. La borne la dessine en deux demi-images : une image de l'appli vaut une demi-image, à 60 Hz, et le jeu avance toutes les deux.
@@ -471,11 +483,11 @@ Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'or
 
 ### Statistiques et succès
 
-L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, soixante-dix-huit en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
+L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, quatre-vingt-quatre en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
 
 Comme pour les records, une partie où le retour arrière a servi, ou jouée avec des règles autres que celles d'usine, ne compte que pour le temps de jeu ; l'avance rapide ne change rien. À la première utilisation, les succès de score déjà mérités par le tableau des meilleurs scores sont donnés, sans annonce ni date. Les compteurs de la partie en cours sont gardés dans les sauvegardes d'état : une partie reprise continue là où elle en était. « Effacer les statistiques… » ne touche pas aux meilleurs scores.
 
-Côté code, `src/core/achievements.cpp` tient la liste des succès et suit le jeu (`PlayTracker`) d'après les évènements et la mémoire que les pilotes lisent déjà, sans jamais modifier le jeu : « Vague », « Labyrinthe », « Convoi » ou « Niveau » viennent du compteur du jeu, un atterrissage de Lunar Lander des points qu'il donne (5 : écrasé, 15 fois le multiplicateur : posé, 50 fois : parfait). Pour Berzerk et Asteroids Deluxe, les robots et les rochers comptent quelle que soit la cause de leur destruction. Pour Spiders, les cocons et les araignées en vol sont comptés à part, là où le programme donne leurs points (`DD02` ; `DD20`, sans les œufs ; `E1B0` pour l'araignée blanche). Avec les ROM, `ctest` joue une partie entière de chaque jeu et compare les statistiques au jeu.
+Côté code, `src/core/achievements.cpp` tient la liste des succès et suit le jeu (`PlayTracker`) d'après les évènements et la mémoire que les pilotes lisent déjà, sans jamais modifier le jeu : « Vague », « Labyrinthe », « Convoi » ou « Niveau » viennent du compteur du jeu, un atterrissage de Lunar Lander des points qu'il donne (5 : écrasé, 15 fois le multiplicateur : posé, 50 fois : parfait). Pour Berzerk et Asteroids Deluxe, les robots et les rochers comptent quelle que soit la cause de leur destruction. Pour Scramble, les cibles sont comptées dès que le programme demande leurs points. Pour Spiders, les cocons et les araignées en vol sont comptés à part, là où le programme donne leurs points (`DD02` ; `DD20`, sans les œufs ; `E1B0` pour l'araignée blanche). Avec les ROM, `ctest` joue une partie entière de chaque jeu et compare les statistiques au jeu.
 
 ### Saisie des initiales
 

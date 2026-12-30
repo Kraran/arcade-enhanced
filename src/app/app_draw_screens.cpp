@@ -320,6 +320,70 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "scramble") {
+        // The jet over the hills, its bombs falling, the rockets that rise
+        // from the ground and the fuel tanks between them.
+        const ae::Color ground = ae::Color{150, 80, 235, 255}.alpha(vis);
+        const ae::Color ridge = ae::Color{235, 120, 60, 255}.alpha(vis);
+        const ae::Color rocket = ae::Color{90, 220, 120, 255}.alpha(vis);
+        const ae::Color flame = ae::Color{255, 170, 50, 255}.alpha(vis);
+        const ae::Color jet = ae::Color{110, 190, 255, 255}.alpha(vis);
+        const float time = lit ? float(t) : 0.0f;
+        const float x0 = r.x + u * 0.6f, x1 = r.x + r.w - u * 0.6f, wide = x1 - x0;
+        const float floor = r.y + r.h - u * 0.5f;
+        // The ground goes by: peaks and flats of a loop, cut at the edges.
+        constexpr int kLoop = 12;
+        static constexpr float kHeight[kLoop] = {1.0f, 1.0f, 2.2f, 1.6f, 1.6f, 0.9f, 0.9f, 1.9f, 2.7f, 1.3f, 1.3f, 1.3f};
+        const float cell = wide / 8.0f, along = float(std::fmod(double(time) * 0.9, double(kLoop)));
+        auto height = [&](float at) {
+            const float p = at - std::floor(at / float(kLoop)) * float(kLoop);
+            const int k = int(p) % kLoop;
+            return u * (kHeight[k] + (kHeight[(k + 1) % kLoop] - kHeight[k]) * (p - std::floor(p)));
+        };
+        constexpr int kSlices = 64;
+        SDL_FPoint last{x0, floor - height(along)};
+        for (int i = 1; i <= kSlices; ++i) {
+            const float x = x0 + wide * float(i) / float(kSlices);
+            const SDL_FPoint now{x, floor - height(along + (x - x0) / cell)};
+            ui.triangle(last, now, {last.x, floor}, ground);
+            ui.triangle(now, {now.x, floor}, {last.x, floor}, ground);
+            ui.line(last, now, std::max(1.0f, u * 0.14f), ridge);
+            last = now;
+        }
+        // On the flats: a tank, a rocket waiting, one on its way up.
+        for (int k = 0; k < kLoop; ++k) {
+            if (kHeight[k] != kHeight[(k + 1) % kLoop]) continue;
+            float at = float(k) + 0.5f - along;
+            if (at < 0.0f) at += float(kLoop);
+            const float x = x0 + at * cell;
+            if (x < x0 + u * 0.5f || x > x1 - u * 0.5f) continue;
+            float base = floor - kHeight[k] * u;
+            if (k % 3 == 0) {
+                ui.fill({x - u * 0.45f, base - u * 0.6f, u * 0.9f, u * 0.6f}, hi);
+                ui.fill({x - u * 0.3f, base - u * 0.4f, u * 0.6f, u * 0.2f}, ridge);
+                continue;
+            }
+            const float rise = lit ? std::clamp((5.0f - at) * 0.9f, 0.0f, 3.2f) * u : (k == 3 ? u * 1.6f : 0.0f);
+            base -= rise;
+            ui.fill({x - u * 0.2f, base - u * 0.8f, u * 0.4f, u * 0.8f}, rocket);
+            ui.triangle({x - u * 0.2f, base - u * 0.8f}, {x + u * 0.2f, base - u * 0.8f}, {x, base - u * 1.25f}, rocket);
+            ui.triangle({x - u * 0.45f, base}, {x + u * 0.45f, base}, {x, base - u * 0.5f}, rocket);
+            if (rise > 0.0f)
+                ui.triangle({x - u * 0.17f, base}, {x + u * 0.17f, base}, {x, base + u * (0.5f + 0.2f * std::sin(time * 30.0f))}, flame);
+        }
+        // The jet, its shot, its bomb.
+        const float jx = x0 + wide * 0.26f, jy = r.y + u * 1.9f + std::sin(time * 1.4f) * u * 0.5f;
+        ui.triangle({jx - u * 1.1f, jy - u * 0.32f}, {jx - u * 1.1f, jy + u * 0.32f}, {jx + u * 1.5f, jy + u * 0.08f}, jet);
+        ui.triangle({jx - u * 1.2f, jy - u * 0.95f}, {jx - u * 1.1f, jy}, {jx - u * 0.3f, jy - u * 0.1f}, jet);
+        ui.triangle({jx - u * 0.8f, jy + u * 0.7f}, {jx - u * 0.4f, jy + u * 0.1f}, {jx + u * 0.4f, jy + u * 0.1f}, hi);
+        ui.triangle({jx - u * 1.1f, jy - u * 0.2f}, {jx - u * 1.1f, jy + u * 0.2f}, {jx - u * (1.7f + 0.25f * std::sin(time * 28.0f)), jy}, flame);
+        const float shot = float(std::fmod(double(time) * 1.7 + 0.4, 1.0));
+        ui.fill({jx + u * 1.8f + shot * (x1 - jx - u * 2.6f), jy, u * 0.6f, std::max(1.0f, u * 0.12f)}, hi);
+        const float fall = float(std::fmod(double(time) * 0.8 + 0.5, 1.0));
+        ui.circle(jx + u * (0.2f + fall * 1.3f), jy + u * (0.6f + fall * fall * 3.0f), u * 0.2f, hi);
+        return;
+    }
+
     if (id == "shollow") {
         // A horned demon flies over a river of fire, the bridge half built,
         // the castle and its flags on the far side, the cannon below.

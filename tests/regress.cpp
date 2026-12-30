@@ -44,6 +44,7 @@
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
 #include "core/shollow.h"
+#include "core/scramble.h"
 #include "core/shollow_bezel.h"
 #include "core/shollow_flames.h"
 #include "core/shollow_fx.h"
@@ -9850,6 +9851,150 @@ void test_gorf_rom(const std::string& path) {
 
 // Satan's Hollow without its ROM: the two chips it brings, then the board on
 // a small program of our own.
+// Scramble without its ROM: the 8255, the sound board, then the game's board
+// on small programs.
+void test_scramble_synthetic() {
+    std::printf("scramble (synthetic)\n");
+    using S = ae::Scramble;
+    {
+        ae::I8255 p;
+        p.reset();
+        const bool open = p.read(0, 0x5A) == 0x5A && p.a() == 0xFF && p.c() == 0xFF;
+        p.write(3, 0x88); // A and B out, C half in, half out
+        p.write(0, 0x12);
+        p.write(1, 0x34);
+        p.write(2, 0x56);
+        check(open && p.a() == 0x12 && p.b() == 0x34 && p.c() == 0xF6 && p.read(2, 0xA0) == 0xA6 && p.read(0, 0) == 0x12, "8255: its ports, both ways");
+        p.write(3, 0x01); // bit 0 of port C on, then bit 2 off
+        p.write(3, 0x04);
+        check(p.c() == 0xF3, "8255: one bit of the third port");
+        p.write(3, 0x88);
+        check(p.a() == 0 && p.b() == 0, "8255: a new mode clears its outputs");
+    }
+    // The sound board: a tone on each chip, then the filter of the first; the
+    // interrupt copies the order to its memory.
+    std::vector<uint8_t> image(S::kImageSize, 0);
+    const std::vector<uint8_t> sound = {
+        0x31, 0x00, 0x84, 0xED, 0x56, 0xFB, // LD SP,8400; IM 1; EI
+        0x21, 0x60, 0x00, 0x06, 0x05,       // LD HL,0060; LD B,5
+        0x7E, 0xD3, 0x40, 0x23,             // LD A,(HL); OUT (40),A; INC HL
+        0x7E, 0xD3, 0x80, 0x23, 0x10, 0xF6, // LD A,(HL); OUT (80),A; INC HL; DJNZ
+        0x18, 0xFE,                         // JR $
+    };
+    const std::vector<uint8_t> interrupt = {
+        0x3E, 0x0E, 0xD3, 0x40, 0xDB, 0x80, // the first chip's port A
+        0x32, 0x00, 0x80, 0x3E, 0x0F, 0xD3, 0x40, 0xDB, 0x80, 0x32, 0x01, 0x80, // the counters
+        0xFB, 0xC9,
+    };
+    const std::vector<uint8_t> tune = {0x00, 0x38, 0x01, 0x00, 0x07, 0x3E, 0x08, 0x0F, 0x09, 0x00}; // 2 kHz
+    std::copy(sound.begin(), sound.end(), image.begin() + S::kSoundRom);
+    std::copy(interrupt.begin(), interrupt.end(), image.begin() + S::kSoundRom + 0x38);
+    std::copy(tune.begin(), tune.end(), image.begin() + S::kSoundRom + 0x60);
+    {
+        ae::KonamiSound k;
+        k.load_rom(&image[S::kSoundRom]);
+        k.reset();
+        auto swing = [&] {
+            k.begin_frame();
+            k.run_to(40000);
+            const auto [low, high] = std::minmax_element(k.samples().begin() + 500, k.samples().end());
+            k.end_frame(40000);
+            return *high - *low;
+        };
+        const float loud = swing();
+        k.order(0xC5);
+        k.control(0x08);
+        k.control(0x00);
+        swing();
+        // The whole tone goes from the chip's silence to its loudest: 5 V over
+        // 21.95 then 8.345 kohm, 2.2 kohm around the amplifier.
+        check(std::abs(loud - 11000.0f * (1 / 8345.0f - 1 / 21950.0f)) < 0.05f, "konami sound: as loud as its resistors say");
+        check(k.peek(0x8000) == 0xC5 && (k.peek(0x8001) & 0x0F) == 0x0E, "konami sound: an order reaches its program");
+    }
+    // The game's board: a tile, a sprite, a shot, the sky, the protection and
+    // the controls.
+    const std::vector<uint8_t> program = {
+        0x31, 0x00, 0x48,                   // LD SP,4800
+        0x3E, 0x01, 0x32, 0x00, 0x48,       // the first tile: number 1...
+        0x32, 0x40, 0x48,                   // and the third line's first
+        0x32, 0x41, 0x50,                   // sprite 0: number 1
+        0x3E, 0xC1, 0x32, 0x40, 0x50,       // 240 - (193 - 1) = line 48
+        0x3E, 0x63, 0x32, 0x43, 0x50,       // 99 + 1 pixels along
+        0x3E, 0x9B, 0x32, 0x71, 0x50,       // the fifth shot on line 100
+        0x3E, 0x37, 0x32, 0x73, 0x50,       // 255 - 55 - 4 = 196
+        0x3E, 0x01, 0x32, 0x03, 0x68,       // the sky
+        0x3E, 0x88, 0x32, 0x03, 0x82,       // the second 8255: C half in, half out
+        0x3E, 0x03, 0x32, 0x02, 0x82,       // 3, 0, 9 to the protection
+        0xAF, 0x32, 0x02, 0x82,
+        0x3E, 0x09, 0x32, 0x02, 0x82,
+        0x3A, 0x02, 0x82, 0x32, 0x00, 0x40, // its answer, kept
+        0x3A, 0x00, 0x81, 0x32, 0x01, 0x40, // the controls, over and over
+        0x3A, 0x02, 0x81, 0x32, 0x06, 0x40,
+        0x3A, 0x00, 0x70, 0x18, 0xEF,       // the watchdog
+    };
+    std::copy(program.begin(), program.end(), image.begin());
+    for (uint32_t k = 0; k < 8; ++k) image[S::kGfx + 8 + k] = 0xFF;                  // tile 1: colour 2
+    for (uint32_t k = 0; k < 32; ++k) image[S::kGfx + 0x800 + 32 + k] = 0xFF;       // sprite 1: colour 1
+    image[S::kColours + 1] = 0x07;
+    image[S::kColours + 2] = 0x38;
+    S g;
+    g.load_image(image);
+    g.inputs.p1_up = g.inputs.p1_right = g.inputs.p1_button2 = true;
+    for (int f = 0; f < 3; ++f) g.run_frame();
+    std::vector<uint32_t> a(size_t(S::kScreenWidth) * S::kScreenHeight), b(a.size());
+    g.render_rgb(a.data());
+    // Upright: x = 239 - line, y = the place along the line.
+    auto at = [&](int line, int along) { return a[size_t(along * S::kScreenWidth + 239 - line)]; };
+    int tile = 0, sprite = 0, shot = 0;
+    for (uint32_t c : a) {
+        tile += c == 0x00FF00;
+        sprite += c == 0xFF0000;
+        shot += c == 0xFFFF00;
+    }
+    check(tile == 64 && at(16, 0) == 0x00FF00 && at(23, 7) == 0x00FF00, "scramble: a tile at its place, upright");
+    check(sprite == 256 && at(48, 100) == 0xFF0000 && at(63, 115) == 0xFF0000, "scramble: a sprite at its place");
+    check(shot == 2 && at(100, 194) == 0xFFFF00 && at(100, 195) == 0xFFFF00, "scramble: a shot, two pixels long");
+    check(at(200, 200) == 0x000056, "scramble: the blue sky");
+    check((g.peek(0x4000) & 0xF0) == 0x40, "scramble: the protection answers");
+    check(g.peek(0x4001) == 0xED && g.peek(0x4006) == 0xE1, "scramble: the stick at an angle, and the bombs");
+    check(g.booting() && !g.game_running() && g.lives() == 0 && g.credits() == 0 && g.score(0) == 0, "scramble: nothing taken for a game");
+    g.set_high_score(1230);
+    check(g.peek(0x40A8) == 0, "scramble: nothing written before the program is ready");
+
+    const auto st = g.save_state();
+    S h;
+    h.load_image(image);
+    check(h.load_state(st) && h.save_state() == st, "scramble: board state round trip");
+    for (int f = 0; f < 3; ++f) {
+        h.inputs = g.inputs;
+        g.run_frame();
+        h.run_frame();
+    }
+    g.render_rgb(a.data());
+    h.render_rgb(b.data());
+    check(a == b && g.save_state() == h.save_state() && g.sound().samples() == h.sound().samples(), "scramble: the same frames after it");
+    const auto kept = h.save_state();
+    auto cut = st;
+    cut.pop_back();
+    check(!h.load_state(cut) && !h.load_state({}) && h.save_state() == kept, "scramble: short states refused, nothing changed");
+    std::mt19937 rng(5);
+    int refused = 0;
+    bool whole = true;
+    for (int k = 0; k < 300; ++k) {
+        auto bad = st;
+        const size_t near = k % 3 == 0 ? 0 : k % 3 == 1 ? bad.size() - 60 : 1160 + rng() % 200;
+        bad[near + rng() % 60] = uint8_t(rng());
+        const auto was = h.save_state();
+        if (!h.load_state(bad)) {
+            ++refused;
+            whole = whole && h.save_state() == was;
+            continue;
+        }
+        h.run_frame();
+    }
+    check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "scramble: damaged states never stop the board");
+}
+
 void test_shollow_synthetic() {
     std::printf("shollow (synthetic)\n");
     {
@@ -12002,6 +12147,190 @@ void test_shollow_rom(const std::string& path) {
     }
 }
 
+// Scramble with the player's ROM: one and two player games to their end, then
+// each sector and the base, brought closer.
+void test_scramble_rom(const std::string& path) {
+    std::printf("scramble (ROM)\n");
+    using S = ae::Scramble;
+    check(ae::game_for_rom_name("scramblebf.zip") == ae::find_game("scramble") && ae::game_for_rom_name("scramble.zip") == ae::find_game("scramble") &&
+              ae::find_game("scramble")->available(),
+          "scramblebf.zip and scramble.zip are Scramble's sets");
+    {
+        S s;
+        const ae::RomLoadResult r = s.load_roms(path);
+        check(r.ok && r.verified, "Scramble ROM loads, every chip known");
+        if (!r.ok) return;
+        int booted = 0;
+        for (; s.booting() && booted < 2000; ++booted) s.run_frame();
+        check(booted > 100 && booted < 400 && s.high_score() == 10000 && s.peek(0x4202) == 0x01, "scramble: boots, with its factory ranking");
+        s.set_score_list({{"FRK", 123450}, {"-A-", 40}});
+        s.set_high_score(123450);
+        check(s.high_score() == 123450 && s.peek(0x4200) == 0x50 && s.peek(0x4201) == 0x34 && s.peek(0x4202) == 0x12 && s.peek(0x4205) == 0x01,
+              "scramble: the application's scores in the game's ranking");
+        bool any = false, hidden = true, shown = false;
+        S own;
+        own.load_roms(path);
+        own.load_state(s.save_state());
+        own.hide_credit_text = false;
+        std::vector<uint32_t> a(size_t(S::kScreenWidth) * S::kScreenHeight), b(a.size());
+        const size_t bottom = size_t(S::kScreenWidth) * (S::kScreenHeight - 8);
+        for (int f = 0; f < 3600; ++f) {
+            s.run_frame();
+            own.run_frame();
+            any = any || s.events().any();
+            if (f % 100 != 99) continue;
+            s.render_rgb(a.data());
+            own.render_rgb(b.data());
+            hidden = hidden && std::equal(a.begin(), a.begin() + std::ptrdiff_t(bottom), b.begin()) &&
+                     std::count(a.begin() + std::ptrdiff_t(bottom), a.end(), 0x00FFFFu) == 0;
+            shown = shown || a != b;
+        }
+        check(hidden && shown && own.save_state() == s.save_state(), "scramble: the coins' count hidden, nothing else changed");
+        check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
+    }
+    std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), other(px.size());
+    for (int players = 1; players <= 2; ++players) {
+        S s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        ae::GameOverWatch watch;
+        watch.reset(s);
+        l.request(players);
+        std::mt19937 rng(uint32_t(20 + players));
+        int started = -1, over = -1, deaths = 0, last_ones = 0, hits = 0, swaps = 0, bonus = 0, last_player = 0, last_score = 0, wrong = 0, pending = 0;
+        bool ready = false, same = true;
+        float peak = 0.0f;
+        double power = 0.0;
+        int heard = 0;
+        std::vector<float> snd;
+        int way = 0;
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) {
+                started = f;
+                ready = s.players() == players && s.current_player() == 0 && s.credits() == 0;
+            }
+            if (f % 20 == 0) way = int(rng() % 9);
+            s.inputs.p1_left = way % 3 == 1;
+            s.inputs.p1_right = way % 3 == 2;
+            s.inputs.p1_up = way / 3 == 1;
+            s.inputs.p1_down = way / 3 == 2;
+            s.inputs.p1_fire = f % 10 < 5;
+            s.inputs.p1_button2 = f % 26 < 13;
+            if (started >= 0 && f == started + 60) ready = ready && s.lives() == 3;
+            if (started >= 0 && f == started + 400) { // near the bonus ship
+                s.poke(0x40A3, 0x99);
+                last_score = -1;
+            }
+            s.run_frame();
+            snd.assign(1600, 0.0f);
+            s.mix_sound(snd.data(), 800, 48000);
+            for (const float v : snd) peak = std::max(peak, std::abs(v));
+            if (started >= 0 && f == started + 700) {
+                S t;
+                t.load_roms(path);
+                same = t.load_state(s.save_state()) && !t.events().any();
+                S u;
+                u.load_roms(path);
+                same = same && u.load_state(s.save_state());
+                for (int k = 0; k < 300; ++k)
+                    for (S* x : {&t, &u}) {
+                        x->inputs = s.inputs;
+                        x->run_frame();
+                    }
+                t.render_rgb(px.data());
+                u.render_rgb(other.data());
+                same = same && t.save_state() == u.save_state() && px == other;
+            }
+            const auto& e = s.events();
+            deaths += e.death;
+            last_ones += e.last_life;
+            bonus += e.extra_life;
+            hits += e.hits;
+            if (s.game_running() && started >= 0) {
+                for (const float v : snd) power += double(v) * v;
+                heard += int(snd.size());
+                const int player = s.current_player(), now = s.score(player);
+                // Points come with a target (50 at least), a frame or two later, or 10 with the time.
+                pending = e.hits ? 8 : std::max(pending - 1, 0);
+                if (player == last_player && last_score >= 0 && now - last_score >= 50 && !pending) ++wrong;
+                swaps += player != last_player;
+                last_player = player;
+                last_score = now;
+            }
+            if (watch.update(s)) over = f;
+        }
+        std::printf("  %d players: started at %d, over at %d, %d ships lost, %d targets, %d turns, %d bonus ships, %d wrong, peak %.2f, level %.4f\n", players,
+                    started, over, deaths, hits, swaps, bonus, wrong, double(peak), std::sqrt(power / std::max(heard, 1)));
+        check(started > 0 && ready, "scramble: the launcher starts a game, 3 ships, no credit left");
+        check(over > 0 && deaths == 3 * players + bonus && last_ones == players && bonus >= 1, "scramble: every ship lost is told, the bonus ship, and the end of the game");
+        check(hits > 0 && wrong == 0, "scramble: each target destroyed is told with its points");
+        check(players == 1 ? swaps == 0 : swaps >= 2, "scramble: the two players take turns");
+        check(same, "scramble: the same game after a saved state");
+        check(peak > 0.05f && peak <= 1.0f, "scramble: heard");
+    }
+    {
+        S s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        l.request(1);
+        ae::PlayTracker t;
+        ae::GameRecord rec;
+        std::mt19937 rng(4);
+        int sectors = 0, bases = 0, tanks = 0, way = 0, frames = 0, ships = 0, flown = 0;
+        bool order = true;
+        for (; frames < 60 * 400 && !bases; ++frames) {
+            l.drive(s, s.inputs);
+            if (frames % 20 == 0) way = int(rng() % 9);
+            s.inputs.p1_left = way % 3 == 1;
+            s.inputs.p1_right = way % 3 == 2;
+            s.inputs.p1_up = way / 3 == 1;
+            s.inputs.p1_down = way / 3 == 2;
+            s.inputs.p1_fire = frames % 10 < 5;
+            s.inputs.p1_button2 = frames % 26 < 13;
+            s.run_frame();
+            t.update(s, true, "2026-12-30", rec);
+            const auto& e = s.events();
+            tanks += e.tanks;
+            sectors += e.sector;
+            bases += e.base;
+            if (e.sector) order = order && s.peek(0x411E) == sectors;
+            if (s.game_running()) {
+                s.poke(0x4105, 0xFF); // a full tank, and ships to spare
+                if (s.peek(0x4108) < 2) s.poke(0x4108, 2);
+                // On to the end of the sector's list of grounds (4118).
+                flown = s.peek(0x400A) == 5 ? flown + 1 : 0;
+                if (flown % 400 == 300 && s.peek(0x411E) < 5) {
+                    int ground = s.peek(0x4118) | s.peek(0x4119) << 8;
+                    while (ground < 0x4000 && s.peek(uint16_t(ground)) != 0xFF) ++ground;
+                    s.poke(0x4118, uint8_t(ground));
+                    s.poke(0x4119, uint8_t(ground >> 8));
+                }
+                // A bomb that falls (43C0) is put on the base (target 3 among those of 4280).
+                for (uint16_t base = 0x4280; base < 0x4380; base = uint16_t(base + 0x20))
+                    if (s.peek(base) == 1 && s.peek(uint16_t(base + 0x17)) == 3 && s.peek(0x43C0) == 1) {
+                        s.poke(0x43C3, s.peek(uint16_t(base + 3)));
+                        s.poke(0x43C4, s.peek(uint16_t(base + 4)));
+                    }
+            }
+            ships = s.lives();
+        }
+        int next = 0;
+        for (int step = s.peek(0x400A); next < 1500 && !(step != 5 && s.peek(0x400A) == 5); ++next) {
+            step = s.peek(0x400A);
+            s.run_frame();
+        }
+        std::printf("  %d sectors, %d bases, %d tanks in %d frames; on again after %d, mission %d, %d ships (%d before)\n", sectors, bases, tanks, frames, next,
+                    s.peek(0x4100), s.lives(), ships);
+        check(order && sectors >= 5 && bases == 1, "scramble: the five passages from a sector to the next, then the base");
+        check(s.peek(0x4100) == 1 && s.peek(0x411E) == 0 && s.lives() == ships && ships >= 3, "scramble: a new mission with the same ships");
+        check(rec.total[size_t(ae::Metric::Special)] == 1 && rec.total[size_t(ae::Metric::Levels)] == 5 && rec.total[size_t(ae::Metric::Feat)] == tanks &&
+                  rec.done.count("sc_base") && rec.done.count("sc_sectors"),
+              "scramble: they reach the statistics and the achievements");
+    }
+}
+
 // A game played at random to its end with the player's ROM: what the
 // statistics count agrees with the game.
 void test_play_tracking(const char* id, const std::string& rom) {
@@ -12131,6 +12460,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_panel();
     test_gorf_texts();
     test_shollow_synthetic();
+    test_scramble_synthetic();
     test_shollow_scene();
     test_spiders_synthetic();
     test_spiders_glow();
@@ -12194,6 +12524,10 @@ int main(int argc, char** argv) {
         test_attract_demo("shollow", args[1].substr(10));
         test_play_tracking("shollow", args[1].substr(10));
         test_shollow_rom(args[1].substr(10));
+    } else if (args.size() > 1 && args[1].rfind("--scramble=", 0) == 0) {
+        test_attract_demo("scramble", args[1].substr(11));
+        test_play_tracking("scramble", args[1].substr(11));
+        test_scramble_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--spiders=", 0) == 0) {
         test_attract_demo("spiders", args[1].substr(10));
         test_play_tracking("spiders", args[1].substr(10));

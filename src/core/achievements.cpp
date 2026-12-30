@@ -6,6 +6,7 @@
 #include "core/gorf.h"
 #include "core/machine.h"
 #include "core/phoenix.h"
+#include "core/scramble.h"
 #include "core/shollow.h"
 #include "core/spiders.h"
 
@@ -150,6 +151,19 @@ const std::vector<Achievement>& achievements() {
         {"sh_total", "shollow", M::Kills, kTotal, 1000, "Exorciste", "Exorcist",
          "Abats 1 000 démons au total", "Shoot down 1,000 demons in all"},
 
+        {"sc_sectors", "scramble", M::Levels, kRun, 2, "Rase-mottes", "Hedge-hopping",
+         "Passe 2 secteurs en une partie", "Get past 2 sectors in one game"},
+        {"sc_hits", "scramble", M::Kills, kRun, 50, "Tapis de bombes", "Carpet bombing",
+         "Détruis 50 cibles en une partie", "Destroy 50 targets in one game"},
+        {"sc_score", "scramble", M::Score, kRun, 10000, "Décollage immédiat", "Scramble!",
+         "Marque 10 000 points en une partie", "Score 10,000 points in one game"},
+        {"sc_flawless", "scramble", M::Flawless, kRun, 3, "Pas une éraflure", "Not a scratch",
+         "Passe 3 secteurs de suite sans perdre de vaisseau", "Get past 3 sectors in a row without losing a ship"},
+        {"sc_base", "scramble", M::Special, kRun, 1, "Mission remplie", "Job done",
+         "Détruis la base ennemie", "Destroy the enemy base"},
+        {"sc_total", "scramble", M::Feat, kTotal, 500, "Le plein, s'il te plaît", "Fill her up",
+         "Détruis 500 réservoirs au total", "Destroy 500 fuel tanks in all"},
+
         {"bz_rooms", "berzerkf", M::Levels, kRun, 5, "Évasion", "Escape",
          "Traverse 5 salles en une partie", "Get through 5 rooms in one game"},
         {"bz_robots", "berzerkf", M::Kills, kRun, 40, "Tas de ferraille", "Scrap heap",
@@ -232,6 +246,10 @@ bool metric_label(std::string_view game, Metric m, const char*& fr, const char*&
         {"shollow", Metric::Special, "Victoires sur Satan", "Wins over Satan"},
         {"shollow", Metric::Levels, "Drapeaux gagnés", "Flags won"},
         {"shollow", Metric::Feat, "Ponts franchis", "Bridges crossed"},
+        {"scramble", Metric::Kills, "Cibles détruites", "Targets destroyed"},
+        {"scramble", Metric::Feat, "Réservoirs détruits", "Fuel tanks destroyed"},
+        {"scramble", Metric::Levels, "Secteurs passés", "Sectors passed"},
+        {"scramble", Metric::Special, "Bases détruites", "Bases destroyed"},
         {"berzerkf", Metric::Kills, "Robots détruits", "Robots destroyed"},
         {"berzerkf", Metric::Levels, "Salles traversées", "Rooms crossed"},
         {"astdelux", Metric::Kills, "Astéroïdes détruits", "Asteroids destroyed"},
@@ -459,6 +477,14 @@ PlayTracker::Events PlayTracker::watch(const Board& b) {
         add(Metric::Special, e.satans);
         if (e.flag) add(Metric::Levels);
         if (e.crossed) add(Metric::Feat);
+        if (e.extra_life) add(Metric::Extra);
+    } else if (id == "scramble") {
+        const auto& e = static_cast<const Scramble&>(b).events();
+        ev.death = e.death;
+        add(Metric::Kills, e.hits);
+        add(Metric::Feat, e.tanks);
+        if (e.sector) add(Metric::Levels);
+        if (e.base) add(Metric::Special);
         if (e.extra_life) add(Metric::Extra);
     } else if (id == "berzerkf") {
         const auto& z = static_cast<const Berzerk&>(b);
