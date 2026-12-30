@@ -160,6 +160,24 @@ void ScrambleFx::draw_lights(const ScrambleMotion& motion, double t, SpillCanvas
     }
 }
 
+std::vector<BezelMirror::Flame> ScrambleFx::flames(const ScrambleMotion& motion, double t) {
+    using Thing = ScrambleMotion::Thing;
+    std::vector<BezelMirror::Flame> out;
+    const float time = float(std::fmod(t, 6283.0));
+    for (size_t i = 0; i < motion.slots().size(); ++i) {
+        const ScrambleMotion::Slot& slot = motion.slots()[i];
+        const ScrambleMotion::Place p = motion.place(slot, t);
+        const float y = float(p.y) + kSide / 2.0f, flicker = 1.0f + 0.12f * std::sin(0.55f * time + 1.7f * float(i));
+        const auto fire = [&](float x, float at, float size, float much) { out.push_back({x, at, size, {much * flicker, 0.34f * much * flicker, 0.06f * much}}); };
+        if (slot.what == Thing::Ship && (slot.now.code & 1)) {
+            const float length = float(motion.flame(t));
+            fire(float(p.x + ScrambleMotion::kNozzle) - 6.0f * length, y, 2.2f + 1.6f * length, 0.5f + 0.5f * length);
+        } else if (slot.what == Thing::Rocket) fire(float(p.x) + kSide / 2.0f, float(p.y) + 15.0f, 3.2f, 0.7f);
+        else if (slot.what == Thing::Meteor) fire(float(p.x) + kSide / 2.0f + 5.0f, y, 5.0f, 0.8f);
+    }
+    return out;
+}
+
 void ScrambleFx::draw(const ScrambleMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     SpillCanvas c{out, kW * k, kH * k};
     if (lights) draw_lights(motion, t, c, float(k));

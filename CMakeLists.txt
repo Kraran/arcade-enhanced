@@ -100,6 +100,7 @@ add_library(ae_core STATIC
     src/core/gorf_fx.cpp
     src/core/gorf_text.cpp
     src/core/bezel_light.cpp
+    src/core/bezel_mirror.cpp
     src/core/gorf_panel.cpp
     src/core/berzerk_bezel.cpp
     src/core/dkong_bezel.cpp
@@ -567,6 +568,7 @@ if(AE_BUILD_APP)
         artwork/scramble_hd/cadre-bas.png
         artwork/scramble_hd/cadre-haut.png
         artwork/scramble_hd/cadre-lueur.png
+        artwork/scramble_hd/cadre-parois.png
         DESTINATION artwork/scramble_hd)
     install(FILES
         artwork/dkong_hd/cadre-pieces.png

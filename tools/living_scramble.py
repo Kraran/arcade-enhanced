@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """What Scramble's 21:9 bezel needs to come alive (src/core/scramble_bezel.h): what
 the light of the screen does to its reliefs, from the side, from below and from
-above, and what of its paint may glow.
+above, what of its paint may glow, and the walls of the recess (they mirror what
+shines near the edges of the game).
 
     living_scramble.py flat_bezel.png out_folder
 
 The first is the flat drawing relief_scramble.py works on; that script gives the
-shapes here too. Writes cadre-{cote,bas,haut,lueur}.png in out_folder
+shapes here too. Writes cadre-{cote,bas,haut,lueur,parois}.png in out_folder
 (artwork/scramble_hd). Needs numpy, scipy and Pillow.
 """
 import os
@@ -72,3 +73,9 @@ amount[855:1158, 985:1230] = 0
 amount = nd.gaussian_filter(amount, .7)
 # Half its own colour, half white: the light's shows on all of them.
 write(np.where(on_glass[..., None], 0, (.45 * paint + .55 * most[..., None]) * amount[..., None]), 'lueur')
+
+# --- The walls of the recess, without what passes in front of them ---
+inside = (xx >= RIM[0] - 6) & (xx < RIM[2] + 6) & (yy >= RIM[1] - 6) & (yy < RIM[3] + 6) & ~on_glass
+walls = (1 - alpha) * inside * (1 - .6 * R.smooth(.80, 1, near))
+small = np.asarray(Image.fromarray(walls.astype(np.float32)).resize(SMALL, Image.BOX))
+Image.fromarray((np.clip(small, 0, 1) * 255 + .5).astype(np.uint8)).convert('RGB').save(os.path.join(OUT, 'cadre-parois.png'), optimize=True)
