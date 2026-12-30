@@ -13,6 +13,7 @@ namespace {
 constexpr int kW = Scramble::kScreenWidth, kH = Scramble::kScreenHeight, kSide = Scramble::kSpriteSize, kLong = Scramble::kRowLength;
 constexpr int kTile = 8, kEdge = 2; // a clear border, for the pixel smoothing
 constexpr int kGroundRow = 16;      // one of those that show the ground
+constexpr double kThrottle = 0.14;   // of the way to its new length, a frame: the flame follows the ship in a quarter of a second
 constexpr int kFarthestBack = 64;   // pixels from a picture to the next one of a rewind
 
 int wrapped(int d) { return (d + 384) % 256 - 128; }
@@ -88,6 +89,8 @@ void ScrambleMotion::update(const Scramble& s) {
     const bool follows = valid_ && f == frame_ + 1; // else a state, a rewind
     valid_ = true;
     frame_ = f;
+    bool flies = false;
+    int forward = 0;
     for (int k = 0; k < Scramble::kSpriteSlots; ++k) {
         Slot& slot = slots_[size_t(k)];
         const Scramble::Sprite before = slot.now, now = s.sprite(k);
@@ -101,6 +104,10 @@ void ScrambleMotion::update(const Scramble& s) {
         } else {
             slot.x.start(now.x);
             slot.y.start(now.y);
+        }
+        if (slot.what == Thing::Ship && now.code % 2 == 1) {
+            flies = true;
+            forward = was == Thing::Ship && std::abs(dx) <= kMaxStep ? dx : 0;
         }
         const bool goes_on = follows && slot.what == was && now.flips == before.flips && now.colour == before.colour;
         if (!goes_on) {
@@ -120,6 +127,10 @@ void ScrambleMotion::update(const Scramble& s) {
         shot.dy = shot.now.y - before.y;
         if (!follows || !before.shown || std::abs(shot.dx) > kMaxStep || std::abs(shot.dy) > kMaxStep) shot.dx = shot.dy = 0;
     }
+    // The ship moves by a pixel a frame.
+    pushed_ = push_;
+    if (!flies) push_ = pushed_ = 0.0;
+    else if (follows) push_ += (std::clamp(forward, -1, 1) - push_) * kThrottle;
     const int back = seen_ && !follows ? wrapped(s.row_shift(kGroundRow) - shift_[kGroundRow]) : 0;
     for (int row = 0; row < Scramble::kRows; ++row) {
         const int now = s.row_shift(row), step = wrapped(now - shift_[size_t(row)]);
@@ -140,6 +151,12 @@ ScrambleMotion::Place ScrambleMotion::place(const Slot& s, double t) const {
 
 ScrambleMotion::Place ScrambleMotion::place(const Shot& s, double t) const {
     return {double(s.now.x) - s.dx * age(t), double(s.now.y) - s.dy * age(t)};
+}
+
+double ScrambleMotion::flame(double t) const {
+    if (!lively_flame) return 1.0;
+    const double push = push_ + (pushed_ - push_) * age(t);
+    return 1.0 + push * (push > 0.0 ? kFlameLong - 1.0 : 1.0 - kFlameShort);
 }
 
 double ScrambleMotion::ground(double t) const { return gone_ - going_ * age(t); }
@@ -193,13 +210,16 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
     }
 }
 
-// A picture of ScramblePoses whose drawing has its corner at x, y.
-void ScrambleMotion::lay(const std::vector<uint32_t>& cel, double x, double y, int k, int first_line, std::vector<uint32_t>& out) const {
-    constexpr int kM = ScramblePoses::kMargin;
-    const int left = int(std::lround(x * k)) - kM * k, top = int(std::lround(y * k)) - kM * k, wide = ScramblePoses::kWide * k;
+// A drawing, k times larger, with its corner at x, y.
+void ScrambleMotion::lay(const std::vector<uint32_t>& cel, int margin, double x, double y, int k, int first_line, double stretch, std::vector<uint32_t>& out) const {
+    const int left = int(std::lround(x * k)), top = int(std::lround(y * k)) - margin * k, wide = (kSide + 2 * margin) * k;
+    const int nozzle = kNozzle * k, reach = stretch == 1.0 ? margin * k : int(std::ceil((kNozzle + margin) * stretch * k)) - nozzle;
     for (int j = std::max(0, first_line * k - top); j < wide && top + j < kH * k; ++j)
-        for (int i = std::max(0, -left); i < wide && left + i < kW * k; ++i)
-            if (const uint32_t dot = cel[size_t(j) * size_t(wide) + size_t(i)]) out[size_t(top + j) * size_t(kW * k) + size_t(left + i)] = dot & 0xFFFFFFu;
+        for (int i = std::max(-reach, -left); i < wide - margin * k && left + i < kW * k; ++i) {
+            const int from = (i >= nozzle || stretch == 1.0 ? i : nozzle - 1 - int((nozzle - 1 - i + 0.5) / stretch)) + margin * k;
+            if (from < 0) continue;
+            if (const uint32_t dot = cel[size_t(j) * size_t(wide) + size_t(from)]) out[size_t(top + j) * size_t(kW * k) + size_t(left + i)] = dot & 0xFFFFFFu;
+        }
 }
 
 const std::vector<uint32_t>& ScrambleMotion::drawing(const Scramble& s, const Scramble::Sprite& p, int level, int k) {
@@ -240,21 +260,18 @@ void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector
             // Where rows() puts the tile: it goes round.
             const double shift = shift_[size_t(b.row)] - step_[size_t(b.row)] * age(t);
             const double x = std::fmod(b.column * kTile + shift - (kLong - kW) / 2 + kLong + kSide, double(kLong)) - kSide;
-            lay(cel_, x, b.row * kTile, k, 0, out);
+            lay(cel_, ScramblePoses::kMargin, x, b.row * kTile, k, 0, 1.0, out);
         }
     for (int i = Scramble::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];
         if (slot.what == Thing::None || (hide_blasts && slot.what == Thing::Blast)) continue;
         const Place at = place(slot, t);
+        const double stretch = slot.what == Thing::Ship && slot.now.code % 2 == 1 ? flame(t) : 1.0;
         if (posed && slot.from >= 0 && ScramblePoses::between(s, uint8_t(slot.from), slot.now, way(slot.since, ScramblePoses::hold(slot.now), t), k, cel_)) {
-            lay(cel_, at.x, at.y, k, Scramble::kSpritesTop, out);
+            lay(cel_, ScramblePoses::kMargin, at.x, at.y, k, Scramble::kSpritesTop, stretch, out);
             continue;
         }
-        const int left = int(std::lround(at.x * k)), top = int(std::lround(at.y * k)), side = kSide * k, wide = (kSide + 2 * kEdge) * k;
-        const std::vector<uint32_t>& dots = drawing(s, slot.now, level, k);
-        for (int y = std::max(0, Scramble::kSpritesTop * k - top); y < side && top + y < h; ++y)
-            for (int x = std::max(0, -left); x < side && left + x < w; ++x)
-                if (const uint32_t dot = dots[size_t((y + kEdge * k) * wide + x + kEdge * k)]) out[size_t(top + y) * size_t(w) + size_t(left + x)] = dot & 0xFFFFFFu;
+        lay(drawing(s, slot.now, level, k), kEdge, at.x, at.y, k, Scramble::kSpritesTop, stretch, out);
     }
     for (const Shot& shot : shots_) {
         if (!shot.now.shown) continue;

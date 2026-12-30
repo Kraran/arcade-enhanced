@@ -12309,6 +12309,64 @@ void test_scramble_poses(const std::string& path) {
     check(a == b, "scramble: not with the pixel smoothing");
 }
 
+// The ship's flame: long on its way forward, short on its way back.
+void test_scramble_flame(const std::string& path) {
+    using S = ae::Scramble;
+    using M = ae::ScrambleMotion;
+    S s;
+    s.load_roms(path);
+    while (s.booting()) s.run_frame();
+    ae::Launcher l;
+    l.request(1);
+    M m, plain;
+    m.lively_flame = true;
+    std::vector<uint32_t> px;
+    int f = 0;
+    double jolt = 0.0;
+    auto fly = [&](int frames, bool forward, bool back) {
+        while (frames-- > 0 && ++f < 3000) {
+            l.drive(s, s.inputs);
+            s.inputs.p1_right = forward;
+            s.inputs.p1_left = back;
+            const double before = m.flame(double(s.frame_count()));
+            s.run_frame();
+            m.update(s);
+            plain.update(s);
+            const double t = double(s.frame_count());
+            if (s.game_running() && s.peek(0x400A) == 5) jolt = std::max(jolt, std::abs(m.flame(t) - before));
+        }
+    };
+    // How far behind the ship's tail there is something, in its own rows.
+    auto length = [&](const M& motion, int level) {
+        const double t = double(s.frame_count());
+        M copy = motion;
+        copy.compose(s, t, level, px);
+        const int k = M::factor(level);
+        for (const M::Slot& slot : copy.slots()) {
+            if (slot.what != M::Thing::Ship || slot.now.code % 2 == 0) continue;
+            const int nozzle = (slot.now.x + M::kNozzle) * k;
+            int far = 0;
+            for (int y = (slot.now.y + 6) * k; y < (slot.now.y + 11) * k; ++y)
+                for (int x = std::max(0, nozzle - 26 * k); x < nozzle; ++x)
+                    for (const uint8_t dot : {uint8_t(1), uint8_t(2)}) // not the stars, nor anything else there
+                        if (px[size_t(y) * size_t(S::kScreenWidth * k) + size_t(x)] == s.colour(slot.now.colour, dot)) far = std::max(far, nozzle - x);
+            return double(far) / k;
+        }
+        return 0.0;
+    };
+    while (f < 2000 && !(s.game_running() && s.peek(0x400A) == 5)) fly(1, false, false);
+    fly(60, false, false);
+    const double rest = m.flame(double(s.frame_count()));
+    fly(40, true, false);
+    const double ahead = m.flame(double(s.frame_count())), long_one = length(m, 0), game_one = length(plain, 0), smooth_one = length(m, 2);
+    fly(30, false, true);
+    const double behind = m.flame(double(s.frame_count())), short_one = length(m, 0);
+    std::printf("  flame: %.2f at rest, %.2f forward (%.1f pixels, the game's %.1f), %.2f back (%.1f)\n", rest, ahead, long_one, game_one, behind, short_one);
+    check(std::abs(rest - 1.0) < 0.05 && ahead > 1.7 && behind < 0.55 && plain.flame(double(s.frame_count())) == 1.0, "scramble: the flame follows the ship");
+    check(long_one > 1.5 * game_one && smooth_one > 1.5 * game_one && short_one < 0.7 * game_one && short_one > 2.0, "scramble: long forward, short backward, on the picture");
+    check(jolt > 0.0 && jolt < 0.25, "scramble: without a jolt");
+}
+
 void test_scramble_effects(const std::string& path) {
     using S = ae::Scramble;
     using Thing = ae::ScrambleMotion::Thing;
@@ -12494,6 +12552,7 @@ void test_scramble_rom(const std::string& path) {
         check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
     }
     test_scramble_poses(path);
+    test_scramble_flame(path);
     test_scramble_effects(path);
     std::vector<uint32_t> px(size_t(S::kScreenWidth) * S::kScreenHeight), other(px.size());
     for (int players = 1; players <= 2; ++players) {

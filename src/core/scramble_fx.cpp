@@ -138,8 +138,10 @@ void ScrambleFx::draw_lights(const ScrambleMotion& motion, double t, SpillCanvas
         switch (slot.what) {
         case Thing::Ship: // its engine, at the back of the second drawing
             if (slot.now.code & 1) {
-                glow(p.x + 5.0, y, 9.0f * flicker, {255.0f, 200.0f, 110.0f}, 0.42f);
-                glow(p.x + 1.0, y, 18.0f, {255.0f, 110.0f, 40.0f}, 0.25f * flicker);
+                const double length = motion.flame(t); // its light goes with it
+                const float size = float(0.4 + 0.6 * length);
+                glow(p.x + ScrambleMotion::kNozzle - 8.0 * length, y, 9.0f * size * flicker, {255.0f, 200.0f, 110.0f}, 0.42f);
+                glow(p.x + ScrambleMotion::kNozzle - 12.0 * length, y, 18.0f * size, {255.0f, 110.0f, 40.0f}, 0.25f * flicker);
             }
             break;
         case Thing::Bomb: glow(x, y, 11.0f, {255.0f, 150.0f, 60.0f}, 0.28f * flicker); break;
