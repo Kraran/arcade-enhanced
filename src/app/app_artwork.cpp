@@ -146,6 +146,13 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 8;
         }
+        // Scramble 21:9: the game is at the bottom of a recess. The margin shows its
+        // walls, the nose of the ship above it and the flute player below.
+        if (scramble() && name == "Scramble_21:9") {
+            settings.artwork_zoom = 2;
+            settings.artwork_screen_size = 100;
+            settings.artwork_margin = 16;
+        }
         // Lunar Lander 21:9: the lunar module panel, the game filling its opening.
         // The margin shows the panel whole on a 21:9 screen: all its instruments work.
         if (llander() && name == "Lunar_Module_21:9") {

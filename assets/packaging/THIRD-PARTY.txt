@@ -104,6 +104,9 @@ Nichibutsu, Amstar, Nintendo, Stern, Sigma and others). The MAME artwork they st
 - Satan's Hollow: scanned bezel provided by Mr. Do, on loan from Gene at
   www.vintagearcade.net, converted for MAME by Mr. Do; the sides are drawn
   for this project
+- Scramble: scanned bezel (Stern) provided by Eric Jacobson,
+  http://www.arcadeflyers.com, converted for MAME by Eric Jacobson, cleaned by
+  Mr. Do, widened for this project
 - Phoenix: birds, logo and instructions of the original game
 The Lunar Lander one (the Apollo lunar module's panel) is a 3D model made for
 this project; only its mission lamps are redrawn from the cabinet's, below.

@@ -611,6 +611,10 @@ if(AE_BUILD_APP)
         artwork/pacman_hd/pieces.png
         DESTINATION artwork/pacman_hd)
     install(FILES
+        artwork/scramble/default.lay
+        artwork/scramble/scramble_bezel_21x9.png
+        DESTINATION artwork/scramble)
+    install(FILES
         artwork/shollow/default.lay
         artwork/shollow/shollow_bezel_21x9.png
         DESTINATION artwork/shollow)
