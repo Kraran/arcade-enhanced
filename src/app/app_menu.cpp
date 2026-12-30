@@ -388,7 +388,7 @@ std::string App::action_name(ae::Action a) const {
         return info().missions_select() ? T("Choix de la mission", "Mission select") : T("Partie 2 joueurs", "2 player game");
     case ae::Action::Up: return T("Haut", "Up");
     case ae::Action::Down: return T("Bas", "Down");
-    case ae::Action::Thrust: return T("Poussée", "Thrust");
+    case ae::Action::Thrust: return scramble() ? T("Bombe", "Bomb") : T("Poussée", "Thrust");
     case ae::Action::Shield: return llander() ? T("Abandon", "Abort") : T("Bouclier", "Shield");
     default: return "?";
     }

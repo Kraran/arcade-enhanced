@@ -65,6 +65,8 @@ struct GameInfo {
     bool mission_select = false;
     // No Thrust button among them (Phoenix: Fire and Shield).
     bool skip_thrust = false;
+    // The stick also goes at an angle, up or down with left or right (with four_way).
+    bool eight_way = false;
     bool has_button(int i) const { return i >= first_button && i < buttons && !(skip_thrust && i == 1); }
     bool missions_select() const { return mission_select; }
 };

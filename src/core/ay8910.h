@@ -17,11 +17,18 @@ public:
 
     void reset();
     void select(uint8_t v) { chosen_ = v; }
+    uint8_t selected() const { return chosen_; }
     void write(uint8_t v);
     uint8_t read() const;
 
     // The next sample, kClocksPerSample clocks after the one before.
     Levels sample();
+    // The same as volumes, 0 (off) to 15, for the boards where each output
+    // goes on through a circuit of its own.
+    using Volumes = std::array<uint8_t, 3>;
+    Volumes sample_volumes();
+    // What each volume is on the chip: a resistance, in ohms.
+    static const std::array<double, 16> kOhms;
 
     // What the two ports put out (all ones while they are inputs).
     uint8_t port_a() const { return regs_[7] & 0x40 ? regs_[14] : uint8_t(0xFF); }

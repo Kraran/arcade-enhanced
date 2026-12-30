@@ -167,7 +167,7 @@ void App::draw_controls_help(float x, float y, float w, float bottom) {
     else if (four) rows.push_back({{act(ae::Action::Left), act(ae::Action::Right), act(ae::Action::Up), act(ae::Action::Down)}, T("Déplacer", "Move")});
     else rows.push_back({{act(ae::Action::Left), act(ae::Action::Right)}, T("Déplacer", "Move")});
     if (info().has_button(0)) rows.push_back({{act(ae::Action::Fire)}, dkong() ? T("Sauter", "Jump") : T("Tirer", "Fire")});
-    if (info().has_button(1)) rows.push_back({{act(ae::Action::Thrust)}, T("Poussée", "Thrust")});
+    if (info().has_button(1)) rows.push_back({{act(ae::Action::Thrust)}, action_name(ae::Action::Thrust)});
     if (info().has_button(2) && !info().has_button(1))
         rows.push_back({{act(ae::Action::Shield), act(ae::Action::Thrust)}, action_name(ae::Action::Shield)});
     else if (info().has_button(2))

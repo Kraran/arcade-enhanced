@@ -58,8 +58,17 @@ void App::read_inputs() {
     if (pad && !hotkey) {
         const int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
         const int ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-        // On a 4-way game the analogue stick at an angle gives its main direction only.
-        if (four_way && std::abs(ay) > std::abs(ax)) {
+        if (info().eight_way) {
+            // Up or down, and left or right, each on its own; a stick pushed
+            // hard one way may lean a little to the side.
+            const int far = std::max(std::abs(ax), std::abs(ay));
+            const bool sideways = std::abs(ax) * 5 > far * 2, upright = std::abs(ay) * 5 > far * 2; // past ~22 degrees
+            left = left || (sideways && ax < -12000 * 2 / 5 && far > 12000);
+            right = right || (sideways && ax > 12000 * 2 / 5 && far > 12000);
+            up = up || (upright && ay < -12000 * 2 / 5 && far > 12000);
+            down = down || (upright && ay > 12000 * 2 / 5 && far > 12000);
+        } else if (four_way && std::abs(ay) > std::abs(ax)) {
+            // On a 4-way game the analogue stick at an angle gives its main direction only.
             up = up || ay < -12000;
             down = down || ay > 12000;
         } else {

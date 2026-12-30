@@ -6,16 +6,17 @@ namespace ae {
 
 void Ay8910::reset() { *this = {}; }
 
+// As measured by Matthew Westcott.
+const std::array<double, 16> Ay8910::kOhms = {15950, 15350, 15090, 14760, 14275, 13620, 12890, 11370,
+                                              10600, 8590,  7190,  5985,  4820,  3945,  3017,  2345};
+
 float Ay8910::level(int volume) {
-    // The chip's outputs seen as resistances, one for each volume, as measured
-    // by Matthew Westcott, behind a load of 1 kohm.
+    // The chip's outputs seen as resistances behind a load of 1 kohm.
     static const std::array<float, 16> table = [] {
-        constexpr std::array<double, 16> ohms = {15950, 15350, 15090, 14760, 14275, 13620, 12890, 11370,
-                                                 10600, 8590,  7190,  5985,  4820,  3945,  3017,  2345};
         constexpr double up = 800000.0, down = 8000000.0, load = 1000.0;
         std::array<double, 16> v{};
         for (size_t k = 0; k < v.size(); ++k) {
-            const double pull = 1.0 / ohms[k] + (k ? 1.0 / up : 0.0); // off, nothing pulls up
+            const double pull = 1.0 / kOhms[k] + (k ? 1.0 / up : 0.0); // off, nothing pulls up
             v[k] = pull / (pull + 1.0 / down + 1.0 / load);
         }
         std::array<float, 16> t{};
@@ -49,6 +50,11 @@ uint8_t Ay8910::read() const {
 }
 
 Ay8910::Levels Ay8910::sample() {
+    const Volumes v = sample_volumes();
+    return {level(v[0]), level(v[1]), level(v[2])};
+}
+
+Ay8910::Volumes Ay8910::sample_volumes() {
     for (int k = 0; k < 3; ++k) {
         const int period = std::max(1, tone_period(k));
         int count = tone_count_[size_t(k)] + 1;
@@ -75,12 +81,12 @@ Ay8910::Levels Ay8910::sample() {
             }
         }
     }
-    Levels out{};
+    Volumes out{};
     for (int k = 0; k < 3; ++k) {
         const bool tone = tone_out_[size_t(k)] || (regs_[7] >> k & 1);
         const bool noise = (noise_ & 1) || (regs_[7] >> (3 + k) & 1);
         const uint8_t volume = regs_[size_t(8 + k)];
-        if (tone && noise) out[size_t(k)] = level(volume & 0x10 ? envelope_step_ ^ envelope_flip_ : volume & 15);
+        if (tone && noise) out[size_t(k)] = uint8_t(volume & 0x10 ? envelope_step_ ^ envelope_flip_ : volume & 15);
     }
     return out;
 }
