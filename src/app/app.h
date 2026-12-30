@@ -22,6 +22,8 @@
 #include "../core/dkong_motion.h"
 #include "../core/gorf_fx.h"
 #include "../core/gorf_motion.h"
+#include "../core/scramble_fx.h"
+#include "../core/scramble_motion.h"
 #include "../core/shollow_fx.h"
 #include "../core/shollow_motion.h"
 #include "../core/shollow_scene.h"
@@ -307,6 +309,8 @@ struct App {
     ae::SpidersFx spiders_fx;
     ae::ShollowMotion sh_motion; // and for Satan's Hollow
     ae::ShollowFx sh_fx;
+    ae::ScrambleMotion sc_motion; // and for Scramble
+    ae::ScrambleFx sc_fx;
     // Its painted landscapes (artwork/shollow_hd), read in the background.
     std::unique_ptr<ae::ShollowScene> sh_scene;
     std::thread sh_scene_thread;
@@ -697,6 +701,7 @@ struct App {
     void on_gorf_events();
     void on_spiders_events();
     void on_shollow_events();
+    void on_scramble_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();

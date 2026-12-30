@@ -1,0 +1,85 @@
+// Smooth motion for Scramble. The board moves everything by whole pixels, once
+// a frame: the ground (the scroll of its rows of tiles), the ship, the shots,
+// all shown between their places of the last two frames on a faster display.
+// The bombs fall and the saucers dance by uneven steps: they glide at the mean
+// of their last few places, on a grid finer than the game's pixels, also on a
+// 60 Hz display.
+#pragma once
+
+#include "paced_axis.h"
+#include "scramble.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class ScrambleMotion {
+public:
+    enum class Thing { None, Ship, Bomb, Rocket, Saucer, Meteor, Blast, Other };
+    static constexpr int kFactor = 4;     // fine pixels per game pixel without the pixel smoothing
+    static constexpr int kMaxStep = 8;    // pixels at once: farther, a jump cut
+    static constexpr double kUneven = 4.0; // frames the bombs' and the saucers' places are the mean of
+    static int factor(int level);
+    static Thing thing(uint8_t code);
+
+    bool glide = true;        // off: everything at the game's own places
+    bool hide_blasts = false; // the game's explosions are left out: drawn elsewhere (scramble_fx.h)
+
+    void reset();
+    // After every emulated frame.
+    void update(const Scramble& s);
+
+    struct Slot {
+        Scramble::Sprite now;
+        Thing what = Thing::None;
+        PacedAxis x, y;
+    };
+    const std::array<Slot, size_t(Scramble::kSpriteSlots)>& slots() const { return slots_; }
+    struct Shot {
+        Scramble::Shot now;
+        int dx = 0, dy = 0; // its last step
+    };
+    const std::array<Shot, size_t(Scramble::kShotSlots)>& shots() const { return shots_; }
+    struct Place {
+        double x = 0.0, y = 0.0; // the top left corner, in pixels
+    };
+    // Where things are at display time t (in emulated frames, between
+    // frame_count() - 1 and frame_count()).
+    Place place(const Slot& s, double t) const;
+    Place place(const Shot& s, double t) const;
+    // How far the ground has gone to the left since the start, in pixels.
+    double ground(double t) const;
+
+    // The picture, factor(level) times larger, upright.
+    void compose(const Scramble& s, double t, int level, std::vector<uint32_t>& out);
+
+private:
+    double age(double t) const { return glide ? (t >= double(frame_) ? 0.0 : t <= double(frame_) - 1.0 ? 1.0 : double(frame_) - t) : 0.0; }
+    void rows(const Scramble& s, double t, int level, int k, std::vector<uint32_t>& out);
+    const std::vector<uint32_t>& drawing(const Scramble& s, const Scramble::Sprite& p, int level, int k);
+
+    std::array<Slot, size_t(Scramble::kSpriteSlots)> slots_{};
+    std::array<Shot, size_t(Scramble::kShotSlots)> shots_{};
+    std::array<int, size_t(Scramble::kRows)> shift_{}, step_{}; // the rows' and their last step
+    double gone_ = 0.0, going_ = 0.0;                           // the ground's
+    uint64_t frame_ = 0;
+    bool valid_ = false;
+
+    // Rows of tiles side by side that go together, enlarged only when they change.
+    struct Band {
+        int first = 0, count = 0;
+        std::vector<uint32_t> small, fine; // 0: what is behind shows
+    };
+    std::vector<Band> bands_;
+    int level_ = -1;
+    std::vector<uint32_t> work_, wide_, sky_;
+    struct Drawing {
+        int key = -1;
+        std::vector<uint32_t> fine;
+    };
+    std::vector<Drawing> drawings_;
+};
+
+} // namespace ae

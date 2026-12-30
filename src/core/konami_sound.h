@@ -37,11 +37,14 @@ public:
     void order(uint8_t v) { order_ = v; }
     void control(uint8_t v); // bit 3 falling: an interrupt; bit 4: silence
 
-    // The sound since begin_frame(), in volts, kTicksPerSample chip samples each.
+    // Each voice's sound since begin_frame(), in volts, kTicksPerSample chip samples each.
     static constexpr int kTicksPerSample = 4; // about 56 kHz
+    using Voices = std::array<float, 6>; // the first chip's three, then the second's
     void begin_frame() { samples_.clear(); }
-    const std::vector<float>& samples() const { return samples_; }
-    void mix(float* out, int frames, int rate);
+    const std::vector<Voices>& samples() const { return samples_; }
+    // Where each voice is heard, -1 (left) to 1, at the frame's start and at its end: the
+    // game's board knows what each one is the sound of. `width` 0: mono, as the cabinet.
+    void mix(float* out, int frames, int rate, const Voices& from, const Voices& to, float width);
 
     const Ay8910& chip(int k) const { return chips_[size_t(k)]; }
     uint8_t peek(uint16_t addr) const { return ram_[addr & 0x3FF]; }
@@ -76,7 +79,7 @@ private:
     uint8_t in(uint8_t port) const;
     void out(uint8_t port, uint8_t v);
     uint8_t timer() const;
-    float tick();
+    Voices tick();
 
     int64_t tick_units() const { return Ay8910::kClocksPerSample * unit_; }
 
@@ -93,9 +96,9 @@ private:
     int64_t cycles_ = 0; // since the start: the timer the program reads
     int64_t t_ = 0, next_tick_ = 0;
     uint8_t ticks_ = 0;  // in the sample being made
-    float sum_ = 0.0f;
-    std::vector<float> samples_;
-    double slow_ = 0.0;  // what is constant is not heard
+    Voices sum_{};
+    std::vector<Voices> samples_;
+    std::array<double, 6> slow_{}; // what is constant is not heard
     bool settled_ = false;
     float loud_ = 0.0f;  // 0 while the board is silenced
 };

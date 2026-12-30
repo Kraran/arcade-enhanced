@@ -1,5 +1,7 @@
 #include "core/konami_sound.h"
 
+#include "core/stereo.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -73,9 +75,9 @@ void KonamiSound::reset() {
     cycles_ = t_ = 0;
     next_tick_ = tick_units();
     ticks_ = 0;
-    sum_ = 0.0f;
+    sum_ = {};
     samples_.clear();
-    slow_ = 0.0;
+    slow_ = {};
     settled_ = false;
     loud_ = 0.0f;
 }
@@ -123,8 +125,9 @@ void KonamiSound::out(uint8_t port, uint8_t v) {
     else if (port & 0x80) chips_[0].write(v);
 }
 
-// The amplifier's output, turned over so that more is higher.
-float KonamiSound::tick() {
+// Each voice's part of the amplifier's output, turned over so that more is higher.
+KonamiSound::Voices KonamiSound::tick() {
+    Voices own;
     const auto& table = dividers();
     const auto& pace = paces();
     float volts = 0.0f;
@@ -140,9 +143,14 @@ float KonamiSound::tick() {
             for (size_t c = 0; c < 2; ++c)
                 if (f >> c & 1) held[c] += (at - held[c]) * pace[c];
             volts += at;
+            own[3 * k + v] = at;
         }
     }
-    return std::min(volts * float(kFeedback / kOuter), float(kLowest));
+    // The amplifier goes no lower: all of them are held back.
+    constexpr float kGiven = float(kFeedback / kOuter);
+    const float much = volts * kGiven > float(kLowest) ? float(kLowest) / volts : kGiven;
+    for (float& v : own) v *= much;
+    return own;
 }
 
 void KonamiSound::run_to(int64_t t) {
@@ -153,10 +161,12 @@ void KonamiSound::run_to(int64_t t) {
         cycles_ += used;
         t_ += used * unit_;
         for (; next_tick_ <= t_; next_tick_ += tick_units()) {
-            sum_ += tick();
+            const Voices now = tick();
+            for (size_t v = 0; v < now.size(); ++v) sum_[v] += now[v];
             if (++ticks_ < kTicksPerSample) continue;
-            samples_.push_back(sum_ / float(kTicksPerSample));
-            sum_ = 0.0f;
+            for (float& v : sum_) v /= float(kTicksPerSample);
+            samples_.push_back(sum_);
+            sum_ = {};
             ticks_ = 0;
         }
     }
@@ -168,23 +178,31 @@ void KonamiSound::end_frame(int64_t units) {
     next_tick_ -= units;
 }
 
-void KonamiSound::mix(float* out, int frames, int rate) {
+void KonamiSound::mix(float* out, int frames, int rate, const Voices& from, const Voices& to, float width) {
     const size_t n = samples_.size();
     if (!n || frames <= 0 || rate <= 0) return;
-    if (!settled_) slow_ = samples_.front();
+    if (!settled_) std::copy(samples_.front().begin(), samples_.front().end(), slow_.begin());
     settled_ = true;
     const double step = double(n) / frames;
     const double pace = 1.0 - std::exp(-2.0 * 3.14159265358979 * 10.6 / rate);
-    const float to = muted() ? 0.0f : 1.0f, from = loud_;
-    loud_ = to;
+    const float loud = muted() ? 0.0f : 1.0f, before = loud_;
+    loud_ = loud;
+    // Each side's gains, at the frame's start and at its end.
+    std::array<std::array<float, 2>, 6> start{}, end{};
+    for (size_t v = 0; v < 6; ++v) {
+        pan_gains(width * from[v], start[v].data());
+        pan_gains(width * to[v], end[v].data());
+    }
     for (int j = 0; j < frames; ++j) {
         const double at = j * step;
         const size_t k = std::min(size_t(at), n - 1), next = std::min(k + 1, n - 1);
-        const float v = samples_[k] + (samples_[next] - samples_[k]) * float(at - double(k));
-        slow_ += (double(v) - slow_) * pace;
-        const float s = float(double(v) - slow_) * kGain * (from + (to - from) * float(j) / float(frames));
-        out[2 * j] += s;
-        out[2 * j + 1] += s;
+        const float part = float(at - double(k)), gone = float(j) / float(frames), gain = kGain * (before + (loud - before) * gone);
+        for (size_t v = 0; v < 6; ++v) {
+            const float level = samples_[k][v] + (samples_[next][v] - samples_[k][v]) * part;
+            slow_[v] += (double(level) - slow_[v]) * pace;
+            const float s = float(double(level) - slow_[v]) * gain;
+            for (size_t side = 0; side < 2; ++side) out[2 * j + int(side)] += s * (start[v][side] + (end[v][side] - start[v][side]) * gone);
+        }
     }
 }
 
@@ -199,7 +217,7 @@ bool KonamiSound::possible() const {
 }
 
 void KonamiSound::loaded() {
-    sum_ = 0.0f;
+    sum_ = {};
     samples_.clear();
     settled_ = false;
 }

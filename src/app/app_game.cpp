@@ -39,6 +39,8 @@ void App::start_game() {
     spiders_fx.reset();
     sh_motion.reset();
     sh_fx.reset();
+    sc_motion.reset();
+    sc_fx.reset();
     web_alarm.reset();
     bz_fx.reset();
     bz_bezel.reset();
@@ -683,6 +685,8 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     spiders_fx.reset();
     sh_motion.reset();
     sh_fx.reset();
+    sc_motion.reset();
+    sc_fx.reset();
     web_alarm.reset();
     bz_fx.reset();
     bz_bezel.reset();

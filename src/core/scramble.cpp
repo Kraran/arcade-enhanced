@@ -98,6 +98,12 @@ constexpr uint16_t kShips = 0x4108; // left, without the one that flies
 constexpr uint16_t kStep = 0x400A;   // where the player's turn is: 5 the ship flies, 8 the base is destroyed
 constexpr uint16_t kBases = 0x4100, kBonusGiven = 0x4107, kSector = 0x411E, kBlownUp = 0x4381;
 constexpr uint16_t kRanking = 0x4200; // ten scores
+// The things of the game, 32 bytes each: byte 0 it is there, 1 it blows up, 3 and 4 its
+// middle down the picture and from its right, 12h its drawing, 16h its colours, 17h (on
+// the ground) what it is, 18h and 19h (there too) where its tiles are.
+constexpr uint16_t kTargets = 0x4280, kShip = 0x4380, kBombs = 0x43C0, kFlyers = 0x4400, kThing = 0x20;
+constexpr int kTargetCount = 8, kBombCount = 2, kFlyerCount = 4;
+constexpr uint8_t kShotSound = 0x06, kBombSound = 0x20; // asked of the sound board
 constexpr uint8_t kFlying = 5, kVictory = 8;
 // The program leaves its small jobs in a ring of pairs: job 3 adds the points
 // of a list (1: a rocket on the ground, 3: a fuel tank, 12: the time flown, 13: a base).
@@ -105,7 +111,6 @@ constexpr uint16_t kJobs = 0x40C0, kJobsEnd = 0x4100;
 constexpr uint8_t kAddPoints = 3, kFuelPoints = 3, kTimePoints = 12, kBasePoints = 13;
 
 constexpr uint32_t kSky = 0x000056;    // a resistor of 390 ohms on the blue
-constexpr uint32_t kShot = 0xFFFF00;
 
 // The stars' blinking is clocked by a 555 (100 k, 10 k, 10 uF).
 constexpr double kBlinkSeconds = 0.693 * 120000.0 * 10e-6;
@@ -215,6 +220,10 @@ void Scramble::reset() {
     std::fill(picture_.begin(), picture_.end(), 0u);
     frames_ = 0;
     booted_ = false;
+    blasts_.clear();
+    alive_ = blown_ = 0;
+    places_ = places_before_ = {};
+    heard_ = {};
 }
 
 // ---------------------------------------------------------------- the processor's memory
@@ -251,6 +260,7 @@ void Scramble::write(uint16_t addr, uint8_t v) {
         if (addr & 0x200) {
             sound_.run_to(cycles_ * kMainUnit);
             link_.write(addr & 3, v);
+            if ((addr & 3) == 0 && v == kShotSound && game_running()) events_.shot = true;
             sound_orders();
             if ((addr & 3) >= 2) protect(link_.c());
         }
@@ -330,11 +340,13 @@ void Scramble::draw_sky(int line, uint32_t* to) const {
     }
 }
 
+// The last column (the bottom of the picture) only has "CREDIT" until a game begins.
+int Scramble::rows_shown() const { return hide_credit_text && booted_ && peek(kState) < 3 ? 31 : 32; }
+
 void Scramble::draw_line(int line) {
     uint32_t* to = &picture_[size_t(line - kFirstLine) * kBeamWidth];
     draw_sky(line, to);
-    // The last column (the bottom of the picture) only has "CREDIT" until a game begins.
-    const size_t columns = hide_credit_text && booted_ && peek(kState) < 3 ? 31 : 32;
+    const size_t columns = size_t(rows_shown());
     for (size_t column = 0; column < columns; ++column) {
         const int y = (line + obj_[column * 2]) & 0xFF;
         const uint8_t* dots = &tiles_[size_t(video_[size_t(y / 8) * 32 + column]) * 64 + size_t(y % 8) * 8];
@@ -364,7 +376,7 @@ void Scramble::draw_line(int line) {
         if (k < 0) continue;
         const int right = 255 - obj_[0x63 + size_t(k) * 4] - 4;
         for (int x : {right - 1, right - 2})
-            if (x >= 0) to[x] = kShot;
+            if (x >= 0) to[x] = kShotColour;
     }
 }
 
@@ -399,7 +411,121 @@ void Scramble::run_frame() {
     draw_to(kLines);
     sound_.end_frame(kFrameUnits);
     ++frames_;
+    find_blasts();
+    place_sounds();
     if (!booted_) booted_ = nmi_on_ && peek(kState) != 0;
+}
+
+// ---------------------------------------------------------------- for the effects
+
+Scramble::Sprite Scramble::sprite(int k) const {
+    const uint8_t* s = &obj_[0x40 + size_t(k) * 4];
+    const int top = uint8_t(240 - (s[0] - (k < 3 ? 1 : 0))); // its first line
+    Sprite p;
+    p.x = 224 - top;
+    p.y = uint8_t(s[3] + 1);
+    p.code = s[1] & 0x3F;
+    p.flips = uint8_t((s[1] & 0x80 ? 1 : 0) | (s[1] & 0x40 ? 2 : 0));
+    p.colour = s[2] & 7;
+    p.shown = p.x > -kSpriteSize && p.x < kScreenWidth && p.y > kSpritesTop - kSpriteSize;
+    return p;
+}
+
+Scramble::Shot Scramble::shot(int k) const {
+    const auto line = [&](int i) { return uint8_t(0xFF - obj_[0x61 + size_t(i) * 4] + (i < 3 ? 1 : 0)); };
+    Shot p;
+    const int own = line(k), right = 255 - obj_[0x63 + size_t(k) * 4] - 4;
+    p.x = 239 - own;
+    p.y = right - 2;
+    p.shown = p.x >= 0 && p.x < kScreenWidth && p.y >= 0;
+    for (int i = k + 1; i < 7 && k < 7; ++i) // one on a line at most
+        if (line(i) == own) p.shown = false;
+    return p;
+}
+
+void Scramble::sky_picture(std::vector<uint32_t>& out) const {
+    out.resize(size_t(kScreenWidth) * kScreenHeight);
+    std::array<uint32_t, size_t(kBeamWidth)> beam;
+    for (int x = 0; x < kScreenWidth; ++x) {
+        draw_sky(kFirstLine + kBeamHeight - 1 - x, beam.data());
+        for (int y = 0; y < kScreenHeight; ++y) out[size_t(y) * kScreenWidth + size_t(x)] = beam[size_t(y)];
+    }
+}
+
+// A bit for each thing that blows up: those on the ground, the bombs, those
+// that fly, the ship.
+uint32_t Scramble::blowing() const {
+    uint32_t all = 0;
+    for (int k = 0; k < kTargetCount; ++k) all |= uint32_t(peek(uint16_t(kTargets + kThing * k + 1)) & 1) << k;
+    for (int k = 0; k < kBombCount; ++k) all |= uint32_t(peek(uint16_t(kBombs + kThing * k + 1)) & 1) << (8 + k);
+    for (int k = 0; k < kFlyerCount; ++k) all |= uint32_t(peek(uint16_t(kFlyers + kThing * k + 1)) & 1) << (10 + k);
+    return all | uint32_t(peek(kBlownUp) & 1) << 14;
+}
+
+void Scramble::find_blasts() {
+    using Kind = Blast::Kind;
+    blasts_.clear();
+    const uint32_t before = blown_, there = alive_;
+    blown_ = blowing();
+    alive_ = 0;
+    const auto look = [&](int bit, uint16_t at, Kind kind) {
+        alive_ |= uint32_t(peek(at) & 1) << bit;
+        if (!(blown_ & ~before & there) || !((blown_ & ~before & there) >> bit & 1)) return;
+        Blast b{kind, 239.0f - float(peek(uint16_t(at + 4))), float(peek(uint16_t(at + 3))) + 1.0f, peek(uint16_t(at + 0x12)), 0};
+        if (bit < kTargetCount) {
+            constexpr std::array<Kind, 4> kKinds = {Kind::Rocket, Kind::Tank, Kind::Mystery, Kind::Base};
+            b.kind = kKinds[peek(uint16_t(at + 0x17)) & 3];
+            b.colour = uint8_t(row_colour(peek(uint16_t(at + 0x18)) & 31));
+        } else {
+            b.colour = peek(uint16_t(at + 0x16)) & 7;
+        }
+        b.code &= 0x3F;
+        if (is_blast(b.code)) return; // not the game's things: another page uses this memory
+        blasts_.push_back(b);
+        blast_x_ = b.x;
+    };
+    for (int k = 0; k < kTargetCount; ++k) look(k, uint16_t(kTargets + kThing * k), Kind::Rocket);
+    for (int k = 0; k < kBombCount; ++k) look(8 + k, uint16_t(kBombs + kThing * k), Kind::Bomb);
+    for (int k = 0; k < kFlyerCount; ++k) look(10 + k, uint16_t(kFlyers + kThing * k), Kind::Flyer);
+    look(14, kShip, Kind::Ship); // the front half of its two drawings
+    if (!blasts_.empty() && blasts_.back().kind == Kind::Ship) {
+        blasts_.back().x -= 8.0f;
+        blast_x_ = blasts_.back().x;
+    }
+}
+
+// Each voice's place: where the thing it is the sound of is. The sound board
+// keeps the number of what each voice plays in its first bytes.
+void Scramble::place_sounds() {
+    places_before_ = places_;
+    if (peek(kShip) & 1) ship_x_ = 231.0f - float(peek(kShip + 4));
+    int bombs = 0;
+    float across = 0.0f;
+    for (int k = 0; k < kBombCount; ++k) {
+        const uint16_t at = uint16_t(kBombs + kThing * k);
+        if (!(peek(at) & 1)) continue;
+        across += 239.0f - float(peek(uint16_t(at + 4)));
+        ++bombs;
+    }
+    if (bombs) bomb_x_ = across / float(bombs);
+    for (size_t v = 0; v < places_.size(); ++v) {
+        const uint8_t sound = sound_.peek(uint16_t(2 * v));
+        float place = 0.0f; // the hum of the place, the low fuel's alarm: in the middle
+        const auto at = [](float x) { return std::clamp(2.0f * x / float(kScreenWidth) - 1.0f, -1.0f, 1.0f); };
+        switch (sound) {
+        case 0x00: heard_[v] = 0; continue; // silent: it stays there
+        case kShotSound: place = at(ship_x_); break;
+        case kBombSound: place = at(bomb_x_); break;
+        case 0x13: case 0x14: case 0x15: place = at(blast_x_); break; // an explosion
+        // The tunes, two or three voices each.
+        case 0x09: case 0x0B: case 0x0E: place = -0.5f; break;
+        case 0x0A: case 0x0C: case 0x0F: place = 0.5f; break;
+        default: break;
+        }
+        if (heard_[v] != sound) places_before_[v] = places_[v] = place; // it begins
+        else places_[v] += (place - places_[v]) * 0.25f;
+        heard_[v] = sound;
+    }
 }
 
 // ---------------------------------------------------------------- the game's memory
@@ -542,6 +668,11 @@ bool Scramble::load_state(const std::vector<uint8_t>& data) {
         return false;
     }
     events_ = {};
+    blasts_.clear();
+    blown_ = blowing();
+    alive_ = 0;
+    places_ = places_before_ = {};
+    heard_ = {};
     sound_.loaded();
     next_line_ = kFirstLine;
     draw_to(kLines);

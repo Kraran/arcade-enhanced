@@ -116,6 +116,8 @@ add_library(ae_core STATIC
     src/core/shollow.cpp
     src/core/konami_sound.cpp
     src/core/scramble.cpp
+    src/core/scramble_motion.cpp
+    src/core/scramble_fx.cpp
     src/core/shollow_motion.cpp
     src/core/shollow_scene.cpp
     src/core/shollow_fire.cpp
