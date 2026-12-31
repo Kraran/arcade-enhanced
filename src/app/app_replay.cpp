@@ -43,6 +43,16 @@ ae::ReplayRules App::current_rules() const {
     r.spiders_skip = int(ae::Spiders::Skip::All);
     r.quick = r.spiders_quick = settings.quick;
     r.scores = scoreboard.entries();
+    if (initials && (scramble() || frogger())) {
+        // Their ranking comes while the initials are asked: the new score is
+        // in it already (no names there), and leaves it if it is not kept.
+        const auto add = [&](int score) {
+            const auto after = std::find_if(r.scores.begin(), r.scores.end(), [&](const ae::ScoreEntry& e) { return e.score < score; });
+            r.scores.insert(after, {"---", score});
+        };
+        add(entry.score);
+        for (const PendingEntry& e : pending_entries) add(e.score);
+    }
     return r;
 }
 
