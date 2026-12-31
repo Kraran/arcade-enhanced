@@ -238,8 +238,8 @@ void ScrambleTexts::translate(int row, Row& tiles, int lang) const {
             const int from = points ? l.column : std::min(t->from, l.column);
             const int to = points ? l.column + kPointsRoom : std::max(t->to, l.column + l.size);
             const int side = points ? -1 : t->side, n = int(text.size());
-            // In the middle of the picture, or of the words it takes the place of.
-            const int at = side < 0 ? from : side > 0 ? to - n : std::clamp(l.column + (l.size - n) / 2, from, std::max(from, to - n));
+            const int at = side < 0 ? from : side > 0 ? to - n : from + (to - from - n) / 2;
+            if (n == l.size && std::equal(text.begin(), text.end(), l.own.begin(), [](char32_t c, uint8_t own) { return tile_of(c) == own; })) continue; // the same
             const int shown = whole ? n : (n * k + l.size / 2) / l.size;
             std::fill_n(tiles.begin() + l.column, l.size, uint16_t(kBlank));
             for (int j = 0; j < shown && at + j < kColumns; ++j) tiles[size_t(at + j)] = tile_of(text[size_t(j)]);

@@ -10001,16 +10001,16 @@ void test_scramble_texts() {
         return out;
     };
     T french, english, none;
-    french.read_program(program({{0x4AA9, "- SCRAMBLE -"}, {0x4A80, " CHAMPION "}, {0x4A96, "GAME  OVER"}, {0x4A94, "JOUEUR 1  "}, {0x4ADE + 0x60, "FUEL"}}));
+    french.read_program(program({{0x4AA9, "- SCRAMBLE -"}, {0x4A80, " CHAMPION "}, {0x4A96, "GAME  OVER"}, {0x4A94, "JOUEUR 1  "}, {0x4AE7, "1ST          PTS"}}));
     check(shown(french, 0, "     1UP    CHAMPION    2UP", ae::kGameEnglish) == "     1UP   HIGH SCORE   2UP", "scramble: the French set in English");
     check(shown(french, 0, "     1UP    CHAMPION", ae::GlFr) == "     1UP    CHAMPION", "scramble: its French words stay in French");
     check(shown(french, 22, "           GAME  OVER", ae::GlFr) == "         FIN DE PARTIE", "scramble: but not the English ones");
-    check(shown(french, 20, "           JOUEUR 1", ae::GlDe) == "          SPIELER 1", "scramble: a player's turn");
-    check(shown(french, 20, "           JOUE", ae::GlDe) == "          SPIEL", "scramble: a line half rubbed out");
+    check(shown(french, 20, "           JOUEUR 1", ae::GlDe) == "           SPIELER 1", "scramble: a player's turn");
+    check(shown(french, 20, "           JOUE", ae::GlDe) == "           SPIEL", "scramble: a line half rubbed out");
     check(shown(french, 21, "           JOUEUR 1", ae::GlDe) == "           JOUEUR 1", "scramble: only at its place");
     check(shown(french, 7, "        1ST    10000 PTS", ae::GlDe) == "        1?     10000 PKT", "scramble: a line of the ranking");
     english.read_program(program({{0x4AA9, "- SCRAMBLE -"}, {0x4AA0, "HIGH SCORE"}}));
-    check(shown(english, 0, "          HIGH SCORE", ae::GlFr) == "            RECORD" && shown(english, 0, "          HIGH SCORE", ae::kGameEnglish) == "          HIGH SCORE",
+    check(shown(english, 0, "          HIGH SCORE", ae::GlFr) == "             RECORD" && shown(english, 0, "          HIGH SCORE", ae::kGameEnglish) == "          HIGH SCORE",
           "scramble: Konami's words too");
     none.read_program(program({{0x4A80, " CHAMPION "}}));
     check(!none.known() && shown(none, 0, "            CHAMPION", ae::GlDe) == "            CHAMPION", "scramble: an unknown program is left alone");
