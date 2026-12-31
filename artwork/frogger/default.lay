@@ -6,7 +6,7 @@
 
 	<view name="Frogger_21:9">
 		<screen index="0">
-			<bounds x="2237" y="207" width="1685" height="2247" />
+			<bounds x="2288" y="274" width="1584" height="2112" />
 		</screen>
 		<bezel element="bezel_21x9">
 			<bounds x="0" y="0" width="6123" height="2624" />

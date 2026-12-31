@@ -19,6 +19,7 @@ from PIL import Image
 from scipy import ndimage as nd
 
 GAMES = {'berzerk': 'berzerkf/berzerk_bezel_21x9.png', 'dkong': 'dkong/dkong_bezel_21x9.png',
+         'frogger': 'frogger/frogger_bezel_21x9.png',
          'galaga': 'galaga/galaga_bezel_21x9.png', 'galaxian': 'galaxian/galaxian_bezel_wide.png',
          'gorf': 'gorf/gorf_bezel_21x9.png', 'phoenix': 'phoenix/phoenix219.png',
          'shollow': 'shollow/shollow_bezel_21x9.png', 'spiders': 'spiders/spiders_bezel_21x9.png',
