@@ -175,6 +175,7 @@ struct Frog {
     Vec middle, neck;
     Frame body, skull;
     Vec bezel; // the light it sends back
+    bool portrait = false; // seen from the front
 
     void limb(Vec a, Vec b, float r0, float r1, float bulge, float melt, Part part, int seed, float side) {
         Shape s;
@@ -262,11 +263,12 @@ struct Frog {
     void pose(const FrogPose& p) {
         kind = p.kind;
         f = frog_build(kind);
+        if (portrait) f.head *= 1.36f, f.eye *= 1.25f, f.thigh *= 0.7f, f.shank *= 0.7f, f.toes *= 0.62f, f.fingers *= 0.75f; // it is seen very small: its face counts
         shapes.clear();
         middle = p.at;
         body = facing(p.yaw, p.pitch, p.roll);
         neck = middle + body * Vec{7, 0, 0};
-        skull = facing(p.yaw + p.head, p.pitch * 0.55f, p.roll * 0.5f);
+        skull = facing(p.yaw + p.head, portrait ? 0.16f : p.pitch * 0.55f, p.roll * 0.5f);
         const float w = f.wide, h = f.high, k = f.head;
         const auto trunk = [&](Vec at, Vec r, float melt) { ball(body, middle, at, r, melt, Body); };
         const auto head = [&](Vec at, Vec r, float melt) { ball(skull, neck, at * k, r * k, melt, Body); };
@@ -281,10 +283,10 @@ struct Frog {
         head({14.6f, 0, -0.8f}, {4.6f, 3.6f, 3.1f}, 3);
         for (int i = 0; i < 2; ++i) {
             const float s = i ? 1.0f : -1.0f, e = f.eye;
-            const Vec at{6.6f, s * (5.9f + f.eye_out), 3.9f};
-            head(at + Vec{0, -s * 0.35f, 0.25f}, Vec{e * 1.32f, e * 1.05f, e * 1.04f} * (1 / k), 2.4f); // the lid
+            const Vec at{portrait ? 8.2f : 6.6f, s * (5.9f + f.eye_out), portrait ? 4.4f : 3.9f};
+            head(at + (portrait ? Vec{-2.4f, 0, 0.35f} : Vec{0, -s * 0.35f, 0.25f}), Vec{e * 1.32f, e * 1.05f, e * 1.04f} * (1 / k), 2.4f); // the lid
             // Shut, the eye sinks into the head.
-            ball(skull, neck, (at + Vec{0.40f, s * 1.05f, 0.18f} + Vec{-0.1f, -s * 1.9f, -2.3f} * p.blink) * k, {e, e, e}, 0, Eye, s);
+            ball(skull, neck, (at + Vec{0.40f, s * 1.05f, 0.18f} + (portrait ? Vec{-6, -s * 2.2f, -0.8f} : Vec{-0.1f, -s * 1.9f, -2.3f}) * p.blink) * k, {e, e, e}, 0, Eye, s);
             if (p.sac > 0.02f) {
                 const float r = 5 * p.sac;
                 ball(skull, neck, Vec{1.5f, s * (8.6f + r * 0.62f), -1.8f} * k, {r * 1.08f, r, r * 0.95f}, 1.2f * (1 - 0.5f * p.sac), Sac, s);
@@ -311,6 +313,25 @@ struct Frog {
             limb(knee, heel, 2.35f * t, 1.45f * t, 1.35f * t, 0.55f, Shank, 41 + s, sd);
             limb(heel, foot.at, 1.45f * t, 1.25f * t, 0.05f, 0.7f, Ankle, 51 + s, sd);
             toes(foot, sd, true, 1.12f * small);
+        }
+    }
+
+    // Seen from elsewhere: all of it turned round 0, 0, 0.
+    void turn(const Frame& by) {
+        middle = by * middle;
+        neck = by * neck;
+        body = by * body;
+        skull = by * skull;
+        for (Shape& s : shapes) {
+            const Vec at = (s.lo + s.hi) * 0.5f, half = (s.hi - s.lo) * 0.5f, now = by * at;
+            const Vec wide{std::fabs(by.x.x) * half.x + std::fabs(by.y.x) * half.y + std::fabs(by.z.x) * half.z, std::fabs(by.x.y) * half.x + std::fabs(by.y.y) * half.y + std::fabs(by.z.y) * half.z,
+                           std::fabs(by.x.z) * half.x + std::fabs(by.y.z) * half.y + std::fabs(by.z.z) * half.z};
+            s.lo = now - wide;
+            s.hi = now + wide;
+            s.a = by * s.a;
+            if (s.kind != Shape::Ball) s.b = by * s.b;
+            if (s.kind == Shape::Skin) s.c = by * s.c;
+            s.frame = by * s.frame;
         }
     }
 
@@ -359,6 +380,7 @@ struct Frog {
         return d;
     }
 
+    Vec mouth(Vec skin, Vec q) const;
     Vec trunk_skin(Vec p) const;
     Vec limb_skin(const Shape& s, Vec p) const;
     Vec eye(const Shape& s, Vec p) const;
@@ -386,6 +408,13 @@ struct Skins { // converted once
 };
 const Skins kSkin;
 
+// In a portrait, the line of its mouth, which goes up at the corners.
+Vec Frog::mouth(Vec skin, Vec q) const {
+    if (!portrait || q.x < 1) return skin;
+    const float side = std::fabs(q.y), line = q.z + 2.9f - 0.052f * side * side;
+    return mix(skin, kSkin.nostril, (1 - ease(0.30f, 0.62f, std::fabs(line))) * (1 - ease(6.8f, 7.6f, side)) * 0.92f);
+}
+
 Vec Frog::trunk_skin(Vec w) const {
     const Skins& c = kSkin;
     const Vec l = body.inverse(w - middle), q = skull.inverse(w - neck) * (1 / f.head);
@@ -407,7 +436,7 @@ Vec Frog::trunk_skin(Vec w) const {
         v = mix(v, c.belly, 1 - ease(-4.5f, -1.5f, below));
         const Vec ear = q - Vec{1.2f, s * 8.4f, 0.6f}, nose = q - Vec{14.6f, s * 1.9f, 2};
         v = mix(v, c.ear, (1 - ease(1.6f, 2.1f, length({ear.x, ear.y * 0.3f, ear.z}))) * 0.8f);
-        return mix(v, c.nostril, (1 - ease(0.3f, 0.65f, length(nose))) * 0.9f);
+        return mouth(mix(v, c.nostril, (1 - ease(0.3f, 0.65f, length(nose))) * 0.9f), q);
     }
     if (kind == FrogKind::Tree) {
         Vec v = mix(c.green, c.green2, ease(0.25f, 0.75f, n) * 0.85f);
@@ -418,12 +447,12 @@ Vec Frog::trunk_skin(Vec w) const {
         const float flank = ease(7, 8.3f, side + std::max(0.0f, -l.z) * 0.55f) * ease(-16, -12, l.x) * (1 - ease(2, 5, l.x));
         if (flank > 0) v = mix(v, mix(c.blue, c.cream, ease(0.1f, 0.5f, std::sin(l.x * 1.25f + side * 0.5f))), flank);
         v = mix(v, c.white, (1 - ease(-4.5f, -2.2f, below)) * (1 - flank));
-        return mix(v, c.nostril2, (1 - ease(0.25f, 0.55f, length(q - Vec{14.6f, s * 1.7f, 2}))) * 0.8f);
+        return mouth(mix(v, c.nostril2, (1 - ease(0.25f, 0.55f, length(q - Vec{14.6f, s * 1.7f, 2}))) * 0.8f), q);
     }
     Vec v = mix(c.sky, c.sky2, ease(0.3f, 0.7f, n));
     v = mix(v, c.deep, (1 - ease(-5, 0, l.z)) * 0.6f);
     const float d = spots(l.x * 0.19f + m * 0.12f, l.y * 0.20f + 17 + n * 0.3f, own);
-    return own > 0.12f ? mix(v, c.black, (1 - ease(0.17f + 0.20f * own, 0.215f + 0.22f * own, d + (m - 0.5f) * 0.06f)) * 0.97f) : v;
+    return mouth(own > 0.12f ? mix(v, c.black, (1 - ease(0.17f + 0.20f * own, 0.215f + 0.22f * own, d + (m - 0.5f) * 0.06f)) * 0.97f) : v, q);
 }
 
 Vec Frog::limb_skin(const Shape& s, Vec w) const {
@@ -466,7 +495,7 @@ Vec Frog::limb_skin(const Shape& s, Vec w) const {
 
 Vec Frog::eye(const Shape& s, Vec w) const {
     const Skins& c = kSkin;
-    const Vec l = unit(s.frame.inverse(w - s.a)), axis = unit({0.30f, s.side * 0.80f, 0.56f});
+    const Vec l = unit(s.frame.inverse(w - s.a)), axis = unit(portrait ? Vec{0.92f, s.side * 0.36f, 0.16f} : Vec{0.30f, s.side * 0.80f, 0.56f});
     const Vec u = unit(Vec{1, 0, 0} - axis * axis.x), v = cross(axis, u);
     const float a = dot(l, u), b = dot(l, v), r = std::acos(std::clamp(dot(l, axis), -1.0f, 1.0f)), round = std::atan2(b, a);
     const float rays = grain({round * 7 + 40, r * 5, 1}) * 0.6f + grain({round * 19 + 80, r * 3, 4}) * 0.4f;
@@ -836,6 +865,43 @@ struct FrogBody::Work {
                     }
             }
     }
+    // sw x sh pixels whose corner is at left, top; `near` pixels in a mm, 0, 0 at mx, my.
+    void draw(float near, int left, int top, int sw, int sh, float mx, float my, float lowest) {
+        w = sw * kFine;
+        h = sh * kFine;
+        per = near * float(kFine);
+        ox = (float(left) - mx) / near;
+        oy = (float(top) - my) / near;
+        const size_t all = size_t(w) * size_t(h);
+        depth.assign(all, kNothing);
+        points.resize(all);
+        light.resize(all);
+        seen.resize(size_t(sw) * size_t(sh));
+        const int bands = (h + kTile - 1) / kTile;
+        tiles.resize(size_t(bands) * size_t((w + kTile - 1) / kTile));
+        share(bands, [&](int band) { look(band); });
+        share(bands, [&](int band) { trace(band); });
+        coarse.resize(size_t(sw) * size_t(sh));
+        for (int y = 0; y < sh; ++y)
+            for (int x = 0; x < sw; ++x) {
+                const float *a = &depth[size_t(y * 2) * size_t(w) + size_t(x * 2)], *b = a + w;
+                coarse[size_t(y * sw + x)] = std::max({a[0], a[1], b[0], b[1]});
+            }
+        share((sh + 3) / 4, [&](int band) { lit(band, lowest); });
+    }
+    // The colour of a pixel, and how much of it is covered.
+    float pixel(int x, int y, Vec& c) const {
+        const size_t row = size_t(y * 2) * size_t(w) + size_t(x * 2);
+        int hits = 0;
+        c = {};
+        for (const size_t i : {row, row + 1, row + size_t(w), row + size_t(w) + 1}) {
+            if (depth[i] == kNothing) continue;
+            c = c + light[i];
+            ++hits;
+        }
+        if (hits) c = c * (1 / float(hits));
+        return float(hits) / 4;
+    }
     Vec shine(const Point& q, float z, float shadow, float closed, float lowest) const {
         const Vec n = q.n;
         const float open = sat(1 - 0.115f * closed) * mix(0.55f + 0.45f * sat(n.z), 1, sat(z / 9 + sat(lowest / 10)));
@@ -870,7 +936,6 @@ FrogBody::~FrogBody() = default;
 
 void FrogBody::draw(const FrogPose& p, float scale, float ox, float oy, const std::array<float, 3>& bezel, Image& out) {
     Work& k = *w_;
-    constexpr int kFine = Work::kFine;
     k.frog.bezel = {bezel[0], bezel[1], bezel[2]};
     k.frog.pose(p);
     // In a leap it comes closer to the eye.
@@ -888,28 +953,8 @@ void FrogBody::draw(const FrogPose& p, float scale, float ox, float oy, const st
         out.w = out.h = 0;
         return;
     }
-    k.w = sw * kFine;
-    k.h = sh * kFine;
-    k.per = near * float(kFine);
-    k.ox = (float(left) - mx) / near;
-    k.oy = (float(top) - my) / near;
-    const size_t all = size_t(k.w) * size_t(k.h);
-    k.depth.assign(all, Work::kNothing);
-    k.points.resize(all);
-    k.light.resize(all);
-    k.seen.resize(size_t(sw) * size_t(sh));
-    const int bands = (k.h + Work::kTile - 1) / Work::kTile;
-    k.tiles.resize(size_t(bands) * size_t((k.w + Work::kTile - 1) / Work::kTile));
-    k.share(bands, [&](int band) { k.look(band); });
-    k.share(bands, [&](int band) { k.trace(band); });
-    k.coarse.resize(size_t(sw) * size_t(sh));
-    for (int y = 0; y < sh; ++y)
-        for (int x = 0; x < sw; ++x) {
-            const float *a = &k.depth[size_t(y * 2) * size_t(k.w) + size_t(x * 2)], *b = a + k.w;
-            k.coarse[size_t(y * sw + x)] = std::max({a[0], a[1], b[0], b[1]});
-        }
     const float lowest = std::max(0.0f, lo.z);
-    k.share((sh + 3) / 4, [&](int band) { k.lit(band, lowest); });
+    k.draw(near, left, top, sw, sh, mx, my, lowest);
 
     // Its shadow, softer the higher it is: six heights, the soft ones in small.
     static constexpr std::array<float, 6> kUpTo = {1.6f, 4.5f, 9, 18, 34, 60}, kSoft = {0.28f, 0.55f, 1.1f, 2.1f, 4.2f, 7.5f}, kDark = {0.74f, 0.72f, 0.70f, 0.64f, 0.56f, 0.48f};
@@ -972,21 +1017,63 @@ void FrogBody::draw(const FrogPose& p, float scale, float ox, float oy, const st
     }
     for (int y = 0; y < sh; ++y)
         for (int x = 0; x < sw; ++x) {
-            const size_t row = size_t(y * 2) * size_t(k.w) + size_t(x * 2);
-            Vec c{};
-            int hits = 0;
-            for (const size_t i : {row, row + 1, row + size_t(k.w), row + size_t(k.w) + 1}) {
-                if (k.depth[i] == Work::kNothing) continue;
-                c = c + k.light[i];
-                ++hits;
-            }
-            if (!hits) continue;
+            Vec c;
+            const float covers = k.pixel(x, y, c);
+            if (covers <= 0) continue;
             uint32_t& to = out.pixels[size_t(y + top - out.y) * size_t(out.w) + size_t(x + left - out.x)];
-            const float covers = float(hits) / 4;
-            c = c * (1 / float(hits));
             const uint32_t a = std::min(255u, uint32_t(255 * covers + float(to >> 24) * (1 - covers) + 0.5f));
             const auto channel = [&](float v) { return std::min(a, uint32_t(float(to_srgb(v)) * covers + 0.5f)); };
             to = a << 24 | channel(c.x) << 16 | channel(c.y) << 8 | channel(c.z);
+        }
+}
+
+void FrogBody::draw_portrait(FrogKind kind, float breath, float blink, int size, std::vector<uint32_t>& out) {
+    // It sits up on the ground, facing down; then the eye comes down before it.
+    const FrogBuild& f = frog_build(kind);
+    FrogPose p;
+    p.kind = kind;
+    p.yaw = kPi / 2;
+    p.pitch = 1.0f;
+    p.breath = breath;
+    p.throat = breath;
+    p.blink = blink;
+    const float hind = f.thigh / 23, fore = (f.arm + f.forearm) / 22;
+    p.at = {0, 0, 20.5f * hind};
+    const auto place = [](float ahead, float aside, float up) { return Vec{-aside, ahead, up}; };
+    for (size_t i = 0; i < 2; ++i) {
+        const float s = i ? 1.0f : -1.0f;
+        p.foot[i] = {place(8 * fore, s * 5.2f * fore, 0.8f), p.yaw + s * 0.15f, 0, 1, place(-0.4f, s, 0.1f)};
+        p.foot[2 + i] = {place(7 * hind, s * 14.5f * hind, 0.8f), p.yaw + s * 0.28f, 0, 0.9f, place(0, s, 0.55f)};
+        p.ankle[i] = place(0, s * 7 * hind, 2.2f);
+    }
+    Work& k = *w_;
+    k.frog.portrait = true;
+    k.frog.bezel = {0.22f, 0.27f, 0.26f};
+    k.frog.pose(p);
+    k.frog.turn(turn_x(1.30f));
+    Vec lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (const Shape& s : k.frog.shapes) lo = least(lo, s.lo), hi = most(hi, s.hi);
+    // Drawn twice larger; the breath does not move it.
+    const float wide = 2 * std::max(-lo.x, hi.x) + 0.5f, near = float(2 * size) / std::max(wide, hi.y - lo.y + 0.5f);
+    k.draw(near, 0, 0, 2 * size, 2 * size, float(size), float(2 * size) - (hi.y + 0.25f) * near, 40);
+    k.frog.portrait = false;
+    out.assign(size_t(size) * size_t(size), 0);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            Vec sum{};
+            float covers = 0;
+            for (int n = 0; n < 4; ++n) {
+                Vec c;
+                const float much = k.pixel(2 * x + (n & 1), 2 * y + (n >> 1), c);
+                sum = sum + c * much;
+                covers += much;
+            }
+            if (covers <= 0) continue;
+            sum = sum * (1.3f / covers); // lit to stand out on the river
+            covers /= 4;
+            const uint32_t a = uint32_t(255 * covers + 0.5f);
+            const auto channel = [&](float v) { return std::min(a, uint32_t(float(to_srgb(v)) * covers + 0.5f)); };
+            out[size_t(y) * size_t(size) + size_t(x)] = a << 24 | channel(sum.x) << 16 | channel(sum.y) << 8 | channel(sum.z);
         }
 }
 

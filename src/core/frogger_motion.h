@@ -6,6 +6,7 @@
 #pragma once
 
 #include "frogger.h"
+#include "frogger_home.h"
 #include "frogger_scene.h"
 
 #include <array>
@@ -44,8 +45,10 @@ public:
     double shift(int row, double t) const;
     double speed(int row) const { return lanes_[size_t(row)].speed; } // pixels a frame, + to the right
 
-    // The picture, factor(level) times larger, upright; `scene`: its river and its road, where they are.
-    void compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene = nullptr);
+    // The picture, factor(level) times larger, upright; `scene`: its river and its road, where they are; `home`:
+    // in the scene, its frogs in their bays, of that kind.
+    void compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene = nullptr,
+                 FroggerHome* home = nullptr, FrogKind kind = FrogKind::Green);
 
 private:
     double age(double t) const { return glide ? (t >= double(frame_) ? 0.0 : t <= double(frame_) - 1.0 ? 1.0 : double(frame_) - t) : 0.0; }
@@ -84,6 +87,7 @@ private:
     };
     std::vector<Band> bands_;
     int level_ = -1;
+    uint8_t homes_ = 0;   // the bays whose frogs are not the board's
     bool shaded_ = false; // on the scene, what moves throws its shadow
     std::vector<uint32_t> work_, wide_;
     struct Drawing {
