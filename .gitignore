@@ -76,6 +76,10 @@ videos/
 /artwork/scramble/*
 !/artwork/scramble/default.lay
 !/artwork/scramble/scramble_bezel_21x9.png
+!/artwork/frogger/
+/artwork/frogger/*
+!/artwork/frogger/default.lay
+!/artwork/frogger/frogger_bezel_21x9.png
 !/artwork/shollow/
 /artwork/shollow/*
 !/artwork/shollow/default.lay

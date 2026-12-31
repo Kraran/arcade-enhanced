@@ -1,0 +1,15 @@
+<!-- Arcade Enhanced: the wide 21:9 bezel only. Credits: THIRD-PARTY.txt -->
+<mamelayout version="2">
+	<element name="bezel_21x9">
+		<image file="frogger_bezel_21x9.png" />
+	</element>
+
+	<view name="Frogger_21:9">
+		<screen index="0">
+			<bounds x="2237" y="207" width="1685" height="2247" />
+		</screen>
+		<bezel element="bezel_21x9">
+			<bounds x="0" y="0" width="6123" height="2624" />
+		</bezel>
+	</view>
+</mamelayout>
