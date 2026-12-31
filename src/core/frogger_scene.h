@@ -1,0 +1,47 @@
+// A realistic river and road for Frogger, in place of the board's blue and
+// black: running water that catches the light, worn asphalt with its lines.
+// All of it is computed. The water depends on the time alone: a pause stops
+// it, a rewind brings it back.
+#pragma once
+
+#include "frogger.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class FroggerScene {
+public:
+    static constexpr int kRiverTop = 24;                 // pixels: under the scores
+    static constexpr int kRoadTop = 144, kRoadEnd = 224; // between the two banks
+
+    // Whether the river and the road are there: not on the pages of text.
+    static bool shows(const Frogger& s);
+    void prepare(int k) { // a tenth of a second, the first time
+        if (k_ != k) make(k);
+    }
+    // What is behind the tiles at display time t (in frames), the picture k times larger.
+    void paint(double t, int k, std::vector<uint32_t>& out);
+
+private:
+    static constexpr int kTile = 128; // game pixels: each layer of waves begins again
+    struct Waves {                    // the water's slopes, and how fast they drift
+        std::vector<int16_t> x, y;
+        double vx = 0.0, vy = 0.0;
+    };
+    void make(int k);
+    void make_waves(Waves& w, int k, float shortest, float longest, int count, float steep, uint32_t seed);
+    void make_light();
+    void make_road(int k);
+
+    int k_ = 0;
+    std::array<Waves, 3> waves_;
+    static constexpr int kLight = 128;       // steps of slope
+    std::vector<uint32_t> light_;            // the colour of a slope, kLight x kLight
+    std::vector<uint32_t> road_;
+    std::vector<int16_t> slope_x_, slope_y_; // of a line
+};
+
+} // namespace ae
