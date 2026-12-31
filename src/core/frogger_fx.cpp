@@ -27,6 +27,7 @@ constexpr std::array<uint8_t, 6> kHeart = {0b0110110, 0b1111111, 0b1111111, 0b01
 void FroggerFx::reset() {
     bits_.clear();
     waves_.clear();
+    falls_.clear();
     cars_.clear();
     valid_ = false;
 }
@@ -36,16 +37,14 @@ float FroggerFx::random(float from, float to) {
     return from + (to - from) * float(seed_ >> 8) / float(1 << 24);
 }
 
-void FroggerFx::splash(float x, float y, double born) {
+void FroggerFx::splash(const Frogger& s, const Frogger::Sprite& frog, float x, float y, double born) {
     ++splashes_;
-    waves_.push_back({x, y, 11.0f, 0.0f, 0xC8E8FF, born, 9.0f, true});
-    for (int i = 0; i < 4; ++i) waves_.push_back({x, y, 17.0f + 5.0f * float(i), 1.3f, i ? 0x7FB4F0u : 0xD8F0FFu, born + 9.0 * i, 34.0f, false});
-    constexpr uint32_t kDrops[3] = {0xE8F8FF, 0x9CD0FF, 0x4C90E8};
-    for (int i = 0; i < 46; ++i) { // up, then back in the river
-        const float a = kTurn * (float(i) + random(-0.4f, 0.4f)) / 46.0f, speed = random(0.25f, 1.25f);
-        bits_.push_back({Shape::Drop, x + 3.0f * std::cos(a), y + 2.0f * std::sin(a), std::cos(a) * speed, std::sin(a) * speed * 0.6f - random(0.7f, 2.0f), 0.055f,
-                         kDrops[i % 3], born, random(24.0f, 44.0f), random(0.7f, 1.7f)});
-    }
+    std::vector<FroggerSplash::Dot> dots;
+    for (int j = 0; j < kSide; ++j)
+        for (int i = 0; i < kSide; ++i)
+            if (const uint8_t dot = s.sprite_dot(frog, i, j)) dots.push_back({float(i) - kSide / 2.0f, float(j) - kSide / 2.0f, s.colour(frog.colour, dot)});
+    falls_.emplace_back(x, y, born, seed_, std::move(dots));
+    random(0.0f, 1.0f);
 }
 
 // Its own dots fly apart, each from where it was.
@@ -122,6 +121,7 @@ void FroggerFx::update(const Frogger& s, const FroggerMotion& motion) {
     const double now = double(f);
     std::erase_if(bits_, [&](const Bit& b) { return now - b.born > b.life + 1.0; });
     std::erase_if(waves_, [&](const Wave& w) { return now - w.born > w.life + 1.0; });
+    std::erase_if(falls_, [&](const FroggerSplash& p) { return now - p.born() > double(FroggerSplash::kLife); });
     find_cars(s);
     const FroggerMotion::Slot& slot = motion.slots()[size_t(Frogger::kFrogSlot)];
     const uint8_t code = slot.now.shown ? slot.now.code : uint8_t(0), was = code_;
@@ -129,7 +129,7 @@ void FroggerFx::update(const Frogger& s, const FroggerMotion& motion) {
     const Frogger::Events& ev = s.events();
     if (explosions && follows) {
         const float x = float(slot.x) + kSide / 2.0f, y = float(slot.y) + kSide / 2.0f;
-        if (Frogger::is_drowning(code) && !Frogger::is_drowning(was)) splash(x, y, now);
+        if (Frogger::is_drowning(code) && !Frogger::is_drowning(was)) splash(s, frog_, x, y, now);
         if (Frogger::is_crushed(code) && !Frogger::is_crushed(was)) crush(s, frog_, x, y, now);
         if (ev.homes) greet(Frogger::bay_x(ev.bay), kBayY, ev, now);
         if (ev.level)
@@ -206,6 +206,7 @@ void FroggerFx::draw_lamps(const FroggerMotion& motion, double t, int k, std::ve
 }
 
 void FroggerFx::draw_bursts(SpillCanvas& c, double t, float s) const {
+    for (const FroggerSplash& p : falls_) p.draw_air(c, t, s);
     for (const Wave& w : waves_) {
         const float age = float(t - w.born) + 1.0f, u = age / w.life;
         if (age < 0.0f || u >= 1.0f) continue;
@@ -221,14 +222,13 @@ void FroggerFx::draw_bursts(SpillCanvas& c, double t, float s) const {
     for (const Bit& b : bits_) {
         const float age = float(t - b.born) + 1.0f;
         if (age < 0.0f || age > b.life) continue;
-        const float left = 1.0f - age / b.life, gone = b.shape == Shape::Drop ? age : thrown(age, b.shape == Shape::Heart ? 0.02f : kDrag);
+        const float left = 1.0f - age / b.life, gone = thrown(age, b.shape == Shape::Heart ? 0.02f : kDrag);
         const float x = (b.x + b.vx * gone) * s, y = (b.y + b.vy * gone + 0.5f * b.fall * age * age) * s, strong = std::min(1.0f, 2.2f * left);
         const Rgb own = rgb(b.colour);
         switch (b.shape) {
         case Shape::Spark:
             ball(c, x, y, b.size * s * (0.4f + 0.6f * left), mix(own, {255.0f, 255.0f, 240.0f}, left * left * 0.5f), strong);
             break;
-        case Shape::Drop: ball(c, x, y, b.size * s * (0.5f + 0.5f * left), own, strong); break;
         case Shape::Star: { // four points, twinkling
             const float r = b.size * s * (0.35f + 0.65f * left) * (0.8f + 0.2f * std::sin(0.7f * age + b.vx * 9.0f));
             int x0, y0, x1, y1;
@@ -263,6 +263,7 @@ void FroggerFx::draw(const FroggerMotion& motion, double t, int k, std::vector<u
         if (!textured) draw_water(t, k, out);
         draw_lamps(motion, t, k, out);
     }
+    for (const FroggerSplash& p : falls_) p.draw_water(t, k, kW * k, kH * k, out);
     draw_bursts(c, t, float(k));
 }
 
