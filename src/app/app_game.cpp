@@ -99,11 +99,11 @@ void App::apply_settings_to_machine() {
     audio.synth.muted = settings.muted;
     audio.synth.stereo = float(settings.shown_stereo()) / 100.0f;
     board->set_stereo(float(settings.shown_stereo()) / 100.0f); // boards that place their own sounds (Pac-Man)
+    board->set_own_texts(settings.profile == ae::ProfileOriginal);
     if (mooncrst()) static_cast<ae::Galaxian&>(*board).dock_clunk = settings.mc_clunk;
     if (scramble()) {
         auto& sc = static_cast<ae::Scramble&>(*board);
         sc.cave_echo = settings.sc_echo;
-        sc.set_own_texts(settings.profile == ae::ProfileOriginal);
     }
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);

@@ -87,6 +87,16 @@ void AsteroidsDeluxe::load_image(const std::vector<uint8_t>& image) {
     rom_.resize(kImageSize, 0);
     correct_texts();
     reset();
+    // The letters' drawings: blank, 0-9, A-Z (vector ROM 56F8).
+    static constexpr VectorText::Letters kLetters = {0xB0A, 0xB06, 0xB51, 0xB53, 0xB5B, 0xB63, 0xB2B, 0xB68, 0xB6F, 0xB75, 0xB77, 0xAB7, 0xABF,
+        0xACB, 0xACF, 0xAD6, 0xAD8, 0xADF, 0xAE6, 0xAEB, 0xAF2, 0xAF6, 0xAFC, 0xAFF, 0xB03, 0xB06,
+        0xB0C, 0xB11, 0xB19, 0xB2B, 0xB31, 0xB33, 0xB39, 0xB3D, 0xB42, 0xB46, 0xB4D};
+    texts_.set_font(
+        kLetters,
+        [](const void* ctx, uint16_t off) {
+            return static_cast<const AsteroidsDeluxe*>(ctx)->peek(uint16_t(0x4000 + (off & 0x1FFF)));
+        },
+        this);
 }
 
 void AsteroidsDeluxe::reset() {
@@ -260,12 +270,16 @@ void AsteroidsDeluxe::dvg_go() {
     // address in it) is over: from then on, the work RAM means something.
     booted_ = true;
     drawing_.clear();
+    calls_.clear();
     const int clocks = dvg_.run(
         [](const void* ctx, uint16_t off) {
             const auto* self = static_cast<const AsteroidsDeluxe*>(ctx);
             return self->peek(uint16_t(0x4000 + (off & 0x1FFF)));
         },
-        this, drawing_);
+        this, drawing_, &calls_);
+    // The languages the program lacks (in the others, its table is empty).
+    if (text_language_ != GlFr && text_language_ != GlEs && text_language_ != GlDe)
+        texts_.translate(drawing_, calls_, astdelux_phrases(), text_language_, kTextLeft, kTextRight);
     // The application has no credits: the coinage and credit lines of the
     // attract mode go (English texts, placed by their own absolute moves).
     if (hide_credit_text && !game_running())

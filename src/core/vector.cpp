@@ -49,7 +49,7 @@ bool clip(double& x0, double& y0, double& x1, double& y1) {
 
 } // namespace
 
-int Dvg::run(Reader read, const void* ctx, std::vector<VectorLine>& out) {
+int Dvg::run(Reader read, const void* ctx, std::vector<VectorLine>& out, std::vector<DvgCall>* calls) {
     auto word = [&](int pc) {
         const uint16_t a = uint16_t((pc & 0xFFF) << 1);
         return uint16_t(read(ctx, a) | read(ctx, uint16_t(a + 1)) << 8);
@@ -98,6 +98,7 @@ int Dvg::run(Reader read, const void* ctx, std::vector<VectorLine>& out) {
             sp = (sp + 1) & 3;
             stack[sp] = pc + 1;
             pc = w0 & 0xFFF;
+            if (calls) calls->push_back({uint16_t(pc), signed12(x), signed12(y), gscale, out.size(), origin});
             clocks += 8 * 2;
             break;
         case 0xD: // RTSL

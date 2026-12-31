@@ -3,6 +3,7 @@
 // nl no pl ru sv tr. Capitals without accents, as on the cabinets of the
 // time; letters each game lacks come from the fallback fonts.
 #include "core/game_text.h"
+#include "core/vector_text.h"
 #include "core/gorf_text.h"
 #include "core/spiders_text.h"
 
@@ -281,6 +282,254 @@ constexpr GamePhrase kDonkeyKong[] = {
     {"5TH", 3, "5E|5O|5O|5.|5O|5.|5E|5.|5.|5.|5E|5.", false, -1},
 };
 
+// Phoenix (phoenix.cpp): the pattern is the cells the game prints, blanks
+// included, each at a known place. The font has letters, digits and "-".
+constexpr GamePhrase kPhoenix[] = {
+    {"HI-SCORE", 0, "RECORD|RECORD|RECORDE|REKORD|RECORD|REKORD|RECORD|REKORD|REKORD|РЕКОРД|REKORD|REKOR"},
+    {" SCORE", 0, "SCORE|PUNTOS|PONTOS|PUNKTE|PUNTI|POINT|SCORE|POENG|WYNIK|ОЧКИ|POANG|PUAN", false, 1},
+    {" SCORE", 0, "SCORE|PUNTOS|PONTOS|PUNKTE|PUNTI|POINT|SCORE|POENG|WYNIK|ОЧКИ|POANG|PUAN", false, 1},
+    {"    PUSH     ", 0, "APPUYEZ SUR|PULSA|PRIMA|DRUECKE|PREMI|TRYK PA|DRUK OP|TRYKK PA|WCISNIJ|НАЖМИТЕ|TRYCK PA|BASIN"},
+    {"  GAME  OVER  ", 0,
+     "FIN DE PARTIE|FIN DEL JUEGO|FIM DE JOGO|SPIELENDE|FINE PARTITA|SPIL SLUT|SPEL VOORBIJ|SPILL SLUTT|KONIEC GRY|"
+     "КОНЕЦ ИГРЫ|SPELET SLUT|OYUN BITTI"},
+    {"ONLY 1PLAYER BUTTON", 0,
+     "LE BOUTON 1 JOUEUR|EL BOTON 1 JUGADOR|O BOTAO 1 JOGADOR|1 SPIELER-KNOPF|TASTO 1 GIOCATORE|1 SPILLER-KNAP|"
+     "1 SPELER-KNOP|1 SPILLER-KNAPP|PRZYCISK 1 GRACZ|КНОПКУ 1 ИГРОК|1 SPELARE-KNAPP|1 OYUNCU TUSUNA"},
+    {"  1 OR 2PLAYERS BUTTON  ", 0,
+     "LE BOUTON 1 OU 2 JOUEURS|BOTON 1 O 2 JUGADORES|BOTAO 1 OU 2 JOGADORES|1 ODER 2 SPIELER-KNOPF|"
+     "TASTO 1 O 2 GIOCATORI|1 ELLER 2 SPILLER-KNAP|1 OF 2 SPELERS-KNOP|1 ELLER 2 SPILLER-KNAPP|"
+     "PRZYCISK 1 LUB 2 GRACZY|КНОПКУ 1 ИЛИ 2 ИГРОКА|1 ELLER 2 SPELARE-KNAPP|1 VEYA 2 OYUNCU TUSUNA"},
+    {"SCORE AVERAGE TABLE", 0,
+     "BAREME DES POINTS|TABLA DE PUNTOS|TABELA DE PONTOS|PUNKTETABELLE|TABELLA DEI PUNTI|POINTTABEL|PUNTENTABEL|"
+     "POENGTABELL|TABELA PUNKTOW|ТАБЛИЦА ОЧКОВ|POANGTABELL|PUAN TABLOSU",
+     true},
+};
+
+// The three lines the application writes over the price table (prompt_tile).
+constexpr GamePhrase kPhoenixPrompt[] = {
+    {"PRESS TO PLAY", 20,
+     "APPUYEZ SUR|PULSA PARA JUGAR|PRIMA PARA JOGAR|DRUECKE ZUM START|PREMI PER GIOCARE|TRYK FOR AT SPILLE|"
+     "DRUK OM TE SPELEN|TRYKK FOR A SPILLE|WCISNIJ BY GRAC|НАЖМИТЕ ДЛЯ ИГРЫ|TRYCK FOR ATT SPELA|OYNAMAK ICIN BASIN"},
+    {"1PLAYER", 10,
+     "1JOUEUR|1JUGADOR|1JOGADOR|1SPIELER|1GIOCATORE|1SPILLER|1SPELER|1SPILLER|1GRACZ|1ИГРОК|1SPELARE|1OYUNCU"},
+    {"2PLAYERS", 10,
+     "2JOUEURS|2JUGADORES|2JOGADORES|2SPIELER|2GIOCATORI|2SPILLERE|2SPELERS|2SPILLERE|2GRACZY|2ИГРОКА|2SPELARE|"
+     "2OYUNCU"},
+};
+
+// Asteroids Deluxe (vector_text.h): the English texts, in the languages the
+// program lacks (French, Spanish and German are its own). It draws 5 as an S.
+constexpr GamePhrase kAstDelux[] = {
+    {"HIGH SCORES", 16,
+     "||RECORDES||RECORD|REKORDER|TOPSCORES|REKORDER|REKORDY|РЕКОРДЫ|REKORD|REKORLAR"},
+    {"GAME OVER", 18,
+     "||FIM DE JOGO||FINE PARTITA|SPIL SLUT|SPEL VOORBIJ|SPILL SLUTT|KONIEC GRY|КОНЕЦ ИГРЫ|SPELET SLUT|"
+     "OYUN BITTI"},
+    {"PLAYER #", 14,
+     "||JOGADOR #||GIOCATORE #|SPILLER #|SPELER #|SPILLER #|GRACZ #|ИГРОК #|SPELARE #|OYUNCU #"},
+    {"PRESS START", 20,
+     "||PRIMA START||PREMI START|TRYK START|DRUK OP START|TRYKK START|WCISNIJ START|НАЖМИТЕ СТАРТ|TRYCK START|"
+     "START TUSUNA BASIN"},
+    {"PUSH START", 20,
+     "||PRIMA START||PREMI START|TRYK START|DRUK OP START|TRYKK START|WCISNIJ START|НАЖМИТЕ СТАРТ|TRYCK START|"
+     "START TUSUNA BASIN"},
+    {"BONUS AT", 11,
+     "||BONUS AOS||BONUS A|BONUS VED|BONUS BIJ|BONUS VED|BONUS PRZY|БОНУС ЗА|BONUS VID|BONUS", false, 1},
+};
+
+// Lunar Lander: the same. The names of the readings, at the top, start
+// together: padded to the same length, blanks of the original included. It
+// draws 0 as an O.
+constexpr GamePhrase kLunarLander[] = {
+    {"SCORE ", 12,
+     "||PONTOS ||PUNTI     |POINT     |SCORE    |POENG    |WYNIK |ОЧКИ   |POANG  |PUAN ", false, 1},
+    {"TIME  ", 12,
+     "||TEMPO  ||TEMPO     |TID       |TIJD     |TID      |CZAS  |ВРЕМЯ  |TID    |SURE ", false, 1},
+    {"FUEL  ", 12,
+     "||COMBUST||CARBURANTE|BRAENDSTOF|BRANDSTOF|DRIVSTOFF|PALIWO|ТОПЛИВО|BRANSLE|YAKIT", false, 1},
+    {"ALTITUDE        ", 22,
+     "||ALTITUDE             ||ALTITUDINE          |HOJDE       |HOOGTE              |HOYDE          |"
+     "WYSOKOSC        |ВЫСОТА        |HOJD            |YUKSEKLIK", false, 1},
+    {"HORIZONTAL SPEED", 22,
+     "||VELOCIDADE HORIZONTAL||VELOCITA ORIZZONTALE|VANDRET FART|HORIZONTALE SNELHEID|HORISONTAL FART|"
+     "PREDKOSC POZIOMA|ГОРИЗ СКОРОСТЬ|HORISONTELL FART|YATAY HIZ", false, 1},
+    {"VERTICAL SPEED  ", 22,
+     "||VELOCIDADE VERTICAL  ||VELOCITA VERTICALE  |LODRET FART |VERTICALE SNELHEID  |VERTIKAL FART  |"
+     "PREDKOSC PIONOWA|ВЕРТ СКОРОСТЬ |VERTIKAL FART   |DIKEY HIZ", false, 1},
+    {"PUSH START", 46,
+     "||PRIMA START||PREMI START|TRYK START|DRUK OP START|TRYKK START|WCISNIJ START|НАЖМИТЕ СТАРТ|TRYCK START|"
+     "START TUSUNA BASIN"},
+    {"SELECT OPTION", 46,
+     "||ESCOLHA O JOGO||SCEGLI IL GIOCO|VAELG SPIL|KIES EEN SPEL|VELG SPILL|WYBIERZ GRE|ВЫБЕРИТЕ ИГРУ|"
+     "VALJ SPEL|OYUN SECIN"},
+    {"LOW ON FUEL", 46,
+     "||POUCO COMBUSTIVEL||CARBURANTE SCARSO|LAVT BRAENDSTOF|WEINIG BRANDSTOF|LITE DRIVSTOFF|MALO PALIWA|"
+     "МАЛО ТОПЛИВА|LITE BRANSLE|YAKIT AZALDI"},
+    {"OUT OF FUEL", 46,
+     "||SEM COMBUSTIVEL||CARBURANTE ESAURITO|INTET BRAENDSTOF|GEEN BRANDSTOF MEER|TOM FOR DRIVSTOFF|"
+     "BRAK PALIWA|ТОПЛИВО КОНЧИЛОСЬ|SLUT PA BRANSLE|YAKIT BITTI"},
+    {"# FUEL UNITS LOST", 46,
+     "||# UNIDADES DE COMBUSTIVEL PERDIDAS||# UNITA DI CARBURANTE PERSE|# ENHEDER BRAENDSTOF TABT|"
+     "# EENHEDEN BRANDSTOF VERLOREN|# ENHETER DRIVSTOFF TAPT|STRACONO # JEDNOSTEK PALIWA|"
+     "ПОТЕРЯНО # ЕДИНИЦ ТОПЛИВА|# ENHETER BRANSLE FORLORADE|# BIRIM YAKIT KAYBEDILDI"},
+    {"# FUEL UNITS PER COIN", 46,
+     "||# UNIDADES DE COMBUSTIVEL POR MOEDA||# UNITA DI CARBURANTE PER MONETA|# ENHEDER BRAENDSTOF PER MONT|"
+     "# EENHEDEN BRANDSTOF PER MUNT|# ENHETER DRIVSTOFF PER MYNT|# JEDNOSTEK PALIWA ZA MONETE|"
+     "# ЕДИНИЦ ТОПЛИВА ЗА МОНЕТУ|# ENHETER BRANSLE PER MYNT|JETON BASINA # BIRIM YAKIT"},
+    {"# FUEL UNITS", 46,
+     "||# UNIDADES DE COMBUSTIVEL||# UNITA DI CARBURANTE|# ENHEDER BRAENDSTOF|# EENHEDEN BRANDSTOF|"
+     "# ENHETER DRIVSTOFF|# JEDNOSTEK PALIWA|# ЕДИНИЦ ТОПЛИВА|# ENHETER BRANSLE|# BIRIM YAKIT"},
+    {"INSERT COINS", 46,
+     "||INSIRA MOEDAS||INSERISCI MONETE|INDKAST MONTER|WERP MUNTEN IN|LEGG PA MYNTER|WRZUC MONETY|"
+     "ВСТАВЬТЕ МОНЕТЫ|LAGG I MYNT|JETON ATIN"},
+    {"# POINTS", 46,
+     "||# PONTOS||# PUNTI|# POINT|# PUNTEN|# POENG|# PUNKTOW|# ОЧКОВ|# POANG|# PUAN"},
+    {"AUXILIARY FUEL TANKS DESTROYED", 46,
+     "||TANQUES AUXILIARES DE COMBUSTIVEL DESTRUIDOS||SERBATOI AUSILIARI DISTRUTTI|"
+     "EKSTRA BRAENDSTOFTANKE ODELAGT|EXTRA BRANDSTOFTANKS VERNIELD|EKSTRA DRIVSTOFFTANKER ODELAGT|"
+     "ZAPASOWE ZBIORNIKI PALIWA ZNISZCZONE|ЗАПАСНЫЕ БАКИ УНИЧТОЖЕНЫ|EXTRA BRANSLETANKAR FORSTORDA|"
+     "YEDEK YAKIT DEPOLARI YOK OLDU"},
+    {"CONGRATULATIONS", 46,
+     "||PARABENS||CONGRATULAZIONI|TILLYKKE|GEFELICITEERD|GRATULERER|GRATULACJE|ПОЗДРАВЛЯЕМ|GRATTIS|TEBRIKLER"},
+    {"YOU LANDED HARD", 46,
+     "||VOCE POUSOU COM FORCA||ATTERRAGGIO VIOLENTO|DU LANDEDE HARDT|JE BENT HARD GELAND|DU LANDET HARDT|"
+     "TWARDE LADOWANIE|ЖЕСТКАЯ ПОСАДКА|DU LANDADE HART|SERT INIS YAPTINIZ"},
+    {"THAT WAS A GREAT LANDING", 46,
+     "||FOI UM OTIMO POUSO||UN GRANDE ATTERRAGGIO|DET VAR EN FLOT LANDING|DAT WAS EEN PRACHTIGE LANDING|"
+     "DET VAR EN FLOTT LANDING|TO BYLO WSPANIALE LADOWANIE|ОТЛИЧНАЯ ПОСАДКА|DET VAR EN FIN LANDNING|"
+     "HARIKA BIR INISTI"},
+    {"THE EAGLE HAS LANDED", 46,
+     "||A AGUIA POUSOU||L AQUILA E ATTERRATA|ORNEN ER LANDET|DE ADELAAR IS GELAND|ORNEN HAR LANDET|"
+     "ORZEL WYLADOWAL|ОРЕЛ СЕЛ|ORNEN HAR LANDAT|KARTAL INDI"},
+    {"THE COLUMBIA HAS LANDED", 46,
+     "||A COLUMBIA POUSOU||IL COLUMBIA E ATTERRATO|COLUMBIA ER LANDET|DE COLUMBIA IS GELAND|"
+     "COLUMBIA HAR LANDET|COLUMBIA WYLADOWALA|КОЛУМБИЯ СЕЛА|COLUMBIA HAR LANDAT|COLUMBIA INDI"},
+    {"YOU HAVE LANDED", 46,
+     "||VOCE POUSOU||SEI ATTERRATO|DU ER LANDET|JE BENT GELAND|DU HAR LANDET|WYLADOWALES|ВЫ СЕЛИ|"
+     "DU HAR LANDAT|INDINIZ"},
+    {"LIFE SUPPORT IS GONE", 46,
+     "||SUPORTE DE VIDA PERDIDO||SUPPORTO VITALE PERDUTO|LIVSSTOTTE ER VAEK|"
+     "LEVENSINSTANDHOUDING IS UITGEVALLEN|LIVSSTOTTEN ER BORTE|BRAK PODTRZYMYWANIA ZYCIA|"
+     "ЖИЗНЕОБЕСПЕЧЕНИЕ ОТКАЗАЛО|LIVSUPPEHALLANDE SYSTEM BORTA|YASAM DESTEGI GITTI"},
+    {"YOUR TRIP IS ONE WAY", 46,
+     "||SUA VIAGEM E SO DE IDA||IL TUO VIAGGIO E DI SOLA ANDATA|DIN REJSE ER UDEN RETUR|"
+     "JE REIS IS ENKELE REIS|DIN REISE ER EN VEI|TO PODROZ W JEDNA STRONE|ВЫ ЛЕТЕЛИ В ОДИН КОНЕЦ|"
+     "DIN RESA AR ENKEL|DONUSU OLMAYAN BIR YOLCULUK"},
+    {"YOU ARE HOPELESSLY MAROONED", 46,
+     "||VOCE ESTA PERDIDO SEM ESPERANCA||SEI ABBANDONATO SENZA SPERANZA|DU ER HABLOST STRANDET|"
+     "JE BENT HOPELOOS GESTRAND|DU ER HAPLOST STRANDET|UTKNALES TU BEZ NADZIEI|ВЫ БЕЗНАДЕЖНО ЗАСТРЯЛИ|"
+     "DU AR HOPPLOST STRANDAD|UMUTSUZCA MAHSUR KALDINIZ"},
+    {"COMMUNICATION SYSTEM DESTROYED", 46,
+     "||SISTEMA DE COMUNICACAO DESTRUIDO||SISTEMA DI COMUNICAZIONE DISTRUTTO|KOMMUNIKATIONSSYSTEM ODELAGT|"
+     "COMMUNICATIESYSTEEM VERNIELD|KOMMUNIKASJONSSYSTEM ODELAGT|SYSTEM LACZNOSCI ZNISZCZONY|"
+     "СИСТЕМА СВЯЗИ УНИЧТОЖЕНА|KOMMUNIKATIONSSYSTEMET FORSTORT|ILETISIM SISTEMI YOK OLDU"},
+    {"YOU CREATED A TWO MILE CRATER", 46,
+     "||VOCE ABRIU UMA CRATERA DE 3 KM||HAI CREATO UN CRATERE DI 3 KM|DU HAR LAVET ET KRATER PA 3 KM|"
+     "JE MAAKTE EEN KRATER VAN 3 KM|DU LAGDE ET KRATER PA 3 KM|ZROBILES KRATER NA 3 KILOMETRY|"
+     "ВЫ СОЗДАЛИ КРАТЕР В 3 КМ|DU GJORDE EN KRATER PA 3 KM|3 KILOMETRELIK KRATER ACTINIZ"},
+    {"YOU JUST DESTROYED A 1OO MEGABUCK LANDER", 46,
+     "||VOCE DESTRUIU UM MODULO DE 100 MILHOES||HAI DISTRUTTO UN MODULO DA 100 MILIONI|"
+     "DU HAR ODELAGT ET FARTOJ TIL 100 MILLIONER|JE VERNIELDE EEN LANDER VAN 100 MILJOEN|"
+     "DU ODELA ET FARTOY TIL 100 MILLIONER|ZNISZCZYLES LADOWNIK ZA 100 MILIONOW|"
+     "ВЫ РАЗБИЛИ МОДУЛЬ ЗА 100 МИЛЛИОНОВ|DU FORSTORDE EN FARKOST FOR 100 MILJONER|"
+     "100 MILYONLUK ARACI YOK ETTINIZ"},
+    {"DESTROYED", 46,
+     "||DESTRUIDO||DISTRUTTO|ODELAGT|VERNIELD|ODELAGT|ZNISZCZONY|УНИЧТОЖЕН|FORSTORT|YOK OLDU"},
+    {"THERE WERE NO SURVIVORS", 46,
+     "||NAO HOUVE SOBREVIVENTES||NESSUN SUPERSTITE|DER VAR INGEN OVERLEVENDE|ER WAREN GEEN OVERLEVENDEN|"
+     "DET VAR INGEN OVERLEVENDE|NIKT NIE PRZEZYL|НИКТО НЕ ВЫЖИЛ|DET FANNS INGA OVERLEVANDE|KURTULAN OLMADI"},
+};
+
+// Moon Cresta (mouncrst): its program speaks French, so the first translation
+// is English, in the place of French (Galaxian::shown_codes). The title page's
+// lines come in from the right, their letters printed as they enter.
+constexpr GamePhrase kMoonCresta[] = {
+    {"1'ER", 4,
+     "1UP|1UP|1UP|1UP|1UP|1UP|1UP|1UP|1UP|1UP|1UP|1UP", false, -1},
+    {"2'EME", 5,
+     "2UP|2UP|2UP|2UP|2UP|2UP|2UP|2UP|2UP|2UP|2UP|2UP", false, -1},
+    {"CHAMPION", 10,
+     "HI-SCORE|RECORD|RECORDE|REKORD|RECORD|REKORD|RECORD|REKORD|REKORD|РЕКОРД|REKORD|REKOR"},
+    {"BATAILLE DANS L'UNIVERS", 26,
+     "BATTLE IN SPACE|BATALLA EN EL ESPACIO|BATALHA NO ESPACO|SCHLACHT IM WELTRAUM|BATTAGLIA NELLO SPAZIO|"
+     "SLAGET I RUMMET|STRIJD IN DE RUIMTE|SLAGET I ROMMET|BITWA W KOSMOSIE|БИТВА В КОСМОСЕ|SLAGET I RYMDEN|"
+     "UZAYDA SAVAS", true},
+    {"MOUNE CRESTE", 12,
+     "MOON CRESTA|MOON CRESTA|MOON CRESTA|MOON CRESTA|MOON CRESTA|MOON CRESTA|MOON CRESTA|MOON CRESTA|"
+     "MOON CRESTA|MOON CRESTA|MOON CRESTA|MOON CRESTA", true},
+    {"ESSAYEZ VOUS AUSSI", 24,
+     "TRY IT YOURSELF|PRUEBA TU TAMBIEN|TENTE VOCE TAMBEM|VERSUCH ES AUCH|PROVA ANCHE TU|PROV OGSA DU|"
+     "PROBEER HET OOK|PROV DU OGSA|SPROBUJ I TY|ПОПРОБУЙТЕ И ВЫ|PROVA DU OCKSA|SIZ DE DENEYIN", true},
+    {"SENSATIONS FORTES", 24,
+     "BIG THRILLS|EMOCIONES FUERTES|EMOCOES FORTES|NERVENKITZEL|EMOZIONI FORTI|STAERK SPAENDING|"
+     "STERKE SENSATIES|STERK SPENNING|SILNE WRAZENIA|ОСТРЫЕ ОЩУЩЕНИЯ|STARK SPANNING|BUYUK HEYECAN", true},
+    {"GARANTIES", 12,
+     "GUARANTEED|ASEGURADAS|GARANTIDAS|GARANTIERT|GARANTITE|GARANTERET|VERZEKERD|GARANTERT|GWARANTOWANE|"
+     "ОБЕСПЕЧЕНЫ|GARANTERAD|GARANTILI", true},
+    {"APPUYEZ", 14,
+     "PRESS|PULSA|PRIMA|DRUECKE|PREMI|TRYK PA|DRUK OP|TRYKK PA|WCISNIJ|НАЖМИТЕ|TRYCK PA|BASIN:"},
+    {"SUR JOUEUR 1", 18,
+     "PLAYER 1|JUGADOR 1|JOGADOR 1|SPIELER 1|GIOCATORE 1|SPILLER 1|SPELER 1|SPILLER 1|GRACZ 1|ИГРОК 1|"
+     "SPELARE 1|OYUNCU 1"},
+    {"SUR JOUEUR 1 OU 2", 22,
+     "PLAYER 1 OR 2|JUGADOR 1 O 2|JOGADOR 1 OU 2|SPIELER 1 ODER 2|GIOCATORE 1 O 2|SPILLER 1 ELLER 2|"
+     "SPELER 1 OF 2|SPILLER 1 ELLER 2|GRACZ 1 LUB 2|ИГРОК 1 ИЛИ 2|SPELARE 1 ELLER 2|OYUNCU 1 VEYA 2"},
+    {"JEU # TERMINE", 18,
+     "GAME # OVER|FIN DEL JUEGO #|FIM DO JOGO #|SPIEL # ZU ENDE|FINE PARTITA #|SPIL # SLUT|SPEL # VOORBIJ|"
+     "SPILL # SLUTT|KONIEC GRY #|КОНЕЦ ИГРЫ #|SPEL # SLUT|OYUN # BITTI"},
+    {"JEU TERMINE", 18,
+     "GAME OVER|FIN DEL JUEGO|FIM DE JOGO|SPIELENDE|FINE PARTITA|SPIL SLUT|SPEL VOORBIJ|SPILL SLUTT|"
+     "KONIEC GRY|КОНЕЦ ИГРЫ|SPELET SLUT|OYUN BITTI"},
+    {"ESSAYEZ A NOUVEAU", 24,
+     "TRY AGAIN|INTENTALO OTRA VEZ|TENTE DE NOVO|VERSUCH ES NOCHMAL|RITENTA|PROV IGEN|PROBEER OPNIEUW|"
+     "PROV IGJEN|SPROBUJ PONOWNIE|ПОПРОБУЙТЕ ЕЩЕ|FORSOK IGEN|TEKRAR DENEYIN"},
+    {"SCORE", 6,
+     "SCORE|PUNTOS|PONTOS|PUNKTE|PUNTI|POINT|SCORE|POENG|WYNIK|ОЧКИ|POANG|PUAN", false, -1},
+    {"NOM", 6,
+     "NAME|NOMBRE|NOME|NAME|NOME|NAVN|NAAM|NAVN|IMIE|ИМЯ|NAMN|AD", false, -1},
+    {"-RAVITAILLEMENT-", 16,
+     "-DOCKING-|-ACOPLAMIENTO-|-ACOPLAMENTO-|-ANDOCKEN-|-AGGANCIO-|-SAMMENKOBLING-|-KOPPELING-|"
+     "-SAMMENKOBLING-|-DOKOWANIE-|-СТЫКОВКА-|-DOCKNING-|-KENETLENME-"},
+    {"-CHRONO-", 10,
+     "-TIME-|-TIEMPO-|-TEMPO-|-ZEIT-|-TEMPO-|-TID-|-TIJD-|-TID-|-CZAS-|-ВРЕМЯ-|-TID-|-SURE-"},
+    {"DOMMAGE !!", 14,
+     "TOO BAD !!|QUE PENA !!|QUE PENA !!|SCHADE !!|PECCATO !!|DESVAERRE !!|JAMMER !!|SYND !!|SZKODA !!|"
+     "ЖАЛЬ !!|SYND !!|YAZIK !!"},
+    {"BRAVO !!", 12,
+     "GOOD !!|BRAVO !!|BRAVO !!|BRAVO !!|BRAVO !!|BRAVO !!|BRAVO !!|BRAVO !!|BRAWO !!|БРАВО !!|BRAVO !!|"
+     "BRAVO !!"},
+    {"VITE !!", 12,
+     "HURRY !!|RAPIDO !!|RAPIDO !!|SCHNELL !!|PRESTO !!|SKYND DIG !!|SNEL !!|FORT DEG !!|SZYBKO !!|СКОРЕЕ !!|"
+     "SKYNDA !!|CABUK !!"},
+    {"PLUS LOIN", 14,
+     "FARTHER|MAS LEJOS|MAIS LONGE|WEITER|PIU LONTANO|LAENGERE UD|VERDER|LENGER UT|DALEJ|ДАЛЬШЕ|LANGRE BORT|"
+     "DAHA UZAGA"},
+    {"SORRY NO BONUS", 20,
+     "SORRY NO BONUS|SIN BONUS|SEM BONUS|KEIN BONUS|NIENTE BONUS|INGEN BONUS|GEEN BONUS|INGEN BONUS|"
+     "BRAK BONUSU|НЕТ БОНУСА|INGEN BONUS|BONUS YOK"},
+    {"BONUS", 5,
+     "BONUS|BONUS|BONUS|BONUS|BONUS|BONUS|BONUS|BONUS|BONUS|БОНУС|BONUS|BONUS"},
+};
+
+// Berzerk (Berzerk::show_texts): the French texts of its program, in the
+// languages it lacks. The first translation is English, in the place of
+// French; Spanish and German are the program's own. Upper and lower case.
+constexpr GamePhrase kBerzerk[] = {
+    {"Meilleur Score", 30,
+     "High Scores||Recordes||Record|Rekorder|Topscores|Rekorder|Rekordy|РЕКОРДЫ|Rekord|Rekorlar"},
+    {"Pousser bouton start 1", 30,
+     "Push 1 Player Start Button||Prima o botao start 1||Premi il tasto start 1|Tryk pa startknap 1|"
+     "Druk op startknop 1|Trykk pa startknapp 1|Wcisnij przycisk start 1|НАЖМИТЕ КНОПКУ СТАРТ 1|"
+     "Tryck pa startknapp 1|Start 1 tusuna basin"},
+    {"Pousser bouton start 1 ou 2", 32,
+     "Push 1 or 2 Player Start Button||Prima o botao start 1 ou 2||Premi il tasto start 1 o 2|"
+     "Tryk pa startknap 1 eller 2|Druk op startknop 1 of 2|Trykk pa startknapp 1 eller 2|"
+     "Wcisnij przycisk start 1 lub 2|НАЖМИТЕ КНОПКУ СТАРТ 1 ИЛИ 2|Tryck pa startknapp 1 eller 2|"
+     "Start 1 veya 2 tusuna basin"},
+    {"BONUS", 5,
+     "|||||||||БОНУС||"},
+};
+
 // Gorf: letters, digits, : and the copyright sign; - ' ! . and the Cyrillic
 // ones are ours (gorf_text.cpp). Every text is a line of its own, centred by
 // the game, or one of the words of a page. "INSERT COIN" gives way to how to
@@ -474,6 +723,12 @@ std::span<const GamePhrase> spiders_phrases() { return kSpiders; }
 std::span<const GamePhrase> gorf_phrases() { return kGorf; }
 std::span<const GamePhrase> invaders_phrases() { return kInvaders; }
 std::span<const GamePhrase> galaga_phrases() { return kGalaga; }
+std::span<const GamePhrase> mooncresta_phrases() { return kMoonCresta; }
+std::span<const GamePhrase> berzerk_phrases() { return kBerzerk; }
+std::span<const GamePhrase> astdelux_phrases() { return kAstDelux; }
+std::span<const GamePhrase> llander_phrases() { return kLunarLander; }
+std::span<const GamePhrase> phoenix_phrases() { return kPhoenix; }
+std::span<const GamePhrase> phoenix_prompt_phrases() { return kPhoenixPrompt; }
 std::span<const GamePhrase> dkong_phrases() { return kDonkeyKong; }
 std::span<const GamePhrase> galaxian_phrases() { return kGalaxian; }
 std::span<const GamePhrase> pacman_phrases() { return kPacMan; }

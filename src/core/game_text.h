@@ -48,6 +48,13 @@ std::span<const GamePhrase> pacman_phrases();
 std::span<const GamePhrase> galaxian_phrases();
 std::span<const GamePhrase> galaga_phrases();
 std::span<const GamePhrase> dkong_phrases();
+// Moon Cresta (mouncrst) and Berzerk print French: their first translation
+// is English, in the place of French.
+std::span<const GamePhrase> mooncresta_phrases();
+std::span<const GamePhrase> berzerk_phrases();
+inline int language_from_french(int lang) { return lang == kGameEnglish ? int(GlFr) : lang == GlFr ? kGameEnglish : lang; }
+std::span<const GamePhrase> phoenix_phrases();        // each at its place, see phoenix.cpp
+std::span<const GamePhrase> phoenix_prompt_phrases(); // the application's lines there
 
 // The translation of a phrase in a language, as code points ('#' kept).
 std::u32string phrase_text(const GamePhrase& p, int lang);

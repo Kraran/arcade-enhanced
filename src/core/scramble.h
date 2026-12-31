@@ -99,7 +99,7 @@ public:
     // The texts in the language set (scramble_text.h). `own`: the program's,
     // whatever the language: the French set is in French.
     void set_text_language(int lang) override;
-    void set_own_texts(bool own);
+    void set_own_texts(bool own) override;
     int texts_version() const { return texts_version_; } // changes with their language
 
     // ---- For the smooth motion and the effects (scramble_motion.h, scramble_fx.h).
@@ -196,7 +196,6 @@ private:
     std::vector<uint8_t> rom_;
     std::vector<uint8_t> tiles_, sprites_; // a byte a pixel; the tiles, then those of the texts
     ScrambleTexts texts_;
-    bool own_texts_ = false;
     int texts_version_ = 0;
     std::array<uint16_t, 0x400> shown_{}; // video_, its texts translated
     uint32_t stale_rows_ = ~0u;           // of the picture, a bit each: shown_ is to be done again

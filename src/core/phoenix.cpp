@@ -131,6 +131,18 @@ void Phoenix::load_image(const std::vector<uint8_t>& image) {
     rom_ = image;
     rom_.resize(kImageSize, 0);
     build_palette();
+    // The letters the font lacks, in its pen.
+    std::array<char32_t, 256> decode{};
+    decode[0] = U' ';
+    decode[0x2b] = U'-';
+    for (int c = 0; c < 10; ++c) decode[size_t(kDigit0 + c)] = U'0' + char32_t(c);
+    for (int c = 0; c < 26; ++c) decode[size_t(1 + c)] = U'A' + char32_t(c);
+    extra_ = missing_letters(phoenix_phrases(), decode);
+    for (char32_t c : missing_letters(phoenix_prompt_phrases(), decode))
+        if (extra_.find(c) == std::u32string::npos) extra_.push_back(c);
+    uint8_t a[64];
+    for (int i = 0; i < 64; ++i) a[i] = uint8_t(tile_pixel(1, i >> 3, i & 7));
+    letter_pen_ = tile_ink(a);
     reset();
 }
 
@@ -138,7 +150,7 @@ void Phoenix::reset() {
     cpu_.reset();
     for (auto& p : vram_) p.fill(0);
     page_ = palette_bank_ = 0;
-    french_fg_.fill(0);
+    shown_fg_.fill(0);
     scroll_ = 0;
     latch_a_ = latch_b_ = 0;
     // Power on: the beam at the top of the picture, 48 lines after the
@@ -313,59 +325,71 @@ int Phoenix::wave() const {
     return (v & 0x0F) >> 1;
 }
 
-namespace {
-constexpr uint8_t letter_tile(char c) {
-    if (c >= '0' && c <= '9') return uint8_t(Phoenix::kDigit0 + c - '0');
-    if (c >= 'A' && c <= 'Z') return uint8_t(1 + c - 'A');
-    if (c >= 'a' && c <= 'z') return uint8_t(1 + c - 'a');
-    return c == '-' ? 0x2b : 0;
+// Digits, letters and "-" of the font, then the letters drawn here.
+uint16_t Phoenix::letter_tile(char32_t c) const {
+    c = latin_twin(c);
+    if (c >= U'0' && c <= U'9') return uint16_t(kDigit0 + c - U'0');
+    if (c >= U'A' && c <= U'Z') return uint16_t(1 + c - U'A');
+    if (c >= U'a' && c <= U'z') return uint16_t(1 + c - U'a');
+    if (c == U'-') return 0x2b;
+    const size_t at = extra_.find(c);
+    return at == std::u32string::npos ? uint16_t(0) : uint16_t(kExtra + at);
 }
-} // namespace
+
+int Phoenix::tile_pixel(uint16_t code, int line, int bit) const {
+    if (code >= kExtra) {
+        // Upright: the board's lines go right to left, its bits down.
+        const uint8_t* g = fallback_glyph_bold(extra_[size_t(code - kExtra)]);
+        return g && (g[bit] & (0x80 >> (7 - line))) ? letter_pen_ : 0;
+    }
+    const uint8_t* gfx = rom_.data() + kFgTiles + code * 8 + line;
+    return ((gfx[0x800] >> bit) & 1) << 1 | ((gfx[0] >> bit) & 1);
+}
 
 void Phoenix::set_text_language(int lang) {
     Board::set_text_language(lang);
     translate_foreground();
 }
 
-const uint8_t* Phoenix::display_foreground() const {
-    return text_language_ == GlFr ? french_fg_.data() : vram_[size_t(page_)].data();
+uint16_t Phoenix::shown_tile(size_t cell) const {
+    return text_language_ == GlEn ? vram_[size_t(page_)][cell] : shown_fg_[cell];
 }
 
 void Phoenix::translate_foreground() {
-    if (text_language_ != GlFr) return;
-    std::copy_n(vram_[size_t(page_)].data(), french_fg_.size(), french_fg_.data());
+    if (text_language_ == GlEn) return;
+    std::copy_n(vram_[size_t(page_)].data(), shown_fg_.size(), shown_fg_.data());
     // Match the ROM's actual cells, including the space needed by longer
     // messages. Never erase a sprite just because it crosses a text row.
-    auto replace = [&](int row, int x, std::string_view source, std::string_view target, bool typed = false) {
+    struct Place {
+        int row, x;
+    };
+    static constexpr Place kPlaces[] = {{0, 9}, {0, 0}, {0, 18}, {8, 7}, {8, 6}, {12, 4}, {12, 1}, {14, 3}};
+    const auto phrases = phoenix_phrases();
+    for (size_t k = 0; k < phrases.size() && k < std::size(kPlaces); ++k) {
+        const GamePhrase& p = phrases[k];
+        const auto [row, x] = kPlaces[k];
+        const std::string_view source = p.pattern;
         int visible = int(source.size());
-        if (typed) {
+        if (p.typed)
             while (visible && !fg_tile(x + visible - 1, row)) --visible;
-        }
-        for (int i = 0; i < visible; ++i) {
-            const uint8_t code = fg_tile(x + i, row);
-            if (code != letter_tile(source[i])) return;
-        }
-        if (!visible) return;
-        const int offset = (int(source.size()) - int(target.size())) / 2;
+        bool there = visible > 0;
+        for (int i = 0; i < visible && there; ++i)
+            there = fg_tile(x + i, row) == (source[size_t(i)] == ' ' ? 0 : letter_tile(char32_t(source[size_t(i)])));
+        if (!there) continue;
+        const std::u32string target = phrase_text(p, text_language_);
+        const int spare = int(source.size()) - int(target.size());
+        const int offset = p.align > 0 ? spare : spare / 2;
         for (int i = 0; i < int(source.size()); ++i) {
             const int j = i - offset;
-            french_fg_[size_t((25 - x - i) * 32 + row)] =
-                j >= 0 && j < int(target.size()) && (!typed || j < visible) ? letter_tile(target[size_t(j)]) : 0;
+            shown_fg_[size_t((25 - x - i) * 32 + row)] =
+                j >= 0 && j < int(target.size()) && (!p.typed || j < visible) ? letter_tile(target[size_t(j)]) : uint16_t(0);
         }
-    };
-    replace(0, 9, "HI-SCORE", "RECORD");
-    replace(8, 7, "    PUSH     ", "APPUYEZ SUR");
-    replace(8, 6, "  GAME  OVER  ", "FIN DE PARTIE");
-    replace(12, 4, "ONLY 1PLAYER BUTTON", "LE BOUTON 1 JOUEUR");
-    replace(12, 1, "  1 OR 2PLAYERS BUTTON  ", "LE BOUTON 1 OU 2 JOUEURS");
-    replace(14, 3, "SCORE AVERAGE TABLE", "BAREME DES POINTS", true);
+    }
 }
 
 void Phoenix::render_native(uint32_t* out) const {
-    const auto* fg = display_foreground();
     const auto& ram = vram_[size_t(page_)];
     const uint8_t* bg_gfx = rom_.data() + kBgTiles;
-    const uint8_t* fg_gfx = rom_.data() + kFgTiles;
     const int bank = palette_bank_ << 6;
     const bool hide_coins = coins_hidden();
     const bool prompt = start_prompt();
@@ -373,15 +397,14 @@ void Phoenix::render_native(uint32_t* out) const {
         const int row = y >> 3, line = y & 7;
         for (int x = 0; x < kNativeWidth; ++x) {
             // Foreground first: pen 0 lets the background through.
-            uint8_t fcode = fg[size_t(row * 32 + (x >> 3))];
+            uint16_t fcode = shown_tile(size_t(row * 32 + (x >> 3)));
             if (hide_coins && (x >> 3) == 2 && row <= kCoinRow && row > kCoinRow - 6) fcode = 0;
             if (prompt && ((x >> 3) == 5 || (x >> 3) == 7 || (x >> 3) == 9))
                 fcode = prompt_tile(25 - row, x >> 3);
-            const int fbit = x & 7;
-            const int fp = ((fg_gfx[0x800 + fcode * 8 + line] >> fbit) & 1) << 1 | ((fg_gfx[fcode * 8 + line] >> fbit) & 1);
+            const int fp = tile_pixel(fcode, line, x & 7);
             int pen;
             if (fp) {
-                pen = bank | 0x20 | (fcode >> 5) << 2 | fp;
+                pen = bank | 0x20 | (fcode < kExtra ? fcode >> 5 : 0) << 2 | fp;
             } else {
                 const int bx = (x + scroll_) & 0xFF;
                 const uint8_t bcode = ram[size_t(0x800 + row * 32 + (bx >> 3))];
@@ -410,20 +433,20 @@ void Phoenix::set_start_keys(std::string p1, std::string p2) {
 
 // Replace only the displayed tile codes. Follow the ROM's typewriter cursor
 // and retain its brackets, character graphics, palette and transparent pens.
-uint8_t Phoenix::prompt_tile(int col, int line) const {
-    const bool fr = text_language_ == GlFr;
-    std::string_view text;
+uint16_t Phoenix::prompt_tile(int col, int line) const {
+    const auto phrases = phoenix_prompt_phrases();
+    std::u32string text;
     int left;
     if (line == 5) {
-        text = fr ? "APPUYEZ SUR" : "PRESS TO PLAY";
+        text = phrase_text(phrases[0], text_language_);
         left = (26 - int(text.size())) / 2;
     } else {
         if (col <= 3 || col >= 22) return fg_tile(col, line);
         if (col < 14) {
-            left = 5;
-            text = line == 7 ? (fr ? "1JOUEUR" : "1PLAYER") : (fr ? "2JOUEURS" : "2PLAYERS");
+            text = phrase_text(phrases[line == 7 ? 1 : 2], text_language_);
+            left = text.size() > 9 ? 4 : 5;
         } else {
-            text = start_keys_[line == 7 ? 0 : 1];
+            text = utf8_to_u32(start_keys_[line == 7 ? 0 : 1]);
             left = text.size() > 7 ? 14 : 15;
         }
     }
@@ -453,13 +476,10 @@ Phoenix::FgPixel Phoenix::fg_pixel(int x, int y) const {
     const int line_tile = nx >> 3;
     // The hidden "COIN 00": not there (the background shows).
     if ((nx >> 3) == 2 && (ny >> 3) <= kCoinRow && (ny >> 3) > kCoinRow - 6 && coins_hidden()) return {0, 0};
-    const uint8_t code = (line_tile == 5 || line_tile == 7 || line_tile == 9) && start_prompt()
-                             ? prompt_tile(x >> 3, line_tile)
-                             : display_foreground()[size_t((ny >> 3) * 32 + line_tile)];
-    const uint8_t* fg_gfx = rom_.data() + kFgTiles;
-    const int line = ny & 7, bit = nx & 7;
-    const int fp = ((fg_gfx[0x800 + code * 8 + line] >> bit) & 1) << 1 | ((fg_gfx[code * 8 + line] >> bit) & 1);
-    return {code, uint8_t(fp)};
+    const uint16_t code = (line_tile == 5 || line_tile == 7 || line_tile == 9) && start_prompt()
+                              ? prompt_tile(x >> 3, line_tile)
+                              : shown_tile(size_t((ny >> 3) * 32 + line_tile));
+    return {code < kExtra ? uint8_t(code) : uint8_t(1), uint8_t(tile_pixel(code, ny & 7, nx & 7))};
 }
 
 uint32_t Phoenix::bg_rgb(int x, int y) const {

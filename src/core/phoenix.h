@@ -118,6 +118,7 @@ public:
     int palette_bank() const { return palette_bank_; }
     // The foreground at an upright pixel (0 <= x < 208, 0 <= y < 256): the
     // tile's code, and its pixel (1-3, 0 = transparent: the background shows).
+    // A letter of ours the font lacks (Cyrillic) goes as an A, for its colour.
     struct FgPixel {
         uint8_t code;
         uint8_t pixel;
@@ -191,11 +192,17 @@ private:
     void render_native(uint32_t* out) const;
     // A display-only copy of the visible foreground. The CPU and sprite
     // tracking still read the unmodified tile numbers from video RAM.
-    std::array<uint8_t, kVisibleLines / 8 * 32> french_fg_{};
+    std::array<uint16_t, kVisibleLines / 8 * 32> shown_fg_{}; // the texts in the game language
+    std::u32string extra_;                                    // letters the font lacks: codes from kExtra
+    static constexpr uint16_t kExtra = 0x100;
+    uint8_t letter_pen_ = 1;
     void translate_foreground();
-    const uint8_t* display_foreground() const;
+    uint16_t shown_tile(size_t cell) const;
+    uint16_t letter_tile(char32_t c) const;
+    // A tile's pixel, by the board's line and bit.
+    int tile_pixel(uint16_t code, int line, int bit) const;
     bool coins_hidden() const;
-    uint8_t prompt_tile(int col, int line) const;
+    uint16_t prompt_tile(int col, int line) const;
     std::array<std::string, 2> start_keys_{"1", "2"};
 
     I8080 cpu_;

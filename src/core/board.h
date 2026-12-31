@@ -128,6 +128,9 @@ public:
     // vector games set their language switches.
     virtual void set_text_language(int lang) { text_language_ = lang; }
     int text_language() const { return text_language_; }
+    // The program's own texts, whatever the language: some speak French
+    // (Scramble, Moon Cresta, Berzerk), where English is a translation too.
+    virtual void set_own_texts(bool own) { own_texts_ = own; }
 
     // What the game keeps in its work RAM, for the side panel, the scores
     // and the launcher.
@@ -179,6 +182,7 @@ public:
 
 protected:
     int text_language_ = 0;
+    bool own_texts_ = false;
 };
 
 } // namespace ae

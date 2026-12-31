@@ -54,6 +54,16 @@ void LunarLander::load_image(const std::vector<uint8_t>& image) {
     rom_ = image;
     rom_.resize(kImageSize, 0);
     reset();
+    // The letters' drawings: blank, 0-9, A-Z (vector ROM 57A2).
+    static constexpr VectorText::Letters kLetters = {0xB93, 0xB44, 0xB95, 0xB99, 0xBA1, 0xBA8, 0xBAF, 0xBB6, 0xBBD, 0xBC2, 0xBCA, 0xADF, 0xAE7,
+        0xAF4, 0xAFA, 0xB02, 0xB0A, 0xB11, 0xB1A, 0xB21, 0xB28, 0xB2E, 0xB34, 0xB39, 0xB3F, 0xB44,
+        0xB4A, 0xB51, 0xB5A, 0xB62, 0xB69, 0xB6F, 0xB75, 0xB7A, 0xB81, 0xB86, 0xB8D};
+    texts_.set_font(
+        kLetters,
+        [](const void* ctx, uint16_t off) {
+            return static_cast<const LunarLander*>(ctx)->peek(uint16_t(0x4000 + (off & 0x1FFF)));
+        },
+        this);
 }
 
 void LunarLander::reset() {
@@ -184,12 +194,16 @@ void LunarLander::dvg_go() {
     booted_ = true;
     ++dvg_starts_;
     drawing_.clear();
+    calls_.clear();
     const int clocks = dvg_.run(
         [](const void* ctx, uint16_t off) {
             const auto* self = static_cast<const LunarLander*>(ctx);
             return self->peek(uint16_t(0x4000 + (off & 0x1FFF)));
         },
-        this, drawing_);
+        this, drawing_, &calls_);
+    // The languages the program lacks (in the others, its table is empty).
+    if (text_language_ != GlFr && text_language_ != GlEs && text_language_ != GlDe)
+        texts_.translate(drawing_, calls_, llander_phrases(), text_language_, kTextLeft, kTextRight);
     // The application inserts coins for the player: hide the attract mode's
     // "INSERT COINS" and "N FUEL UNITS PER COIN" lines (all four languages).
     if (hide_credit_text && !game_running() && fuel() == 0)

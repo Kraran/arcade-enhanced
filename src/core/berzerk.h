@@ -259,6 +259,10 @@ private:
     float stereo_ = 1.0f;
 
     std::string start_prompt_text() const;
+    // A character's 9 rows in the ROM's font, bit 6 at the left (or ours, for
+    // Cyrillic), and how much lower than its line it stands.
+    const uint8_t* font_rows(char32_t c, int& drop) const;
+    bool text_there(int x, int y, std::string_view text) const;
     uint16_t font_base_ = 0;
     std::string start_key1_ = "1", start_key2_ = "2";
 };

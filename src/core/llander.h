@@ -9,6 +9,7 @@
 #include "lander_sound.h"
 #include "m6502.h"
 #include "vector.h"
+#include "vector_text.h"
 
 #include <array>
 #include <utility>
@@ -168,8 +169,11 @@ public:
     // coin (MAME's defaults: x1, English, normal, 750).
     uint8_t dsw1 = 0x80;
     // The language switches (P8 3-4): English, French, Spanish, German; the
-    // other languages stay in English.
+    // others are drawn in place of the English texts (vector_text.h).
     void set_text_language(int lang) override;
+
+    // The texts of the last picture, as the program printed them.
+    std::vector<std::string> printed() const { return texts_.read(calls_); }
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
@@ -223,6 +227,9 @@ private:
     uint64_t bonus_frame_ = 0;
 
     Dvg dvg_;
+    std::vector<DvgCall> calls_; // the drawings called in the last picture
+    VectorText texts_;
+    static constexpr int kTextLeft = 8, kTextRight = 1016;
     VectorList drawing_, shown_;
     // Smooth motion: the picture before shown_ (drawn the frame before),
     // the lander's exact places (1/64 units) when both were drawn.
