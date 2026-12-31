@@ -153,6 +153,14 @@ bool App::load_artwork(const std::string& path) {
             settings.artwork_screen_size = 100;
             settings.artwork_margin = 16;
         }
+        // Frogger 21:9: the game is just inside the opening's soft shadow, which
+        // would dim its scores. The margin stops short of the drawing's lower edge:
+        // more would add a black band.
+        if (frogger() && name == "Frogger_21:9") {
+            settings.artwork_zoom = 2;
+            settings.artwork_screen_size = 100;
+            settings.artwork_margin = 7;
+        }
         // Lunar Lander 21:9: the lunar module panel, the game filling its opening.
         // The margin shows the panel whole on a 21:9 screen: all its instruments work.
         if (llander() && name == "Lunar_Module_21:9") {
