@@ -1,5 +1,7 @@
 #include "core/scramble.h"
 
+#include "core/prom_colour.h"
+
 #include <algorithm>
 #include <functional>
 #include <cmath>
@@ -117,22 +119,6 @@ constexpr uint32_t kSky = 0x000056;    // a resistor of 390 ohms on the blue
 
 // The stars' blinking is clocked by a 555 (100 k, 10 k, 10 uF).
 constexpr double kBlinkSeconds = 0.693 * 120000.0 * 10e-6;
-
-// Colour of a palette PROM byte: three resistor weighted bits for red and
-// green (1 k, 470, 220 ohms), two for blue (470, 220), scaled so that all
-// bits give full brightness.
-uint32_t prom_colour(uint8_t v) {
-    constexpr std::array<double, 3> kWeights = {1.0 / 1000, 1.0 / 470, 1.0 / 220};
-    auto level = [&](int bits, size_t first) {
-        double sum = 0, total = 0;
-        for (size_t k = first; k < kWeights.size(); ++k, bits >>= 1) {
-            total += kWeights[k];
-            if (bits & 1) sum += kWeights[k];
-        }
-        return uint32_t(std::lround(255.0 * sum / total));
-    };
-    return level(v, 0) << 16 | level(v >> 3, 0) << 8 | level(v >> 6, 1);
-}
 
 // The star generator: a 17-bit shift register clocked twice per pixel. A star
 // shows (0x80) where its top 8 bits are set and its lowest bit clear; the 6

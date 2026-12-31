@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kraran/arcade-enhanced/actions/workflows/ci.yml)
 
-Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Scramble, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
+Versions PC natives des plus grands jeux d'arcade (Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Scramble, Frogger, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander), à partir des ROM **que tu fournis toi-même**.
 Ce dépôt ne contient aucune donnée de ROM, aucun graphisme ni son d'origine : seulement des émulateurs écrits pour le projet.
 
-État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Scramble, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
+État : Space Invaders, Pac-Man, Galaxian, Moon Cresta, Donkey Kong, Gorf, Galaga, Berzerk, Phoenix, Scramble, Frogger, Spiders, Satan's Hollow, Asteroids Deluxe et Lunar Lander jouables (son, sauvegardes d'état, retour arrière, meilleurs scores), menu moderne dans un panneau latéral en 13 langues, effet CRT, version portable Windows.
 
 | Choix du jeu (sans ROM) | Menu des options |
 | --- | --- |
@@ -333,6 +333,16 @@ Le classement de la borne garde dix scores sans nom (`4200`) : ce sont ceux de l
 
 **Reflets sur les parois** (`src/core/bezel_mirror.cpp`, avec le « Cadre vivant ») : ce qui est lumineux près d'un bord de l'image se reflète sur la paroi du creux qui part de ce bord, comme dans un miroir dépoli : le réacteur du vaisseau quand il est tout à gauche, les tirs, les explosions, les fusées, la jauge et les scores. C'est calculé à partir de l'image même du jeu : ce qui est contre le bord se voit au pied de la paroi, ce qui en est plus loin se voit plus haut, plus flou et plus pâle, jusqu'à une vingtaine de pixels du jeu. Le sol, d'une couleur unie, reste plus sombre que les lumières ; les flammes des réacteurs et les météores comptent plus que leurs quelques points. Les dix autres jeux dont le cadre 21:9 a un creux ou un rebord autour de l'écran ont le même effet : Berzerk, Donkey Kong, Galaga, Galaxian, Gorf, Lunar Lander, Moon Cresta, Phoenix, Satan's Hollow et Spiders (`src/core/bezel_walls.cpp` donne la forme de chaque creux, coins ronds et bords bombés compris ; `src/app/app_bezel_walls.cpp` les dessine). Chez eux, un fond qui brille tout le long d'un bord (le ciel de Gorf, les paysages de Satan's Hollow) compte moins, pour que les lumières ressortent. Les images des parois (`artwork/*_hd/cadre-parois.png`) sont faites par `tools/bezel_walls.py`, sans ce qui passe devant elles.
 
+### Frogger
+
+Pilote `src/core/frogger.cpp`, d'après MAME (`galaxian.cpp`, `galaxian_v.cpp`), carte de Konami sœur de celle de Scramble : un Z80 à 3,072 MHz, une interruption par image (60,6 images/s), 32 × 32 tuiles dont les colonnes défilent une à une (les rondins, les tortues et les voitures) et huit sprites. Elle n'a ni tirs ni étoiles ; la moitié haute de l'image est bleue, c'est la rivière. Le son vient de la carte de Konami avec une seule puce AY-3-8910 (`src/core/konami_sound.cpp`), en mono comme sur la borne.
+
+**Comparé à MAME** avec les mêmes commandes, sur 23 000 images de jeu et trois tableaux finis : la mémoire de travail est la même, sauf la pile, le tirage au hasard (il dépend du démarrage) et de rares travaux finis une image plus tôt ou plus tard. Sur 503 images prises au fil du jeu, toutes celles des parties sont identiques au pixel près ; seules quatre de la démo diffèrent, par ce tirage. Son au même volume et au même équilibre, à 1,5 dB près par bande entre 50 Hz et 18 kHz.
+
+**Commandes** : le stick ou la croix dans les quatre directions, un saut par appui. **Mémoire du jeu** (vérifiée sur la vraie ROM) : crédits `83E1`, joueurs encore en jeu `83FE` (0 en démo), joueur en cours `83FD`, partie à deux `8370`, scores `83ED` et `83EB` et record `83EF` (quatre chiffres BCD, le zéro final est dessiné), grenouilles en réserve `83E5` et `83E6`, niveaux `83B8` et `83B9`, abris remplis `825C` et `825D`. L'appli y lit les vies, les grenouilles à l'abri, les mouches gobées et les grenouilles amies raccompagnées.
+
+Le record et le classement de la borne (cinq scores sans nom, `83F1`) sont ceux de l'appli : les scores d'usine disparaissent, une place libre vaut 0. Le compteur « CREDIT » est caché, puisque l'appli met les pièces. Jeux acceptés : `frogger.zip` (Konami) ou `froggers1.zip` (Sega, première version ; non essayé). Avec la ROM, `cmake -DAE_FROGGER_ROM=<chemin>` ajoute `regress_frogger` à ctest, qui joue des parties à un et deux joueurs jusqu'au bout et un tableau entier.
+
 ### Satan's Hollow
 
 Pilote `src/core/shollow.cpp`, d'après MAME (`mcr.cpp`, `mcr_v.cpp`, `midway.cpp`), carte MCR II de Bally Midway : un Z80 à 2,5 MHz dont les interruptions passent par un CTC (`src/core/z80_ctc.h`), un fond de 32 × 30 tuiles, des sprites de 32 × 32 deux fois plus fins et 64 couleurs en 9 bits. L'image fait 480 × 512 à la verticale, quatre fois plus de pixels que celle des autres bornes ; l'effet CRT y trace une ligne pour deux pixels, pour garder la même trame. La borne la dessine en deux demi-images : une image de l'appli vaut une demi-image, à 60 Hz, et le jeu avance toutes les deux.
@@ -507,7 +517,7 @@ Les dix meilleurs scores sont conservés d'une session à l'autre (la borne d'or
 
 ### Statistiques et succès
 
-L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, quatre-vingt-quatre en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
+L'appli compte ce qui se passe dans chaque jeu : temps de jeu, parties jouées, meilleur score, score moyen, vies perdues, et ce qui est propre au jeu (vagues, fantômes mangés, amarrages, vaisseaux mères...). Chaque jeu a six succès, quatre-vingt-dix en tout ; un succès obtenu s'annonce en haut du jeu pendant quelques secondes, avec un petit son (« Annonce des succès » dans Options > Interface, et « Sons du menu »). L'écran de choix rappelle combien de succès sont obtenus dans le jeu montré.
 
 Comme pour les records, une partie où le retour arrière a servi, ou jouée avec des règles autres que celles d'usine, ne compte que pour le temps de jeu ; l'avance rapide ne change rien. À la première utilisation, les succès de score déjà mérités par le tableau des meilleurs scores sont donnés, sans annonce ni date. Les compteurs de la partie en cours sont gardés dans les sauvegardes d'état : une partie reprise continue là où elle en était. « Effacer les statistiques… » ne touche pas aux meilleurs scores.
 

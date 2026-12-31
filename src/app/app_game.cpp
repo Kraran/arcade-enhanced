@@ -393,7 +393,7 @@ bool App::next_entry() {
         pad_dir_latched = pad_dir_prev != 0; // a direction already held waits for its release
         if (!in_menu) {
             in_menu = true;
-            last_words = gorf() || berzerk() || scramble() ? kLastWordsFrames : 0; // Scramble: its tune
+            last_words = gorf() || berzerk() || scramble() || frogger() ? kLastWordsFrames : 0; // Scramble, Frogger: their tune
             last_words_silence = 0;
             if (!last_words) audio.pause(true);
         }
@@ -449,7 +449,7 @@ void App::skip_initials() {
     initials.reset();
     beep(UiSound::Back);
     if (next_entry()) return;
-    if (scramble() && board->high_score() > best_score()) board->set_high_score(best_score()); // not kept: not the game's record either
+    if ((scramble() || frogger()) && board->high_score() > best_score()) board->set_high_score(best_score()); // not kept: not the game's record either
     if (!fresh_ranks.empty()) show_scores_after_game();
     else close_menu();
 }

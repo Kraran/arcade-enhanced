@@ -49,7 +49,7 @@ const std::array<float, 2>& paces() {
 }
 
 // Volts to full scale: in play about as loud as Pac-Man.
-constexpr float kGain = 0.62f;
+constexpr float kGain = 0.62f, kGainOne = 1.15f; // half the voices: louder, as in MAME
 constexpr float kFull = 0.95f; // the most that goes out
 
 // The filter the samples are read through, at kPhases places between two of
@@ -84,8 +84,8 @@ const std::array<Taps, kPhases + 1>& reader() {
 
 } // namespace
 
-KonamiSound::KonamiSound()
-    : cpu_(Z80::Bus{
+KonamiSound::KonamiSound(Chips chips)
+    : kind_(chips), cpu_(Z80::Bus{
           [this](uint16_t a) { return read(a); },
           [this](uint16_t a, uint8_t v) { write(a, v); },
           [this](uint16_t p) { return in(uint8_t(p)); },
@@ -136,12 +136,22 @@ void KonamiSound::control(uint8_t v) {
 }
 
 uint8_t KonamiSound::read(uint16_t addr) const {
+    if (one()) {
+        addr &= 0x7FFF;
+        if ((addr & 0x6000) == 0x4000) return ram_[addr & 0x3FF];
+        return addr < kRomSize ? rom_[addr] : uint8_t(0xFF);
+    }
     if (addr < kRomSize) return rom_[addr];
     if ((addr & 0x9000) == 0x8000) return ram_[addr & 0x3FF];
     return 0xFF;
 }
 
 void KonamiSound::write(uint16_t addr, uint8_t v) {
+    if (one()) {
+        if ((addr & 0x6000) == 0x4000) ram_[addr & 0x3FF] = v;
+        else if ((addr & 0x6000) == 0x6000) filters_ = addr & 0xFFF;
+        return;
+    }
     if ((addr & 0x9000) == 0x8000) ram_[addr & 0x3FF] = v;
     else if ((addr & 0x9000) == 0x9000) filters_ = addr & 0xFFF; // the address is what counts
 }
@@ -152,13 +162,15 @@ uint8_t KonamiSound::timer() const {
     int n = int(cycles_ * 8 % 40960);
     const bool half = n >= 20480;
     if (half) n -= 20480;
-    return uint8_t((half ? 0x80 : 0) | (n >> 14 & 1) << 6 | (n >> 13 & 1) << 5 | (n >> 11 & 1) << 4 | 0x0E);
+    const int eighth = n >> 11 & 1;
+    if (one()) return uint8_t((half ? 0x80 : 0) | (n >> 14 & 1) << 6 | 0x20 | eighth << 4 | (n >> 13 & 1) << 3 | 0x06); // two of its wires crossed
+    return uint8_t((half ? 0x80 : 0) | (n >> 14 & 1) << 6 | (n >> 13 & 1) << 5 | eighth << 4 | 0x0E);
 }
 
 uint8_t KonamiSound::in(uint8_t port) const {
     uint8_t v = 0xFF;
-    if (port & 0x20) v &= chips_[1].read();
-    if (port & 0x80) {
+    if (!one() && (port & 0x20)) v &= chips_[1].read();
+    if (port & (one() ? 0x40 : 0x80)) {
         // What the game asks, and the counters, on the first chip's ports.
         const int r = chips_[0].selected();
         v &= r == 14 ? order_ : r == 15 ? timer() : chips_[0].read();
@@ -167,6 +179,11 @@ uint8_t KonamiSound::in(uint8_t port) const {
 }
 
 void KonamiSound::out(uint8_t port, uint8_t v) {
+    if (one()) {
+        if (port & 0x40) chips_[0].write(v);
+        else if (port & 0x80) chips_[0].select(v);
+        return;
+    }
     if (port & 0x10) chips_[1].select(v);
     else if (port & 0x20) chips_[1].write(v);
     if (port & 0x40) chips_[0].select(v);
@@ -265,7 +282,7 @@ void KonamiSound::mix(float* out, int frames, int rate, const Voices& from, cons
     for (int j = 0; j < frames; ++j) {
         const double at = std::max(begin + j * step, double(kTaps));
         const size_t k = std::min(size_t(at), kPast + n - 1);
-        const float part = std::min(float(at - double(k)), 1.0f) * float(kPhases), gone = float(j) / float(frames), gain = kGain * (before + (loud - before) * gone);
+        const float part = std::min(float(at - double(k)), 1.0f) * float(kPhases), gone = float(j) / float(frames), gain = (one() ? kGainOne : kGain) * (before + (loud - before) * gone);
         const size_t phase = std::min(size_t(part), kPhases - 1);
         const float rest = part - float(phase);
         const Taps &low = taps[phase], &high = taps[phase + 1];

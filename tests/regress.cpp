@@ -46,6 +46,7 @@
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
 #include "core/shollow.h"
+#include "core/frogger.h"
 #include "core/scramble.h"
 #include "core/shollow_bezel.h"
 #include "core/shollow_flames.h"
@@ -105,6 +106,7 @@
 #include <fstream>
 #include <cstdio>
 #include <cstring>
+#include <sstream>
 #include <string>
 #include <random>
 #include <numeric>
@@ -10380,6 +10382,138 @@ void test_scramble_synthetic() {
     check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "scramble: damaged states never stop the board");
 }
 
+// Frogger without its ROM: Konami's sound board with one chip, then the
+// game's board on a small program.
+void test_frogger_synthetic() {
+    std::printf("frogger (synthetic)\n");
+    using F = ae::Frogger;
+    const auto cross = [](uint8_t v) { return uint8_t((v & 0xFC) | (v & 1) << 1 | (v >> 1 & 1)); };
+    {
+        // The same program for both sound boards: only its ports, the place of
+        // its memory and the wires of its counter differ.
+        const auto board = [](bool one) {
+            const uint8_t at = one ? 0x80 : 0x40, data = one ? 0x40 : 0x80, page = one ? 0x40 : 0x80;
+            std::vector<uint8_t> rom(0x2000, 0);
+            const std::vector<uint8_t> start = {
+                0x31, 0x00, uint8_t(page + 4), 0xED, 0x56, 0xFB,     // LD SP; IM 1; EI
+                0x21, 0x60, 0x00, 0x06, 0x05,                        // LD HL,0060; LD B,5
+                0x7E, 0xD3, at, 0x23, 0x7E, 0xD3, data, 0x23, 0x10, 0xF6, 0x18, 0xFE,
+            };
+            const std::vector<uint8_t> interrupt = {
+                0x3E, 0x0E, 0xD3, at, 0xDB, data, 0x32, 0x00, page, // the order
+                0x3E, 0x0F, 0xD3, at, 0xDB, data, 0x32, 0x01, page, // the counters
+                0xFB, 0xC9,
+            };
+            const std::vector<uint8_t> tune = {0x00, 0x38, 0x01, 0x00, 0x07, 0x3E, 0x08, 0x0F, 0x09, 0x00}; // 2 kHz
+            std::copy(start.begin(), start.end(), rom.begin());
+            std::copy(interrupt.begin(), interrupt.end(), rom.begin() + 0x38);
+            std::copy(tune.begin(), tune.end(), rom.begin() + 0x60);
+            return rom;
+        };
+        ae::KonamiSound one(ae::KonamiSound::Chips::One), two;
+        bool same = true, heard = false, order = true;
+        for (ae::KonamiSound* k : {&one, &two}) {
+            const auto rom = board(k == &one);
+            k->load_rom(rom.data());
+            k->reset();
+        }
+        for (int f = 0; f < 6; ++f) {
+            for (ae::KonamiSound* k : {&one, &two}) {
+                k->begin_frame();
+                k->run_to(30000 + 700 * f);
+                k->order(uint8_t(0xC0 + f));
+                k->control(0x08);
+                k->control(0x00);
+                k->run_to(35000);
+                k->end_frame(35000);
+            }
+            const auto [low, high] = std::minmax_element(one.samples().begin(), one.samples().end(), [](const auto& x, const auto& y) { return x[0] < y[0]; });
+            heard = heard || (*high)[0] - (*low)[0] > 0.01f;
+            const uint8_t a = one.peek(0x4001), b = two.peek(0x8001);
+            same = same && a == uint8_t((b & 0xD7) | (b & 0x08) << 2 | (b & 0x20) >> 2);
+            order = order && one.peek(0x4000) == 0xC0 + f && two.peek(0x8000) == 0xC0 + f;
+        }
+        check(heard && order, "konami sound, one chip: heard, and its orders reach the program");
+        check(same, "konami sound, one chip: two wires of its counter crossed");
+    }
+    const std::vector<uint8_t> program = {
+        0x31, 0x00, 0x88,                   // LD SP,8800
+        0x3E, 0x01, 0x32, 0x40, 0xA8,       // a tile, number 1, on the third row (line 16)...
+        0x32, 0x71, 0xA8,                   // ... and one on the fourth, 17 columns along
+        0x32, 0x41, 0xB0,                   // sprite 0: number 1
+        0x3E, 0x1C, 0x32, 0x40, 0xB0,       // 240 - (0xC1 - 1) = line 48
+        0x3E, 0x9F, 0x32, 0x43, 0xB0,       // 159 + 1 pixels along
+        0x3E, 0x80, 0x32, 0x22, 0xB0,       // column 17: 8 lines up
+        0x3E, 0x9B, 0x32, 0x06, 0xE0,       // the controls' 8255: all in
+        0x3E, 0x88, 0x32, 0x06, 0xD0,       // the sound's: A and B out
+        0x3E, 0x5A, 0x32, 0x00, 0xD0,
+        0x3A, 0x00, 0xE0, 0x32, 0x00, 0x80, // the controls, over and over
+        0x3A, 0x02, 0xE0, 0x32, 0x01, 0x80,
+        0x3A, 0x04, 0xE0, 0x32, 0x02, 0x80,
+        0x3A, 0x00, 0xD0, 0x32, 0x03, 0x80,
+        0x3A, 0x00, 0x40, 0x32, 0x04, 0x80, // nothing there
+        0x3A, 0x00, 0x88, 0x18, 0xDD,       // the watchdog
+    };
+    std::vector<uint8_t> image(F::kImageSize, 0);
+    std::copy(program.begin(), program.end(), image.begin());
+    for (uint32_t k = 0; k < 8; ++k) image[F::kGfx + 8 + k] = 0x02;                       // tile 1: colour 2, one point a line
+    for (uint32_t k = 0; k < 32; ++k) image[F::kGfx + 0x800 + 32 + k] = cross(0x01);      // sprite 1: colour 1, the last of 8 points
+    image[F::kColours + 1] = 0x07;
+    image[F::kColours + 2] = 0x38;
+    F g;
+    g.load_image(image);
+    g.inputs.p1_up = g.inputs.p1_right = g.inputs.start1 = true;
+    for (int f = 0; f < 3; ++f) g.run_frame();
+    std::vector<uint32_t> a(size_t(F::kScreenWidth) * F::kScreenHeight), b(a.size());
+    g.render_rgb(a.data());
+    // Upright: x = 239 - line, y = the place along the line.
+    auto at = [&](int line, int along) { return a[size_t(along * F::kScreenWidth + 239 - line)]; };
+    const auto count = [&](uint32_t c) { return std::count(a.begin(), a.end(), c); };
+    check(at(16, 5) == 0x000047 && at(100, 127) == 0x000047 && at(100, 128) == 0, "frogger: blue down to the middle, black under");
+    check(count(0x00FF00) == 16 && at(16, 6) == 0x00FF00 && at(23, 6) == 0x00FF00, "frogger: a tile at its place, upright");
+    check(at(16, 17 * 8 + 6) == 0x00FF00 && at(23, 17 * 8 + 6) == 0x00FF00, "frogger: a column goes up, the halves of its place swapped");
+    check(count(0xFF0000) == 32 && at(48, 167) == 0xFF0000 && at(63, 175) == 0xFF0000 && at(48, 166) == 0, "frogger: a sprite at its place, its wires uncrossed");
+    check(g.peek(0x8000) == 0xEF && g.peek(0x8001) == 0x7C && g.peek(0x8002) == 0xE1 && g.peek(0x8003) == 0x5A && g.peek(0x8004) == 0xFF,
+          "frogger: the controls, the switches and the sound's port");
+    check(g.booting() && !g.game_running() && g.lives() == 0 && g.credits() == 0 && g.score(0) == 0, "frogger: nothing taken for a game");
+    g.set_high_score(1230);
+    g.set_score_list({{"FRK", 1230}});
+    check(g.peek(0x83EF) == 0 && g.peek(0x83F1) == 0, "frogger: nothing written before the program is ready");
+
+    const auto st = g.save_state();
+    F h;
+    h.load_image(image);
+    check(h.load_state(st) && h.save_state() == st, "frogger: board state round trip");
+    for (int f = 0; f < 3; ++f) {
+        h.inputs = g.inputs;
+        g.run_frame();
+        h.run_frame();
+    }
+    g.render_rgb(a.data());
+    h.render_rgb(b.data());
+    check(a == b && g.save_state() == h.save_state() && g.sound().samples() == h.sound().samples(), "frogger: the same frames after it");
+    const auto kept = h.save_state();
+    auto cut = st;
+    cut.pop_back();
+    check(!h.load_state(cut) && !h.load_state({}) && h.save_state() == kept, "frogger: short states refused, nothing changed");
+    std::mt19937 rng(5);
+    int refused = 0;
+    bool whole = true;
+    for (int k = 0; k < 300; ++k) {
+        auto bad = st;
+        const size_t near = k % 3 == 0 ? 0 : k % 3 == 1 ? bad.size() - 60 : rng() % 1300;
+        bad[near + rng() % 60] = uint8_t(rng());
+        const auto was = h.save_state();
+        if (!h.load_state(bad)) {
+            ++refused;
+            whole = whole && h.save_state() == was;
+            continue;
+        }
+        h.run_frame();
+    }
+    check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "frogger: damaged states never stop the board");
+}
+
 void test_shollow_synthetic() {
     std::printf("shollow (synthetic)\n");
     {
@@ -13218,6 +13352,170 @@ void test_scramble_rom(const std::string& path) {
     }
 }
 
+// Frogger with the player's ROM: the attract mode, one and two player games
+// to their end, then a board played well with its inputs written down.
+void test_frogger_rom(const std::string& path) {
+    std::printf("frogger (ROM)\n");
+    using F = ae::Frogger;
+    check(ae::game_for_rom_name("frogger.zip") == ae::find_game("frogger") && ae::find_game("frogger")->available(), "frogger.zip is Frogger's set");
+    std::vector<uint32_t> px(size_t(F::kScreenWidth) * F::kScreenHeight), other(px.size());
+    {
+        F s;
+        const ae::RomLoadResult r = s.load_roms(path);
+        check(r.ok && r.verified, "Frogger ROM loads, every chip known");
+        if (!r.ok) return;
+        int booted = 0;
+        for (; s.booting() && booted < 2000; ++booted) s.run_frame();
+        check(booted > 30 && booted < 300 && s.high_score() == 4630, "frogger: boots, with its factory record");
+        s.set_score_list({{"FRK", 12340}, {"-A-", 40}});
+        check(s.high_score() == 12340 && s.peek(0x83F1) == 0x34 && s.peek(0x83F2) == 0x12 && s.peek(0x83F3) == 0x04 && s.peek(0x83F5) == 0,
+              "frogger: the application's scores in the game's ranking");
+        bool any = false, hidden = true, shown = false;
+        F own;
+        own.load_roms(path);
+        own.load_state(s.save_state());
+        own.hide_credit_text = false;
+        const auto bottom = std::ptrdiff_t(F::kScreenWidth) * (F::kScreenHeight - 8);
+        for (int f = 0; f < 3600; ++f) {
+            s.run_frame();
+            own.run_frame();
+            any = any || s.events().any();
+            if (f % 100 != 99) continue;
+            s.render_rgb(px.data());
+            own.render_rgb(other.data());
+            hidden = hidden && std::equal(px.begin(), px.begin() + bottom, other.begin());
+            shown = shown || px != other;
+        }
+        check(hidden && shown && own.save_state() == s.save_state(), "frogger: the coins' count hidden, nothing else changed");
+        check(!any && !s.game_running() && s.high_score() == 12340, "frogger: nothing told in the attract mode");
+    }
+    for (int players = 1; players <= 2; ++players) {
+        F s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        ae::GameOverWatch watch;
+        watch.reset(s);
+        l.request(players);
+        std::mt19937 rng(uint32_t(30 + players));
+        int started = -1, over = -1, deaths = 0, last_ones = 0, bonus = 0, swaps = 0, last_player = 0, lives_seen = 0, way = 0, last_words = 0;
+        bool ready = false, same = true;
+        float peak = 0.0f;
+        std::vector<float> snd;
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) {
+                started = f;
+                ready = s.players() == players && s.current_player() == 0 && s.credits() == 0;
+            }
+            if (f % 24 == 0) way = int(rng() % 6);
+            const bool press = f % 24 < 4;
+            s.inputs.p1_left = press && way == 0;
+            s.inputs.p1_right = press && way == 1;
+            s.inputs.p1_down = press && way == 2;
+            s.inputs.p1_up = press && way > 2;
+            if (started >= 0 && f == started + 120) {
+                lives_seen = s.lives();
+                s.poke(0x83ED, 0x99); // near the frog given at 20,000
+                s.poke(0x83EE, 0x19);
+            }
+            s.run_frame();
+            snd.assign(1600, 0.0f);
+            s.mix_sound(snd.data(), 800, 48000);
+            for (const float v : snd) peak = std::max(peak, std::abs(v));
+            if (started >= 0 && f == started + 300) {
+                F t, u;
+                for (F* x : {&t, &u}) {
+                    x->load_roms(path);
+                    same = same && x->load_state(s.save_state()) && !x->events().any();
+                    for (int k = 0; k < 200; ++k) {
+                        x->inputs = s.inputs;
+                        x->run_frame();
+                    }
+                }
+                t.render_rgb(px.data());
+                u.render_rgb(other.data());
+                same = same && t.save_state() == u.save_state() && px == other;
+            }
+            const auto& e = s.events();
+            deaths += e.death;
+            last_ones += e.last_life;
+            bonus += e.extra_life;
+            if (s.game_running() && started >= 0) {
+                swaps += s.current_player() != last_player;
+                last_player = s.current_player();
+            }
+            if (watch.update(s)) over = f;
+        }
+        for (; s.speaking() && last_words < 2000; ++last_words) s.run_frame();
+        std::printf("  %d players: started at %d, over at %d, %d frogs lost, %d turns, %d bonus frogs, scores %d and %d, last tune %d frames, peak %.2f\n", players,
+                    started, over, deaths, swaps, bonus, s.score(0), s.score(1), last_words, double(peak));
+        check(started > 0 && ready && lives_seen == 3, "frogger: the launcher starts a game, 3 frogs, no credit left");
+        check(over > 0 && deaths == 3 * players + bonus && last_ones == 1 && bonus == 1, "frogger: every frog lost is told, the bonus frog, and the end of the game");
+        check(players == 1 ? swaps == 0 : swaps >= 4, "frogger: the two players take turns");
+        check(same, "frogger: the same game after a saved state");
+        check(last_words > 60 && last_words < 1500, "frogger: a tune at the end");
+        check(peak > 0.05f && peak <= 1.0f, "frogger: heard");
+    }
+    {
+        // First frame, how many, key: c coin, 1 start, then the stick.
+        static constexpr const char* kPlay =
+            "301 4 c 313 4 1 437 3 u 458 3 l 487 3 l 504 3 u 525 3 r 542 3 u 563 3 u 584 3 r 631 3 u 652 3 r 729 3 u 770 3 l 787 3 u 808 3 l "
+            "825 3 r 864 3 l 881 3 u 911 3 u 932 3 u 969 3 u 1012 3 l 1029 3 u 1110 3 r 1139 3 u 1185 3 l 1202 3 r 1234 3 u 1255 3 l 1298 3 r "
+            "1315 3 u 1353 3 r 1370 3 u 1401 3 u 1422 3 u 1443 3 r 1485 3 u 1506 3 r 1548 3 u 1589 3 r 1606 3 l 1623 3 u 1669 3 u 1690 3 u "
+            "1720 3 u 1801 3 r 1834 3 u 1855 3 l 1872 3 u 1902 3 u 1923 3 r 1940 3 u 1961 3 u 2023 3 u 2044 3 l 2061 3 u 2144 3 u 2165 3 r "
+            "2182 3 r 2206 3 u 2227 3 l 2244 3 u 2265 3 l 2296 3 u 2338 3 u 2419 3 u 2440 3 u 2461 3 l 2478 3 r 2531 3 u 2552 3 l 2569 3 l "
+            "2586 3 u 2607 3 l 2624 3 l 2641 3 u 2681 3 u 2711 3 u 2732 3 l 2764 3 u 2785 3 u 2812 3 r 2850 3 r 2867 3 u 2888 3 u 2922 3 r "
+            "2978 3 u 3075 3 l 3112 3 u 3133 3 l 3150 3 l 3187 3 u 3208 3 l 3225 3 u 3256 3 l 3273 3 u 3294 3 r 3311 3 u 3355 3 u 3376 3 l "
+            "3393 3 u 3414 3 u 3435 3 u 3456 3 u 3477 3 l 3508 3 r 3525 3 l 3542 3 u 3563 3 u 4136 3 r 4166 3 r 4183 3 u 4204 3 l 4221 3 l "
+            "4238 3 l 4255 3 u 4276 3 u 4297 3 l 4314 3 u 4347 3 u 4379 3 u 4400 3 r 4417 3 r 4434 3 r 4451 3 r 4468 3 u 4489 3 u 4532 3 u "
+            "4553 3 l 4570 3 u 4598 3 u 4654 3 l 4691 3 u 4772 3 l 4789 3 u 4810 3 u 4859 3 r 4876 3 r 4893 3 u 4978 3 u 5011 3 l 5028 3 u "
+            "5049 3 u 5070 3 l 5087 3 l 5110 3 l 5127 3 u 5177 3 u 5198 3 l 5215 3 l 5243 3 u 5301 3 l 5318 3 u 5339 3 r 5376 3 l 5393 3 r "
+            "5410 3 u 5431 3 r 5448 3 u 5529 3 l 5546 3 l 5563 3 l 5586 3 u 5607 3 l 5624 3 u 5664 3 r 5681 3 r 5698 3 u 5719 3 u 5755 3 r "
+            "5772 3 u 5793 3 u 5814 3 r 5882 3 u 5916 3 u 5937 3 r 5954 3 r 5971 3 l 5988 3 u 6009 3 r 6049 3 u 6078 3 u 6099 3 l 6134 3 r "
+            "6166 3 u ";
+        struct Press {
+            int at, long_;
+            char key;
+        };
+        std::vector<Press> presses;
+        std::istringstream in(kPlay);
+        for (Press p{}; in >> p.at >> p.long_ >> p.key;) presses.push_back(p);
+        F s;
+        s.load_roms(path);
+        ae::PlayTracker t;
+        ae::GameRecord rec;
+        int homes = 0, flies = 0, ladies = 0, levels = 0, deaths = 0;
+        bool counted = true;
+        for (int f = 1; f <= presses.back().at + 100; ++f) {
+            const auto held = [&](char key) {
+                return std::any_of(presses.begin(), presses.end(), [&](const Press& p) { return p.key == key && f >= p.at && f < p.at + p.long_; });
+            };
+            s.inputs = {};
+            s.inputs.coin = held('c');
+            s.inputs.start1 = held('1');
+            s.inputs.p1_up = held('u');
+            s.inputs.p1_down = held('d');
+            s.inputs.p1_left = held('l');
+            s.inputs.p1_right = held('r');
+            const int before = s.score(0);
+            s.run_frame();
+            t.update(s, true, "2026-12-31", rec);
+            const auto& e = s.events();
+            homes += e.homes;
+            flies += e.flies;
+            ladies += e.ladies;
+            levels += e.level;
+            deaths += e.death;
+            if (e.homes) counted = counted && s.score(0) - before >= 50 + 200 * (e.flies + e.ladies);
+        }
+        std::printf("  %d homes, %d flies, %d ladies, %d boards, %d frogs lost, score %d\n", homes, flies, ladies, levels, deaths, s.score(0));
+        check(counted && homes == 8 && flies == 1 && ladies == 1 && levels == 1 && deaths == 0 && s.lives() == 3, "frogger: each frog home, the flies, the ladies, the full board");
+        check(rec.total[size_t(ae::Metric::Kills)] == homes && rec.total[size_t(ae::Metric::Feat)] == flies && rec.total[size_t(ae::Metric::Special)] == ladies &&
+                  rec.total[size_t(ae::Metric::Levels)] == levels && rec.done.count("fr_homes"),
+              "frogger: they reach the statistics and the achievements");
+    }
+}
+
 // A game played at random to its end with the player's ROM: what the
 // statistics count agrees with the game.
 void test_play_tracking(const char* id, const std::string& rom) {
@@ -13348,6 +13646,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_texts();
     test_shollow_synthetic();
     test_scramble_synthetic();
+    test_frogger_synthetic();
     test_scramble_texts();
     test_scramble_bezel();
     test_bezel_mirror();
@@ -13423,6 +13722,10 @@ int main(int argc, char** argv) {
         test_attract_demo("scramble", args[1].substr(11));
         test_play_tracking("scramble", args[1].substr(11));
         test_scramble_rom(args[1].substr(11));
+    } else if (args.size() > 1 && args[1].rfind("--frogger=", 0) == 0) {
+        test_attract_demo("frogger", args[1].substr(10));
+        test_play_tracking("frogger", args[1].substr(10));
+        test_frogger_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--spiders=", 0) == 0) {
         test_attract_demo("spiders", args[1].substr(10));
         test_play_tracking("spiders", args[1].substr(10));

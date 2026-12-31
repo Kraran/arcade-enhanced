@@ -14,6 +14,7 @@
 #include "core/shollow.h"
 #include "core/scramble.h"
 #include "core/dkong.h"
+#include "core/frogger.h"
 #include "core/gorf.h"
 
 #include <algorithm>
@@ -38,6 +39,7 @@ std::unique_ptr<Board> make_dkong() { return std::make_unique<DonkeyKong>(); }
 std::unique_ptr<Board> make_gorf() { return std::make_unique<Gorf>(); }
 std::unique_ptr<Board> make_spiders() { return std::make_unique<Spiders>(); }
 std::unique_ptr<Board> make_scramble() { return std::make_unique<Scramble>(); }
+std::unique_ptr<Board> make_frogger() { return std::make_unique<Frogger>(); }
 std::unique_ptr<Board> make_shollow() { return std::make_unique<SatansHollow>(); }
 
 std::string lower(std::string s) {
@@ -62,6 +64,7 @@ const std::vector<GameEntry>& game_catalogue() {
         {&Gorf::kInfo, {"gorf"}, &make_gorf},
         {&AsteroidsDeluxe::kInfo, {"astdelux"}, &make_astdelux},
         {&DonkeyKong::kInfo, {"dkong"}, &make_dkong},
+        {&Frogger::kInfo, {"frogger", "froggers1"}, &make_frogger},
         {&Galaga::kInfo, {"galaga"}, &make_galaga},
         {&Spiders::kInfo, {"spiders"}, &make_spiders},
         {&SatansHollow::kInfo, {"shollow"}, &make_shollow},
