@@ -173,6 +173,10 @@ void App::rewind_frame() {
         sc_fx.reset();
         sc_bezel.reset();
     }
+    if (frogger()) {
+        fg_motion.reset();
+        fg_fx.reset();
+    }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) {
@@ -306,6 +310,11 @@ bool App::play_frame(bool shown) {
         sc_fx.update(s, sc_motion);
         sc_sky.update(s);
         sc_bezel.update(s);
+    } else if (frogger()) {
+        const auto& s = static_cast<const ae::Frogger&>(*board);
+        fg_motion.update(s);
+        fg_fx.explosions = settings.invader_explosions;
+        fg_fx.update(s, fg_motion);
     }
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
@@ -563,6 +572,21 @@ void App::on_scramble_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_frogger_events() {
+    const auto& ev = static_cast<const ae::Frogger&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("FROGGER f=%llu homes=%d flies=%d ladies=%d level=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(), ev.homes, ev.flies,
+                ev.ladies, int(ev.level), int(ev.death), int(ev.last_life), int(ev.extra_life));
+    if (ev.death) {
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.homes || ev.level) {
+        rumble(Rumble::Landing);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -667,6 +691,10 @@ void App::on_pacman_events() {
     }
     if (scramble()) {
         on_scramble_events();
+        return;
+    }
+    if (frogger()) {
+        on_frogger_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

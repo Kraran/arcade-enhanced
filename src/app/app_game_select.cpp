@@ -110,6 +110,8 @@ bool App::load_rom(const std::string& path, bool start) {
     sh_fx.reset();
     sc_motion.reset();
     sc_fx.reset();
+    fg_motion.reset();
+    fg_fx.reset();
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();

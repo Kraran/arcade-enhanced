@@ -23,5 +23,7 @@ void scale3x(const uint8_t* src, int w, int h, uint8_t* dst);
 void smooth(const uint32_t* src, int w, int h, int level, std::vector<uint32_t>& dst);
 void scale2x(const uint32_t* src, int w, int h, uint32_t* dst);
 void scale3x(const uint32_t* src, int w, int h, uint32_t* dst);
+// The same w x h picture k times larger: k is smooth_factor(level), or any at level 0.
+void enlarge_layer(const std::vector<uint32_t>& src, int w, int h, int level, int k, std::vector<uint32_t>& dst);
 
 } // namespace ae

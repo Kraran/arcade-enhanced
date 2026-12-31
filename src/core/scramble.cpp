@@ -1,5 +1,6 @@
 #include "core/scramble.h"
 
+#include "core/konami_letters.h"
 #include "core/prom_colour.h"
 
 #include <algorithm>
@@ -183,7 +184,7 @@ void Scramble::load_image(const std::vector<uint8_t>& image) {
     };
     tiles_.resize(256 * 64);
     for (size_t k = 0; k < tiles_.size(); ++k) tiles_[k] = dot(k / 8, k % 8);
-    ScrambleTexts::append_tiles(tiles_);
+    append_konami_letters(tiles_, 3);
     texts_.read_program(std::span(rom_).first(kSoundRom));
     sprites_.resize(64 * 256);
     for (size_t code = 0; code < 64; ++code)

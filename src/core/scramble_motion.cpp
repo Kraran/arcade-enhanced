@@ -18,20 +18,6 @@ constexpr int kFarthestBack = 64;   // pixels from a picture to the next one of 
 
 int wrapped(int d) { return (d + 384) % 256 - 128; }
 
-// `src`, w x h, k times larger.
-void enlarge(const std::vector<uint32_t>& src, int w, int h, int level, int k, std::vector<uint32_t>& dst) {
-    if (level > 0) {
-        smooth(src.data(), w, h, level, dst);
-        return;
-    }
-    dst.resize(size_t(w * k) * size_t(h * k));
-    for (int y = 0; y < h; ++y) {
-        uint32_t* line = &dst[size_t(y * k) * size_t(w * k)];
-        for (int x = 0; x < w; ++x) std::fill_n(line + x * k, k, src[size_t(y * w + x)]);
-        for (int i = 1; i < k; ++i) std::copy_n(line, w * k, line + i * w * k);
-    }
-}
-
 } // namespace
 
 int ScrambleMotion::factor(int level) { return level <= 0 ? kFactor : smooth_factor(level); }
@@ -211,7 +197,7 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
             wide_.assign(size_t(wide) * size_t(high + 2 * kEdge), 0);
             for (int y = 0; y < high; ++y)
                 for (int x = 0; x < wide; ++x) wide_[size_t((y + kEdge) * wide + x)] = work_[size_t(y * kLong + (x - kEdge + kLong) % kLong)];
-            enlarge(wide_, wide, high + 2 * kEdge, level, k, band.fine);
+            enlarge_layer(wide_, wide, high + 2 * kEdge, level, k, band.fine);
             band.small = work_;
         }
         // Where the band's first pixel is.
@@ -251,7 +237,7 @@ const std::vector<uint32_t>& ScrambleMotion::drawing(const Scramble& s, const Sc
             if (const uint8_t dot = s.sprite_dot(p, x, y)) work_[size_t((y + kEdge) * kWide + x + kEdge)] = 0xFF000000u | s.colour(p.colour, dot);
     if (drawings_.size() >= 256) drawings_.clear();
     drawings_.push_back({key, {}});
-    enlarge(work_, kWide, kWide, level, k, drawings_.back().fine);
+    enlarge_layer(work_, kWide, kWide, level, k, drawings_.back().fine);
     return drawings_.back().fine;
 }
 
@@ -260,7 +246,7 @@ void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector
     if (!valid_ || frame_ != s.frame_count()) { // the picture as it is
         work_.resize(size_t(kW) * kH);
         s.render_rgb(work_.data());
-        enlarge(work_, kW, kH, 0, k, out);
+        enlarge_layer(work_, kW, kH, 0, k, out);
         return;
     }
     if (texts_ != s.texts_version()) take_tiles(s); // changed in the menu
@@ -268,7 +254,7 @@ void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector
         sky->paint(t, ground(t), k, out);
     } else {
         s.sky_picture(sky_);
-        enlarge(sky_, kW, kH, 0, k, out);
+        enlarge_layer(sky_, kW, kH, 0, k, out);
     }
     rows(s, t, level, k, out);
     const bool posed = glide && poses && level <= 0;

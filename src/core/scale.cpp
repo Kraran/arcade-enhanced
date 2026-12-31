@@ -121,4 +121,17 @@ void scale2x(const uint32_t* src, int w, int h, uint32_t* dst) { scale2x_t(src, 
 void scale3x(const uint32_t* src, int w, int h, uint32_t* dst) { scale3x_t(src, w, h, dst); }
 void smooth(const uint32_t* src, int w, int h, int level, std::vector<uint32_t>& dst) { smooth_t(src, w, h, level, dst); }
 
+void enlarge_layer(const std::vector<uint32_t>& src, int w, int h, int level, int k, std::vector<uint32_t>& dst) {
+    if (level > 0) {
+        smooth(src.data(), w, h, level, dst);
+        return;
+    }
+    dst.resize(size_t(w * k) * size_t(h * k));
+    for (int y = 0; y < h; ++y) {
+        uint32_t* line = &dst[size_t(y * k) * size_t(w * k)];
+        for (int x = 0; x < w; ++x) std::fill_n(line + x * k, k, src[size_t(y * w + x)]);
+        for (int i = 1; i < k; ++i) std::copy_n(line, w * k, line + i * w * k);
+    }
+}
+
 } // namespace ae

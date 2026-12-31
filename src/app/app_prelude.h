@@ -283,7 +283,6 @@ struct MenuItem {
     bool sky_only = false;                     // Options > Game: the parallax sky (Galaxian, Galaga), Phoenix's painted sky
     bool living_only = false;                  // Options > Game: the bezel that comes alive (Gorf, Satan's Hollow, Donkey Kong, Berzerk, Lunar Lander, Phoenix, Galaga, Galaxian, Moon Cresta, Asteroids Deluxe, Pac-Man, Scramble, Spiders)
     bool shollow_only = false;                 // Options > Game: a Satan's Hollow setting
-    bool translated_only = false;              // Options > Game: the language of the texts (not Frogger's, which has no translation)
     bool flame_only = false;                   // Options > Game: Moon Cresta's or Scramble's engine flame
     bool mooncrst_only = false;                // Options > Game: a Moon Cresta setting
     bool dkong_only = false;                   // Options > Game: a Donkey Kong setting

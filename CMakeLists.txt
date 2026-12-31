@@ -121,6 +121,10 @@ add_library(ae_core STATIC
     src/core/cave_echo.cpp
     src/core/scramble.cpp
     src/core/frogger.cpp
+    src/core/frogger_motion.cpp
+    src/core/frogger_fx.cpp
+    src/core/frogger_text.cpp
+    src/core/konami_letters.cpp
     src/core/scramble_motion.cpp
     src/core/scramble_poses.cpp
     src/core/scramble_fx.cpp

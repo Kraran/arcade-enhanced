@@ -11,6 +11,7 @@
 #pragma once
 
 #include "board.h"
+#include "frogger_text.h"
 #include "i8255.h"
 #include "konami_sound.h"
 #include "z80.h"
@@ -33,6 +34,7 @@ public:
     static constexpr int kBeamWidth = 256, kBeamHeight = 224, kFirstLine = 16;
     static constexpr int kScreenWidth = kBeamHeight, kScreenHeight = kBeamWidth;
     static constexpr int kRiver = 128; // the picture is blue down to there
+    static constexpr uint32_t kWater = 0x000047;
 
     // Loaded image layout: the program, the sound board's, the graphics (two
     // planes), the colours' PROM.
@@ -54,7 +56,13 @@ public:
     bool load_state(const std::vector<uint8_t>& data) override;
 
     void render_rgb(uint32_t* out) const override;
-    void mix_sound(float* out, int frames, int rate) override { sound_.mix(out, frames, rate, {}, {}, 0.0f); }
+    void mix_sound(float* out, int frames, int rate) override { sound_.mix(out, frames, rate, places_before_, places_, stereo_); }
+    void set_stereo(float width) override { stereo_ = width; }
+    void set_text_language(int lang) override;
+    void set_own_texts(bool own) override;
+    // The key or button that starts a game, in capitals (GorfTexts::start_text).
+    void set_start_key(const std::string& name);
+    int texts_version() const { return texts_version_; } // changes with their words
 
     // Over as soon as "GAME OVER" is there for the last player.
     bool game_running() const override;
@@ -74,6 +82,7 @@ public:
         int homes = 0;           // frogs in their bay
         int flies = 0;           // ... with a fly in it
         int ladies = 0;          // ... with the lady frog on their back
+        int bay = 0;             // the last one's, 0 to 4
         bool level = false;      // the five bays are filled
         bool death = false;      // the frog dies
         bool last_life = false;  // ... and it was the last one of the game
@@ -81,6 +90,32 @@ public:
         bool any() const { return homes || flies || ladies || level || death || extra_life; }
     };
     const Events& events() const { return events_; }
+
+    // For the effects: what the picture is made of, upright.
+    static constexpr int kSpriteSlots = 8, kSpriteSize = 16, kSpritesTop = 17;
+    static constexpr int kRows = 32, kRowLength = 256; // rows of tiles go round this many pixels
+    static constexpr int kBays = 5;
+    static constexpr float bay_x(int bay) { return 15.0f + 48.0f * float(bay); } // its middle
+    struct Sprite {
+        int x = 0, y = 0; // the top left corner
+        uint8_t code = 0, flips = 0, colour = 0; // flips: 1 left to right, 2 top to bottom
+        bool shown = false;
+    };
+    Sprite sprite(int k) const;
+    uint8_t sprite_dot(const Sprite& s, int x, int y) const; // 0: clear
+    // The players' frogs have their own slot; the drawings of one alive.
+    static constexpr int kFrogSlot = 1;
+    static constexpr bool is_frog(uint8_t code) { return code == 28 || code == 30 || code == 31 || code == 33; }
+    // Its death's drawings, before the skull: in the water, on the road.
+    static constexpr bool is_drowning(uint8_t code) { return code >= 34 && code <= 36; }
+    static constexpr bool is_crushed(uint8_t code) { return code >= 57 && code <= 59; }
+    uint32_t colour(uint8_t set, uint8_t dot) const { return palette_[size_t(set) * 4 + dot]; }
+    // The row's first tile shows this many pixels to the right of its place, 16 pixels left of the picture.
+    int row_shift(int row) const;
+    uint8_t row_colour(int row) const;
+    uint16_t shown_tile(int row, int column) const { return shown_[size_t(31 - column) * 32 + size_t(row)]; }
+    uint8_t tile_dot(uint16_t tile, int x, int y) const { return tiles_[size_t(tile) * 64 + size_t(7 - x) * 8 + size_t(y)]; }
+    int rows_shown() const { return hide_credit_text && credit_row() ? 31 : 32; }
 
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
@@ -102,6 +137,9 @@ private:
     int score_at(uint16_t addr) const;
     void put_score(uint16_t at, int score);
     void watch(uint16_t addr, uint8_t v);
+    void show_texts();
+    void texts_changed();
+    void place_sounds();
     template <class Ar> void visit(Ar& ar);
 
     // The time in the frame is counted so that both processors' cycles are
@@ -128,6 +166,16 @@ private:
     bool placing_ = false; // a frog has just left the reserve: it is on the board one frame later
     std::vector<int> listed_; // the application's scores, as last given
     Events events_;
+    // The tiles as they are shown, their texts in the player's language.
+    std::array<uint16_t, 0x400> shown_{};
+    uint32_t stale_rows_ = ~0u; // written since
+    int texts_version_ = 0;
+    std::string start_key_;
+    std::u32string start_text_;
+    // Where each voice of the sound board is heard, and what it plays there.
+    KonamiSound::Voices places_{}, places_before_{};
+    std::array<uint8_t, 3> heard_{};
+    float stereo_ = 0.0f, frog_x_ = 0.0f, fly_x_ = 0.0f;
 };
 
 } // namespace ae

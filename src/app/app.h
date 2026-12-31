@@ -22,6 +22,8 @@
 #include "../core/dkong_motion.h"
 #include "../core/gorf_fx.h"
 #include "../core/gorf_motion.h"
+#include "../core/frogger_fx.h"
+#include "../core/frogger_motion.h"
 #include "../core/scramble_fx.h"
 #include "../core/scramble_motion.h"
 #include "../core/scramble_sky.h"
@@ -316,6 +318,8 @@ struct App {
     ae::ScrambleMotion sc_motion; // and for Scramble
     ae::ScrambleFx sc_fx;
     ae::ScrambleSky sc_sky;
+    ae::FroggerMotion fg_motion; // and for Frogger
+    ae::FroggerFx fg_fx;
     // Its painted landscapes (artwork/shollow_hd), read in the background.
     std::unique_ptr<ae::ShollowScene> sh_scene;
     std::thread sh_scene_thread;
@@ -710,6 +714,7 @@ struct App {
     void on_spiders_events();
     void on_shollow_events();
     void on_scramble_events();
+    void on_frogger_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();

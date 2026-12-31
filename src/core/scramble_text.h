@@ -20,11 +20,8 @@ namespace ae {
 class ScrambleTexts {
 public:
     static constexpr int kColumns = 32;             // upright, two out of sight on each side
-    static constexpr uint16_t kFirstTile = 256;     // ours come after the game's
     using Row = std::array<uint16_t, size_t(kColumns)>; // tiles, from left to right
 
-    // Adds the letters the game lacks to its tiles (64 dots each, as the beam goes).
-    static void append_tiles(std::vector<uint8_t>& tiles);
     // Finds the texts of this program. None: nothing will be translated.
     void read_program(std::span<const uint8_t> program);
     bool known() const { return !lines_.empty(); }
