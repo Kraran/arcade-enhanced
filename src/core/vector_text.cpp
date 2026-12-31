@@ -139,7 +139,10 @@ std::vector<VectorText::Run> VectorText::runs(const std::vector<DvgCall>& calls)
 
 std::vector<std::string> VectorText::read(const std::vector<DvgCall>& calls) const {
     std::vector<std::string> out;
-    for (const Run& r : runs(calls)) out.emplace_back(r.text.begin(), r.text.end());
+    for (const Run& r : runs(calls)) {
+        std::string& plain = out.emplace_back();
+        for (const char32_t c : r.text) plain += char(c);
+    }
     return out;
 }
 
