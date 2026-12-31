@@ -1,10 +1,12 @@
 // A realistic river and road for Frogger, in place of the board's blue and
-// black: running water that catches the light, worn asphalt with its lines.
+// black: running water that catches the light, worn asphalt with its lines,
+// and between them the banks and the hedge of frogger_garden.h.
 // All of it is computed. The water depends on the time alone: a pause stops
 // it, a rewind brings it back.
 #pragma once
 
 #include "frogger.h"
+#include "frogger_garden.h"
 
 #include <array>
 #include <cstdint>
@@ -17,12 +19,12 @@ public:
     static constexpr int kRiverTop = 24;                 // pixels: under the scores
     static constexpr int kRoadTop = 144, kRoadEnd = 224; // between the two banks
 
-    // Whether the river and the road are there: not on the pages of text.
+    // Whether the river, the road and the bays are there: not on the pages of text.
     static bool shows(const Frogger& s);
     void prepare(int k) { // a tenth of a second, the first time
         if (k_ != k) make(k);
     }
-    // What is behind the tiles at display time t (in frames), the picture k times larger.
+    // What is behind the tiles (but those of FroggerGarden::covers()) at display time t (in frames), the picture k times larger.
     void paint(double t, int k, std::vector<uint32_t>& out);
 
 private:
@@ -41,6 +43,7 @@ private:
     static constexpr int kLight = 128;       // steps of slope
     std::vector<uint32_t> light_;            // the colour of a slope, kLight x kLight
     std::vector<uint32_t> road_;
+    FroggerGarden garden_;
     std::vector<int16_t> slope_x_, slope_y_; // of a line
 };
 

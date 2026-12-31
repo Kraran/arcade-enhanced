@@ -17,6 +17,9 @@ constexpr double kBack = 0.03, kSettle = 0.1; // of the way back to the game's p
 // lower, a few pixels higher on the farthest.
 constexpr int kFirstRow = 6, kLanes = 5, kLane = 16, kStandsAt = 49, kFarthestAt = 44, kHomeAt = 33;
 
+// Where the realistic scene goes from one ground to another.
+bool parts(int row) { return row == FroggerGarden::kHedgeRow || row == kFirstRow || row == 16 || row == 18 || row == 28 || row == 30; }
+
 int wrapped(int d) { return (d + 384) % 256 - 128; }
 
 } // namespace
@@ -124,12 +127,14 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
     for (int row = 0; row < shown; ++used) {
         const int first = row;
         const double at = shift(row, t);
-        while (row < shown && shift(row, t) == at) ++row;
+        do ++row;
+        while (row < shown && shift(row, t) == at && !(shaded_ && parts(row)));
         const int high = (row - first) * kTile;
         work_.assign(size_t(kLong) * size_t(high), 0);
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
                 const uint16_t tile = s.shown_tile(r, c);
+                if (shaded_ && FroggerGarden::covers(r, tile)) continue;
                 const uint8_t set = s.row_colour(r);
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
@@ -149,8 +154,18 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
             band.small = work_;
         }
         const int left = int(std::lround(at * k)) - (kLong - kW) / 2 * k; // where the band's first pixel is
-        const bool river = first >= kFirstRow && row <= kFirstRow + 2 * kLanes, road = first * kTile >= FroggerScene::kRoadTop && row * kTile <= FroggerScene::kRoadEnd;
-        if (shaded_ && (river || road)) shade(&band.fine[size_t(kEdge * k) * size_t(wide * k + 1)], wide * k, around, left, w, high * k, first * kTile * k, k, out);
+        const bool bank = FroggerGarden::is_bank_row(first), ground = first >= FroggerGarden::kHedgeRow && row <= 28;
+        if (shaded_ && bank) { // a text there: on black, as on the board, but the lavender shows through
+            for (int r = first; r < row; ++r)
+                for (int c = 0; c < kW / kTile; ++c) {
+                    if (FroggerGarden::covers(r, s.shown_tile(r, c + (kLong - kW) / 2 / kTile))) continue;
+                    for (int y = r * kTile * k; y < (r + 1) * kTile * k; ++y)
+                        for (int x = c * kTile * k; x < (c + 1) * kTile * k; ++x) {
+                            uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
+                            p = p >> 3 & 0x1F1F1Fu;
+                        }
+                }
+        } else if (shaded_ && ground) shade(&band.fine[size_t(kEdge * k) * size_t(wide * k + 1)], wide * k, around, left, w, high * k, first * kTile * k, k, out);
         for (int y = 0; y < high * k; ++y) {
             const uint32_t* from = &band.fine[size_t(y + kEdge * k) * size_t(wide * k) + size_t(kEdge * k)];
             uint32_t* to = &out[size_t(first * kTile * k + y) * size_t(w)];

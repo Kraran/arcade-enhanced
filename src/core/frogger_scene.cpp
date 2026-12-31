@@ -47,8 +47,8 @@ float cloud(float x, float y, uint32_t seed) {
 } // namespace
 
 bool FroggerScene::shows(const Frogger& s) {
-    // The bank in the middle, at its left end: texts leave it alone.
-    return s.shown_tile(16, 2) == 0x4A && s.shown_tile(16, 3) == 0x48 && s.shown_tile(17, 2) == 0x4B;
+    // The bank in the middle, at its left end: texts leave it alone. And the first bay.
+    return s.shown_tile(16, 2) == 0x4A && s.shown_tile(16, 3) == 0x48 && s.shown_tile(17, 2) == 0x4B && s.shown_tile(3, 3) == 0x43;
 }
 
 // Many small waves that go round the tile, their crests rather across the river's sight.
@@ -190,6 +190,7 @@ void FroggerScene::make(int k) {
     waves_[2].vx = 0.20, waves_[2].vy = 0.06;
     make_light();
     make_road(k);
+    garden_.make(k);
 }
 
 void FroggerScene::paint(double t, int k, std::vector<uint32_t>& out) {
@@ -246,6 +247,7 @@ void FroggerScene::paint(double t, int k, std::vector<uint32_t>& out) {
             to[x] = light_[size_t(b) * kLight + size_t(a)];
         }
     }
+    garden_.paint(t, k, out);
 }
 
 } // namespace ae
