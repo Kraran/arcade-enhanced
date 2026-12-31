@@ -10443,8 +10443,28 @@ void test_frogger_scene() {
             return std::all_of(p.begin(), p.end(), [&](uint32_t v) { return v == colour; });
         };
         check(a.size() == size_t(kW * k) * size_t(kH * k) && a == c, "frogger: the same water at the same time");
-        check(part(a, S::kRiverTop, 128) != part(b, S::kRiverTop, 128) && part(a, 128, kH) == part(b, 128, kH), "frogger: the water moves, the road does not");
-        check(flat(0, S::kRiverTop, ae::Frogger::kWater) && flat(128, S::kRoadTop, 0) && flat(S::kRoadEnd, kH, 0), "frogger: the scores and the banks keep the board's ground");
+        check(part(a, S::kRiverTop, 128) != part(b, S::kRiverTop, 128) && part(a, S::kRoadTop, 222) == part(b, S::kRoadTop, 222), "frogger: the water moves, the road does not");
+        check(flat(0, 20, ae::Frogger::kWater) && flat(242, kH, 0), "frogger: the scores and the time keep the board's ground");
+        // The lavender and the hedge, in the light wind.
+        using G = ae::FroggerGarden;
+        other.paint(1030.0, k, b);
+        double rgb[3] = {};
+        for (const int top : G::kBanks) {
+            check(part(a, top, top + G::kBank) != part(b, top, top + G::kBank), "frogger: the wind moves the lavender");
+            for (const uint32_t v : part(a, top, top + G::kBank)) rgb[0] += v >> 16 & 255, rgb[1] += v >> 8 & 255, rgb[2] += v & 255;
+        }
+        check(rgb[2] > 1.2 * rgb[0] && rgb[0] > 1.1 * rgb[1], "frogger: banks in violet");
+        check(part(a, 24, 47) != part(b, 24, 47), "frogger: the hedge quivers");
+        int green = 0, bushes = 0, open = 0, inside = 0;
+        for (int y = 25 * k; y < 46 * k; ++y)
+            for (int x = 0; x < kW * k; ++x) {
+                const uint32_t v = a[size_t(y) * size_t(kW * k) + size_t(x)];
+                const float gx = float(x) / float(k), gy = float(y) / float(k);
+                const bool leaves = (v & 255) < std::max(v >> 16 & 255, v >> 8 & 255);
+                if (G::in_hedge(gx, gy)) ++bushes, green += leaves;
+                else if (!G::in_hedge(gx - 2.0f, gy) && !G::in_hedge(gx + 2.0f, gy) && !G::in_hedge(gx, gy - 3.0f)) ++inside, open += !leaves;
+            }
+        check(green > bushes * 9 / 10 && open > inside * 9 / 10, "frogger: the hedge around the bays, the water in them");
         // Dark enough for what moves on it, and no two parts alike.
         const auto look = [&](int from, int to) {
             double sum = 0.0, squares = 0.0;
