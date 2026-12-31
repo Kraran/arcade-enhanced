@@ -165,6 +165,7 @@ private:
     bool booted_ = false;
     bool placing_ = false; // a frog has just left the reserve: it is on the board one frame later
     std::vector<int> listed_; // the application's scores, as last given
+    std::array<std::string, 5> names_; // and who made the first ones
     Events events_;
     // The tiles as they are shown, their texts in the player's language.
     std::array<uint16_t, 0x400> shown_{};

@@ -45,13 +45,14 @@ ae::ReplayRules App::current_rules() const {
     r.scores = scoreboard.entries();
     if (initials && (scramble() || frogger())) {
         // Their ranking comes while the initials are asked: the new score is
-        // in it already (no names there), and leaves it if it is not kept.
-        const auto add = [&](int score) {
+        // in it already, with the initials as they are typed, and leaves it
+        // if it is not kept.
+        const auto add = [&](const std::string& name, int score) {
             const auto after = std::find_if(r.scores.begin(), r.scores.end(), [&](const ae::ScoreEntry& e) { return e.score < score; });
-            r.scores.insert(after, {"---", score});
+            r.scores.insert(after, {name, score});
         };
-        add(entry.score);
-        for (const PendingEntry& e : pending_entries) add(e.score);
+        add(initials->text(), entry.score);
+        for (const PendingEntry& e : pending_entries) add("---", e.score);
     }
     return r;
 }

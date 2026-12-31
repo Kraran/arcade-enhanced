@@ -426,6 +426,14 @@ void App::follow_last_words() {
     audio.pause(true); // back to a menu's stillness
 }
 
+void App::follow_ranking() {
+    if (!frogger() || !game_started || !rom_loaded || selecting || replaying()) return;
+    const auto& s = static_cast<const ae::Frogger&>(*board);
+    const int before = s.texts_version();
+    board->set_score_list(current_rules().scores);
+    if (s.texts_version() != before) upload_frame();
+}
+
 bool App::initials_ready() const { return SDL_GetTicksNS() - initials_opened_at > 400'000'000ull; }
 
 void App::submit_initials() {

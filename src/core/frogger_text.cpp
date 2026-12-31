@@ -153,6 +153,28 @@ void FroggerTexts::translate(int row, Row& tiles, int lang, std::u32string_view 
         }
 }
 
+// "1 ST   00000 PTS" becomes "1 ST  AAA  00000 PTS", still in the middle.
+constexpr int kRankAt = 9, kScoreAt = 16, kPointsAt = 22;
+
+int FroggerTexts::ranked(int row, const Row& own) {
+    const int rank = (row - 15) / 2;
+    if (row < 15 || row > 23 || (row - 15) % 2 || own[size_t(kRankAt)] != rank + 1 || own[size_t(kRankAt - 1)] != kKonamiBlank) return -1;
+    for (int c = 0; c < 5; ++c)
+        if (own[size_t(kScoreAt + c)] > 9) return -1;
+    for (int c = 0; c < 3; ++c)
+        if (own[size_t(kPointsAt + c)] != konami_tile(char32_t("PTS"[c]))) return -1;
+    return rank;
+}
+
+void FroggerTexts::add_initials(Row& tiles, std::string_view initials) {
+    const Row was = tiles;
+    std::fill(tiles.begin() + kLeft, tiles.begin() + kRight, uint16_t(kKonamiBlank));
+    std::copy_n(was.begin() + kRankAt, 5, tiles.begin() + kRankAt - 3);
+    for (size_t k = 0; k < 3 && k < initials.size(); ++k)
+        if (const uint16_t tile = konami_tile(char32_t(initials[k])); tile != kNoKonamiTile) tiles[12 + k] = tile;
+    std::copy(was.begin() + kScoreAt, was.begin() + kRight - 1, tiles.begin() + kScoreAt + 1);
+}
+
 std::vector<std::string> FroggerTexts::problems() {
     std::vector<std::string> out;
     const auto look = [&](const std::string& name, const std::u32string& text, int room, int lang) {

@@ -10422,6 +10422,16 @@ void test_frogger_texts() {
           "frogger: the end of the game, on the bank");
     check(shows(13, "           INSERT COIN          ", ae::GlFr, "        APPUYEZ SUR ENTREE      ", U"APPUYEZ SUR ENTREE"),
           "frogger: how a game begins instead of the coin");
+    {
+        T::Row r = tiles("         3 RD   01970 PTS       ");
+        const int rank = T::ranked(19, r);
+        T::translate(19, r, ae::GlRu, {});
+        T::add_initials(r, "ZOE");
+        T::Row wanted = tiles("      3.    ZOE  01970          ");
+        for (int k = 0; k < 3; ++k) wanted[size_t(23 + k)] = ae::konami_tile(U"ОЧК"[k]);
+        check(rank == 2 && r == wanted && T::ranked(17, r) < 0 && T::ranked(17, tiles("         3 RD   01970 PTS       ")) < 0 && T::ranked(19, tiles("         3 RD   01970           ")) < 0,
+              "frogger: the initials in a line of the ranking");
+    }
     check(shows(12, "          SCORE RANKING         ", ae::GlFr, "         MEILLEURS SCORES       ") && shows(12, "          SCORE                 ", ae::GlFr, "         MEILLEU                ") &&
               shows(12, "          XCORE RANKING         ", ae::GlFr, "          XCORE RANKING         ") && shows(13, "          SCORE RANKING         ", ae::GlFr, "          SCORE RANKING         "),
           "frogger: a line written letter by letter, and what is not a known one");
@@ -13760,6 +13770,7 @@ void test_frogger_rom(const std::string& path) {
         F own;
         own.load_roms(path);
         own.load_state(s.save_state());
+        own.set_score_list({{"FRK", 12340}, {"-A-", 40}}); // their names are only shown: not in the state
         own.hide_credit_text = false;
         const auto bottom = std::ptrdiff_t(F::kScreenWidth) * (F::kScreenHeight - 8);
         for (int f = 0; f < 3600; ++f) {
@@ -13853,6 +13864,12 @@ void test_frogger_rom(const std::string& path) {
         const bool dropped = line(1) == 12340 && line(2) == 0 && line(5) == 0;
         s.set_score_list({{"NEW", 54320}, {"FRK", 12340}});
         check(waited < 600 && own >= s.score(0) && dropped && line(1) == 54320 && line(2) == 12340 && line(3) == 0, "frogger: the page of the ranking shows the application's scores");
+        const auto name = [&](int rank, std::string_view wanted) {
+            for (int c = 0; c < 3; ++c)
+                if (s.shown_tile(13 + 2 * rank, 12 + c) != ae::konami_tile(char32_t(wanted[size_t(c)]))) return false;
+            return true;
+        };
+        check(name(1, "NEW") && name(2, "FRK") && name(5, "---"), "frogger: and their initials");
         check(peak > 0.05f && peak <= 1.0f, "frogger: heard");
     }
     {

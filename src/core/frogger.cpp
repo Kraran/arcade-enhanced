@@ -239,7 +239,11 @@ void Frogger::show_texts() {
         if (!(stale_rows_ & 1)) continue;
         FroggerTexts::Row tiles;
         for (int c = 0; c < FroggerTexts::kColumns; ++c) tiles[size_t(c)] = video_[size_t(31 - c) * 32 + size_t(row)];
-        if (!own_texts_) FroggerTexts::translate(row, tiles, text_language_, start_text_);
+        if (!own_texts_) {
+            const int rank = FroggerTexts::ranked(row, tiles);
+            FroggerTexts::translate(row, tiles, text_language_, start_text_);
+            if (rank >= 0) FroggerTexts::add_initials(tiles, names_[size_t(rank)]);
+        }
         for (int c = 0; c < FroggerTexts::kColumns; ++c) shown_[size_t(31 - c) * 32 + size_t(row)] = tiles[size_t(c)];
     }
 }
@@ -431,13 +435,20 @@ void Frogger::set_high_score(int score) {
 }
 
 // The game's ranking is the application's, and so is its record: the scores
-// from the factory make way. It has no names.
+// from the factory make way. It has no names: they are only shown.
 void Frogger::set_score_list(const std::vector<ScoreEntry>& list) {
     if (!booted_ || peek(kPlaying)) return;
+    std::vector<ScoreEntry> best = list;
+    std::stable_sort(best.begin(), best.end(), [](const ScoreEntry& a, const ScoreEntry& b) { return a.score > b.score; });
+    best.resize(size_t(kRanked), {"---", 0});
     std::vector<int> all;
-    for (const ScoreEntry& e : list) all.push_back(std::clamp(e.score, 0, kInfo.max_score));
-    std::stable_sort(all.begin(), all.end(), std::greater<>());
-    all.resize(size_t(kRanked), 0);
+    bool changed = false; // the page, if it is there
+    for (int k = 0; k < kRanked; ++k) {
+        all.push_back(std::clamp(best[size_t(k)].score, 0, kInfo.max_score));
+        if (names_[size_t(k)] == best[size_t(k)].initials) continue;
+        names_[size_t(k)] = best[size_t(k)].initials;
+        changed = true;
+    }
     // The page of the ranking is written once, right after a game with the
     // score just made: put right while it is there.
     constexpr int kFirstRow = 15, kFirstColumn = 16, kDigits = 5;
@@ -448,8 +459,12 @@ void Frogger::set_score_list(const std::vector<ScoreEntry>& list) {
         bool there = peek(tile(row, 9)) == k + 1 && peek(tile(row, 22)) == konami_tile(U'P'); // "1 ST   00000 PTS"
         for (int c = 0; c < kDigits; ++c) there = there && peek(tile(row, kFirstColumn + c)) <= 9;
         for (int c = kDigits - 1, left = all[size_t(k)]; there && c >= 0; --c, left /= 10)
-            if (peek(tile(row, kFirstColumn + c)) != left % 10) poke(tile(row, kFirstColumn + c), uint8_t(left % 10));
+            if (peek(tile(row, kFirstColumn + c)) != left % 10) {
+                poke(tile(row, kFirstColumn + c), uint8_t(left % 10));
+                changed = true;
+            }
     }
+    if (changed) texts_changed();
     // Between games the record follows the list, but a score that has just
     // been made stays until the list has it, or not.
     if (all != listed_) {
