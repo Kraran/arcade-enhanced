@@ -51,6 +51,7 @@
 #include "core/frogger_fx.h"
 #include "core/frogger_motion.h"
 #include "core/frogger_night.h"
+#include "core/frogger_rain.h"
 #include "core/frogger_poses.h"
 #include "core/frogger_scene.h"
 #include "core/frogger_text.h"
@@ -10549,14 +10550,74 @@ void test_frogger_night() {
     light[at(60, 180)] = 255;
     const auto green = [](uint32_t p) { return int(p >> 8 & 255); };
     auto day = plain, dusk = plain, night = plain;
-    N::darken(0.0f, k, light, 0, kH * k, day);
-    N::darken(0.5f, k, light, 0, kH * k, dusk);
-    N::darken(1.0f, k, light, 0, kH * k, night);
+    N::darken(0.0f, 0.0f, k, light, 0, kH * k, day);
+    N::darken(0.5f, 0.0f, k, light, 0, kH * k, dusk);
+    N::darken(1.0f, 0.0f, k, light, 0, kH * k, night);
     check(std::all_of(day.begin(), day.end(), [&](uint32_t p) { return p == kGrey; }), "frogger: by day, the picture as it was, without its marks");
     const int ground = green(night[at(0, 100)]), thing = green(night[at(10, 100)]), frog = green(night[at(20, 100)]);
     check(ground > 15 && ground < thing && thing < frog && frog < 100 && ground < green(dusk[at(0, 100)]) && green(dusk[at(0, 100)]) < 100, "frogger: at night the ground is darker than what moves, the frog the clearest");
     check(night[at(30, 100)] == kGrey && night[at(40, 5)] == kGrey && night[at(0, 5)] == kGrey && night[at(0, 250)] == kGrey, "frogger: the texts, the scores and the time stay clear at night");
     check(green(night[at(60, 180)]) > 100 && green(night[at(50, 180)]) == thing, "frogger: the lamps show the ground");
+}
+
+// The rain: how often it comes, then a game made up where the first frogs get home.
+void test_frogger_rain() {
+    std::printf("frogger (rain)\n");
+    using F = ae::Frogger;
+    using R = ae::FroggerRain;
+    int wins = 0;
+    for (uint32_t i = 0; i < 20000; ++i) wins += R::falls(i * 7919u);
+    check(std::abs(wins / 20000.0 - 0.4) < 0.015, "frogger: rain on two boards out of five");
+    std::vector<uint8_t> image(F::kImageSize, 0);
+    const std::vector<uint8_t> program = {0x31, 0x00, 0x88, 0x3E, 0x08, 0x32, 0xD9, 0x83, 0x3E, 0x01, 0x32, 0x08, 0xB8, 0x3A, 0x00, 0x88, 0x18, 0xFB}; // it is ready, then the watchdog
+    std::copy(program.begin(), program.end(), image.begin());
+    image[0x66] = 0xED, image[0x67] = 0x45; // the interrupt
+    int showers = 0, boards = 0;
+    bool late = true, once = true, lasts = true, dries = true, rewound = true, same = true;
+    for (int game = 0; game < 12; ++game) {
+        F g;
+        g.load_image(image);
+        for (int i = 0; i < 5; ++i) g.run_frame();
+        R rain, again;
+        rain.update(g), again.update(g); // nobody plays yet
+        const auto play = [&](R& r, int f, bool run) {
+            const int first = 300 + game * 11;
+            g.poke(0x83FE, 1), g.poke(0x83FD, 1), g.poke(0x83B8, 1);
+            g.poke(0x825C, uint8_t(std::min(4, f / first)));
+            if (run) g.run_frame();
+            r.update(g);
+            return first;
+        };
+        int first = 0, from = -1, to = -1, starts = 0, half = 0;
+        const int all = 5 * (300 + game * 11);
+        std::vector<uint8_t> middle;
+        float was = 0.0f, there = 0.0f;
+        for (int f = 0; f < all + 1000; ++f) {
+            first = play(rain, f, true);
+            again.update(g);
+            const float now = rain.rain();
+            same = same && now == again.rain();
+            if (now > 0.0f && was == 0.0f) from = f, ++starts;
+            if (now == 0.0f && was > 0.0f) to = f;
+            half += now > 0.5f;
+            if (now == 1.0f && middle.empty()) middle = g.save_state(), there = rain.wet();
+            was = now;
+        }
+        ++boards;
+        if (from < 0) continue;
+        ++showers;
+        late = late && from > first;
+        once = once && starts == 1;
+        lasts = lasts && to > 0 && half > all * 0.17 && half < all * 0.38;
+        dries = dries && there > 0.5f && !rain.any();
+        g.load_state(middle); // back in the middle of it
+        rain.update(g);
+        rewound = rewound && rain.rain() == 1.0f;
+    }
+    std::printf("  %d showers on %d boards\n", showers, boards);
+    check(showers > 1 && showers < 11 && late && once, "frogger: once a board at most, after the first frog");
+    check(lasts, "frogger: the rain lasts about a quarter of the board");
+    check(dries && rewound && same, "frogger: the road dries, a rewind and a replay have the same rain");
 }
 
 void test_frogger_home() {
@@ -14330,6 +14391,7 @@ void test_without_rom(int argc, char** argv) {
     test_frogger_synthetic();
     test_frogger_home();
     test_frogger_night();
+    test_frogger_rain();
     test_frogger_texts();
     test_frogger_splash();
     test_frogger_scene();

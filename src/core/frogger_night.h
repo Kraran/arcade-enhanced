@@ -30,9 +30,10 @@ public:
 
     // The picture k times larger, in the light of that hour. `light`: that of the lamps, a byte a
     // dot, on the lines `lit_from` to `lit_end` (excluded). The marks go.
-    static void darken(float dark, int k, const std::vector<uint8_t>& light, int lit_from, int lit_end, std::vector<uint32_t>& out);
+    // `clouds`, 0 to 1: they take some more of it.
+    static void darken(float dark, float clouds, int k, const std::vector<uint8_t>& light, int lit_from, int lit_end, std::vector<uint32_t>& out);
     // The same for what is drawn alone, out of the picture: as the ground, its top byte kept.
-    static void darken_layer(float dark, std::vector<uint32_t>& out);
+    static void darken_layer(float dark, float clouds, std::vector<uint32_t>& out);
 
 private:
     struct Hour {
