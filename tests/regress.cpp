@@ -10,6 +10,7 @@
 
 #include "../src/core/score_format.h"
 #include "core/bezel_spider.h"
+#include "core/bezel_frog.h"
 #include "core/bezel_walls.h"
 #include "core/clear_speech.h"
 #include "core/achievements.h"
@@ -11980,6 +11981,151 @@ void test_spiders_web() {
     check(a.light() == 0.0f && !a.beat(), "spiders: the web opens, the light goes out");
 }
 
+// The frog of Frogger's 21:9 bezel: twenty minutes of its life, each kind.
+void test_bezel_frog() {
+    std::printf("bezel frog\n");
+    using ae::spider::length;
+    const ae::BezelFrog::Area area{45, 50, 6078, 2574, 2185, 3972, {{{1064, 1188}, {1562, 477}, {472, 2017}}}};
+    bool smooth = true, clear = true, framed = true, planted = true, seen = true, sides = true, crossed = true, quick = true, prints = false;
+    std::array<ae::BezelFrog::Deeds, 3> deeds;
+    for (int k = 0; k < ae::kFrogKinds; ++k) {
+        ae::BezelFrog s(uint32_t(40 + k));
+        s.want(ae::FrogKind(k));
+        const float units = ae::frog_build(ae::FrogKind(k)).units;
+        ae::FrogPose old;
+        bool had = false;
+        int shown = 0, left = 0, right = 0, unseen = 0, longest = 0, slipping = 0;
+        constexpr int kFrames = 20 * 60 * 60;
+        for (int f = 0; f < kFrames; ++f) {
+            s.step(1 / 60.0f, area);
+            if (!s.visible()) {
+                had = false;
+                continue;
+            }
+            const ae::FrogPose& p = s.pose();
+            prints = prints || !s.prints().empty();
+            const float x = p.at.x * units;
+            ++shown;
+            ++(x < 3000 ? left : right);
+            const bool in = x > area.left - 45 * units && x < area.right + 45 * units;
+            unseen = in ? 0 : unseen + 1;
+            if (f > 5 * 60) longest = std::max(longest, unseen);
+            if (had && std::fabs(p.at.x - old.at.x) * units > 3000) {
+                crossed = crossed && !in && std::fabs(p.at.y - old.at.y) * units < 60;
+                had = false;
+            }
+            for (size_t i = 0; i < 4; ++i) {
+                const float fx = p.foot[i].at.x * units, fy = p.foot[i].at.y * units;
+                clear = clear && (fx < area.hole_left || fx > area.hole_right);
+                framed = framed && fy > area.top - 120 && fy < area.bottom + 120; // the toes at most
+            }
+            if (had) {
+                // Hopping, it covers up to a metre a second; its body never turns at once.
+                smooth = smooth && length(p.at - old.at) < 14 && std::fabs(std::remainder(p.yaw - old.yaw, 6.2831853f)) < 0.35f;
+                int moving = 0;
+                for (size_t i = 0; i < 4; ++i) moving += length(p.foot[i].at - old.foot[i].at) > 0.05f;
+                slipping += moving == 4 && p.at.z < 10 && length(p.at - old.at) < 1;
+            }
+            old = p;
+            had = true;
+        }
+        deeds[size_t(k)] = s.deeds();
+        std::printf("  kind %d: shown %d left %d right %d longest %d slipping %d | leaps %d croaks %d wipes %d catches %d crossings %d\n", k, shown, left, right, longest, slipping,
+                    s.deeds().leaps, s.deeds().croaks, s.deeds().wipes, s.deeds().catches, s.deeds().crossings);
+        seen = seen && shown > kFrames * 9 / 10;
+        sides = sides && left > kFrames / 10 && right > kFrames / 10;
+        quick = quick && longest < 150;
+        planted = planted && slipping < shown / 50;
+    }
+    check(seen && sides, "bezel frog: there most of the time, on both sides");
+    check(smooth, "bezel frog: never jumps from one picture to the next");
+    check(crossed && deeds[0].crossings + deeds[1].crossings + deeds[2].crossings > 3, "bezel frog: out by one side, in by the other at the same height");
+    check(quick, "bezel frog: never out of sight for long");
+    check(clear, "bezel frog: never a foot over the game");
+    check(framed, "bezel frog: stays on the part shown");
+    check(planted, "bezel frog: its feet hold the ground");
+    check(prints, "bezel frog: wet, it leaves its prints");
+    check(deeds[0].leaps > 10 && deeds[0].croaks > 3 && deeds[1].wipes > 3 && deeds[2].leaps > 10 && deeds[2].catches > 3, "bezel frog: each kind has its ways");
+    {
+        ae::BezelFrog s(7);
+        const auto live = [&](int seconds, const ae::BezelFrog::Area& a) {
+            for (int f = 0; f < seconds * 60; ++f) s.step(1 / 60.0f, a);
+        };
+        live(30, area);
+        s.want(ae::FrogKind::Dart);
+        s.step(1 / 60.0f, area);
+        const bool still = s.kind() == ae::FrogKind::Green; // it goes away first
+        live(120, area);
+        check(still && s.kind() == ae::FrogKind::Dart, "bezel frog: another kind comes once the first has left");
+        live(5, {2100, 50, 4100, 2574, 2185, 3972, {}});
+        check(!s.visible(), "bezel frog: none when the window shows too little of the bezel");
+        live(30, area);
+        check(s.visible(), "bezel frog: back when there is room");
+    }
+    // The game: one that dies close by makes it jump away, one that gets home
+    // makes the green frog croak.
+    {
+        int scared = 0, croaked = 0;
+        bool stays = true;
+        for (int i = 0; i < 20; ++i) {
+            ae::BezelFrog s{uint32_t(100 + i)};
+            s.want(ae::FrogKind(i % 3));
+            for (int f = 0; f < 60 * (20 + i); ++f) s.step(1 / 60.0f, area);
+            const int before = s.deeds().scares;
+            s.scare(3000, s.pose().at.y * ae::frog_build(s.kind()).units);
+            for (int f = 0; f < 60 * 3; ++f) {
+                s.step(1 / 60.0f, area);
+                const float x = s.pose().at.x * ae::frog_build(s.kind()).units;
+                stays = stays && (x < area.hole_left || x > area.hole_right);
+            }
+            scared += s.deeds().scares > before;
+        }
+        for (int i = 0; i < 10; ++i) {
+            ae::BezelFrog s{uint32_t(200 + i)};
+            for (int f = 0; f < 60 * (20 + i); ++f) s.step(1 / 60.0f, area);
+            const int before = s.deeds().croaks;
+            s.cheer(1);
+            for (int f = 0; f < 60 * 4; ++f) s.step(1 / 60.0f, area);
+            croaked += s.deeds().croaks > before;
+        }
+        std::printf("  scared %d of 20, croaked %d of 10\n", scared, croaked);
+        check(scared >= 12 && stays, "bezel frog: a death in the game makes it jump away, never over the game");
+        check(croaked >= 7, "bezel frog: one that gets home makes it croak");
+    }
+    // Its looks: a picture that holds it whole, its colours, its shadow.
+    {
+        ae::FrogBody body;
+        ae::FrogBody::Image image;
+        bool drawn = true, framed_in = true;
+        for (int k = 0; k < ae::kFrogKinds; ++k) {
+            ae::BezelFrog s{uint32_t(300 + k)};
+            s.want(ae::FrogKind(k));
+            for (int f = 0; f < 600; ++f) s.step(1 / 60.0f, area);
+            body.draw(s.pose(), 2, 0, 0, {0.1f, 0.1f, 0.1f}, image);
+            std::array<double, 3> sum{};
+            int solid = 0, shade = 0;
+            for (int y = 0; y < image.h; ++y)
+                for (int x = 0; x < image.w; ++x) {
+                    const uint32_t c = image.pixels[size_t(y * image.w + x)];
+                    const uint32_t a = c >> 24;
+                    for (int i = 0; i < 3; ++i) drawn = drawn && (c >> (16 - 8 * i) & 255) <= a; // premultiplied
+                    if (a == 255) {
+                        ++solid;
+                        for (int i = 0; i < 3; ++i) sum[size_t(i)] += c >> (16 - 8 * i) & 255;
+                        framed_in = framed_in && x > 0 && y > 0 && x < image.w - 1 && y < image.h - 1;
+                    } else {
+                        shade += a > 0 && (c & 0xffffff) == 0;
+                    }
+                }
+            drawn = drawn && solid > 2000 && shade > 500 && (k == 2 ? sum[2] > sum[0] * 1.5 && sum[2] > sum[1] : sum[1] > sum[0] && sum[1] > sum[2] * 1.3);
+        }
+        check(drawn && framed_in, "bezel frog: two green ones and a blue one, each with its shadow");
+        std::vector<uint32_t> print;
+        ae::FrogBody::draw_print(ae::FrogKind::Green, 3, 64, print);
+        check(print.size() == 64 * 64 && print[32 * 64 + 32] >> 24 > 40 && print[0] == 0, "bezel frog: the print of its foot");
+    }
+}
+
 // The spider of the 21:9 bezel: half an hour of its life, each kind.
 void test_bezel_spider() {
     std::printf("bezel spider\n");
@@ -13919,6 +14065,7 @@ void test_without_rom(int argc, char** argv) {
     test_spiders_texts();
     test_spiders_web();
     test_bezel_spider();
+    test_bezel_frog();
     test_attract_demo();
 }
 

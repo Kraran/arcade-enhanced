@@ -317,6 +317,7 @@ int main(int argc, char** argv) {
     app.artwork.close();
     app.release_stage_plate();
     app.release_bezel_spider();
+    app.release_bezel_frog();
     app.release_shollow_bezel();
     app.release_gorf_bezel();
     app.release_berzerk_bezel();

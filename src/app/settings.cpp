@@ -66,7 +66,7 @@ const std::pair<const char*, const char*> kExtras[] = {
     {"ast_gauge", "0"},  {"ll_fuel_alert", "0"}, {"ll_fuel_bonus", "0"}, {"bz_voice", "0"},      {"bz_counter", "0"},
     {"gorf_voice", "0"}, {"gorf_quick", "0"},    {"quick", "0"},         {"mc_clunk", "0"},      {"mc_flame", "0"},
     {"mc_counter", "0"}, {"dk_gauge", "0"},      {"dk_level22", "0"},    {"dk_time_alert", "0"},
-    {"sp_web_alert", "0"}, {"sp_spider", "0"}, {"sh_bezel", "0"}, {"sc_echo", "0"},
+    {"sp_web_alert", "0"}, {"sp_spider", "0"}, {"fr_frog", "0"}, {"sh_bezel", "0"}, {"sc_echo", "0"},
 };
 bool is_look(const std::string& key) {
     return std::any_of(std::begin(kLookKeys), std::end(kLookKeys), [&](const char* k) { return key == k; });
@@ -163,12 +163,12 @@ void Settings::switch_profile(int p) {
     if (p == ProfileManual && !custom_look.empty()) unpack(custom_look, custom);
 }
 
-const std::array<const char*, 53> Settings::kGameKeys = {
+const std::array<const char*, 54> Settings::kGameKeys = {
     "artwork", "artwork_view", "artwork_zoom", "artwork_hidden", "artwork_screen_size", "artwork_frame",
     "artwork_sides", "state_slot",
     "pac_lives", "pac_bonus", "pac_hard", "pac_alt_names",
     "gal_lives", "gal_bonus", "ast_gauge", "ll_fuel_alert", "bz_voice", "gorf_voice", "gorf_quick", "quick", "bz_counter", "mc_clunk", "mc_flame", "mc_counter", "mc_bonus",
-    "ll_fuel_bonus", "dk_lives", "dk_bonus", "dk_gauge", "dk_level22", "dk_time_alert", "sp_web_alert", "sp_spider", "sh_bezel", "sc_echo",
+    "ll_fuel_bonus", "dk_lives", "dk_bonus", "dk_gauge", "dk_level22", "dk_time_alert", "sp_web_alert", "sp_spider", "fr_frog", "sh_bezel", "sc_echo",
     // The picture profile and the settings it decides: each game has its own.
     "profile", "smoothing", "smooth_motion", "invader_poses", "invader_explosions", "persistence", "gal_stars", "gal_fx",
     "vector_glow", "ast_halo", "ast_flame", "ast_colors", "ast_rocks", "ll_stars", "ll_pads", "bz_rooms",
@@ -199,6 +199,7 @@ std::map<std::string, std::string> Settings::game_values() const {
         {"sp_web_alert", sp_web_alert ? "1" : "0"},
         {"sh_bezel", sh_bezel ? "1" : "0"},
         {"sp_spider", std::to_string(sp_spider)},
+        {"fr_frog", std::to_string(fr_frog)},
         {"profile", profile_name(profile)},
         {"custom_look", custom_look},
         {"kept_extras", kept_extras},
@@ -254,6 +255,7 @@ void Settings::set_game_value(const std::string& k, const std::string& v) {
     else if (k == "sh_bezel") sh_bezel = to_bool(v);
     else if (k == "sp_web_alert") sp_web_alert = to_bool(v);
     else if (k == "sp_spider") sp_spider = std::clamp(n, 0, 4);
+    else if (k == "fr_frog") fr_frog = std::clamp(n, 0, 4);
     else if (k == "dk_level22") dk_level22 = to_bool(v);
     else if (k == "dk_gauge") dk_gauge = to_bool(v);
     else if (k == "dk_bonus") dk_bonus = n == 7000 || n == 10000 || n == 15000 || n == 20000 ? n : 7000;

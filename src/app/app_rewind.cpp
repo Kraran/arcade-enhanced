@@ -578,6 +578,7 @@ void App::on_frogger_events() {
     if (!test_lines.empty())
         SDL_Log("FROGGER f=%llu homes=%d flies=%d ladies=%d level=%d death=%d last=%d bonus=%d", (unsigned long long)board->frame_count(), ev.homes, ev.flies,
                 ev.ladies, int(ev.level), int(ev.death), int(ev.last_life), int(ev.extra_life));
+    tell_bezel_frog(ev);
     if (ev.death) {
         rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
         flash_light(ev.last_life ? 1.6 : 0.8);
