@@ -50,6 +50,7 @@
 #include "core/frogger.h"
 #include "core/frogger_fx.h"
 #include "core/frogger_motion.h"
+#include "core/frogger_poses.h"
 #include "core/frogger_scene.h"
 #include "core/frogger_text.h"
 #include "core/konami_letters.h"
@@ -10570,6 +10571,18 @@ void test_frogger_home() {
 
 void test_frogger_synthetic() {
     std::printf("frogger (synthetic)\n");
+    {
+        using P = ae::FroggerPoses;
+        check(P::length(13, 14, 16) == 16 && P::length(37, 38, 48) == 16 && P::length(46, 48, 12) == 12 && P::length(30, 28, 90) == 4 && P::length(26, 52, 64) == 8 &&
+                  P::length(P::kNothing, 11, 200) == 8 && P::length(38, P::kNothing, 16) == 8,
+              "frogger: how long a drawing takes to become the next one");
+        check(P::length(13, 13, 16) == 0 && P::length(13, 30, 16) == 0 && P::length(P::kNothing, 13, 16) == 0 && P::length(30, 57, 16) == 0 && P::length(44, 45, 12) == 0,
+              "frogger: what is not the same animal changes at once");
+        constexpr int k = 2, wide = P::kWide * k;
+        std::vector<uint32_t> whole(size_t(wide * wide), 0xFFFFFFFFu), half;
+        P::emerge(whole, 8.0, k, half);
+        check(std::count(half.begin(), half.end(), 0xFFFFFFFFu) == wide * 8 * k && half[size_t(P::kMargin * k)] && !half[size_t((P::kMargin + 8) * k)], "frogger: a crocodile half out of the bank");
+    }
     using F = ae::Frogger;
     const auto cross = [](uint8_t v) { return uint8_t((v & 0xFC) | (v & 1) << 1 | (v >> 1 & 1)); };
     {
@@ -13943,6 +13956,55 @@ void test_frogger_enhanced(const std::string& path) {
         check(even && near && onwards, "frogger: the lanes glide, near the game's places, never backwards nor in jumps");
         check(rides > 300 && glued, "frogger: the frog rides its log without slipping");
         check(homes > 3 && fx.greeted() == homes && fx.crushed() == 0 && fx.splashes() == 0, "frogger: each frog home is greeted");
+    }
+    { // the pictures between the drawings
+        F s;
+        s.load_roms(path);
+        ae::FroggerPoses poses;
+        bool ends = true, between = true;
+        for (const auto& [from, to] : {std::pair{13, 14}, {37, 38}, {28, 30}, {33, 31}, {26, 52}, {44, 46}, {47, 49}, {39, 56}}) {
+            const auto first = poses.between(s, from, 1, to, 1, 1, 0.0, k), last = poses.between(s, from, 1, to, 1, 1, 1.0, k), half = poses.between(s, from, 1, to, 1, 1, 0.5, k);
+            constexpr int kIn = ae::FroggerPoses::kMargin * k, kLong = ae::FroggerPoses::kWide * k;
+            const auto same = [&](const std::vector<uint32_t>& cel, int code) {
+                F::Sprite sprite;
+                sprite.code = uint8_t(code);
+                sprite.flips = 1;
+                for (int y = 0; y < F::kSpriteSize; ++y)
+                    for (int x = 0; x < F::kSpriteSize; ++x) {
+                        const uint8_t dot = s.sprite_dot(sprite, x, y);
+                        const uint32_t p = cel[size_t(kIn + y * k + 1) * size_t(kLong) + size_t(kIn + x * k + 1)];
+                        if ((p != 0) != (dot != 0) || (dot && (p & 0xFFFFFF) != (s.colour(1, dot) & 0xFFFFFFu))) return false;
+                    }
+                return true;
+            };
+            ends = ends && same(first, from) && same(last, to);
+            between = between && half != first && half != last;
+        }
+        check(ends && between, "frogger: a drawing bends from the game's own to the game's own");
+        M plain, m;
+        m.poses = true;
+        std::vector<uint32_t> other;
+        int apart = 0, looked = 0;
+        bool smoothed = true;
+        for (int f = 1; f <= 900; ++f) {
+            frogger_press(s, f);
+            s.run_frame();
+            plain.update(s);
+            m.update(s);
+            if (f < 500 || f % 9) continue;
+            ++looked;
+            const double t = double(s.frame_count()) - 0.5;
+            plain.compose(s, t, 0, big);
+            m.compose(s, t, 0, other);
+            apart += big != other;
+            if (f % 5) continue;
+            plain.compose(s, t, 1, big);
+            m.compose(s, t, 1, other);
+            smoothed = smoothed && big == other;
+        }
+        std::printf("  in-between pictures in %d of %d\n", apart, looked);
+        check(apart * 10 > looked * 9, "frogger: something is on its way in nearly every picture");
+        check(smoothed, "frogger: no in-between pictures with the pixel smoothing");
     }
     { // under a car, on the left then on the right; in the river
         std::array<double, 2> lean{};

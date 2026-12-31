@@ -393,6 +393,7 @@ void App::upload_colour_frame() {
         const int kg = ae::FroggerMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         fg_motion.glide = settings.smooth_motion;
+        fg_motion.poses = settings.invader_poses;
         fg_motion.hide_deaths = settings.invader_explosions;
         const double tg = display_time();
         fg_motion.compose(static_cast<const ae::Frogger&>(*board), tg, level, frame_rgb, settings.gal_stars ? &fg_scene : nullptr, &fg_home, frog_kind());

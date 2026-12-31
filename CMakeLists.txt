@@ -125,6 +125,7 @@ add_library(ae_core STATIC
     src/core/frogger_home.cpp
     src/core/frogger_fx.cpp
     src/core/frogger_garden.cpp
+    src/core/frogger_poses.cpp
     src/core/frogger_scene.cpp
     src/core/frogger_text.cpp
     src/core/konami_letters.cpp

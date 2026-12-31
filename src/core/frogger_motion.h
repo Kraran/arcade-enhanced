@@ -7,6 +7,7 @@
 
 #include "frogger.h"
 #include "frogger_home.h"
+#include "frogger_poses.h"
 #include "frogger_scene.h"
 
 #include <array>
@@ -23,6 +24,7 @@ public:
     static int factor(int level);
 
     bool glide = true;         // off: everything at the game's own places
+    bool poses = false;        // the pictures between the game's drawings (frogger_poses.h), while it glides, without the pixel smoothing
     bool hide_deaths = false;  // what becomes of a frog is drawn elsewhere (frogger_fx.h); its skull stays
 
     void reset();
@@ -34,6 +36,10 @@ public:
         double x = 0.0, y = 0.0;                 // where it is shown at the last frame
         double x_before = 0.0, y_before = 0.0;   // ... and at the one before
         bool shown_before = false;
+        // The drawing before this one: `length` frames from it to this one, from `since` on (0: at once).
+        uint8_t from = 0, from_flips = 0;
+        uint64_t since = 0;
+        int length = 0;
     };
     const std::array<Slot, size_t(Frogger::kSpriteSlots)>& slots() const { return slots_; }
     struct Place {
@@ -57,6 +63,37 @@ private:
     void lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out) const;
     const std::vector<uint32_t>& drawing(const Frogger& s, const Frogger::Sprite& p, int level, int k);
     void rows(const Frogger& s, double t, int level, int k, std::vector<uint32_t>& out);
+
+    // A drawing made of four tiles, on the river or in a bay.
+    struct Block {
+        int code = FroggerPoses::kNothing, from = FroggerPoses::kNothing;
+        uint64_t since = 0;
+        int length = 0;
+        bool blank = false; // nothing there
+    };
+    static constexpr int kColumns = Frogger::kRowLength / 8, kFirstBlock = 4, kBlockRows = 6; // every other row from the bays on
+    void take_blocks(const Frogger& s, bool follows);
+    void take_bar(const Frogger& s, bool follows);
+    double way(uint64_t since, int length, double t) const { return length ? (t - double(since) + 1.0) / length : 1.0; }
+    bool posing() const { return glide && poses && !smoothed_; }
+    void blocks(const Frogger& s, double t, int k, std::vector<uint32_t>* out); // null: only says which ones, in posed_
+    void bar(const Frogger& s, double t, int k, std::vector<uint32_t>& out) const;
+    std::array<Block, size_t(kBlockRows * kColumns)> blocks_{};
+    struct Bay { // a crocodile there: how far out, in pixels
+        int out = 0, from = 0;
+        uint64_t since = 0;
+        int length = 0;
+    };
+    std::array<Bay, size_t(Frogger::kBays)> bays_{};
+    struct Bar { // the time left: where it begins
+        int at = -1, from = -1;
+        uint64_t since = 0;
+        int length = 0;
+    } bar_;
+    std::array<bool, size_t(Frogger::kRows * kColumns)> posed_{}; // tiles drawn by blocks()
+    FroggerPoses posing_;
+    std::vector<uint32_t> cel_;
+    bool smoothed_ = false; // the pixels
 
     struct Lane {
         int shift = 0;       // the game's
