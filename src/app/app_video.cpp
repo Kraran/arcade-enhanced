@@ -395,7 +395,7 @@ void App::upload_colour_frame() {
         fg_motion.glide = settings.smooth_motion;
         fg_motion.hide_deaths = settings.invader_explosions;
         const double tg = display_time();
-        fg_motion.compose(static_cast<const ae::Frogger&>(*board), tg, level, frame_rgb, settings.gal_stars ? &fg_scene : nullptr);
+        fg_motion.compose(static_cast<const ae::Frogger&>(*board), tg, level, frame_rgb, settings.gal_stars ? &fg_scene : nullptr, &fg_home, frog_kind());
         fg_fx.explosions = settings.invader_explosions;
         fg_fx.lights = settings.gal_fx;
         fg_fx.textured = settings.gal_stars && ae::FroggerScene::shows(static_cast<const ae::Frogger&>(*board));

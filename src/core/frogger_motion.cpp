@@ -134,7 +134,7 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
                 const uint16_t tile = s.shown_tile(r, c);
-                if (shaded_ && FroggerGarden::covers(r, tile)) continue;
+                if (shaded_ && (FroggerGarden::covers(r, tile) || FroggerHome::covers(homes_, r, c))) continue;
                 const uint8_t set = s.row_colour(r);
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
@@ -217,7 +217,7 @@ const std::vector<uint32_t>& FroggerMotion::drawing(const Frogger& s, const Frog
     return drawings_.back().fine;
 }
 
-void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene) {
+void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene, FroggerHome* home, FrogKind kind) {
     const int k = factor(level), w = kW * k, h = kH * k;
     if (!valid_ || frame_ != s.frame_count()) { // the picture as it is
         work_.resize(size_t(kW) * kH);
@@ -226,6 +226,7 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
         return;
     }
     if (scene) scene->prepare(k); // before the first board shows
+    if (scene && home) home->prepare(kind, k);
     shaded_ = scene && FroggerScene::shows(s);
     if (shaded_) {
         scene->paint(t, k, out);
@@ -233,7 +234,9 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
         out.assign(size_t(w) * size_t(h), 0);
         std::fill_n(out.begin(), size_t(w) * size_t(Frogger::kRiver * k), Frogger::kWater);
     }
+    homes_ = shaded_ && home ? home->filled(s) : uint8_t(0);
     rows(s, t, level, k, out);
+    if (homes_) home->paint(homes_, t, k, out);
     for (int i = Frogger::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];
         if (!slot.now.shown) continue;

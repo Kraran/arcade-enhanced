@@ -137,6 +137,20 @@ void App::tell_bezel_frog(const ae::Frogger::Events& ev) {
     }
 }
 
+// The bezel's, also that of the frogs that got home. Without one there, the
+// green frog, the nearest to the game's.
+ae::FrogKind App::frog_kind() {
+    if (settings.fr_frog != 1) return settings.fr_frog >= 2 ? ae::FrogKind(settings.fr_frog - 2) : ae::FrogKind::Green;
+    // The same one until Frogger is opened again, whatever is shown meanwhile;
+    // then another than the last.
+    if (!bezel_frog_met) {
+        const uint32_t n = uint32_t(ae::kFrogKinds), chance = ae::spider::scramble(uint32_t(SDL_GetTicksNS() >> 10) | 1u);
+        bezel_frog_kind = int(bezel_frog_kind < 0 ? chance % n : (uint32_t(bezel_frog_kind) + 1 + chance % (n - 1)) % n);
+        bezel_frog_met = true;
+    }
+    return ae::FrogKind(bezel_frog_kind);
+}
+
 void App::draw_bezel_frog(const SDL_FRect& region, const ae::Artwork::Options& o) {
     if (settings.fr_frog == 0 || !frogger_road(o)) {
         bezel_frog.reset();
@@ -147,16 +161,9 @@ void App::draw_bezel_frog(const SDL_FRect& region, const ae::Artwork::Options& o
     if (!bezel_frog) {
         const uint32_t seed = uint32_t(SDL_GetTicksNS() >> 10) | 1u;
         bezel_frog = std::make_unique<BezelFrogShow>(seed);
-        // The same one until Frogger is opened again, whatever is shown meanwhile;
-        // then another than the last.
-        if (!bezel_frog_met) {
-            const uint32_t n = uint32_t(ae::kFrogKinds), chance = ae::spider::scramble(seed);
-            bezel_frog_kind = int(bezel_frog_kind < 0 ? chance % n : (uint32_t(bezel_frog_kind) + 1 + chance % (n - 1)) % n);
-            bezel_frog_met = true;
-        }
     }
     BezelFrogShow& show = *bezel_frog;
-    show.frog.want(ae::FrogKind(settings.fr_frog >= 2 ? settings.fr_frog - 2 : bezel_frog_kind));
+    show.frog.want(frog_kind());
 
     // The hole in the road, the screen at its bottom, and what the window shows.
     const SDL_FRect hole{2185, 157, 1787, 2346};

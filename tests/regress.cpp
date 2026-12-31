@@ -103,6 +103,7 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -10483,6 +10484,79 @@ void test_frogger_scene() {
     }
 }
 
+// The frogs in their bays, seen from the front, of the bezel's kind.
+void test_frogger_home() {
+    std::printf("frogger (frogs at home)\n");
+    using F = ae::Frogger;
+    using H = ae::FroggerHome;
+    constexpr int kW = F::kScreenWidth, k = ae::FroggerMotion::kFactor;
+    std::vector<uint8_t> image(F::kImageSize, 0);
+    const std::vector<uint8_t> program = {0x31, 0x00, 0x88, 0x3A, 0x00, 0x88, 0x18, 0xFB}; // the watchdog
+    std::copy(program.begin(), program.end(), image.begin());
+    for (uint32_t i = 0; i < 32; ++i) image[F::kGfx + 8 + i] = uint8_t(0xFF >> (i % 5)); // tiles 1 to 4: something of our own
+    image[F::kColours + 2] = 0xC7; // violet
+    F g;
+    g.load_image(image);
+    const auto put = [&](int row, int column, uint8_t tile) { g.poke(uint16_t(0xA800 + (31 - column) * 32 + row), tile); };
+    put(16, 2, 0x4A), put(16, 3, 0x48), put(17, 2, 0x4B), put(3, 3, 0x43); // the realistic scene shows
+    for (const int bay : {1, 3})
+        for (int i = 0; i < 4; ++i) put(H::kRow + i / 2, H::column(bay) + i % 2, uint8_t(1 + i));
+    put(H::kRow, H::column(4), 1); // something else there
+    ae::FroggerMotion m;
+    ae::FroggerScene scene;
+    H home;
+    g.run_frame();
+    m.update(g);
+    check(ae::FroggerScene::shows(g) && home.filled(g) == 0, "frogger: what is not its frog stays as it is");
+    std::vector<uint32_t> own, a, b;
+    m.compose(g, 1000.0, 0, own, &scene);
+    m.compose(g, 1000.0, 0, a, &scene, &home);
+    check(own == a, "frogger: no frog at home, the same picture");
+    home.drawing = H::outline(g, 1);
+    check(home.filled(g) == 0b01010, "frogger: the bays with a frog");
+    const auto in_bay = [&](int bay, auto&& f) {
+        for (int y = H::kTop * k; y < (H::kTop + H::kSide) * k; ++y)
+            for (int x = int(H::left(bay)) * k; x < (int(H::left(bay)) + H::kSide) * k; ++x) f(size_t(y) * size_t(kW * k) + size_t(x));
+    };
+    for (int kind = 0; kind < ae::kFrogKinds; ++kind) {
+        m.compose(g, 1000.0, 0, a, &scene, &home, ae::FrogKind(kind));
+        m.compose(g, 1000.0, 0, b, &scene, &home, ae::FrogKind(kind));
+        check(a == b, "frogger: the same frog at the same time");
+        int violet = 0, blue = 0, red = 0, changed = 0;
+        bool others = true;
+        in_bay(3, [&](size_t i) {
+            const int r = a[i] >> 16 & 255, v = a[i] >> 8 & 255, u = a[i] & 255;
+            violet += a[i] == own[i] && r > 200 && v < 40;
+            changed += a[i] != own[i];
+            blue += u > 150 && u > r + 60 && u > v + 40;
+            red += r > 190 && v < 70 && u < 70;
+        });
+        for (const int bay : {0, 2, 4}) in_bay(bay, [&](size_t i) { others = others && a[i] == own[i]; });
+        check(violet == 0 && changed > H::kSide * H::kSide * k * k / 3, "frogger: the lifelike frog instead of the board's");
+        check(others, "frogger: the other bays are left alone");
+        check(kind == 2 ? blue > 600 : kind == 1 ? red > 60 && blue < 400 : red < 20 && blue < 20, "frogger: the frog of the bezel's kind");
+        int moves = 0;
+        for (double t = 1010.0; t < 1300.0; t += 10.0) {
+            m.compose(g, t, 0, b, nullptr, &home, ae::FrogKind(kind));
+            bool board = false;
+            in_bay(3, [&](size_t i) { board = board || b[i] == own[i]; });
+            moves += board;
+        }
+        check(moves == 29, "frogger: without the realistic scene, the board's own");
+    }
+    // It breathes and blinks: over still ground, its picture changes.
+    std::vector<uint32_t> before;
+    int changes = 0;
+    home.prepare(ae::FrogKind::Green, k);
+    for (int t = 0; t < 600; ++t) {
+        b.assign(size_t(kW * k) * size_t(F::kScreenHeight * k), 0x204050);
+        home.paint(0b00100, t, k, b);
+        changes += t > 0 && b != before;
+        before.swap(b);
+    }
+    check(changes > 15 && changes < 60, "frogger: at home it breathes and blinks");
+}
+
 void test_frogger_synthetic() {
     std::printf("frogger (synthetic)\n");
     using F = ae::Frogger;
@@ -13750,7 +13824,9 @@ void test_frogger_rom(const std::string& path) {
         ae::PlayTracker t;
         ae::GameRecord rec;
         int homes = 0, flies = 0, ladies = 0, levels = 0, deaths = 0;
-        bool counted = true;
+        bool counted = true, seated = true;
+        ae::FroggerHome home;
+        int sat = 1000;
         for (int f = 1; f <= frogger_presses().back().at + 100; ++f) {
             frogger_press(s, f);
             const int before = s.score(0);
@@ -13763,9 +13839,13 @@ void test_frogger_rom(const std::string& path) {
             levels += e.level;
             deaths += e.death;
             if (e.homes) counted = counted && s.score(0) - before >= 50 + 200 * (e.flies + e.ladies);
+            // Each one sits in its bay, and is known there.
+            if (e.homes) sat = 0;
+            else if (++sat == 60 && homes % 5) seated = seated && home.filled(s) && std::popcount(home.filled(s)) == homes % 5;
         }
         std::printf("  %d homes, %d flies, %d ladies, %d boards, %d frogs lost, score %d\n", homes, flies, ladies, levels, deaths, s.score(0));
         check(counted && homes == 8 && flies == 1 && ladies == 1 && levels == 1 && deaths == 0 && s.lives() == 3, "frogger: each frog home, the flies, the ladies, the full board");
+        check(seated, "frogger: the frogs in their bays are found");
         check(rec.total[size_t(ae::Metric::Kills)] == homes && rec.total[size_t(ae::Metric::Feat)] == flies && rec.total[size_t(ae::Metric::Special)] == ladies &&
                   rec.total[size_t(ae::Metric::Levels)] == levels && rec.done.count("fr_homes"),
               "frogger: they reach the statistics and the achievements");
@@ -14051,6 +14131,7 @@ void test_without_rom(int argc, char** argv) {
     test_shollow_synthetic();
     test_scramble_synthetic();
     test_frogger_synthetic();
+    test_frogger_home();
     test_frogger_texts();
     test_frogger_scene();
     test_scramble_texts();

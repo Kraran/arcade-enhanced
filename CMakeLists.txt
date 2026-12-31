@@ -122,6 +122,7 @@ add_library(ae_core STATIC
     src/core/scramble.cpp
     src/core/frogger.cpp
     src/core/frogger_motion.cpp
+    src/core/frogger_home.cpp
     src/core/frogger_fx.cpp
     src/core/frogger_garden.cpp
     src/core/frogger_scene.cpp

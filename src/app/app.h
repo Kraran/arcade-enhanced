@@ -24,6 +24,7 @@
 #include "../core/gorf_motion.h"
 #include "../core/frogger_fx.h"
 #include "../core/frogger_motion.h"
+#include "../core/frogger_home.h"
 #include "../core/frogger_scene.h"
 #include "../core/scramble_fx.h"
 #include "../core/scramble_motion.h"
@@ -323,6 +324,7 @@ struct App {
     ae::FroggerMotion fg_motion; // and for Frogger
     ae::FroggerFx fg_fx;
     ae::FroggerScene fg_scene;
+    ae::FroggerHome fg_home;     // the frogs in their bays, of the bezel's kind
     // Its painted landscapes (artwork/shollow_hd), read in the background.
     std::unique_ptr<ae::ShollowScene> sh_scene;
     std::thread sh_scene_thread;
@@ -1042,6 +1044,7 @@ struct App {
     // The frog that lives on Frogger's (app_bezel_frog.cpp).
     bool frogger_road(const ae::Artwork::Options& o) const;
     void draw_bezel_frog(const SDL_FRect& region, const ae::Artwork::Options& o);
+    ae::FrogKind frog_kind(); // the one chance or the setting gave
     void tell_bezel_frog(const ae::Frogger::Events& ev);
     void release_bezel_frog();
     // Satan's Hollow's 21:9 bezel, alive (app_shollow_bezel.cpp).

@@ -76,6 +76,9 @@ public:
     void draw(const FrogPose& pose, float scale, float ox, float oy, const std::array<float, 3>& bezel, Image& out);
     // The insect alone, when there is one (else w is 0).
     void draw_fly(const FrogPose& pose, float scale, float ox, float oy, Image& out);
+    // It sits and looks at you: `size` pixels each way, premultiplied, no shadow.
+    // `breath`: -1 to 1; `blink`: 0 to 1.
+    void draw_portrait(FrogKind kind, float breath, float blink, int size, std::vector<uint32_t>& out);
     // The wet print of a foot that points to the right, `size` pixels wide,
     // its base in the middle: black, as dark as it is wet.
     static constexpr float kPrintMm = 46; // the width of the picture
