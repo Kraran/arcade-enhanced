@@ -14,10 +14,12 @@
 #include "board.h"
 #include "i8255.h"
 #include "konami_sound.h"
+#include "scramble_text.h"
 #include "z80.h"
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -94,6 +96,12 @@ public:
     // The application puts the coins in itself: their count is not shown.
     bool hide_credit_text = true;
 
+    // The texts in the language set (scramble_text.h). `own`: the program's,
+    // whatever the language: the French set is in French.
+    void set_text_language(int lang) override;
+    void set_own_texts(bool own);
+    int texts_version() const { return texts_version_; } // changes with their language
+
     // ---- For the smooth motion and the effects (scramble_motion.h, scramble_fx.h).
     // Places are the upright picture's pixels.
     static constexpr int kSpriteSize = 16, kSpriteSlots = 8, kShotSlots = 8;
@@ -124,13 +132,15 @@ public:
     int row_colour(int row) const { return obj_[size_t(row) * 2 + 1] & 7; }
     bool row_shown(int row) const { return row < rows_shown(); }
     uint8_t row_tile(int row, int column) const { return video_[size_t(31 - column) * 32 + size_t(row)]; } // from left to right
-    uint8_t tile_dot(uint8_t tile, int x, int y) const { return tiles_[size_t(tile) * 64 + size_t(7 - x) * 8 + size_t(y)]; }
+    // The tile shown there: another one in a translated text.
+    uint16_t shown_tile(int row, int column) const { return shown_[size_t(31 - column) * 32 + size_t(row)]; }
+    uint8_t tile_dot(uint16_t tile, int x, int y) const { return tiles_[size_t(tile) * 64 + size_t(7 - x) * 8 + size_t(y)]; }
     // What is behind everything, upright.
     void sky_picture(std::vector<uint32_t>& out) const;
 
     // What the drawings are.
     static bool is_blast(uint8_t sprite_code) { return sprite_code >= 56 && sprite_code <= 62; }
-    static bool is_blast_tile(uint8_t tile) { return is_blast(tile / 4); }
+    static bool is_blast_tile(uint16_t tile) { return tile < 256 && is_blast(uint8_t(tile / 4)); }
 
     // What began to blow up in the last frame, in a game or in the demonstration.
     struct Blast {
@@ -157,6 +167,8 @@ private:
     void protect(uint8_t v);
     void sound_orders();
     void draw_line(int line);
+    void show_texts();
+    void texts_changed();
     void draw_to(int line);
     void draw_sky(int line, uint32_t* to) const;
     int rows_shown() const;
@@ -182,7 +194,12 @@ private:
     KonamiSound sound_;
     I8255 controls_, link_; // the players' controls; the sound board and the protection
     std::vector<uint8_t> rom_;
-    std::vector<uint8_t> tiles_, sprites_; // a byte a pixel
+    std::vector<uint8_t> tiles_, sprites_; // a byte a pixel; the tiles, then those of the texts
+    ScrambleTexts texts_;
+    bool own_texts_ = false;
+    int texts_version_ = 0;
+    std::array<uint16_t, 0x400> shown_{}; // video_, its texts translated
+    uint32_t stale_rows_ = ~0u;           // of the picture, a bit each: shown_ is to be done again
     std::array<uint32_t, 32> palette_{};
     std::array<uint8_t, 0x800> ram_{};   // 4000
     std::array<uint8_t, 0x400> video_{}; // 4800

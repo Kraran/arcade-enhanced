@@ -25,6 +25,7 @@ void App::start_demo(int card, int w, int h) {
     r.game = &g;
     r.rom = sel_roms[size_t(card)];
     r.language = settings.shown_game_language();
+    r.own_texts = settings.profile == ae::ProfileOriginal;
     if (g.info == &ae::Machine::kInfo) {
         r.colour_map.resize(size_t(W) * size_t(H));
         for (int y = 0; y < H; ++y)

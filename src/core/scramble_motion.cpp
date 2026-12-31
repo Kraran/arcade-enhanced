@@ -84,6 +84,12 @@ void ScrambleMotion::find_ground_blasts(const Scramble& s, bool follows) {
         }
 }
 
+void ScrambleMotion::take_tiles(const Scramble& s) {
+    texts_ = s.texts_version();
+    for (int row = 0; row < Scramble::kRows; ++row)
+        for (int column = 0; column < kLong / kTile; ++column) tiles_[size_t(row * (kLong / kTile) + column)] = s.shown_tile(row, column);
+}
+
 void ScrambleMotion::update(const Scramble& s) {
     const uint64_t f = s.frame_count();
     const bool follows = valid_ && f == frame_ + 1; // else a state, a rewind
@@ -138,8 +144,7 @@ void ScrambleMotion::update(const Scramble& s) {
         shift_[size_t(row)] = now;
     }
     if (follows) tiles_before_ = tiles_;
-    for (int row = 0; row < Scramble::kRows; ++row)
-        for (int column = 0; column < kLong / kTile; ++column) tiles_[size_t(row * (kLong / kTile) + column)] = s.row_tile(row, column);
+    take_tiles(s);
     if (!follows) tiles_before_ = tiles_;
     find_ground_blasts(s, follows);
     going_ = -double(step_[kGroundRow]);
@@ -167,7 +172,7 @@ double ScrambleMotion::ground(double t) const { return gone_ - going_ * age(t); 
 
 // What a row shows there on its way to its new place: a tile that has just gone
 // out of the picture is still partly in it.
-uint8_t ScrambleMotion::tile(int row, int column) const {
+uint16_t ScrambleMotion::tile(int row, int column) const {
     const size_t at = size_t(row * (kLong / kTile) + column);
     if (!glide || !step_[size_t(row)]) return tiles_[at];
     const int x = (column * kTile + shift_[size_t(row)] - (kLong - kW) / 2 + kLong + kTile) % kLong - kTile;
@@ -190,7 +195,7 @@ void ScrambleMotion::rows(const Scramble& s, double t, int level, int k, std::ve
         work_.assign(size_t(kLong) * size_t(high), 0);
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
-                const uint8_t shown = tile(r, c);
+                const uint16_t shown = tile(r, c);
                 if ((hide_blasts && Scramble::is_blast_tile(shown)) || (posed && posed_[size_t(r * (kLong / kTile) + c)])) continue;
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
@@ -258,6 +263,7 @@ void ScrambleMotion::compose(const Scramble& s, double t, int level, std::vector
         enlarge(work_, kW, kH, 0, k, out);
         return;
     }
+    if (texts_ != s.texts_version()) take_tiles(s); // changed in the menu
     if (sky) {
         sky->paint(t, ground(t), k, out);
     } else {

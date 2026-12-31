@@ -4,6 +4,7 @@
 #include "core/astdelux.h"
 #include "core/dkong.h"
 #include "core/gorf.h"
+#include "core/scramble.h"
 #include "core/shollow.h"
 #include "core/spiders.h"
 #include "core/game_text.h"
@@ -118,6 +119,7 @@ bool AttractDemo::load(const Request& r, unsigned job) {
     if (auto* m = dynamic_cast<Machine*>(board_.get())) m->dips.coin_info = false;
     if (!board_->load_roms(r.rom).ok) return false;
     board_->set_text_language(r.language);
+    if (auto* s = dynamic_cast<Scramble*>(board_.get())) s->set_own_texts(r.own_texts);
     if (auto* g = dynamic_cast<Gorf*>(board_.get())) g->set_start_key(r.start1);
     if (auto* s = dynamic_cast<Spiders*>(board_.get())) s->set_start_key(r.start1);
     if (auto* s = dynamic_cast<SatansHollow*>(board_.get())) s->set_start_key(r.start1);

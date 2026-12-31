@@ -9970,6 +9970,52 @@ void test_scramble_bezel() {
     check(inside, "scramble bezel: its parts are within the drawing");
 }
 
+// Scramble's texts: the translations, and a small program that has a few of them.
+void test_scramble_texts() {
+    std::printf("scramble (texts)\n");
+    using T = ae::ScrambleTexts;
+    const auto problems = T::problems();
+    for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+    check(problems.empty(), "scramble: every translation fits, in letters it has");
+
+    const auto code = [](char c) { return uint8_t(c == ' ' ? 0x10 : c == '-' ? 0x2B : c >= 'A' ? c - 'A' + 0x11 : c - '0'); };
+    const auto program = [&](const std::vector<std::pair<int, std::string>>& texts) {
+        std::vector<uint8_t> rom(0x100, 0);
+        for (const auto& [address, text] : texts) {
+            rom.push_back(uint8_t(address));
+            rom.push_back(uint8_t(address >> 8));
+            for (char c : text) rom.push_back(uint8_t(code(c) + 0x30));
+            rom.push_back(0x3F);
+        }
+        rom.resize(0x1000, 0);
+        return rom;
+    };
+    const auto shown = [&](const T& texts, int row, const std::string& line, int lang) {
+        T::Row tiles;
+        tiles.fill(0x10);
+        for (size_t k = 0; k < line.size(); ++k) tiles[k] = code(line[k]);
+        texts.translate(row, tiles, lang);
+        std::string out;
+        for (uint16_t t : tiles) out.push_back(t == 0x10 ? ' ' : t < 10 ? char('0' + t) : t == 0x2B ? '-' : t < 0x2B ? char('A' + t - 0x11) : '?');
+        out.erase(out.find_last_not_of(' ') + 1);
+        return out;
+    };
+    T french, english, none;
+    french.read_program(program({{0x4AA9, "- SCRAMBLE -"}, {0x4A80, " CHAMPION "}, {0x4A96, "GAME  OVER"}, {0x4A94, "JOUEUR 1  "}, {0x4ADE + 0x60, "FUEL"}}));
+    check(shown(french, 0, "     1UP    CHAMPION    2UP", ae::kGameEnglish) == "     1UP   HIGH SCORE   2UP", "scramble: the French set in English");
+    check(shown(french, 0, "     1UP    CHAMPION", ae::GlFr) == "     1UP    CHAMPION", "scramble: its French words stay in French");
+    check(shown(french, 22, "           GAME  OVER", ae::GlFr) == "         FIN DE PARTIE", "scramble: but not the English ones");
+    check(shown(french, 20, "           JOUEUR 1", ae::GlDe) == "          SPIELER 1", "scramble: a player's turn");
+    check(shown(french, 20, "           JOUE", ae::GlDe) == "          SPIEL", "scramble: a line half rubbed out");
+    check(shown(french, 21, "           JOUEUR 1", ae::GlDe) == "           JOUEUR 1", "scramble: only at its place");
+    check(shown(french, 7, "        1ST    10000 PTS", ae::GlDe) == "        1?     10000 PKT", "scramble: a line of the ranking");
+    english.read_program(program({{0x4AA9, "- SCRAMBLE -"}, {0x4AA0, "HIGH SCORE"}}));
+    check(shown(english, 0, "          HIGH SCORE", ae::GlFr) == "            RECORD" && shown(english, 0, "          HIGH SCORE", ae::kGameEnglish) == "          HIGH SCORE",
+          "scramble: Konami's words too");
+    none.read_program(program({{0x4A80, " CHAMPION "}}));
+    check(!none.known() && shown(none, 0, "            CHAMPION", ae::GlDe) == "            CHAMPION", "scramble: an unknown program is left alone");
+}
+
 void test_scramble_synthetic() {
     std::printf("scramble (synthetic)\n");
     using S = ae::Scramble;
@@ -12762,6 +12808,56 @@ void test_scramble_echo(const std::string& path) {
     check(same && full, "scramble: the echo changes nothing in the game, nor passes full scale");
 }
 
+// The texts with the player's ROM: every line of the attract mode, of a game
+// and of the base destroyed is known, and the game does not know about it.
+void test_scramble_text_pages(const std::string& path) {
+    using S = ae::Scramble;
+    S own, s;
+    own.load_roms(path);
+    s.load_roms(path);
+    own.set_own_texts(true);
+    std::array<std::string, 32> last;
+    std::set<std::string> left; // words shown as the program has them
+    int changed = 0;
+    std::vector<uint32_t> a(size_t(S::kScreenWidth) * S::kScreenHeight), b(a.size());
+    bool alike = true, won = false;
+    s.set_text_language(ae::GlRu); // none of its letters but those that look the same
+    for (int f = 0; f < 9000; ++f) {
+        for (S* p : {&own, &s}) {
+            p->inputs = {};
+            p->inputs.coin = f >= 2400 && f < 2406;
+            p->inputs.start1 = f >= 2700 && f < 2710;
+            if (f == 3600) p->poke(0x400A, 8), p->poke(0x400B, 0); // as if the base had just been destroyed
+            p->run_frame();
+        }
+        for (int row = 0; row < 31; ++row) {
+            std::string was;
+            int letters = 0;
+            bool same = true;
+            for (int c = 2; c < 30; ++c) {
+                const int t = own.row_tile(row, c);
+                letters += t >= 0x11 && t < 0x2B;
+                was.push_back(t < 10 ? char('0' + t) : t >= 0x11 && t < 0x2B ? char('A' + t - 0x11) : ' ');
+                same = same && s.shown_tile(row, c) == t;
+            }
+            changed += !same;
+            if (letters >= 4 && same && was == last[size_t(row)]) left.insert(was);
+            won = won || was.find("FELICITATIONS") != std::string::npos;
+            last[size_t(row)] = was;
+        }
+        if (f % 500 == 0) alike = alike && own.save_state() == s.save_state();
+    }
+    for (const auto& l : left) std::printf("  left: [%s]\n", l.c_str());
+    std::printf("  victory page %s\n", won ? "seen" : "not seen");
+    check(changed > 1000 && left.size() == 1 && left.begin()->find("SCRAMBLE") != std::string::npos, "scramble: every line of the French set is translated");
+    check(alike && own.save_state() == s.save_state(), "scramble: the game is the same in another language");
+    s.set_own_texts(true);
+    s.render_rgb(a.data());
+    own.set_text_language(ae::GlRu);
+    own.render_rgb(b.data());
+    check(a == b, "scramble: the program's own texts in Original, at once");
+}
+
 void test_scramble_rom(const std::string& path) {
     std::printf("scramble (ROM)\n");
     using S = ae::Scramble;
@@ -12837,6 +12933,7 @@ void test_scramble_rom(const std::string& path) {
         check(hidden && shown && own.save_state() == s.save_state(), "scramble: the coins' count hidden, nothing else changed");
         check(!any && !s.game_running() && s.high_score() == 123450, "scramble: nothing told in the attract mode");
     }
+    test_scramble_text_pages(path);
     test_scramble_over(path);
     test_scramble_echo(path);
     test_scramble_poses(path);
@@ -13150,6 +13247,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_texts();
     test_shollow_synthetic();
     test_scramble_synthetic();
+    test_scramble_texts();
     test_scramble_bezel();
     test_bezel_mirror();
     test_bezel_walls();
