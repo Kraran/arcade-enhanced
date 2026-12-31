@@ -47,6 +47,7 @@ void App::select_board(const ae::GameEntry& g) {
     load_scores();
     release_stage_plate();
     release_bezel_spider();
+    release_bezel_frog();
     release_shollow_bezel();
     release_gorf_bezel();
     release_berzerk_bezel();

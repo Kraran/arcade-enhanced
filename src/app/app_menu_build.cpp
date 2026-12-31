@@ -58,6 +58,10 @@ void App::build_menus() {
         m.spiders_only = true;
         return m;
     };
+    auto frogger_only = [](MenuItem m) {
+        m.frogger_only = true;
+        return m;
+    };
     auto quick_only = [](MenuItem m) {
         m.quick_only = true;
         return m;
@@ -422,6 +426,23 @@ void App::build_menus() {
              profile_touched();
          },
          nullptr, nullptr}),
+        // A lifelike little frog, on the supplied 21:9 bezel.
+        frogger_only({fixed(T("Grenouille du cadre", "Frog on the bezel")),
+         [this] {
+             switch (settings.fr_frog) {
+             case 0: return std::string(T("Aucune", "None"));
+             case 2: return std::string(T("Grenouille verte", "Green frog"));
+             case 3: return std::string(T("Rainette", "Tree frog"));
+             case 4: return std::string(T("Dendrobate", "Poison dart frog"));
+             default: return std::string(T("Au hasard", "At random"));
+             }
+         },
+         nullptr,
+         [this](int dir) {
+             settings.fr_frog = (settings.fr_frog + (dir < 0 ? 4 : 1)) % 5;
+             profile_touched();
+         },
+         nullptr, nullptr}),
         // Its bonus counter goes round from level 22: repaired, from the next screen on.
         dkong_only({fixed(T("Bug du niveau 22", "Level 22 bug")),
          [this] { return std::string(settings.dk_level22 ? T("Corrigé", "Repaired") : T("D'origine", "Original")); }, nullptr,
@@ -620,7 +641,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix() && !scramble()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble() && !frogger()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.flame_only && !mooncrst() && !scramble()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.scenery_only && !shollow() && !frogger()) || (m.living_only && !scramble() && !spiders() && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble() && !frogger()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix() && !scramble()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble() && !frogger()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.flame_only && !mooncrst() && !scramble()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.scenery_only && !shollow() && !frogger()) || (m.living_only && !scramble() && !spiders() && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.frogger_only && !frogger()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble() && !frogger()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow() && !scramble() && !frogger());
     });
     if (!invaders()) {

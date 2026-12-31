@@ -322,7 +322,7 @@ void test_profiles_per_game() {
         check(v.profile_matches(), "Enhanced leaves the voice and the counters to the player");
         v.switch_profile(ae::ProfileOriginal);
         check(!v.gorf_voice && !v.gorf_quick && !v.quick && !v.mc_clunk && !v.mc_flame && !v.dk_level22 && !v.dk_gauge &&
-                  !v.dk_time_alert && !v.sp_web_alert && v.sp_spider == 0 && !v.sh_bezel && !v.sc_echo && !v.ast_gauge, "Original: the cabinet's voice and pace, nothing added");
+                  !v.dk_time_alert && !v.sp_web_alert && v.sp_spider == 0 && v.fr_frog == 0 && !v.sh_bezel && !v.sc_echo && !v.ast_gauge, "Original: the cabinet's voice and pace, nothing added");
         check(v.shown_stereo() == 0 && v.shown_palette() == 0 && v.shown_game_language() == 0, "Original: mono, its own colours and texts");
         v.apply_profile(); // the game chosen again
         check(v.save(p), "saved");
@@ -550,6 +550,13 @@ void test_galaxian_rules() {
     dk = load_text("spiders.sp_spider=9\n");
     dk.select_game("spiders");
     check(dk.sp_spider == 4, "Spiders: only the kinds there are");
+    check(d.fr_frog == 1, "Frogger default: a frog by chance on the bezel");
+    dk = load_text("frogger.fr_frog=3\n");
+    dk.select_game("frogger");
+    check(dk.fr_frog == 3, "Frogger gets its chosen frog back");
+    dk = load_text("frogger.fr_frog=9\n");
+    dk.select_game("frogger");
+    check(dk.fr_frog == 4, "Frogger: only the kinds there are");
     // Donkey Kong's lights follow the profile, the hammer's gauge does not.
     dk = load_text("dkong.dk_gauge=0\n");
     check(dk.dk_gauge, "Donkey Kong's gauge is its own");

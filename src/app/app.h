@@ -65,6 +65,7 @@
 #include "video_file.h"
 #include "app_prelude.h"
 #include "bezel_spider_show.h"
+#include "bezel_frog_show.h"
 #include "shollow_bezel_show.h"
 #include "gorf_bezel_show.h"
 #include "berzerk_bezel_show.h"
@@ -337,6 +338,9 @@ struct App {
     std::unique_ptr<BezelSpiderShow> bezel_spider; // made the first time it is seen
     int bezel_spider_kind = -1;    // the one chance gave
     bool bezel_spider_met = false; // since Spiders was opened
+    std::unique_ptr<BezelFrogShow> bezel_frog; // the same for Frogger's
+    int bezel_frog_kind = -1;
+    bool bezel_frog_met = false;
     ae::GalaxianMotion gal_motion;  // and of Galaxian's swarm, ship, aliens and shots
     ae::GalaxianFx galaxian_fx;     // Galaxian's explosions
     ae::MoonCrestaFx mc_fx;         // Moon Cresta's light effects
@@ -1035,6 +1039,11 @@ struct App {
     // The spider that walks on that bezel (app_bezel_spider.cpp).
     void draw_bezel_spider(const SDL_FRect& region, const ae::Artwork::Options& o);
     void release_bezel_spider();
+    // The frog that lives on Frogger's (app_bezel_frog.cpp).
+    bool frogger_road(const ae::Artwork::Options& o) const;
+    void draw_bezel_frog(const SDL_FRect& region, const ae::Artwork::Options& o);
+    void tell_bezel_frog(const ae::Frogger::Events& ev);
+    void release_bezel_frog();
     // Satan's Hollow's 21:9 bezel, alive (app_shollow_bezel.cpp).
     bool shollow_reliefs(const ae::Artwork::Options& o) const;
     bool step_shollow_bezel(ae::Artwork::Options& o);

@@ -287,6 +287,7 @@ struct MenuItem {
     bool mooncrst_only = false;                // Options > Game: a Moon Cresta setting
     bool dkong_only = false;                   // Options > Game: a Donkey Kong setting
     bool spiders_only = false;                 // Options > Game: a Spiders setting
+    bool frogger_only = false;                 // Options > Game: a Frogger setting
     bool gorf_only = false;                    // Options > Game: a Gorf setting
     bool quick_only = false;                   // Options > Game: the pace of Asteroids Deluxe, Moon Cresta
     bool berzerk_only = false;                 // Options > Game: a Berzerk setting

@@ -363,4 +363,8 @@ ROWS = [
  "Стерео: шаги и прыжок Марио звучат с его места, топот Конга с его, полученные очки и падения оттуда, где они происходят. Мелодии остаются в центре. Моно: как на автомате.",
  "Stereo: Marios steg och hopp kommer från hans plats, Kongs stamp från hans, vunna poäng och fall därifrån de sker. Melodier stannar i mitten. Mono: som automaten.",
  "Stereo: Mario'nun adımları ve zıplaması bulunduğu yerden, Kong'un vuruşları onun yerinden, kazanılan puanlar ve düşüşler oldukları yerden gelir. Müzikler ortada kalır. Mono: makinedeki gibi."],
+["Grenouille du cadre", "Frog on the bezel", "Rana del marco", "Rã da moldura", "Frosch auf dem Rahmen", "Rana sulla cornice", "Frø på rammen", "Kikker op de rand", "Frosk på rammen", "Żaba na ramce", "Лягушка на рамке", "Groda på ramen", "Çerçevedeki kurbağa"],
+["Grenouille verte", "Green frog", "Rana verde", "Rã-verde", "Teichfrosch", "Rana verde", "Grøn frø", "Groene kikker", "Grønn frosk", "Żaba zielona", "Зелёная лягушка", "Grön groda", "Yeşil kurbağa"],
+["Rainette", "Tree frog", "Ranita arborícola", "Rela", "Laubfrosch", "Raganella", "Løvfrø", "Boomkikker", "Løvfrosk", "Rzekotka", "Квакша", "Lövgroda", "Ağaç kurbağası"],
+["Dendrobate", "Poison dart frog", "Rana dardo", "Rã-dardo-venenosa", "Pfeilgiftfrosch", "Rana freccia", "Pilegiftfrø", "Pijlgifkikker", "Pilgiftfrosk", "Drzewołaz", "Древолаз", "Pilgiftsgroda", "Ok kurbağası"],
 ]
