@@ -149,6 +149,8 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
             band.small = work_;
         }
         const int left = int(std::lround(at * k)) - (kLong - kW) / 2 * k; // where the band's first pixel is
+        const bool river = first >= kFirstRow && row <= kFirstRow + 2 * kLanes, road = first * kTile >= FroggerScene::kRoadTop && row * kTile <= FroggerScene::kRoadEnd;
+        if (shaded_ && (river || road)) shade(&band.fine[size_t(kEdge * k) * size_t(wide * k + 1)], wide * k, around, left, w, high * k, first * kTile * k, k, out);
         for (int y = 0; y < high * k; ++y) {
             const uint32_t* from = &band.fine[size_t(y + kEdge * k) * size_t(wide * k) + size_t(kEdge * k)];
             uint32_t* to = &out[size_t(first * kTile * k + y) * size_t(w)];
@@ -161,9 +163,25 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
     }
 }
 
+// The shadow of a drawing whose dots are `across` apart from a line to the
+// next, a pixel to the right and two below; `around`: it goes round.
+void FroggerMotion::shade(const uint32_t* from, int across, int around, int left, int wide, int high, int top, int k, std::vector<uint32_t>& out) const {
+    const int w = kW * k, right = k, down = 2 * k;
+    for (int y = std::max(down, -top); y < high && top + y < kH * k; ++y) {
+        const uint32_t* line = from + ptrdiff_t(y - down) * across;
+        uint32_t* to = &out[size_t(top + y) * size_t(w)];
+        int u = around ? ((-left - right) % around + around) % around : 0;
+        for (int x = around ? 0 : left + right; x < (around ? wide : left + right + wide); ++x) {
+            if (x >= 0 && x < w && line[u]) to[x] = (to[x] >> 1 & 0x7F7F7Fu) - (to[x] >> 4 & 0x0F0F0Fu);
+            if (++u == around) u = 0;
+        }
+    }
+}
+
 // A drawing, k times larger, with its corner at x, y.
 void FroggerMotion::lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out) const {
     const int left = int(std::lround(x * k)) - kEdge * k, top = int(std::lround(y * k)) - kEdge * k, wide = (kSide + 2 * kEdge) * k;
+    if (shaded_) shade(cel.data(), wide, 0, left, wide, wide, top, k, out);
     for (int j = std::max(0, Frogger::kSpritesTop * k - top); j < wide && top + j < kH * k; ++j)
         for (int i = std::max(0, -left); i < wide && left + i < kW * k; ++i)
             if (const uint32_t dot = cel[size_t(j) * size_t(wide) + size_t(i)]) out[size_t(top + j) * size_t(kW * k) + size_t(left + i)] = dot & 0xFFFFFFu;
@@ -184,7 +202,7 @@ const std::vector<uint32_t>& FroggerMotion::drawing(const Frogger& s, const Frog
     return drawings_.back().fine;
 }
 
-void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out) {
+void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene) {
     const int k = factor(level), w = kW * k, h = kH * k;
     if (!valid_ || frame_ != s.frame_count()) { // the picture as it is
         work_.resize(size_t(kW) * kH);
@@ -192,8 +210,14 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
         enlarge_layer(work_, kW, kH, 0, k, out);
         return;
     }
-    out.assign(size_t(w) * size_t(h), 0);
-    std::fill_n(out.begin(), size_t(w) * size_t(Frogger::kRiver * k), Frogger::kWater);
+    if (scene) scene->prepare(k); // before the first board shows
+    shaded_ = scene && FroggerScene::shows(s);
+    if (shaded_) {
+        scene->paint(t, k, out);
+    } else {
+        out.assign(size_t(w) * size_t(h), 0);
+        std::fill_n(out.begin(), size_t(w) * size_t(Frogger::kRiver * k), Frogger::kWater);
+    }
     rows(s, t, level, k, out);
     for (int i = Frogger::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];

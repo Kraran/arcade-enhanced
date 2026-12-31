@@ -41,9 +41,9 @@
 # expect GAME scramble
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Cadre vivant | Flamme du réacteur | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=6: Volume | Muet | Stéréo | Écho des cavernes | Sons du menu | Retour
-# Frogger: the motion, the effects, the language of its texts and the stereo.
+# Frogger: the motion, the effects, the realistic river and road, the language of its texts and the stereo.
 # expect GAME frogger
-# expect ITEMS page=3 title=Jeu n=11: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=3 title=Jeu n=12: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Décor | Effets lumineux | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman

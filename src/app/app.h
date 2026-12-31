@@ -24,6 +24,7 @@
 #include "../core/gorf_motion.h"
 #include "../core/frogger_fx.h"
 #include "../core/frogger_motion.h"
+#include "../core/frogger_scene.h"
 #include "../core/scramble_fx.h"
 #include "../core/scramble_motion.h"
 #include "../core/scramble_sky.h"
@@ -320,6 +321,7 @@ struct App {
     ae::ScrambleSky sc_sky;
     ae::FroggerMotion fg_motion; // and for Frogger
     ae::FroggerFx fg_fx;
+    ae::FroggerScene fg_scene;
     // Its painted landscapes (artwork/shollow_hd), read in the background.
     std::unique_ptr<ae::ShollowScene> sh_scene;
     std::thread sh_scene_thread;

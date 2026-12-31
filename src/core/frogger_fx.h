@@ -19,6 +19,7 @@ class FroggerFx {
 public:
     bool explosions = true; // the motion then leaves the game's drawings of a death out (hide_deaths)
     bool lights = true;
+    bool textured = false; // the river and the road have their own (frogger_scene.h): no glitter, the lamps light the asphalt
 
     void reset();
     // After every emulated frame, and after the motion's update.
@@ -59,13 +60,17 @@ private:
     void firework(double born);
     void find_cars(const Frogger& s);
     void draw_water(double t, int k, std::vector<uint32_t>& out) const;
-    void draw_lamps(const FroggerMotion& motion, double t, SpillCanvas& c, float k) const;
+    void draw_lamps(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
     void draw_bursts(SpillCanvas& c, double t, float k) const;
     float random(float from, float to);
 
     std::vector<Bit> bits_;
     std::vector<Wave> waves_;
     std::vector<Car> cars_;
+    // The light of a car that goes to the right, from its front: out of 256.
+    static constexpr int kBeamLong = 34, kBeamHigh = 28;
+    mutable std::vector<uint8_t> beam_;
+    mutable int beam_k_ = 0;
     Frogger::Sprite frog_; // the player's, the last time it was seen alive
     uint8_t code_ = 0;
     uint64_t frame_ = 0;

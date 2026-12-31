@@ -163,21 +163,44 @@ void FroggerFx::draw_water(double t, int k, std::vector<uint32_t>& out) const {
     }
 }
 
-void FroggerFx::draw_lamps(const FroggerMotion& motion, double t, SpillCanvas& c, float k) const {
+void FroggerFx::draw_lamps(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
+    const int long_ = kBeamLong * k, high = kBeamHigh * k, w = kW * k;
+    if (beam_k_ != k) { // two lamps, whose light widens and goes out
+        beam_k_ = k;
+        std::vector<uint32_t> grey(size_t(long_) * size_t(high), 0);
+        SpillCanvas c{grey, long_, high};
+        for (const float side : {4.5f, 11.5f})
+            for (int i = 0; i < 12; ++i) {
+                const float far = 1.0f + 2.1f * float(i);
+                c.light(far * float(k), (kBeamHigh / 2 - 8 + side) * float(k), (3.6f + 0.55f * float(i)) * float(k), 255.0f, 255.0f, 255.0f, 0.22f - 0.016f * float(i));
+            }
+        beam_.resize(grey.size());
+        for (size_t i = 0; i < grey.size(); ++i) beam_[i] = uint8_t(grey[i]);
+    }
+    SpillCanvas c{out, w, kH * k};
     for (const Car& car : cars_) {
         const double speed = motion.speed(car.row);
         if (speed == 0.0) continue;
-        const float way = speed > 0.0 ? 1.0f : -1.0f, y = float(car.row * kTile);
-        const double shift = motion.shift(car.row, t) - (kLong - kW) / 2;
-        const double long_ = car.to - car.from, left = std::fmod(car.from + shift + 2.0 * kLong + long_, double(kLong)) - long_;
-        const float front = float(speed > 0.0 ? left + long_ : left) - way, back = float(speed > 0.0 ? left : left + long_) + way;
-        for (const float side : {4.5f, 11.5f}) {
-            for (int i = 0; i < 6; ++i) { // the beam widens and goes out
-                const float far = 1.0f + 4.0f * float(i);
-                c.light((front + way * far) * k, (y + side) * k, (4.2f + 1.0f * float(i)) * k, 255.0f, 236.0f, 170.0f, 0.3f - 0.042f * float(i));
+        const bool right = speed > 0.0;
+        const double shift = motion.shift(car.row, t) - (kLong - kW) / 2, size = car.to - car.from;
+        const double left = std::fmod(car.from + shift + 2.0 * kLong + size, double(kLong)) - size;
+        const int front = int(std::lround((right ? left + size : left) * k)), top = (car.row * kTile + 8 - kBeamHigh / 2) * k;
+        for (int j = 0; j < high; ++j) {
+            uint32_t* line = &out[size_t(top + j) * size_t(w)];
+            const uint8_t* beam = &beam_[size_t(j) * size_t(long_)];
+            for (int i = 0; i < long_; ++i) {
+                const int x = right ? front + i : front - 1 - i, much = beam[i];
+                if (!much || x < 0 || x >= w) continue;
+                const uint32_t p = line[x];
+                const auto lit = [&](int at, int own) { // the ground's own colour, and the haze
+                    const int v = int(p >> at & 255);
+                    return uint32_t(std::min(255, v + ((textured ? v * 7 / 4 + own / 5 : own) * much >> 8))) << at;
+                };
+                line[x] = lit(16, 255) | lit(8, 236) | lit(0, 170);
             }
-            c.light((back - way * 0.5f) * k, (y + side) * k, 4.5f * k, 255.0f, 30.0f, 20.0f, 0.5f);
         }
+        const float back = float(right ? left + 0.5 : left + size - 0.5) * float(k);
+        for (const float side : {4.5f, 11.5f}) c.light(back, (float(car.row * kTile) + side) * float(k), 4.5f * float(k), 255.0f, 30.0f, 20.0f, 0.5f);
     }
 }
 
@@ -236,8 +259,8 @@ void FroggerFx::draw_bursts(SpillCanvas& c, double t, float s) const {
 void FroggerFx::draw(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     SpillCanvas c{out, kW * k, kH * k};
     if (lights) {
-        draw_water(t, k, out);
-        draw_lamps(motion, t, c, float(k));
+        if (!textured) draw_water(t, k, out);
+        draw_lamps(motion, t, k, out);
     }
     draw_bursts(c, t, float(k));
 }

@@ -38,8 +38,8 @@ void App::build_menus() {
         m.sky_only = true;
         return m;
     };
-    auto shollow_only = [](MenuItem m) {
-        m.shollow_only = true;
+    auto scenery_only = [](MenuItem m) {
+        m.scenery_only = true;
         return m;
     };
     auto living_only = [](MenuItem m) {
@@ -359,9 +359,12 @@ void App::build_menus() {
              profile_touched();
          },
          nullptr, nullptr}),
-        // Satan's Hollow: the game's own landscapes, or painted ones (profile).
-        shollow_only({fixed(T("Décor", "Scenery")),
-         [this] { return std::string(settings.gal_stars ? T("Peint (HD)", "Painted (HD)") : T("Original", "Original")); }, nullptr,
+        // Satan's Hollow, Frogger: the game's own landscapes, or painted ones (profile).
+        scenery_only({fixed(T("Décor", "Scenery")),
+         [this] {
+             if (frogger()) return std::string(settings.gal_stars ? T("Réaliste", "Realistic") : T("Original", "Original"));
+             return std::string(settings.gal_stars ? T("Peint (HD)", "Painted (HD)") : T("Original", "Original"));
+         }, nullptr,
          [this](int) {
              settings.gal_stars = !settings.gal_stars;
              profile_touched();
@@ -617,7 +620,7 @@ void App::build_menus() {
     std::erase_if(g.items, [&](const MenuItem& m) {
         return (m.raster_only && is_vector) || (m.vector_only && !is_vector) ||
                (m.invaders_only && !invaders()) || (m.pacman_only && !is_pacman) ||
-               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix() && !scramble()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble() && !frogger()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.flame_only && !mooncrst() && !scramble()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.shollow_only && !shollow()) || (m.living_only && !scramble() && !spiders() && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble() && !frogger()) ||
+               (m.galaxian_only && !is_galaxian) || (m.sky_only && !gal_board() && !galaga() && !phoenix() && !scramble()) || (m.galaga_only && !galaga() && !berzerk() && !mooncrst() && !phoenix() && !gorf() && !spiders() && !shollow() && !scramble() && !frogger()) || (m.berzerk_only && !berzerk()) || (m.mooncrst_only && !mooncrst()) || (m.flame_only && !mooncrst() && !scramble()) || (m.dkong_only && !dkong()) || (m.gorf_only && !gorf()) || (m.scenery_only && !shollow() && !frogger()) || (m.living_only && !scramble() && !spiders() && !is_pacman && !astdelux() && !shollow() && !gorf() && !dkong() && !berzerk() && !llander() && !phoenix() && !galaga() && !gal_board()) || (m.spiders_only && !spiders()) || (m.quick_only && !astdelux() && !mooncrst() && !spiders()) || (m.astdelux_only && !astdelux()) || (m.llander_only && !llander()) || (m.vector_fx_only && !astdelux() && !llander()) || (m.motion_only && !invaders() && !is_pacman && !gal_board() && !galaga() && !astdelux() && !llander() && !phoenix() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble() && !frogger()) ||
                (m.poses_only && !invaders() && !is_pacman && !galaga() && !gal_board() && !dkong() && !gorf() && !berzerk() && !spiders() && !shollow() && !scramble()) || (m.explosions_only && !invaders() && !astdelux() && !llander() && !galaga() && !berzerk() && !gal_board() && !phoenix() && !dkong() && !gorf() && !spiders() && !shollow() && !scramble() && !frogger());
     });
     if (!invaders()) {

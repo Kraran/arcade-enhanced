@@ -49,6 +49,7 @@
 #include "core/frogger.h"
 #include "core/frogger_fx.h"
 #include "core/frogger_motion.h"
+#include "core/frogger_scene.h"
 #include "core/frogger_text.h"
 #include "core/konami_letters.h"
 #include "core/scramble.h"
@@ -10423,6 +10424,44 @@ void test_frogger_texts() {
           "frogger: a line written letter by letter, and what is not a known one");
 }
 
+void test_frogger_scene() {
+    std::printf("frogger (scene)\n");
+    using S = ae::FroggerScene;
+    constexpr int kW = ae::Frogger::kScreenWidth, kH = ae::Frogger::kScreenHeight;
+    for (const int k : {2, 4}) {
+        S scene, other;
+        std::vector<uint32_t> a, b, c;
+        scene.paint(1000.0, k, a);
+        scene.paint(1000.5, k, b);
+        other.paint(987654.25, k, c);
+        other.paint(1000.0, k, c);
+        const auto part = [&](const std::vector<uint32_t>& v, int from, int to) {
+            return std::vector<uint32_t>(v.begin() + ptrdiff_t(from) * k * kW * k, v.begin() + ptrdiff_t(to) * k * kW * k);
+        };
+        const auto flat = [&](int from, int to, uint32_t colour) {
+            const auto p = part(a, from, to);
+            return std::all_of(p.begin(), p.end(), [&](uint32_t v) { return v == colour; });
+        };
+        check(a.size() == size_t(kW * k) * size_t(kH * k) && a == c, "frogger: the same water at the same time");
+        check(part(a, S::kRiverTop, 128) != part(b, S::kRiverTop, 128) && part(a, 128, kH) == part(b, 128, kH), "frogger: the water moves, the road does not");
+        check(flat(0, S::kRiverTop, ae::Frogger::kWater) && flat(128, S::kRoadTop, 0) && flat(S::kRoadEnd, kH, 0), "frogger: the scores and the banks keep the board's ground");
+        // Dark enough for what moves on it, and no two parts alike.
+        const auto look = [&](int from, int to) {
+            double sum = 0.0, squares = 0.0;
+            const auto p = part(a, from, to);
+            for (const uint32_t v : p) {
+                const double grey = 0.3 * (v >> 16 & 255) + 0.59 * (v >> 8 & 255) + 0.11 * (v & 255);
+                sum += grey, squares += grey * grey;
+            }
+            const double mean = sum / double(p.size());
+            return std::pair{mean, std::sqrt(squares / double(p.size()) - mean * mean)};
+        };
+        const auto [water, waves] = look(S::kRiverTop, 128);
+        const auto [road, grain] = look(S::kRoadTop, S::kRoadEnd);
+        check(water > 25.0 && water < 90.0 && waves > 5.0 && road > 25.0 && road < 80.0 && grain > 4.0, "frogger: water and asphalt, not too bright");
+    }
+}
+
 void test_frogger_synthetic() {
     std::printf("frogger (synthetic)\n");
     using F = ae::Frogger;
@@ -13577,6 +13616,7 @@ void test_frogger_enhanced(const std::string& path) {
     std::vector<uint8_t> riding; // a frog on the river
     {
         F s, whole;
+        int boards = 0, pages = 0;
         s.load_roms(path);
         whole.load_roms(path);
         M still, m;
@@ -13608,6 +13648,8 @@ void test_frogger_enhanced(const std::string& path) {
                 if (rides == 100) riding = s.save_state();
                 glued = glued && std::abs((m.place(frog, t).x - m.shift(row, t)) - (m.place(frog, t - 0.7).x - m.shift(row, t - 0.7))) < 1e-6;
             }
+            boards += f > 460 && ae::FroggerScene::shows(s);
+            pages += f < 300 && ae::FroggerScene::shows(s);
             if (f % 97) continue;
             ++looked;
             // (The turtles that dive are written while the beam draws: all there after a load.)
@@ -13620,6 +13662,7 @@ void test_frogger_enhanced(const std::string& path) {
             alike += same;
         }
         std::printf("  %d frames on a log or a turtle, %d of %d pictures alike, %d homes\n", rides, alike, looked, homes);
+        check(boards == kFrames - 460 && pages == 0, "frogger: the river and the road on the boards, not on the title");
         check(alike == looked, "frogger: without the motion, the board's own picture");
         check(even && near && onwards, "frogger: the lanes glide, near the game's places, never backwards nor in jumps");
         check(rides > 300 && glued, "frogger: the frog rides its log without slipping");
@@ -13843,6 +13886,7 @@ void test_without_rom(int argc, char** argv) {
     test_scramble_synthetic();
     test_frogger_synthetic();
     test_frogger_texts();
+    test_frogger_scene();
     test_scramble_texts();
     test_scramble_bezel();
     test_bezel_mirror();
