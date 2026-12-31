@@ -57,7 +57,7 @@ constexpr GamePhrase kInvaders[] = {
      "KUN 1SPILLER-KNAP|ALLEEN 1SPELER-KNOP|KUN 1SPILLER-KNAPP|TYLKO PRZYCISK 1GRACZ|ТОЛЬКО КНОПКА 1ИГРОК|"
      "BARA 1SPELARE-KNAPP|SADECE 1OYUNCU TUSU"},
     {"1 OR 2PLAYERS BUTTON", 26,
-     "BOUTON 1 OU 2JOUEURS|BOTON 1 O 2JUGADORES|BOTAO 1 OU 2JOGADORES|1 ODER 2SPIELER-KNOPF|TASTO 1 O 2GIOCATORI|"
+     "BOUTON 1 OU 2 JOUEURS|BOTON 1 O 2JUGADORES|BOTAO 1 OU 2JOGADORES|1 ODER 2SPIELER-KNOPF|TASTO 1 O 2GIOCATORI|"
      "1 ELLER 2SPILLER-KNAP|1 OF 2SPELERS-KNOP|1 ELLER 2SPILLER-KNAPP|PRZYCISK 1 LUB 2GRACZY|КНОПКА 1 ИЛИ 2ИГРОКА|"
      "1 ELLER 2SPELARE-KNAPP|1 VEYA 2OYUNCU TUSU"},
     {"<1 OR 2 PLAYERS>", 22,
@@ -154,7 +154,7 @@ constexpr GamePhrase kGalaxian[] = {
      "JOUEUR UN|JUGADOR UNO|JOGADOR UM|SPIELER EINS|GIOCATORE UNO|SPILLER EN|SPELER EEN|SPILLER EN|GRACZ JEDEN|ИГРОК ОДИН|"
      "SPELARE ETT|OYUNCU BIR",
      true},
-    {"PLAYER TW0", 14,
+    {"PLAYER TWO", 14, // (a letter O, where "0NE" has a zero)
      "JOUEUR DEUX|JUGADOR DOS|JOGADOR DOIS|SPIELER ZWEI|GIOCATORE DUE|SPILLER TO|SPELER TWEE|SPILLER TO|GRACZ DWA|ИГРОК ДВА|"
      "SPELARE TVA|OYUNCU IKI",
      true},
@@ -228,6 +228,12 @@ constexpr GamePhrase kGalaga[] = {
     // The heroes' table header.
     {"SCORE", 6, "SCORE|PUNTOS|PONTOS|PUNKTE|PUNTI|POINT|SCORE|POENG|WYNIK|ОЧКИ|POANG|PUAN"},
     {"NAME", 6, "NOM|NOMBRE|NOME|NAME|NOME|NAVN|NAAM|NAVN|IMIE|ИМЯ|NAMN|AD"},
+    // Its ranks.
+    {"1ST", 3, "1ER|1O|1O|1.|1O|1.|1E|1.|1.|1.|1A|1.", false, -1},
+    {"2ND", 3, "2E|2O|2O|2.|2O|2.|2E|2.|2.|2.|2A|2.", false, -1},
+    {"3RD", 3, "3E|3O|3O|3.|3O|3.|3E|3.|3.|3.|3E|3.", false, -1},
+    {"4TH", 3, "4E|4O|4O|4.|4O|4.|4E|4.|4.|4.|4E|4.", false, -1},
+    {"5TH", 3, "5E|5O|5O|5.|5O|5.|5E|5.|5.|5.|5E|5.", false, -1},
 };
 
 // Donkey Kong: letters, digits, . - < > ? and the roman numerals I and II

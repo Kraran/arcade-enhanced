@@ -225,6 +225,9 @@ public:
     bool quick = false;
     static constexpr int kNmiWait = 256; // cycles, at most (at most 41 seen)
 
+    // Moon Cresta speaks French; one English line of it follows the language.
+    void set_text_language(int lang) override;
+
     uint8_t peek(uint16_t addr) const;
     void poke(uint16_t addr, uint8_t v);
 
@@ -350,6 +353,7 @@ private:
     float stereo_ = 1.0f;   // 0 mono, 1 full width
     bool docking_aligned() const;
     void skip_name_entry();
+    void correct_texts();
     static constexpr std::array<uint16_t, 3> kStageStates = {0x8140, 0x8145, 0x814A}; // Moon Cresta: a RocketStage each
     static constexpr uint16_t kDockFlag = 0x8004; // Moon Cresta: 1 at a collision or a docking
     int dock_flag_ = -1;     // kDockFlag last frame (-1: not known, no docking seen on its rise)

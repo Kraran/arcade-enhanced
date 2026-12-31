@@ -106,6 +106,7 @@ void App::apply_settings_to_machine() {
         if (!replaying()) dk.repair_level_22(settings.dk_level22);
         dk.time_alert = settings.dk_time_alert;
     }
+    if (astdelux() && !replaying()) static_cast<ae::AsteroidsDeluxe&>(*board).set_corrected(true);
     if (gorf()) {
         auto& g = static_cast<ae::Gorf&>(*board);
         g.clear_voice = settings.gorf_voice;

@@ -85,6 +85,7 @@ RomLoadResult AsteroidsDeluxe::load_roms(const std::string& path) {
 void AsteroidsDeluxe::load_image(const std::vector<uint8_t>& image) {
     rom_ = image;
     rom_.resize(kImageSize, 0);
+    correct_texts();
     reset();
 }
 
@@ -1074,6 +1075,46 @@ void AsteroidsDeluxe::set_text_language(int lang) {
     Board::set_text_language(lang);
     const uint8_t v = lang == GlDe ? 1 : lang == GlFr ? 2 : lang == GlEs ? 3 : 0;
     dsw1 = uint8_t((dsw1 & ~0x03) | v);
+    correct_texts();
+}
+
+void AsteroidsDeluxe::set_corrected(bool on) {
+    corrected_ = on;
+    correct_texts();
+}
+
+// The program's texts: words of three 5-bit letters (blank 1, A 5), the last
+// one with bit 0 set or ended by a 0 letter. Each language's messages start
+// with their offsets. Done only where the ROM has the texts known here.
+void AsteroidsDeluxe::correct_texts() {
+    struct Fix {
+        int lang;
+        uint16_t at;
+        std::array<uint8_t, 6> was, now;
+        int size;
+    };
+    static constexpr Fix kFixes[] = {
+        // "BONUS AT", the same for every language: its last word.
+        {GlFr, 0x72AC, {0x2E, 0x03}, {0x28, 0x43}, 2}, // "A  "
+        {GlEs, 0x72AC, {0x2E, 0x03}, {0x28, 0x43}, 2},
+        {GlDe, 0x72AC, {0x2E, 0x03}, {0x32, 0x5B}, 2}, // "BEI"
+        // "JOUER " (to play) for the player's name: "JOUEUR " needs a word
+        // more, found in "2 JEUX MINIMUM", a coin setting never used here.
+        {GlFr, 0x742E, {0x20, 0x5C, 0x4E, 0x78, 0x0C, 0x5A}, {0x74, 0xF2, 0x4E, 0x6C, 0x08, 0x00}, 6},
+        {GlFr, 0x737E, {0x17}, {0xB1}, 1}, // its offset, from 737D
+    };
+    static constexpr uint8_t kJouer[] = {0x74, 0xF2, 0x4D, 0x83}; // at 7394
+    static constexpr uint8_t kBonus[] = {0x34, 0xE4, 0xCD, 0xC2}; // at 72A8
+    if (!std::equal(std::begin(kJouer), std::end(kJouer), rom_.begin() + 0x7394) ||
+        !std::equal(std::begin(kBonus), std::end(kBonus), rom_.begin() + 0x72A8))
+        return;
+    // Back to the ROM's own first, then this language's.
+    for (const Fix& f : kFixes)
+        if (std::equal(f.now.begin(), f.now.begin() + f.size, rom_.begin() + f.at))
+            std::copy_n(f.was.begin(), f.size, rom_.begin() + f.at);
+    for (const Fix& f : kFixes)
+        if (corrected_ && f.lang == text_language_ && std::equal(f.was.begin(), f.was.begin() + f.size, rom_.begin() + f.at))
+            std::copy_n(f.now.begin(), f.size, rom_.begin() + f.at);
 }
 
 } // namespace ae

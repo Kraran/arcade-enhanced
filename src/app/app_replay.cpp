@@ -39,7 +39,7 @@ ae::ReplayRules App::current_rules() const {
     r.dk_level22 = settings.dk_level22;
     r.gorf_quick = settings.gorf_quick;
     r.gorf_clock = true;
-    r.gorf_texts = r.spiders_texts = true;
+    r.gorf_texts = r.spiders_texts = r.ast_texts = true;
     r.spiders_skip = int(ae::Spiders::Skip::All);
     r.quick = r.spiders_quick = settings.quick;
     r.scores = scoreboard.entries();
@@ -61,6 +61,7 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
     gd.bonus = r.gal_bonus;
     board->set_galaxian_dips(gd);
     if (llander()) static_cast<ae::LunarLander&>(*board).fuel_bonus = r.ll_fuel_bonus;
+    if (astdelux()) static_cast<ae::AsteroidsDeluxe&>(*board).set_corrected(r.ast_texts);
     if (gorf()) {
         auto& g = static_cast<ae::Gorf&>(*board);
         g.quick = r.gorf_quick;
