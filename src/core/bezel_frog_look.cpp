@@ -877,10 +877,10 @@ struct FrogBody::Work {
         points.resize(all);
         light.resize(all);
         seen.resize(size_t(sw) * size_t(sh));
-        const int bands = (h + kTile - 1) / kTile;
-        tiles.resize(size_t(bands) * size_t((w + kTile - 1) / kTile));
-        share(bands, [&](int band) { look(band); });
-        share(bands, [&](int band) { trace(band); });
+        const int cuts = (h + kTile - 1) / kTile;
+        tiles.resize(size_t(cuts) * size_t((w + kTile - 1) / kTile));
+        share(cuts, [&](int band) { look(band); });
+        share(cuts, [&](int band) { trace(band); });
         coarse.resize(size_t(sw) * size_t(sh));
         for (int y = 0; y < sh; ++y)
             for (int x = 0; x < sw; ++x) {
