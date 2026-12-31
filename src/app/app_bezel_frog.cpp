@@ -129,9 +129,9 @@ bool App::frogger_road(const ae::Artwork::Options& o) const {
 void App::tell_bezel_frog(const ae::Frogger::Events& ev) {
     if (!bezel_frog) return;
     if (ev.death) {
-        // Where the game's frog is, on the bezel (the screen: 2237, 207, 1685 x 2247).
+        // Where the game's frog is, on the bezel (the screen: 2288, 274, 1584 x 2112).
         const auto& played = static_cast<const ae::Frogger&>(*board);
-        bezel_frog->frog.scare(2237 + (float(played.peek(0x8044)) + 8) / 224 * 1685, 207 + (float(played.peek(0x8047)) + 8) / 256 * 2247);
+        bezel_frog->frog.scare(2288 + (float(played.peek(0x8044)) + 8) / 224 * 1584, 274 + (float(played.peek(0x8047)) + 8) / 256 * 2112);
     } else if (ev.homes || ev.level) {
         bezel_frog->frog.cheer(ev.level ? 3 : 1);
     }
@@ -158,7 +158,7 @@ void App::draw_bezel_frog(const SDL_FRect& region, const ae::Artwork::Options& o
     BezelFrogShow& show = *bezel_frog;
     show.frog.want(ae::FrogKind(settings.fr_frog >= 2 ? settings.fr_frog - 2 : bezel_frog_kind));
 
-    // The screen and the soft shadow round it, and what the window shows.
+    // The hole in the road, the screen at its bottom, and what the window shows.
     const SDL_FRect hole{2185, 157, 1787, 2346};
     const auto all = ae::layout::extent(*artwork.view(o.view), {});
     ae::BezelFrog::Area area;

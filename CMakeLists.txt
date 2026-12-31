@@ -589,6 +589,7 @@ if(AE_BUILD_APP)
         artwork/scramble_hd/cadre-lueur.png
         artwork/scramble_hd/cadre-parois.png
         DESTINATION artwork/scramble_hd)
+    install(FILES artwork/frogger_hd/cadre-parois.png DESTINATION artwork/frogger_hd)
     install(FILES artwork/spiders_hd/cadre-parois.png DESTINATION artwork/spiders_hd)
     install(FILES
         artwork/dkong_hd/cadre-pieces.png

@@ -10017,7 +10017,7 @@ void test_bezel_walls() {
     std::vector<uint32_t> pic(size_t(w * h), 0);
     M m;
     bool closed = true, out = true, lit = true;
-    for (const char* view : {"Scramble_21:9", "Berzerk_21:9", "Donkey_Kong_21:9", "Galaga_21:9", "Galaxian_21:9", "Gorf_21:9", "Phoenix_21:9", "Satans_Hollow_21:9", "Spiders_21:9", "Lunar_Module_21:9", "Moon_Cresta_21:9"}) {
+    for (const char* view : {"Scramble_21:9", "Frogger_21:9", "Berzerk_21:9", "Donkey_Kong_21:9", "Galaga_21:9", "Galaxian_21:9", "Gorf_21:9", "Phoenix_21:9", "Satans_Hollow_21:9", "Spiders_21:9", "Lunar_Module_21:9", "Moon_Cresta_21:9"}) {
         const W* walls = W::find(view);
         check(walls != nullptr, "walls: every bezel with a recess has its own");
         if (!walls) continue;
