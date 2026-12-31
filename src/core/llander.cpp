@@ -152,6 +152,10 @@ uint8_t LunarLander::read(uint16_t addr) {
 
 void LunarLander::write(uint16_t addr, uint8_t v) {
     addr &= 0x7FFF;
+    // The program clears its RAM, writes "TIME", "FUEL"... and only then
+    // reads the language switches: the first header would stay in English
+    // until the view changes. The language is there from the start instead.
+    if (addr == kLanguage && !booted_ && v == 0) v = (dsw1 >> 2) & 3;
     if (addr < 0x2000 || (addr >= 0x4000 && addr < 0x4800)) {
         poke(addr, v);
         return;

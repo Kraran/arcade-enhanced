@@ -1059,6 +1059,35 @@ void test_game_texts() {
               ae::translate_row(row(" SCORE<1>X "), ae::invaders_phrases(), ae::GlFr).empty(),
           "only whole words");
     check(ae::translate_row(row(" HI-SCORE "), ae::invaders_phrases(), ae::kGameEnglish).empty(), "English: untouched");
+    placed = ae::translate_row(row("   1ST  999999     N.N   "), ae::galaga_phrases(), ae::GlFr);
+    check(placed.size() == 1 && placed[0].text == U"1ER" && placed[0].start == 3, "Galaga: the ranks of the heroes");
+    placed = ae::translate_row(row("  1ST BONUS FOR 20000 PTS "), ae::galaga_phrases(), ae::GlFr);
+    check(placed.size() == 1 && placed[0].text == U"1ER BONUS A 20000 PTS", "Galaga: the bonus line stays whole");
+    placed = ae::translate_row(row("         PLAYER TWO         "), ae::galaxian_phrases(), ae::GlFr);
+    check(placed.size() == 1 && placed[0].text == U"JOUEUR DEUX", "Galaxian: the second player, with a letter O");
+
+    // Asteroids Deluxe: "BONUS AT" and "JOUER 1" put right in the ROM's own
+    // words, and as they were in the other languages.
+    std::vector<uint8_t> img(ae::AsteroidsDeluxe::kImageSize, 0);
+    const auto put = [&](size_t at, std::initializer_list<uint8_t> v) { std::copy(v.begin(), v.end(), img.begin() + long(at)); };
+    put(0x72A8, {0x34, 0xE4, 0xCD, 0xC2, 0x2E, 0x03});
+    put(0x737D, {0x0D, 0x17});
+    put(0x7394, {0x74, 0xF2, 0x4D, 0x83});
+    put(0x742E, {0x20, 0x5C, 0x4E, 0x78, 0x0C, 0x5A});
+    ae::AsteroidsDeluxe ast;
+    ast.load_image(img);
+    ast.set_text_language(ae::GlFr);
+    check(ast.peek(0x72AC) == 0x28 && ast.peek(0x72AD) == 0x43 && ast.peek(0x737E) == 0xB1 && ast.peek(0x7431) == 0x6C,
+          "Asteroids Deluxe: BONUS A, JOUEUR 1");
+    ast.set_corrected(false); // an older replay
+    check(ast.peek(0x72AC) == 0x2E && ast.peek(0x737E) == 0x17 && ast.peek(0x7431) == 0x78, "Asteroids Deluxe: Atari's own texts for an older replay");
+    ast.set_corrected(true);
+    ast.set_text_language(ae::GlDe);
+    check(ast.peek(0x72AC) == 0x32 && ast.peek(0x72AD) == 0x5B && ast.peek(0x737E) == 0x17, "Asteroids Deluxe: BONUS BEI");
+    ast.set_text_language(ae::GlEn);
+    bool same = true;
+    for (size_t a = 0x7000; a < 0x7800; ++a) same = same && ast.peek(uint16_t(a)) == img[a];
+    check(same, "Asteroids Deluxe: the ROM's own texts in English");
 }
 
 // Space Invaders' texts translated in the picture.
@@ -4302,6 +4331,11 @@ void test_mooncrst_rom(const std::string& path) {
         const ae::RomLoadResult r = p.load_roms(path);
         check(r.ok && r.verified, "Moon Cresta ROM loads, every chip known");
         if (!r.ok) return;
+        const uint8_t sorry = p.peek(0x25D0);
+        p.set_text_language(ae::GlFr);
+        const bool french = p.peek(0x25D0) == 0x24 && p.peek(0x25D1) == 0x19; // " PAS DE BONUS"
+        p.set_text_language(ae::GlEn);
+        check(sorry == 0x1C && french && p.peek(0x25D0) == 0x1C, "SORRY NO BONUS in French, and back");
         check(std::string_view(p.info().id) == "mouncrst" && ae::find_game("mouncrst") &&
                   ae::game_for_rom_name("mooncrst.zip") == ae::find_game("mouncrst"),
               "the catalogue lists Moon Cresta (mouncrst, mooncrst)");
@@ -5069,6 +5103,22 @@ void test_llander_rom(const std::string& path) {
     const ae::RomLoadResult r = a.load_roms(path);
     check(r.ok && r.verified, "Lunar Lander ROM loads and is verified");
     if (!r.ok) return;
+    {
+        // The first header, from the start in the game's language, as once the
+        // view has changed ("DUREE DU JEU" and "COMBUSTIBLE": more lines).
+        const auto header = [&](int lang, int frames) {
+            ae::LunarLander g;
+            g.load_roms(path);
+            g.set_text_language(lang);
+            for (int f = 0; f < frames; ++f) g.run_frame();
+            return std::count_if(g.vectors()->begin(), g.vectors()->end(), [](const ae::VectorLine& v) {
+                return v.y0 < 100.0f && v.y1 < 100.0f && v.x0 < 220.0f;
+            });
+        };
+        const auto en = header(ae::GlEn, 20), fr = header(ae::GlFr, 20), later = header(ae::GlFr, 1300);
+        std::printf("  header: %d lines in English, %d in French, %d later\n", int(en), int(fr), int(later));
+        check(fr > en + 30 && later > en + 30, "the first header in the game's language");
+    }
     // The game draws once every 6 NMIs (about 41 times a second).
     uint64_t goes = 0;
     for (int f = 0; f < 200; ++f) a.run_frame();

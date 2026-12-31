@@ -1,5 +1,6 @@
 #include "core/galaxian.h"
 
+#include "core/game_text.h"
 #include "core/scale.h"
 #include "core/stereo.h"
 
@@ -229,6 +230,7 @@ RomLoadResult Galaxian::load_roms(const std::string& path) {
     if (r.ok && moon_cresta()) moon_cresta_layout(r.set, r.program);
     if (r.ok) load_image(r.program);
     if (r.ok && moon_cresta()) skip_name_entry();
+    if (r.ok) correct_texts();
     return r;
 }
 
@@ -242,6 +244,26 @@ void Galaxian::skip_name_entry() {
     static constexpr uint8_t kCheck[] = {0xDD, 0x21, 0x98, 0x80, 0xFD, 0x21, 0x42, 0x80};
     if (rom_.size() < 0x2A01 + sizeof kCheck || !std::equal(std::begin(kCheck), std::end(kCheck), rom_.begin() + 0x2A01)) return;
     rom_[0x2A01] = 0xC9;
+}
+
+// Jeutel left one line of its French Moon Cresta in English, "SORRY NO
+// BONUS". Its place, then its letters (A 0x0A, blank 0x24).
+void Galaxian::correct_texts() {
+    static constexpr size_t kAt = 0x25D0;
+    static constexpr std::array<uint8_t, 14> kSorry = {0x1C, 0x18, 0x1B, 0x1B, 0x22, 0x24, 0x17,
+                                                       0x18, 0x24, 0x0B, 0x18, 0x17, 0x1E, 0x1C};
+    static constexpr std::array<uint8_t, 14> kPas = {0x24, 0x19, 0x0A, 0x1C, 0x24, 0x0D, 0x0E, // " PAS DE BONUS "
+                                                     0x24, 0x0B, 0x18, 0x17, 0x1E, 0x1C, 0x24};
+    if (!moon_cresta() || rom_.size() < kAt + kSorry.size()) return;
+    const bool fr = text_language_ == GlFr;
+    const auto& was = fr ? kSorry : kPas;
+    if (std::equal(was.begin(), was.end(), rom_.begin() + kAt))
+        std::copy_n((fr ? kPas : kSorry).begin(), was.size(), rom_.begin() + kAt);
+}
+
+void Galaxian::set_text_language(int lang) {
+    Board::set_text_language(lang);
+    correct_texts();
 }
 
 void Galaxian::load_image(const std::vector<uint8_t>& image) {

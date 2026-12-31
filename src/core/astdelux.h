@@ -196,8 +196,11 @@ public:
     // except 3 ships at start instead of 2.
     uint8_t dsw1 = 0x04;
     // The language switches (R5 1-2): English, German, French, Spanish;
-    // the other languages stay in English.
+    // the other languages stay in English. "BONUS AT", which Atari left in
+    // English everywhere, and the French "JOUER 1" are put right (not in a
+    // replay made before: longer texts change the game's random numbers).
     void set_text_language(int lang) override;
+    void set_corrected(bool on);
     uint8_t dsw2 = 0xFD;
 
     // Attract mode texts "1 COIN 1 CREDIT" and "CREDITS 0", by where the
@@ -232,6 +235,8 @@ public:
     const std::array<float, kSources>& sound_places() const { return place_; }
 
 private:
+    void correct_texts();
+    bool corrected_ = true;
     uint8_t read(uint16_t addr);
     void write(uint16_t addr, uint8_t v);
     uint8_t in0_bit(int bit) const;

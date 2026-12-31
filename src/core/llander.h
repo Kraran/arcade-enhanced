@@ -131,6 +131,7 @@ public:
     // The game's phase: 0 attract mode or game over, 0x20 mission select,
     // 0x40 flying, 0x80 landed or crashed (the result shown). (0x02, which
     // looked like one, is the lander's heading.)
+    static constexpr uint16_t kLanguage = 0x21; // 0 English, 1 French, 2 Spanish, 3 German
     static constexpr uint16_t kPhase = 0x22;
     static constexpr uint16_t kScore = 0xA4;  // 2 bytes BCD, low byte first
     static constexpr uint16_t kFuel = 0xAD;   // 2 bytes BCD, low byte first
