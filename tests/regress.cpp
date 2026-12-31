@@ -47,6 +47,10 @@
 #include "core/spiders.h"
 #include "core/shollow.h"
 #include "core/frogger.h"
+#include "core/frogger_fx.h"
+#include "core/frogger_motion.h"
+#include "core/frogger_text.h"
+#include "core/konami_letters.h"
 #include "core/scramble.h"
 #include "core/shollow_bezel.h"
 #include "core/shollow_flames.h"
@@ -10384,6 +10388,41 @@ void test_scramble_synthetic() {
 
 // Frogger without its ROM: Konami's sound board with one chip, then the
 // game's board on a small program.
+// Frogger's texts: the translations, and a few lines at their places.
+void test_frogger_texts() {
+    std::printf("frogger (texts)\n");
+    using T = ae::FroggerTexts;
+    const auto problems = T::problems();
+    for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+    check(problems.empty(), "frogger: every translation fits, in letters it has");
+
+    // '=' the bar of the time left, '<' '>' the grass, which goes by two.
+    const auto tiles = [](std::string_view line) {
+        T::Row r;
+        r.fill(ae::kKonamiBlank);
+        for (size_t k = 0; k < line.size(); ++k) r[k] = line[k] == '=' ? 0x0C : line[k] == '<' ? 0x4B : line[k] == '>' ? 0x49 : ae::konami_tile(char32_t(line[k]));
+        return r;
+    };
+    const auto shows = [&](int row, std::string_view line, int lang, std::string_view wanted, std::u32string_view start = {}) {
+        T::Row r = tiles(line);
+        T::translate(row, r, lang, start);
+        return r == tiles(wanted);
+    };
+    check(shows(17, "  <><><><><><TIME 39<><><><><>  ", ae::GlFr, "  <><><><><><TEMPS 39><><><><>  "),
+          "frogger: the time left when a frog is home, its number kept");
+    check(shows(31, "           ===============TIME  ", ae::GlFr, "          ===============TEMPS  ") &&
+              shows(31, "           ===============TIME  ", ae::GlDa, "           =============== TID  "),
+          "frogger: the bar of the time makes room for a longer word");
+    check(shows(16, "  <><><><><>GAME OVER><><><><>  ", ae::GlDe, "  <><><><><>SPIELENDE><><><><>  ") &&
+              shows(17, "  <><><><><><TIME OVER<><><><>  ", ae::GlTr, "  <><><><><><SURE BITTI><><><>  "),
+          "frogger: the end of the game, on the bank");
+    check(shows(13, "           INSERT COIN          ", ae::GlFr, "        APPUYEZ SUR ENTREE      ", U"APPUYEZ SUR ENTREE"),
+          "frogger: how a game begins instead of the coin");
+    check(shows(12, "          SCORE RANKING         ", ae::GlFr, "         MEILLEURS SCORES       ") && shows(12, "          SCORE                 ", ae::GlFr, "         MEILLEU                ") &&
+              shows(12, "          XCORE RANKING         ", ae::GlFr, "          XCORE RANKING         ") && shows(13, "          SCORE RANKING         ", ae::GlFr, "          SCORE RANKING         "),
+          "frogger: a line written letter by letter, and what is not a known one");
+}
+
 void test_frogger_synthetic() {
     std::printf("frogger (synthetic)\n");
     using F = ae::Frogger;
@@ -13354,6 +13393,50 @@ void test_scramble_rom(const std::string& path) {
 
 // Frogger with the player's ROM: the attract mode, one and two player games
 // to their end, then a board played well with its inputs written down.
+// A whole board and three more frogs home, a fly and a lady among them.
+struct FroggerPress {
+    int at, long_;
+    char key;
+};
+const std::vector<FroggerPress>& frogger_presses() {
+    static const std::vector<FroggerPress> presses = [] {
+        // First frame, how many, key: c coin, 1 start, then the stick.
+        static constexpr const char* kPlay =
+            "301 4 c 313 4 1 437 3 u 458 3 l 487 3 l 504 3 u 525 3 r 542 3 u 563 3 u 584 3 r 631 3 u 652 3 r 729 3 u 770 3 l 787 3 u 808 3 l "
+            "825 3 r 864 3 l 881 3 u 911 3 u 932 3 u 969 3 u 1012 3 l 1029 3 u 1110 3 r 1139 3 u 1185 3 l 1202 3 r 1234 3 u 1255 3 l 1298 3 r "
+            "1315 3 u 1353 3 r 1370 3 u 1401 3 u 1422 3 u 1443 3 r 1485 3 u 1506 3 r 1548 3 u 1589 3 r 1606 3 l 1623 3 u 1669 3 u 1690 3 u "
+            "1720 3 u 1801 3 r 1834 3 u 1855 3 l 1872 3 u 1902 3 u 1923 3 r 1940 3 u 1961 3 u 2023 3 u 2044 3 l 2061 3 u 2144 3 u 2165 3 r "
+            "2182 3 r 2206 3 u 2227 3 l 2244 3 u 2265 3 l 2296 3 u 2338 3 u 2419 3 u 2440 3 u 2461 3 l 2478 3 r 2531 3 u 2552 3 l 2569 3 l "
+            "2586 3 u 2607 3 l 2624 3 l 2641 3 u 2681 3 u 2711 3 u 2732 3 l 2764 3 u 2785 3 u 2812 3 r 2850 3 r 2867 3 u 2888 3 u 2922 3 r "
+            "2978 3 u 3075 3 l 3112 3 u 3133 3 l 3150 3 l 3187 3 u 3208 3 l 3225 3 u 3256 3 l 3273 3 u 3294 3 r 3311 3 u 3355 3 u 3376 3 l "
+            "3393 3 u 3414 3 u 3435 3 u 3456 3 u 3477 3 l 3508 3 r 3525 3 l 3542 3 u 3563 3 u 4136 3 r 4166 3 r 4183 3 u 4204 3 l 4221 3 l "
+            "4238 3 l 4255 3 u 4276 3 u 4297 3 l 4314 3 u 4347 3 u 4379 3 u 4400 3 r 4417 3 r 4434 3 r 4451 3 r 4468 3 u 4489 3 u 4532 3 u "
+            "4553 3 l 4570 3 u 4598 3 u 4654 3 l 4691 3 u 4772 3 l 4789 3 u 4810 3 u 4859 3 r 4876 3 r 4893 3 u 4978 3 u 5011 3 l 5028 3 u "
+            "5049 3 u 5070 3 l 5087 3 l 5110 3 l 5127 3 u 5177 3 u 5198 3 l 5215 3 l 5243 3 u 5301 3 l 5318 3 u 5339 3 r 5376 3 l 5393 3 r "
+            "5410 3 u 5431 3 r 5448 3 u 5529 3 l 5546 3 l 5563 3 l 5586 3 u 5607 3 l 5624 3 u 5664 3 r 5681 3 r 5698 3 u 5719 3 u 5755 3 r "
+            "5772 3 u 5793 3 u 5814 3 r 5882 3 u 5916 3 u 5937 3 r 5954 3 r 5971 3 l 5988 3 u 6009 3 r 6049 3 u 6078 3 u 6099 3 l 6134 3 r "
+            "6166 3 u ";
+        std::vector<FroggerPress> out;
+        std::istringstream in(kPlay);
+        for (FroggerPress p{}; in >> p.at >> p.long_ >> p.key;) out.push_back(p);
+        return out;
+    }();
+    return presses;
+}
+void frogger_press(ae::Frogger& s, int f) {
+    const auto& presses = frogger_presses();
+    const auto held = [&](char key) {
+        return std::any_of(presses.begin(), presses.end(), [&](const FroggerPress& p) { return p.key == key && f >= p.at && f < p.at + p.long_; });
+    };
+    s.inputs = {};
+    s.inputs.coin = held('c');
+    s.inputs.start1 = held('1');
+    s.inputs.p1_up = held('u');
+    s.inputs.p1_down = held('d');
+    s.inputs.p1_left = held('l');
+    s.inputs.p1_right = held('r');
+}
+
 void test_frogger_rom(const std::string& path) {
     std::printf("frogger (ROM)\n");
     using F = ae::Frogger;
@@ -13457,46 +13540,14 @@ void test_frogger_rom(const std::string& path) {
         check(peak > 0.05f && peak <= 1.0f, "frogger: heard");
     }
     {
-        // First frame, how many, key: c coin, 1 start, then the stick.
-        static constexpr const char* kPlay =
-            "301 4 c 313 4 1 437 3 u 458 3 l 487 3 l 504 3 u 525 3 r 542 3 u 563 3 u 584 3 r 631 3 u 652 3 r 729 3 u 770 3 l 787 3 u 808 3 l "
-            "825 3 r 864 3 l 881 3 u 911 3 u 932 3 u 969 3 u 1012 3 l 1029 3 u 1110 3 r 1139 3 u 1185 3 l 1202 3 r 1234 3 u 1255 3 l 1298 3 r "
-            "1315 3 u 1353 3 r 1370 3 u 1401 3 u 1422 3 u 1443 3 r 1485 3 u 1506 3 r 1548 3 u 1589 3 r 1606 3 l 1623 3 u 1669 3 u 1690 3 u "
-            "1720 3 u 1801 3 r 1834 3 u 1855 3 l 1872 3 u 1902 3 u 1923 3 r 1940 3 u 1961 3 u 2023 3 u 2044 3 l 2061 3 u 2144 3 u 2165 3 r "
-            "2182 3 r 2206 3 u 2227 3 l 2244 3 u 2265 3 l 2296 3 u 2338 3 u 2419 3 u 2440 3 u 2461 3 l 2478 3 r 2531 3 u 2552 3 l 2569 3 l "
-            "2586 3 u 2607 3 l 2624 3 l 2641 3 u 2681 3 u 2711 3 u 2732 3 l 2764 3 u 2785 3 u 2812 3 r 2850 3 r 2867 3 u 2888 3 u 2922 3 r "
-            "2978 3 u 3075 3 l 3112 3 u 3133 3 l 3150 3 l 3187 3 u 3208 3 l 3225 3 u 3256 3 l 3273 3 u 3294 3 r 3311 3 u 3355 3 u 3376 3 l "
-            "3393 3 u 3414 3 u 3435 3 u 3456 3 u 3477 3 l 3508 3 r 3525 3 l 3542 3 u 3563 3 u 4136 3 r 4166 3 r 4183 3 u 4204 3 l 4221 3 l "
-            "4238 3 l 4255 3 u 4276 3 u 4297 3 l 4314 3 u 4347 3 u 4379 3 u 4400 3 r 4417 3 r 4434 3 r 4451 3 r 4468 3 u 4489 3 u 4532 3 u "
-            "4553 3 l 4570 3 u 4598 3 u 4654 3 l 4691 3 u 4772 3 l 4789 3 u 4810 3 u 4859 3 r 4876 3 r 4893 3 u 4978 3 u 5011 3 l 5028 3 u "
-            "5049 3 u 5070 3 l 5087 3 l 5110 3 l 5127 3 u 5177 3 u 5198 3 l 5215 3 l 5243 3 u 5301 3 l 5318 3 u 5339 3 r 5376 3 l 5393 3 r "
-            "5410 3 u 5431 3 r 5448 3 u 5529 3 l 5546 3 l 5563 3 l 5586 3 u 5607 3 l 5624 3 u 5664 3 r 5681 3 r 5698 3 u 5719 3 u 5755 3 r "
-            "5772 3 u 5793 3 u 5814 3 r 5882 3 u 5916 3 u 5937 3 r 5954 3 r 5971 3 l 5988 3 u 6009 3 r 6049 3 u 6078 3 u 6099 3 l 6134 3 r "
-            "6166 3 u ";
-        struct Press {
-            int at, long_;
-            char key;
-        };
-        std::vector<Press> presses;
-        std::istringstream in(kPlay);
-        for (Press p{}; in >> p.at >> p.long_ >> p.key;) presses.push_back(p);
         F s;
         s.load_roms(path);
         ae::PlayTracker t;
         ae::GameRecord rec;
         int homes = 0, flies = 0, ladies = 0, levels = 0, deaths = 0;
         bool counted = true;
-        for (int f = 1; f <= presses.back().at + 100; ++f) {
-            const auto held = [&](char key) {
-                return std::any_of(presses.begin(), presses.end(), [&](const Press& p) { return p.key == key && f >= p.at && f < p.at + p.long_; });
-            };
-            s.inputs = {};
-            s.inputs.coin = held('c');
-            s.inputs.start1 = held('1');
-            s.inputs.p1_up = held('u');
-            s.inputs.p1_down = held('d');
-            s.inputs.p1_left = held('l');
-            s.inputs.p1_right = held('r');
+        for (int f = 1; f <= frogger_presses().back().at + 100; ++f) {
+            frogger_press(s, f);
             const int before = s.score(0);
             s.run_frame();
             t.update(s, true, "2026-12-31", rec);
@@ -13513,6 +13564,150 @@ void test_frogger_rom(const std::string& path) {
         check(rec.total[size_t(ae::Metric::Kills)] == homes && rec.total[size_t(ae::Metric::Feat)] == flies && rec.total[size_t(ae::Metric::Special)] == ladies &&
                   rec.total[size_t(ae::Metric::Levels)] == levels && rec.done.count("fr_homes"),
               "frogger: they reach the statistics and the achievements");
+    }
+}
+
+// The enhancements, on the real game.
+void test_frogger_enhanced(const std::string& path) {
+    std::printf("frogger (motion, effects, stereo, texts)\n");
+    using F = ae::Frogger;
+    using M = ae::FroggerMotion;
+    constexpr int kFrames = 4300, k = M::kFactor;
+    std::vector<uint32_t> own(size_t(F::kScreenWidth) * F::kScreenHeight), big;
+    std::vector<uint8_t> riding; // a frog on the river
+    {
+        F s, whole;
+        s.load_roms(path);
+        whole.load_roms(path);
+        M still, m;
+        still.glide = false;
+        ae::FroggerFx fx;
+        int homes = 0, rides = 0, alike = 0, looked = 0;
+        bool even = true, near = true, onwards = true, glued = true;
+        std::array<double, 32> was{};
+        for (int f = 1; f <= kFrames; ++f) {
+            frogger_press(s, f);
+            s.run_frame();
+            still.update(s);
+            m.update(s);
+            fx.update(s, m);
+            homes += s.events().homes;
+            const double t = double(s.frame_count());
+            for (int row = 0; row < F::kRows; ++row) {
+                const double now = m.shift(row, t), before = m.shift(row, t - 1.0);
+                even = even && (std::abs(was[size_t(row)] - before) < 1e-6 || std::abs(was[size_t(row)] - before) > 3.0);
+                near = near && std::abs(now - s.row_shift(row)) <= M::kMaxAhead + 1e-9;
+                onwards = onwards && (now - before) * m.speed(row) >= -1e-9;
+                was[size_t(row)] = now;
+            }
+            const auto& frog = m.slots()[F::kFrogSlot];
+            // Between two hops (they bend it), it goes with its log.
+            const int y = frog.now.y, row = (y + 8) / 8;
+            if (frog.now.shown && (frog.now.code == 30 || frog.now.code == 33) && y >= 49 && y < 128 && (y - 49) % 16 == 0 && frog.y_before == frog.y) {
+                ++rides;
+                if (rides == 100) riding = s.save_state();
+                glued = glued && std::abs((m.place(frog, t).x - m.shift(row, t)) - (m.place(frog, t - 0.7).x - m.shift(row, t - 0.7))) < 1e-6;
+            }
+            if (f % 97) continue;
+            ++looked;
+            // (The turtles that dive are written while the beam draws: all there after a load.)
+            whole.load_state(s.save_state());
+            whole.render_rgb(own.data());
+            still.compose(s, t, 0, big);
+            bool same = true;
+            for (int v = 0; v < F::kScreenHeight; ++v)
+                for (int u = 0; u < F::kScreenWidth; ++u) same = same && big[size_t(v * k + 1) * F::kScreenWidth * k + size_t(u * k + 2)] == (own[size_t(v) * F::kScreenWidth + size_t(u)] & 0xFFFFFFu);
+            alike += same;
+        }
+        std::printf("  %d frames on a log or a turtle, %d of %d pictures alike, %d homes\n", rides, alike, looked, homes);
+        check(alike == looked, "frogger: without the motion, the board's own picture");
+        check(even && near && onwards, "frogger: the lanes glide, near the game's places, never backwards nor in jumps");
+        check(rides > 300 && glued, "frogger: the frog rides its log without slipping");
+        check(homes > 3 && fx.greeted() == homes && fx.crushed() == 0 && fx.splashes() == 0, "frogger: each frog home is greeted");
+    }
+    { // under a car, on the left then on the right; in the river
+        std::array<double, 2> lean{};
+        std::array<int, 2> crushed{};
+        for (const bool right : {false, true}) {
+            F s;
+            s.load_roms(path);
+            s.set_stereo(1.0f);
+            M m;
+            ae::FroggerFx fx;
+            double left_power = 0.0, right_power = 0.0;
+            int since = -1;
+            for (int f = 1; f < 3000 && since < 40; ++f) {
+                frogger_press(s, f < 430 ? f : 1);
+                if (f > 460) (right ? s.inputs.p1_right : s.inputs.p1_left) = f < 700 && f % 20 < 4;
+                if (f > 720) s.inputs.p1_up = f % 20 < 4 && s.peek(0x8047) > 190; // stays on the road
+                s.run_frame();
+                m.update(s);
+                fx.update(s, m);
+                std::array<float, 2 * 800> sound{};
+                s.mix_sound(sound.data(), 800, 48000);
+                if (fx.crushed() && ++since > 8)
+                    for (size_t n = 0; n < sound.size(); n += 2) left_power += double(sound[n]) * sound[n], right_power += double(sound[n + 1]) * sound[n + 1];
+            }
+            lean[right] = (right_power - left_power) / std::max(1e-9, right_power + left_power);
+            crushed[right] = fx.crushed();
+        }
+        std::printf("  under a car: heard at %.2f on the left, %.2f on the right\n", lean[0], lean[1]);
+        check(crushed[0] == 1 && crushed[1] == 1 && lean[0] < -0.3 && lean[1] > 0.3, "frogger: run over, it bursts, and is heard where it was");
+        int splashes = 0;
+        for (int wait = 0; wait < 120 && !splashes && !riding.empty(); wait += 9) { // a hop at the wrong time
+            F s;
+            s.load_roms(path);
+            s.load_state(riding);
+            M m;
+            ae::FroggerFx fx;
+            for (int f = 0; f < wait + 200; ++f) {
+                s.inputs = {};
+                s.inputs.p1_down = f >= wait && f < wait + 4;
+                s.run_frame();
+                m.update(s);
+                fx.update(s, m);
+            }
+            splashes = fx.splashes();
+        }
+        check(splashes == 1, "frogger: in the river, it makes a splash");
+    }
+    { // the words
+        F s;
+        s.load_roms(path);
+        s.set_text_language(ae::GlFr);
+        s.set_start_key("ENTER");
+        std::set<std::string> left;
+        int changed = 0;
+        for (int f = 1; f < 4300; ++f) {
+            s.run_frame();
+            if (f % 9) continue;
+            for (int row = 0; row < 31; ++row) {
+                std::string words;
+                bool same = true;
+                for (int c = 0; c < 32; ++c) {
+                    const uint8_t tile = s.peek(uint16_t(0xA800 + (31 - c) * 32 + row));
+                    same = same && tile == s.shown_tile(row, c);
+                    words += tile >= 0x11 && tile <= 0x2A ? char('A' + tile - 0x11) : ' ';
+                }
+                int run = 0, longest = 0;
+                for (const char c : words) longest = std::max(longest, run = c == ' ' ? 0 : run + 1);
+                if (longest < 4) continue;
+                if (same) left.insert(words);
+                else ++changed;
+            }
+        }
+        for (const auto& w : left) std::printf("  left: %s\n", w.c_str());
+        check(changed > 300 && left.size() <= 1 && (left.empty() || left.begin()->find("KONAMI") != std::string::npos), "frogger: every line of the attract mode is translated");
+        F o;
+        o.load_roms(path);
+        while (o.frame_count() < s.frame_count()) o.run_frame();
+        check(o.save_state() == s.save_state(), "frogger: its memory is the same in any language");
+        s.set_own_texts(true);
+        std::vector<uint32_t> a(own.size()), b(own.size());
+        s.render_rgb(a.data());
+        o.set_own_texts(true);
+        o.render_rgb(b.data());
+        check(a == b, "frogger: the program's own texts in Original, at once");
     }
 }
 
@@ -13647,6 +13842,7 @@ void test_without_rom(int argc, char** argv) {
     test_shollow_synthetic();
     test_scramble_synthetic();
     test_frogger_synthetic();
+    test_frogger_texts();
     test_scramble_texts();
     test_scramble_bezel();
     test_bezel_mirror();
@@ -13726,6 +13922,7 @@ int main(int argc, char** argv) {
         test_attract_demo("frogger", args[1].substr(10));
         test_play_tracking("frogger", args[1].substr(10));
         test_frogger_rom(args[1].substr(10));
+        test_frogger_enhanced(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--spiders=", 0) == 0) {
         test_attract_demo("spiders", args[1].substr(10));
         test_play_tracking("spiders", args[1].substr(10));

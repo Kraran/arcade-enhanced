@@ -7,7 +7,7 @@
 # expect ITEMS page=3 title=Jeu n=15: Version du jeu | Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
 # expect GAME galaxian
 # expect ITEMS page=3 title=Jeu n=16: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Cadre vivant | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Règles de la borne | Vies | Vie bonus à | Retour
-# Every game but Frogger has the language of its own texts.
+# Every game has the language of its own texts.
 # Options > Sound: Galaxian places its sounds, so it has the stereo.
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # Moon Cresta: its own effects (docking sound, engine flame, stage counter) and extra-life rule (30000 / 50000).
@@ -41,10 +41,10 @@
 # expect GAME scramble
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Cadre vivant | Flamme du réacteur | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=6: Volume | Muet | Stéréo | Écho des cavernes | Sons du menu | Retour
-# Frogger: the picture and time settings only, so far.
+# Frogger: the motion, the effects, the language of its texts and the stereo.
 # expect GAME frogger
-# expect ITEMS page=3 title=Jeu n=7: Profil | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
-# expect ITEMS page=7 title=Son n=4: Volume | Muet | Sons du menu | Retour
+# expect ITEMS page=3 title=Jeu n=11: Profil | Mouvements fluides | Explosions animées | Lissage des pixels | Rémanence | Effets lumineux | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman
 1.3 menu game

@@ -1,5 +1,7 @@
 #include "core/frogger.h"
 
+#include "core/gorf_text.h"
+#include "core/konami_letters.h"
 #include "core/prom_colour.h"
 
 #include <algorithm>
@@ -51,7 +53,7 @@ constexpr int kWatchdogFrames = 8;
 constexpr uint16_t kHurt = 0x8004;       // the frog dies
 constexpr uint16_t kLadyHome = 0x8041, kFlyEaten = 0x805F; // the drawing, and the place, of the "200" shown then
 constexpr uint8_t kTwoHundred = 0x19, kInBay = 0x20;
-constexpr uint16_t kBays = 0x825C;       // filled, for each player
+constexpr uint16_t kFilled = 0x825C;      // filled, for each player
 constexpr uint16_t kTwoPlayers = 0x8370; // how many play
 constexpr uint16_t kLevel = 0x83B8;      // for each player
 constexpr uint16_t kFrozen = 0x83CD;     // a frog is home: nothing moves for a while
@@ -68,7 +70,9 @@ constexpr int kRanked = 5;
 constexpr uint16_t kPlayerUp = 0x83FD;   // 1 or 2
 constexpr uint16_t kPlaying = 0x83FE;    // 0 attract mode, else how many players are still in
 
-constexpr uint32_t kWater = 0x000047;
+// What the sound board plays (its memory, 4040 + 2 x voice).
+constexpr uint16_t kPlays = 0x40;
+constexpr uint8_t kDrownSound = 0x02, kCrushSound = 0x03, kHopSound = 0x04, kTimeSound = 0x05, kStartsSound = 0x06, kFrogSound = 0x07, kFlySound = 0x18;
 
 // Bits 0 and 1 are crossed on two chips.
 uint8_t uncross(uint8_t v) { return uint8_t((v & 0xFC) | (v & 1) << 1 | (v >> 1 & 1)); }
@@ -115,6 +119,7 @@ void Frogger::load_image(const std::vector<uint8_t>& image) {
     };
     tiles_.resize(256 * 64);
     for (size_t k = 0; k < tiles_.size(); ++k) tiles_[k] = dot(k / 8, k % 8);
+    append_konami_letters(tiles_, 3);
     sprites_.resize(64 * 256);
     for (size_t code = 0; code < 64; ++code)
         for (size_t y = 0; y < 16; ++y)
@@ -142,6 +147,9 @@ void Frogger::reset() {
     placing_ = false;
     events_ = {};
     listed_.clear();
+    stale_rows_ = ~0u;
+    places_ = places_before_ = {};
+    heard_ = {};
 }
 
 // ---------------------------------------------------------------- the processor's memory
@@ -156,7 +164,10 @@ uint8_t Frogger::peek(uint16_t addr) const {
 
 void Frogger::poke(uint16_t addr, uint8_t v) {
     if (addr >= 0x8000 && addr < 0x8800) ram_[addr & 0x7FF] = v;
-    else if (addr >= 0xA800 && addr < 0xB000) video_[addr & 0x3FF] = v;
+    else if (addr >= 0xA800 && addr < 0xB000) {
+        video_[addr & 0x3FF] = v;
+        stale_rows_ |= 1u << (addr & 31);
+    }
     else if (addr >= 0xB000 && addr < 0xB800) obj_[addr & 0xFF] = v;
 }
 
@@ -222,14 +233,54 @@ bool Frogger::credit_row() const {
     return true;
 }
 
+// What the rows written since the last time show.
+void Frogger::show_texts() {
+    for (int row = 0; stale_rows_; ++row, stale_rows_ >>= 1) {
+        if (!(stale_rows_ & 1)) continue;
+        FroggerTexts::Row tiles;
+        for (int c = 0; c < FroggerTexts::kColumns; ++c) tiles[size_t(c)] = video_[size_t(31 - c) * 32 + size_t(row)];
+        if (!own_texts_) FroggerTexts::translate(row, tiles, text_language_, start_text_);
+        for (int c = 0; c < FroggerTexts::kColumns; ++c) shown_[size_t(31 - c) * 32 + size_t(row)] = tiles[size_t(c)];
+    }
+}
+
+// The picture follows at once, even in a paused game.
+void Frogger::texts_changed() {
+    ++texts_version_;
+    stale_rows_ = ~0u;
+    next_line_ = kFirstLine;
+    draw_to(kLines);
+}
+
+void Frogger::set_text_language(int lang) {
+    if (lang == text_language_) return;
+    Board::set_text_language(lang);
+    start_text_ = start_key_.empty() ? std::u32string() : GorfTexts::start_text(lang, start_key_);
+    texts_changed();
+}
+
+void Frogger::set_own_texts(bool own) {
+    if (own == own_texts_) return;
+    own_texts_ = own;
+    texts_changed();
+}
+
+void Frogger::set_start_key(const std::string& name) {
+    if (name.empty() || name == start_key_) return;
+    start_key_ = name;
+    start_text_ = GorfTexts::start_text(text_language_, start_key_);
+    texts_changed();
+}
+
 void Frogger::draw_line(int line) {
+    if (stale_rows_) show_texts();
     uint32_t* to = &picture_[size_t(line - kFirstLine) * kBeamWidth];
     std::fill(to, to + kRiver, kWater);
     std::fill(to + kRiver, to + kBeamWidth, 0u);
-    const size_t columns = hide_credit_text && credit_row() ? 31 : 32;
+    const size_t columns = size_t(rows_shown());
     for (size_t column = 0; column < columns; ++column) {
         const int y = (line + swap_halves(obj_[column * 2])) & 0xFF;
-        const uint8_t* dots = &tiles_[size_t(video_[size_t(y / 8) * 32 + column]) * 64 + size_t(y % 8) * 8];
+        const uint8_t* dots = &tiles_[size_t(shown_[size_t(y / 8) * 32 + column]) * 64 + size_t(y % 8) * 8];
         const uint32_t* colours = &palette_[colour_set(obj_[column * 2 + 1]) * 4];
         for (size_t x = 0; x < 8; ++x)
             if (dots[x]) to[column * 8 + x] = colours[dots[x]];
@@ -281,8 +332,60 @@ void Frogger::run_frame() {
     cycles_ -= kCyclesPerFrame;
     draw_to(kLines);
     sound_.end_frame(kFrameUnits);
+    place_sounds();
     ++frames_;
     if (!booted_) booted_ = nmi_on_ && peek(kSoundOn) == 8;
+}
+
+// ---------------------------------------------------------------- for the effects
+
+Frogger::Sprite Frogger::sprite(int k) const {
+    const uint8_t* s = &obj_[0x40 + size_t(k) * 4];
+    const int top = uint8_t(240 - (swap_halves(s[0]) - (k < 3 ? 1 : 0))); // its first line
+    Sprite p;
+    p.x = 224 - top;
+    p.y = uint8_t(s[3] + 1);
+    p.code = s[1] & 0x3F;
+    p.flips = uint8_t((s[1] & 0x80 ? 1 : 0) | (s[1] & 0x40 ? 2 : 0));
+    p.colour = uint8_t(colour_set(s[2]));
+    p.shown = p.x > -kSpriteSize && p.x < kScreenWidth && p.y > kSpritesTop - kSpriteSize;
+    return p;
+}
+
+uint8_t Frogger::sprite_dot(const Sprite& s, int x, int y) const {
+    const int line = s.flips & 1 ? x : 15 - x, along = s.flips & 2 ? 15 - y : y;
+    return sprites_[size_t(s.code) * 256 + size_t(line) * 16 + size_t(along)];
+}
+
+int Frogger::row_shift(int row) const { return swap_halves(obj_[size_t(row) * 2]); }
+uint8_t Frogger::row_colour(int row) const { return uint8_t(colour_set(obj_[size_t(row) * 2 + 1])); }
+
+// ---------------------------------------------------------------- the sounds' places
+
+// Each voice says what it plays: the frog's own sounds come from where it is,
+// the fly's from its bay, and the three voices of the tunes from the left,
+// the right and the middle.
+void Frogger::place_sounds() {
+    places_before_ = places_;
+    const Sprite frog = sprite(kFrogSlot);
+    if (frog.shown && (is_frog(frog.code) || is_drowning(frog.code) || is_crushed(frog.code))) frog_x_ = float(frog.x) + kSpriteSize / 2.0f;
+    if (events_.homes) fly_x_ = bay_x(events_.bay);
+    constexpr std::array<float, 3> kTunes = {-0.5f, 0.5f, 0.0f};
+    const auto at = [](float x) { return std::clamp(2.0f * x / float(kScreenWidth) - 1.0f, -1.0f, 1.0f); };
+    for (size_t v = 0; v < heard_.size(); ++v) {
+        const uint8_t plays = sound_.peek(uint16_t(kPlays + 2 * v));
+        float place = kTunes[v];
+        switch (plays) {
+        case 0x00: heard_[v] = 0; continue; // silent: it stays there
+        case kDrownSound: case kCrushSound: case kHopSound: place = at(frog_x_); break;
+        case kFlySound: place = at(fly_x_); break;
+        case kTimeSound: case kStartsSound: case kFrogSound: place = 0.0f; break;
+        default: break;
+        }
+        if (heard_[v] != plays) places_before_[v] = places_[v] = place; // it begins
+        else places_[v] += (place - places_[v]) * 0.25f;
+        heard_[v] = plays;
+    }
 }
 
 // ---------------------------------------------------------------- the game's memory
@@ -354,8 +457,11 @@ void Frogger::watch(uint16_t addr, uint8_t v) {
         if (v == kTwoHundred && was != v) ++events_.ladies;
     } else if (addr == kFlyEaten) {
         if (v == kInBay && was != v) ++events_.flies;
-    } else if (addr == kBays + up) {
-        if (v == was + 1) ++events_.homes;
+    } else if (addr == kFilled + up) {
+        if (v == was + 1) {
+            ++events_.homes;
+            events_.bay = std::clamp((sprite(kFrogSlot).x + 17) / 48, 0, kBays - 1);
+        }
     } else if (addr == kLevel + up) {
         if (was && v == uint8_t(was + 1)) events_.level = true; // (0 before the first)
     } else if (addr == kReserve + up) {
@@ -436,6 +542,8 @@ bool Frogger::load_state(const std::vector<uint8_t>& data) {
     events_ = {};
     placing_ = false;
     listed_.clear();
+    stale_rows_ = ~0u;
+    heard_ = {};
     sound_.loaded();
     next_line_ = kFirstLine;
     draw_to(kLines);

@@ -1,0 +1,93 @@
+// Smooth motion for Frogger. The board moves its logs, turtles and cars by
+// whole pixels, one every two frames, every three, every six...: each lane
+// glides here at its own mean speed, never more than two pixels away from the
+// game's place. A frog that rides a log goes with it; its hops, two pixels a frame,
+// are shown between their places of the last two frames.
+#pragma once
+
+#include "frogger.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ae {
+
+class FroggerMotion {
+public:
+    static constexpr int kFactor = 4; // fine pixels per game pixel without the pixel smoothing
+    static constexpr int kMaxLaneStep = 3, kMaxStep = 8; // pixels at once: farther, a jump cut
+    static constexpr double kMaxAhead = 2.0; // of a lane, from the game's place
+    static int factor(int level);
+
+    bool glide = true;         // off: everything at the game's own places
+    bool hide_deaths = false;  // what becomes of a frog is drawn elsewhere (frogger_fx.h); its skull stays
+
+    void reset();
+    // After every emulated frame.
+    void update(const Frogger& s);
+
+    struct Slot {
+        Frogger::Sprite now;
+        double x = 0.0, y = 0.0;                 // where it is shown at the last frame
+        double x_before = 0.0, y_before = 0.0;   // ... and at the one before
+        bool shown_before = false;
+    };
+    const std::array<Slot, size_t(Frogger::kSpriteSlots)>& slots() const { return slots_; }
+    struct Place {
+        double x = 0.0, y = 0.0; // the top left corner, in pixels
+    };
+    // At display time t (in emulated frames, between frame_count() - 1 and frame_count()).
+    Place place(const Slot& s, double t) const;
+    // Where a row of tiles is shown: see Frogger::row_shift().
+    double shift(int row, double t) const;
+    double speed(int row) const { return lanes_[size_t(row)].speed; } // pixels a frame, + to the right
+
+    // The picture, factor(level) times larger, upright.
+    void compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out);
+
+private:
+    double age(double t) const { return glide ? (t >= double(frame_) ? 0.0 : t <= double(frame_) - 1.0 ? 1.0 : double(frame_) - t) : 0.0; }
+    double ahead(double y) const; // how far what is there is shown from its place: as the lane it rides
+    void lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out) const;
+    const std::vector<uint32_t>& drawing(const Frogger& s, const Frogger::Sprite& p, int level, int k);
+    void rows(const Frogger& s, double t, int level, int k, std::vector<uint32_t>& out);
+
+    struct Lane {
+        int shift = 0;       // the game's
+        double ahead = 0.0;  // shown that much farther
+        double moved = 0.0;  // of what is shown, in the last frame
+        double speed = 0.0;
+        // Its last steps, with the frames it waited before each one.
+        static constexpr int kPast = 24;
+        struct Step {
+            int wait = 0, d = 0;
+        };
+        std::array<Step, size_t(kPast)> past{};
+        int known = 0, next = 0, idle = 0, longest = 0;
+        bool stopped = true;
+
+        void cut(int to);
+        void go(int d);
+    };
+    std::array<Lane, size_t(Frogger::kRows)> lanes_{};
+    std::array<Slot, size_t(Frogger::kSpriteSlots)> slots_{};
+    uint64_t frame_ = 0;
+    bool valid_ = false;
+
+    // Rows of tiles side by side that go together, enlarged only when they change.
+    struct Band {
+        int first = 0, count = 0;
+        std::vector<uint32_t> small, fine; // 0: what is behind shows
+    };
+    std::vector<Band> bands_;
+    int level_ = -1;
+    std::vector<uint32_t> work_, wide_;
+    struct Drawing {
+        int key = -1;
+        std::vector<uint32_t> fine;
+    };
+    std::vector<Drawing> drawings_;
+};
+
+} // namespace ae

@@ -1,6 +1,7 @@
 #include "core/scramble_text.h"
 
 #include "core/game_text.h"
+#include "core/konami_letters.h"
 
 #include <algorithm>
 #include <iterator>
@@ -10,32 +11,7 @@ namespace ae {
 
 namespace {
 
-constexpr uint8_t kBlank = 0x10, kLetterA = 0x11, kDash = 0x2B;
 constexpr uint8_t kEnd = 0x3F, kToAscii = 0x30; // in the program, a text is its tiles + 30h, then 3Fh
-
-// Marks the game lacks, as its own letters: 7 x 7 from the second column.
-struct Mark {
-    char32_t c;
-    std::array<uint8_t, 8> rows;
-};
-constexpr Mark kMarks[] = {
-    {U'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x30, 0x00}},
-};
-constexpr std::u32string_view kCyrillic = U"БГДЖЗИЙЛПУФЦЧШЩЪЫЬЭЮЯ";
-
-// The tile of a letter, 0xFFFF when there is none.
-constexpr uint16_t kNone = 0xFFFF;
-uint16_t tile_of(char32_t c) {
-    c = latin_twin(c);
-    if (c == U' ') return kBlank;
-    if (c >= U'0' && c <= U'9') return uint16_t(c - U'0');
-    if (c >= U'A' && c <= U'Z') return uint16_t(kLetterA + (c - U'A'));
-    if (c == U'-') return kDash;
-    for (size_t k = 0; k < std::size(kMarks); ++k)
-        if (kMarks[k].c == c) return uint16_t(ScrambleTexts::kFirstTile + k);
-    const size_t at = kCyrillic.find(c);
-    return at == std::u32string_view::npos ? kNone : uint16_t(ScrambleTexts::kFirstTile + std::size(kMarks) + at);
-}
 
 // A text: Karateco's words and Konami's (nullptr: none that we know), the
 // cells its translation may take, where it sits in them (-1 left, 0 centre,
@@ -128,36 +104,7 @@ constexpr Place kPointsAt[] = {{7, 21}, {9, 21}, {11, 21}, {13, 21}, {15, 21}, {
                                {10, 21}, {16, 21}, {22, 21}, {24, 25}};
 constexpr int kPointsText = int(std::size(kTexts));
 
-std::string_view words(const char* all, int lang) {
-    std::string_view v(all);
-    for (; lang > 0; --lang) {
-        const size_t bar = v.find('|');
-        if (bar == std::string_view::npos) return {};
-        v.remove_prefix(bar + 1);
-    }
-    return v.substr(0, v.find('|'));
-}
-
-bool letter(uint16_t tile) { return tile != kBlank && (tile <= 9 || (tile >= kLetterA && tile <= kDash)); }
-
 } // namespace
-
-void ScrambleTexts::append_tiles(std::vector<uint8_t>& tiles) {
-    constexpr uint8_t kInk = 3; // as the game's letters
-    tiles.resize(size_t(kFirstTile) * 64);
-    const auto add = [&](const uint8_t* rows) {
-        uint8_t used = 0;
-        for (int y = 0; y < 8; ++y) used |= rows[y];
-        const int right = used & 1 ? 0 : 1; // the game's begin on the second column
-        const size_t at = tiles.size();
-        tiles.resize(at + 64, 0);
-        for (int y = 0; y < 8; ++y)
-            for (int x = right; x < 8; ++x)
-                if (rows[y] & (0x80 >> (x - right))) tiles[at + size_t(7 - x) * 8 + size_t(y)] = kInk;
-    };
-    for (const Mark& m : kMarks) add(m.rows.data());
-    for (const char32_t c : kCyrillic) add(fallback_glyph_bold(c));
-}
 
 void ScrambleTexts::read_program(std::span<const uint8_t> program) {
     lines_.clear();
@@ -168,14 +115,14 @@ void ScrambleTexts::read_program(std::span<const uint8_t> program) {
         l.column = column;
         l.size = int(own.size());
         l.french = french;
-        for (size_t k = 0; k < own.size(); ++k) l.own[k] = uint8_t(tile_of(char32_t(own[k])));
+        for (size_t k = 0; k < own.size(); ++k) l.own[k] = uint8_t(konami_tile(char32_t(own[k])));
         lines_.push_back(l);
     };
     // Where the program has these words: its address on the screen comes before
     // them (blanks between, perhaps).
     const auto find = [&](std::string_view own) {
         std::vector<uint8_t> bytes;
-        for (const char c : own) bytes.push_back(uint8_t(tile_of(char32_t(c)) + kToAscii));
+        for (const char c : own) bytes.push_back(uint8_t(konami_tile(char32_t(c)) + kToAscii));
         for (auto from = program.begin();;) {
             const auto it = std::search(from, program.end(), bytes.begin(), bytes.end());
             if (it == program.end()) return Place{-1, -1};
@@ -183,8 +130,8 @@ void ScrambleTexts::read_program(std::span<const uint8_t> program) {
             size_t at = size_t(it - program.begin());
             const size_t end = at + bytes.size();
             int blanks = 0;
-            while (at > 0 && program[at - 1] == kBlank + kToAscii) --at, ++blanks;
-            if (at < 2 || end >= program.size() || (program[end] != kEnd && program[end] != kBlank + kToAscii)) continue;
+            while (at > 0 && program[at - 1] == kKonamiBlank + kToAscii) --at, ++blanks;
+            if (at < 2 || end >= program.size() || (program[end] != kEnd && program[end] != kKonamiBlank + kToAscii)) continue;
             const int address = program[at - 2] | program[at - 1] << 8;
             if (address < 0x4800 || address >= 0x4C00) continue;
             const Place p{address & 31, 31 - ((address - 0x4800) >> 5) + blanks};
@@ -216,13 +163,13 @@ void ScrambleTexts::translate(int row, Row& tiles, int lang) const {
     const Row was = tiles;
     // How much of a line is there from its beginning, the rest blank.
     const auto there = [&](const Line& l) {
-        if (l.column > 0 && letter(was[size_t(l.column - 1)])) return 0;
+        if (l.column > 0 && is_konami_letter(was[size_t(l.column - 1)])) return 0;
         int k = 0;
         while (k < l.size && was[size_t(l.column + k)] == l.own[size_t(k)]) ++k;
         for (int j = k; j < l.size; ++j)
-            if (was[size_t(l.column + j)] != kBlank) return 0;
+            if (was[size_t(l.column + j)] != kKonamiBlank) return 0;
         const int end = l.column + l.size;
-        return end < kColumns && letter(was[size_t(end)]) ? 0 : k;
+        return end < kColumns && is_konami_letter(was[size_t(end)]) ? 0 : k;
     };
     std::array<bool, size_t(kColumns)> taken{}; // by a line that begins there
     for (const bool whole : {true, false})
@@ -234,15 +181,15 @@ void ScrambleTexts::translate(int row, Row& tiles, int lang) const {
             if (l.french && lang == GlFr) continue;
             const bool points = l.text == kPointsText;
             const Text* t = points ? nullptr : &kTexts[l.text];
-            const std::u32string text = utf8_to_u32(words(points ? kPoints : t->tr, lang));
+            const std::u32string text = utf8_to_u32(translation(points ? kPoints : t->tr, lang));
             const int from = points ? l.column : std::min(t->from, l.column);
             const int to = points ? l.column + kPointsRoom : std::max(t->to, l.column + l.size);
             const int side = points ? -1 : t->side, n = int(text.size());
             const int at = side < 0 ? from : side > 0 ? to - n : from + (to - from - n) / 2;
-            if (n == l.size && std::equal(text.begin(), text.end(), l.own.begin(), [](char32_t c, uint8_t own) { return tile_of(c) == own; })) continue; // the same
+            if (n == l.size && std::equal(text.begin(), text.end(), l.own.begin(), [](char32_t c, uint8_t own) { return konami_tile(c) == own; })) continue; // the same
             const int shown = whole ? n : (n * k + l.size / 2) / l.size;
-            std::fill_n(tiles.begin() + l.column, l.size, uint16_t(kBlank));
-            for (int j = 0; j < shown && at + j < kColumns; ++j) tiles[size_t(at + j)] = tile_of(text[size_t(j)]);
+            std::fill_n(tiles.begin() + l.column, l.size, uint16_t(kKonamiBlank));
+            for (int j = 0; j < shown && at + j < kColumns; ++j) tiles[size_t(at + j)] = konami_tile(text[size_t(j)]);
         }
 }
 
@@ -252,10 +199,10 @@ std::vector<std::string> ScrambleTexts::problems() {
         const std::string_view all(tr);
         if (std::count(all.begin(), all.end(), '|') != kGameLanguageCount - 1) out.push_back(name + ": translations");
         for (int lang = 0; lang < kGameLanguageCount; ++lang) {
-            const std::u32string text = utf8_to_u32(words(tr, lang));
+            const std::u32string text = utf8_to_u32(translation(tr, lang));
             if (text.empty() || int(text.size()) > room) out.push_back(name + ": length, language " + std::to_string(lang));
             for (const char32_t c : text)
-                if (tile_of(c) == kNone) out.push_back(name + ": letter, language " + std::to_string(lang));
+                if (konami_tile(c) == kNoKonamiTile) out.push_back(name + ": letter, language " + std::to_string(lang));
         }
     };
     for (const Text& t : kTexts) look(t.karateco, t.tr, t.to - t.from);
