@@ -21,6 +21,12 @@ public:
     // coins in itself: `start`, how a game begins, takes the place of "INSERT COIN".
     static void translate(int row, Row& tiles, int lang, std::u32string_view start);
 
+    // The page of the ranking has no names: a line of it, its rank from 0 to 4
+    // (-1: not one, by the tiles the program wrote), and the same with the
+    // initials between the rank and the score, once it is translated.
+    static int ranked(int row, const Row& own);
+    static void add_initials(Row& tiles, std::string_view initials);
+
     // Translations too long, letters missing (for the tests).
     static std::vector<std::string> problems();
 };

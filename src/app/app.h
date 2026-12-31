@@ -583,6 +583,7 @@ struct App {
     bool initials_active() const;
     bool finishing_words() const;
     void follow_last_words(); // after each frame run meanwhile
+    void follow_ranking();    // the game's page of scores behind a menu: Frogger's, as the initials are typed
     // The first moments of the page ignore the buttons: a shot fired as the
     // game ended must not pick a letter.
     bool initials_ready() const;
