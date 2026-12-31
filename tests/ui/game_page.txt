@@ -37,9 +37,9 @@
 # expect GAME shollow
 # expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Décor | Effets lumineux | Cadre vivant | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
-# Scramble: the motion, the explosions, the sky, the light effects and the stereo.
+# Scramble: the motion, the explosions, the sky, the light effects, the language of its texts and the stereo.
 # expect GAME scramble
-# expect ITEMS page=3 title=Jeu n=14: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Cadre vivant | Flamme du réacteur | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Fond étoilé | Effets lumineux | Cadre vivant | Flamme du réacteur | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=6: Volume | Muet | Stéréo | Écho des cavernes | Sons du menu | Retour
 # reject test input: unknown command
 1.0 game pacman

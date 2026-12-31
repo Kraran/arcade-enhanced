@@ -197,6 +197,8 @@ void Scramble::load_image(const std::vector<uint8_t>& image) {
     };
     tiles_.resize(256 * 64);
     for (size_t k = 0; k < tiles_.size(); ++k) tiles_[k] = dot(k / 8, k % 8);
+    ScrambleTexts::append_tiles(tiles_);
+    texts_.read_program(std::span(rom_).first(kSoundRom));
     sprites_.resize(64 * 256);
     for (size_t code = 0; code < 64; ++code)
         for (size_t y = 0; y < 16; ++y)
@@ -213,6 +215,8 @@ void Scramble::reset() {
     link_.reset();
     ram_.fill(0);
     video_.fill(0);
+    stale_rows_ = ~0u;
+    show_texts();
     obj_.fill(0);
     nmi_on_ = sky_on_ = stars_on_ = false;
     asked_ = 0;
@@ -243,7 +247,10 @@ uint8_t Scramble::peek(uint16_t addr) const {
 void Scramble::poke(uint16_t addr, uint8_t v) {
     if (addr < 0x4000 || addr >= 0x5800) return;
     if (addr < 0x4800) ram_[addr & 0x7FF] = v;
-    else if (addr < 0x5000) video_[addr & 0x3FF] = v;
+    else if (addr < 0x5000) {
+        video_[addr & 0x3FF] = v;
+        stale_rows_ |= 1u << (addr & 31);
+    }
     else obj_[addr & 0xFF] = v;
 }
 
@@ -347,13 +354,45 @@ void Scramble::draw_sky(int line, uint32_t* to) const {
 // The last column (the bottom of the picture) only has "CREDIT" until a game begins.
 int Scramble::rows_shown() const { return hide_credit_text && booted_ && peek(kState) < 3 ? 31 : 32; }
 
+// What the rows written since the last time show.
+void Scramble::show_texts() {
+    for (int row = 0; stale_rows_; ++row, stale_rows_ >>= 1) {
+        if (!(stale_rows_ & 1)) continue;
+        ScrambleTexts::Row tiles;
+        for (int c = 0; c < ScrambleTexts::kColumns; ++c) tiles[size_t(c)] = row_tile(row, c);
+        if (!own_texts_) texts_.translate(row, tiles, text_language_);
+        for (int c = 0; c < ScrambleTexts::kColumns; ++c) shown_[size_t(31 - c) * 32 + size_t(row)] = tiles[size_t(c)];
+    }
+}
+
+// The picture follows at once, even in a paused game.
+void Scramble::texts_changed() {
+    ++texts_version_;
+    stale_rows_ = ~0u;
+    next_line_ = kFirstLine;
+    draw_to(kLines);
+}
+
+void Scramble::set_text_language(int lang) {
+    if (lang == text_language_) return;
+    Board::set_text_language(lang);
+    texts_changed();
+}
+
+void Scramble::set_own_texts(bool own) {
+    if (own == own_texts_) return;
+    own_texts_ = own;
+    texts_changed();
+}
+
 void Scramble::draw_line(int line) {
+    if (stale_rows_) show_texts();
     uint32_t* to = &picture_[size_t(line - kFirstLine) * kBeamWidth];
     draw_sky(line, to);
     const size_t columns = size_t(rows_shown());
     for (size_t column = 0; column < columns; ++column) {
         const int y = (line + obj_[column * 2]) & 0xFF;
-        const uint8_t* dots = &tiles_[size_t(video_[size_t(y / 8) * 32 + column]) * 64 + size_t(y % 8) * 8];
+        const uint8_t* dots = &tiles_[size_t(shown_[size_t(y / 8) * 32 + column]) * 64 + size_t(y % 8) * 8];
         const uint32_t* colours = &palette_[size_t(obj_[column * 2 + 1] & 7) * 4];
         for (size_t x = 0; x < 8; ++x)
             if (dots[x]) to[column * 8 + x] = colours[dots[x]];
@@ -413,6 +452,7 @@ void Scramble::run_frame() {
     while (cycles_ < kCyclesPerFrame) cycles_ += cpu_.step();
     cycles_ -= kCyclesPerFrame;
     draw_to(kLines);
+    show_texts(); // what was written after the last line, for the smooth motion
     sound_.end_frame(kFrameUnits);
     ++frames_;
     find_blasts();
@@ -713,6 +753,7 @@ bool Scramble::load_state(const std::vector<uint8_t>& data) {
     heard_ = {};
     listed_.clear();
     sound_.loaded();
+    stale_rows_ = ~0u;
     next_line_ = kFirstLine;
     draw_to(kLines);
     return true;

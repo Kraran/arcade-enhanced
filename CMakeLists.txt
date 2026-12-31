@@ -123,6 +123,7 @@ add_library(ae_core STATIC
     src/core/scramble_poses.cpp
     src/core/scramble_fx.cpp
     src/core/scramble_sky.cpp
+    src/core/scramble_text.cpp
     src/core/scramble_bezel.cpp
     src/core/shollow_motion.cpp
     src/core/shollow_scene.cpp

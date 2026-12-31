@@ -29,6 +29,7 @@ public:
         const GameEntry* game = nullptr;
         std::string rom;                  // the player's ROM set
         int language = 0;                 // of the game's texts
+        bool own_texts = false;           // the program's, whatever their language
         std::vector<uint32_t> colour_map; // Space Invaders: a colour per pixel of its picture
         int vector_height = 480;          // vector games are drawn at this height
         float vector_glow = 0.35f;
