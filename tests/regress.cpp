@@ -10501,6 +10501,40 @@ void test_frogger_scene() {
 }
 
 // The frogs in their bays, seen from the front, of the bezel's kind.
+// A frog in the river, without the game.
+void test_frogger_splash() {
+    std::printf("frogger (splash)\n");
+    using S = ae::FroggerSplash;
+    constexpr int kW = ae::Frogger::kScreenWidth, kH = ae::Frogger::kScreenHeight;
+    constexpr uint32_t kLog = 0xDE6852;
+    const S p(100.0f, 90.0f, 50.0, 7, {{-1.0f, -1.0f, 0xFFFF00}, {0.0f, 0.0f, 0xFFFF00}});
+    for (const int k : {2, 4}) {
+        const int w = kW * k, h = kH * k;
+        std::vector<uint32_t> plain(size_t(w) * size_t(h), 0x0A4664);
+        for (int y = 60 * k; y < 70 * k; ++y) std::fill_n(plain.begin() + ptrdiff_t(y) * w, w, kLog);
+        bool logs = true, same = true, above = true;
+        int moved = 0;
+        for (const double t : {52.0, 62.5, 75.0, 90.0, 110.0}) {
+            auto a = plain, b = plain;
+            p.draw_water(t, k, w, h, a);
+            p.draw_water(t, k, w, h, b);
+            same = same && a == b;
+            moved += a != plain;
+            for (int y = 60 * k; y < 70 * k; ++y)
+                for (int x = 0; x < w; ++x) logs = logs && a[size_t(y) * size_t(w) + size_t(x)] == kLog;
+            above = above && std::equal(plain.begin(), plain.begin() + ptrdiff_t(24 * k) * w, a.begin()) && std::equal(plain.begin() + ptrdiff_t(128 * k) * w, plain.end(), a.begin() + ptrdiff_t(128 * k) * w);
+        }
+        check(moved == 5 && same, "frogger: the splash moves the water, the same at the same time");
+        check(logs && above, "frogger: the ripples stay in the river, under what floats");
+        auto crown = plain, after = plain;
+        ae::SpillCanvas c{crown, w, h}, d{after, w, h};
+        p.draw_air(c, 62.0, float(k));
+        p.draw_air(d, 50.0 + double(S::kLife), float(k));
+        p.draw_water(50.0 + double(S::kLife), k, w, h, after);
+        check(crown != plain && after == plain, "frogger: a crown of water, then nothing");
+    }
+}
+
 void test_frogger_home() {
     std::printf("frogger (frogs at home)\n");
     using F = ae::Frogger;
@@ -14242,6 +14276,7 @@ void test_without_rom(int argc, char** argv) {
     test_frogger_synthetic();
     test_frogger_home();
     test_frogger_texts();
+    test_frogger_splash();
     test_frogger_scene();
     test_scramble_texts();
     test_scramble_bezel();
