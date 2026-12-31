@@ -15,6 +15,7 @@ constexpr int kTile = 8, kEdge = 2; // a clear border, for the pixel smoothing
 constexpr double kBack = 0.03, kSettle = 0.1; // of the way back to the game's place, a frame: on the move, at rest
 // The river's five lanes, two rows of tiles each; the frogs stand a pixel
 // lower, a few pixels higher on the farthest.
+constexpr int kBarRow = 31, kBarTile = 0x0C; // the time left
 constexpr int kFirstRow = 6, kLanes = 5, kLane = 16, kStandsAt = 49, kFarthestAt = 44, kHomeAt = 33;
 
 // Where the realistic scene goes from one ground to another.
@@ -32,6 +33,10 @@ void FroggerMotion::reset() {
     slots_ = {};
     bands_.clear(); // perhaps another set of graphics
     drawings_.clear();
+    posing_.clear();
+    blocks_ = {};
+    bays_ = {};
+    bar_ = {};
 }
 
 void FroggerMotion::Lane::cut(int to) {
@@ -78,11 +83,50 @@ double FroggerMotion::ahead(double y) const {
     return of(lane) + (of(lane + 1) - of(lane)) * (at - lane); // on its way from one to the other
 }
 
+// What the tiles on the river and in the bays draw, and since when.
+void FroggerMotion::take_blocks(const Frogger& s, bool follows) {
+    for (int k = 0; k < kBlockRows; ++k) {
+        const int row = kFirstBlock + 2 * k;
+        for (int c = 0; c < kColumns; ++c) {
+            const int beside = (c + 1) % kColumns;
+            const uint16_t a = s.shown_tile(row, c), b = s.shown_tile(row, beside), under = s.shown_tile(row + 1, c), last = s.shown_tile(row + 1, beside);
+            Block& now = blocks_[size_t(k * kColumns + c)];
+            const bool blank = a == 0x10 && b == 0x10 && under == 0x10 && last == 0x10;
+            const int code = a % 4 == 2 && a < 0x100 && b == a - 2 && under == a + 1 && last == a - 1 ? a / 4 : FroggerPoses::kNothing;
+            if (follows && code == now.code && blank == now.blank) continue;
+            // From nothing, or to it: only when nothing else is there.
+            const bool goes = follows && (code != FroggerPoses::kNothing || blank) && (now.code != FroggerPoses::kNothing || now.blank);
+            now = {code, now.code, frame_, goes ? FroggerPoses::length(now.code, code, int(frame_ - now.since)) : 0, blank};
+        }
+    }
+    for (int bay = 0; bay < Frogger::kBays; ++bay) {
+        constexpr int kHead = 4 * FroggerPoses::kJaws; // its right half
+        const uint16_t tile = s.shown_tile(kFirstBlock, FroggerHome::column(bay));
+        Bay& now = bays_[size_t(bay)];
+        const int out = tile == kHead ? 8 : tile == kHead + 2 ? 16 : 0;
+        if (follows && out == now.out) continue;
+        const bool goes = follows && (out || tile == 0x10);
+        now = {out, now.out, frame_, goes ? 16 : 0};
+    }
+}
+
+// The time left is a bar of tiles that loses two pixels at once.
+void FroggerMotion::take_bar(const Frogger& s, bool follows) {
+    int at = -1;
+    for (int c = 0; c < kColumns && at < 0; ++c)
+        if (const uint16_t tile = s.shown_tile(kBarRow, c); tile >= kBarTile && tile < kBarTile + 4) at = c * kTile + 2 * (tile - kBarTile);
+    if (follows && at == bar_.at) return;
+    const bool goes = follows && bar_.at >= 0 && at == bar_.at + 2;
+    bar_ = {at, bar_.at, frame_, goes ? std::clamp(int(frame_ - bar_.since), 1, 32) : 0};
+}
+
 void FroggerMotion::update(const Frogger& s) {
     const uint64_t f = s.frame_count();
     const bool follows = valid_ && f == frame_ + 1; // else a state, a rewind
     valid_ = true;
     frame_ = f;
+    take_blocks(s, follows);
+    take_bar(s, follows);
     for (int row = 0; row < Frogger::kRows; ++row) {
         Lane& lane = lanes_[size_t(row)];
         const int now = s.row_shift(row), step = wrapped(now - lane.shift);
@@ -99,6 +143,16 @@ void FroggerMotion::update(const Frogger& s) {
         slot.y_before = slot.y;
         slot.x = now.x + ahead(now.y);
         slot.y = now.y;
+        if (!follows || !before.shown || !now.shown || before.colour != now.colour) {
+            slot.length = 0;
+            slot.since = f;
+        } else if (before.code != now.code || before.flips != now.flips) {
+            const bool goes = before.flips == now.flips || (Frogger::is_frog(now.code) && Frogger::is_frog(before.code)); // only frogs turn
+            slot.length = goes ? FroggerPoses::length(before.code, now.code, int(f - slot.since)) : 0;
+            slot.from = before.code;
+            slot.from_flips = before.flips;
+            slot.since = f;
+        }
         if (follows && before.shown && now.shown && std::abs(now.x - before.x) <= kMaxStep && std::abs(now.y - before.y) <= kMaxStep) continue;
         slot.x_before = slot.x;
         slot.y_before = slot.y;
@@ -135,6 +189,7 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
             for (int c = 0; c < kLong / kTile; ++c) {
                 const uint16_t tile = s.shown_tile(r, c);
                 if (board_ && (FroggerGarden::covers(r, tile) || FroggerHome::covers(homes_, r, c))) continue;
+                if (posed_[size_t(r * kColumns + c)]) continue;
                 const uint8_t set = s.row_colour(r);
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
@@ -175,6 +230,54 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
                 if (++u == around) u = 0;
             }
         }
+    }
+}
+
+// The drawings of tiles on their way to the next one: which ones, for rows() to leave them.
+void FroggerMotion::blocks(const Frogger& s, double t, int k, std::vector<uint32_t>* out) {
+    const bool choose = !out;
+    if (choose) posed_ = {};
+    if (!posing()) return;
+    const auto leave = [&](int row, int c) {
+        for (const int r : {row, row + 1})
+            for (const int column : {c, (c + 1) % kColumns}) posed_[size_t(r * kColumns + column)] = true;
+    };
+    for (int b = 0; b < kBlockRows; ++b) {
+        const int row = kFirstBlock + 2 * b;
+        for (int c = 0; c < kColumns; ++c) {
+            const Block& now = blocks_[size_t(b * kColumns + c)];
+            const double u = way(now.since, now.length, t);
+            if (u >= 1.0) continue;
+            if (choose) {
+                leave(row, c);
+                continue;
+            }
+            const double x = std::fmod(c * kTile + shift(row, t) - (kLong - kW) / 2 + 2 * kLong + kSide, double(kLong)) - kSide;
+            lay(posing_.between(s, now.from, 0, now.code, 0, s.row_colour(row), u, k), x, row * kTile, k, *out);
+        }
+    }
+    for (int bay = 0; bay < Frogger::kBays; ++bay) {
+        const Bay& now = bays_[size_t(bay)];
+        const double u = way(now.since, now.length, t);
+        if (u >= 1.0) continue;
+        const int c = FroggerHome::column(bay);
+        if (choose) {
+            leave(kFirstBlock, c);
+            continue;
+        }
+        FroggerPoses::emerge(posing_.between(s, FroggerPoses::kJaws, 0, FroggerPoses::kJaws, 0, s.row_colour(kFirstBlock), 1.0, k), now.from + (now.out - now.from) * std::max(u, 0.0), k, cel_);
+        lay(cel_, c * kTile - (kLong - kW) / 2, kFirstBlock * kTile, k, *out);
+    }
+}
+
+void FroggerMotion::bar(const Frogger& s, double t, int k, std::vector<uint32_t>& out) const {
+    const double u = way(bar_.since, bar_.length, t);
+    if (!posing() || u >= 1.0) return;
+    const int left = (bar_.at - (kLong - kW) / 2) * k, more = int(std::lround((bar_.at - bar_.from) * (1.0 - u) * k));
+    for (int y = 0; y < kTile * k; ++y) {
+        const uint8_t dot = s.tile_dot(kBarTile, kTile - 1, y / k);
+        if (!dot) continue;
+        for (int x = std::max(0, left - more); x < std::min(left, kW * k); ++x) out[size_t(kBarRow * kTile * k + y) * size_t(kW * k) + size_t(x)] = s.colour(s.row_colour(kBarRow), dot);
     }
 }
 
@@ -236,14 +339,19 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
         std::fill_n(out.begin(), size_t(w) * size_t(Frogger::kRiver * k), Frogger::kWater);
     }
     homes_ = board_ && home ? home->filled(s) : uint8_t(0);
+    smoothed_ = level > 0;
+    blocks(s, t, k, nullptr);
     rows(s, t, level, k, out);
+    blocks(s, t, k, &out);
+    bar(s, t, k, out);
     if (homes_) home->paint(homes_, t, k, out, home->counted(s));
     for (int i = Frogger::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];
         if (!slot.now.shown) continue;
         if (hide_deaths && i == Frogger::kFrogSlot && (Frogger::is_drowning(slot.now.code) || Frogger::is_crushed(slot.now.code))) continue;
         const Place at = place(slot, t);
-        lay(drawing(s, slot.now, level, k), at.x, at.y, k, out);
+        const double u = posing() ? way(slot.since, slot.length, t) : 1.0;
+        lay(u < 1.0 ? posing_.between(s, slot.from, slot.from_flips, slot.now.code, slot.now.flips, slot.now.colour, u, k) : drawing(s, slot.now, level, k), at.x, at.y, k, out);
     }
 }
 
