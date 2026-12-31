@@ -395,11 +395,12 @@ void App::upload_colour_frame() {
         fg_motion.glide = settings.smooth_motion;
         fg_motion.poses = settings.invader_poses;
         fg_motion.hide_deaths = settings.invader_explosions;
+        fg_fx.textured = settings.gal_stars;
+        fg_motion.marks = fg_fx.dark() > 0.0f; // the night darkens what it says
         const double tg = display_time();
         fg_motion.compose(static_cast<const ae::Frogger&>(*board), tg, level, frame_rgb, settings.gal_stars ? &fg_scene : nullptr, &fg_home, frog_kind());
         fg_fx.explosions = settings.invader_explosions;
         fg_fx.lights = settings.gal_fx;
-        fg_fx.textured = settings.gal_stars;
         fg_fx.draw(fg_motion, tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();

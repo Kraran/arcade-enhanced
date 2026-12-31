@@ -58,7 +58,7 @@ int FroggerHome::picture(int bay, double t) {
     return breath < -0.4 ? 0 : breath > 0.4 ? 2 : 1;
 }
 
-void FroggerHome::paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out, uint8_t counted) const {
+void FroggerHome::paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out, uint8_t counted, uint32_t mark) const {
     if (k != k_) return;
     const int side = kSide * k, w = kW * k, ground = kTop * k;
     for (int bay = 0; bay < Frogger::kBays; ++bay) {
@@ -76,7 +76,7 @@ void FroggerHome::paint(uint8_t bays, double t, int k, std::vector<uint32_t>& ou
                     const int column = x0 + x + (pass ? 0 : k);
                     if (!c || column < 0 || column >= w) continue;
                     uint32_t& to = out[size_t(line) * size_t(w) + size_t(column)];
-                    to = pass ? (c & 0xFFFFFFu) + dimmed(to, 255 - (c >> 24)) : dimmed(to, 255 - (c >> 24) * 9 / 16);
+                    to = pass ? ((c & 0xFFFFFFu) + dimmed(to, 255 - (c >> 24))) | (c >> 31 ? mark : 0u) : dimmed(to, 255 - (c >> 24) * 9 / 16);
                 }
             }
     }

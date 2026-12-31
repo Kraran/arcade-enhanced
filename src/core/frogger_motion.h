@@ -7,6 +7,7 @@
 
 #include "frogger.h"
 #include "frogger_home.h"
+#include "frogger_night.h"
 #include "frogger_poses.h"
 #include "frogger_scene.h"
 
@@ -26,6 +27,9 @@ public:
     bool glide = true;         // off: everything at the game's own places
     bool poses = false;        // the pictures between the game's drawings (frogger_poses.h), while it glides, without the pixel smoothing
     bool hide_deaths = false;  // what becomes of a frog is drawn elsewhere (frogger_fx.h); its skull stays
+
+    bool marks = false;        // on the scene, the top byte of a dot says what it is, for FroggerNight::darken()
+    bool marked() const { return marks && shaded_ && composed_; } // ... in the last picture
 
     void reset();
     // After every emulated frame.
@@ -60,7 +64,7 @@ private:
     double age(double t) const { return glide ? (t >= double(frame_) ? 0.0 : t <= double(frame_) - 1.0 ? 1.0 : double(frame_) - t) : 0.0; }
     double ahead(double y) const; // how far what is there is shown from its place: as the lane it rides
     void shade(const uint32_t* from, int across, int around, int left, int wide, int high, int top, int k, std::vector<uint32_t>& out) const;
-    void lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out) const;
+    void lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out, uint32_t is = FroggerNight::kThing) const;
     const std::vector<uint32_t>& drawing(const Frogger& s, const Frogger::Sprite& p, int level, int k);
     void rows(const Frogger& s, double t, int level, int k, std::vector<uint32_t>& out);
 
@@ -125,6 +129,7 @@ private:
     std::vector<Band> bands_;
     int level_ = -1;
     uint8_t homes_ = 0;   // the bays whose frogs are not the board's
+    bool composed_ = false; // the last picture is ours, not the board's
     bool shaded_ = false; // on the scene, what moves throws its shadow
     bool board_ = false;  // ... and the scene is the river and the road, not a page of text
     std::vector<uint32_t> work_, wide_;

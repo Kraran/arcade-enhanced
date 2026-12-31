@@ -19,6 +19,8 @@ constexpr int kRiverTop = 24;              // pixels: under the scores
 constexpr float kBayY = 40.0f;             // the middle of the bays
 constexpr uint8_t kNothing = 0x10;         // the blank tile
 
+constexpr std::array<float, 2> kSides = {4.5f, 11.5f}; // a car's lamps, from its top
+
 // A heart, 7 x 6.
 constexpr std::array<uint8_t, 6> kHeart = {0b0110110, 0b1111111, 0b1111111, 0b0111110, 0b0011100, 0b0001000};
 
@@ -123,6 +125,9 @@ void FroggerFx::update(const Frogger& s, const FroggerMotion& motion) {
     std::erase_if(waves_, [&](const Wave& w) { return now - w.born > w.life + 1.0; });
     std::erase_if(falls_, [&](const FroggerSplash& p) { return now - p.born() > double(FroggerSplash::kLife); });
     find_cars(s);
+    for (const Car& car : cars_)
+        if (const double speed = motion.speed(car.row); speed != 0.0) heads_[size_t(car.row)] = speed > 0.0 ? 1 : -1;
+    night_.update(s);
     const FroggerMotion::Slot& slot = motion.slots()[size_t(Frogger::kFrogSlot)];
     const uint8_t code = slot.now.shown ? slot.now.code : uint8_t(0), was = code_;
     code_ = code;
@@ -164,13 +169,86 @@ void FroggerFx::draw_water(double t, int k, std::vector<uint32_t>& out) const {
     }
 }
 
+bool FroggerFx::find(const Car& car, const FroggerMotion& motion, double t, int k, Shown& at) const {
+    const int head = heads_[size_t(car.row)];
+    if (!head) return false;
+    at.right = head > 0;
+    const double shift = motion.shift(car.row, t) - (kLong - kW) / 2, size = car.to - car.from;
+    const double left = std::fmod(car.from + shift + 2.0 * kLong + size, double(kLong)) - size;
+    at.front = float((at.right ? left + size : left) * k);
+    at.back = float((at.right ? left + 0.5 : left + size - 0.5) * k);
+    return true;
+}
+
+// The whole picture in the light of the hour, then the lamps themselves. The
+// drivers do not all put them on at once.
+void FroggerFx::draw_night(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
+    const int w = kW * k, long_ = kConeLong * k, high = kBeamHigh * k;
+    const int from = (kRoad * kTile + 8 - kBeamHigh / 2) * k, end = ((kRoadEnd - 2) * kTile + 8 + kBeamHigh / 2) * k;
+    if (cone_k_ != k) {
+        cone_k_ = k;
+        cone_.resize(size_t(long_) * size_t(high));
+        for (int j = 0; j < high; ++j)
+            for (int i = 0; i < long_; ++i) {
+                const float far = (float(i) + 0.5f) / float(k), y = (float(j) + 0.5f) / float(k) - float(kBeamHigh / 2 - 8), left = 1.0f - far / float(kConeLong);
+                float sum = 0.0f;
+                for (const float side : kSides) {
+                    const float off = (y - side) / (1.5f + 0.085f * far);
+                    sum += std::exp(-off * off);
+                }
+                cone_[size_t(j) * size_t(long_) + size_t(i)] = uint8_t(clip(235.0f * std::min(1.0f, sum) * std::pow(left, 1.2f)));
+            }
+    }
+    light_.resize(size_t(w) * size_t(kH * k));
+    std::fill(light_.begin() + ptrdiff_t(from) * w, light_.begin() + ptrdiff_t(end) * w, uint8_t(0));
+    const float hour = dark();
+    struct Lamp {
+        Shown at;
+        float top, on;
+    };
+    std::vector<Lamp> lamps;
+    if (lights)
+        for (const Car& car : cars_) {
+            Lamp l;
+            const float when = 0.3f + 0.05f * float((car.row * 5 + car.from / kTile * 3) % 7);
+            l.on = std::clamp((hour - when) * 14.0f, 0.0f, 1.0f);
+            if (l.on <= 0.0f || !find(car, motion, t, k, l.at)) continue;
+            l.top = float(car.row * kTile);
+            lamps.push_back(l);
+            const int front = int(std::lround(l.at.front)), top = (car.row * kTile + 8 - kBeamHigh / 2) * k, strong = int(256.0f * l.on);
+            for (int j = 0; j < high; ++j) {
+                uint8_t* line = &light_[size_t(top + j) * size_t(w)];
+                const uint8_t* beam = &cone_[size_t(j) * size_t(long_)];
+                for (int i = 0; i < long_; ++i) {
+                    const int x = l.at.right ? front + i : front - 1 - i;
+                    if (x >= 0 && x < w) line[x] = uint8_t(std::min(255, line[x] + (beam[i] * strong >> 8)));
+                }
+            }
+        }
+    FroggerNight::darken(hour, k, light_, from, end, out);
+    SpillCanvas c{out, w, kH * k};
+    const float s = float(k);
+    for (const Lamp& l : lamps)
+        for (const float side : kSides) {
+            const float y = (l.top + side) * s, front = l.at.front + (l.at.right ? -0.6f : 0.6f) * s;
+            c.light(l.at.back, y, 5.5f * s, 255.0f, 26.0f, 16.0f, 0.6f * l.on);
+            ball(c, l.at.back, y, 0.95f * s, {255.0f, 74.0f, 56.0f}, l.on);
+            c.light(front, y, 4.5f * s, 255.0f, 236.0f, 180.0f, 0.5f * l.on);
+            ball(c, front, y, 1.15f * s, {255.0f, 252.0f, 232.0f}, l.on);
+        }
+}
+
+void FroggerFx::draw_falls(SpillCanvas& c, double t, float s) const {
+    for (const FroggerSplash& p : falls_) p.draw_air(c, t, s);
+}
+
 void FroggerFx::draw_lamps(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     const int long_ = kBeamLong * k, high = kBeamHigh * k, w = kW * k;
     if (beam_k_ != k) { // two lamps, whose light widens and goes out
         beam_k_ = k;
         std::vector<uint32_t> grey(size_t(long_) * size_t(high), 0);
         SpillCanvas c{grey, long_, high};
-        for (const float side : {4.5f, 11.5f})
+        for (const float side : kSides)
             for (int i = 0; i < 12; ++i) {
                 const float far = 1.0f + 2.1f * float(i);
                 c.light(far * float(k), (kBeamHigh / 2 - 8 + side) * float(k), (3.6f + 0.55f * float(i)) * float(k), 255.0f, 255.0f, 255.0f, 0.22f - 0.016f * float(i));
@@ -180,12 +258,10 @@ void FroggerFx::draw_lamps(const FroggerMotion& motion, double t, int k, std::ve
     }
     SpillCanvas c{out, w, kH * k};
     for (const Car& car : cars_) {
-        const double speed = motion.speed(car.row);
-        if (speed == 0.0) continue;
-        const bool right = speed > 0.0;
-        const double shift = motion.shift(car.row, t) - (kLong - kW) / 2, size = car.to - car.from;
-        const double left = std::fmod(car.from + shift + 2.0 * kLong + size, double(kLong)) - size;
-        const int front = int(std::lround((right ? left + size : left) * k)), top = (car.row * kTile + 8 - kBeamHigh / 2) * k;
+        Shown at;
+        if (!find(car, motion, t, k, at)) continue;
+        const bool right = at.right;
+        const int front = int(std::lround(at.front)), top = (car.row * kTile + 8 - kBeamHigh / 2) * k;
         for (int j = 0; j < high; ++j) {
             uint32_t* line = &out[size_t(top + j) * size_t(w)];
             const uint8_t* beam = &beam_[size_t(j) * size_t(long_)];
@@ -193,20 +269,15 @@ void FroggerFx::draw_lamps(const FroggerMotion& motion, double t, int k, std::ve
                 const int x = right ? front + i : front - 1 - i, much = beam[i];
                 if (!much || x < 0 || x >= w) continue;
                 const uint32_t p = line[x];
-                const auto lit = [&](int at, int own) { // the ground's own colour, and the haze
-                    const int v = int(p >> at & 255);
-                    return uint32_t(std::min(255, v + ((textured ? v * 7 / 4 + own / 5 : own) * much >> 8))) << at;
-                };
+                const auto lit = [&](int shift, int own) { return uint32_t(std::min(255, int(p >> shift & 255) + (own * much >> 8))) << shift; };
                 line[x] = lit(16, 255) | lit(8, 236) | lit(0, 170);
             }
         }
-        const float back = float(right ? left + 0.5 : left + size - 0.5) * float(k);
-        for (const float side : {4.5f, 11.5f}) c.light(back, (float(car.row * kTile) + side) * float(k), 4.5f * float(k), 255.0f, 30.0f, 20.0f, 0.5f);
+        for (const float side : kSides) c.light(at.back, (float(car.row * kTile) + side) * float(k), 4.5f * float(k), 255.0f, 30.0f, 20.0f, 0.5f);
     }
 }
 
 void FroggerFx::draw_bursts(SpillCanvas& c, double t, float s) const {
-    for (const FroggerSplash& p : falls_) p.draw_air(c, t, s);
     for (const Wave& w : waves_) {
         const float age = float(t - w.born) + 1.0f, u = age / w.life;
         if (age < 0.0f || u >= 1.0f) continue;
@@ -259,11 +330,14 @@ void FroggerFx::draw_bursts(SpillCanvas& c, double t, float s) const {
 
 void FroggerFx::draw(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const {
     SpillCanvas c{out, kW * k, kH * k};
-    if (lights) {
-        if (!textured) draw_water(t, k, out);
+    if (lights && !textured) {
+        draw_water(t, k, out);
         draw_lamps(motion, t, k, out);
     }
+    // What falls in the water is in the light of the hour; what shines is not.
     for (const FroggerSplash& p : falls_) p.draw_water(t, k, kW * k, kH * k, out);
+    draw_falls(c, t, float(k));
+    if (motion.marked()) draw_night(motion, t, k, out);
     draw_bursts(c, t, float(k));
 }
 
@@ -272,7 +346,11 @@ bool FroggerFx::spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box
         box = {};
         return false;
     }
-    return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& c) { draw_bursts(c, t, float(k)); });
+    return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& c) {
+        draw_falls(c, t, float(k));
+        if (const float hour = dark(); hour > 0.0f && !c.reach) FroggerNight::darken_layer(hour, c.out);
+        draw_bursts(c, t, float(k));
+    });
 }
 
 } // namespace ae

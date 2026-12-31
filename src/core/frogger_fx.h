@@ -2,15 +2,17 @@
 // the river makes a splash (frogger_splash.h); one that is run over bursts
 // into its own dots; one that gets home is greeted with gold, the lady it
 // carries with hearts, a full board with fireworks. The river glitters and the
-// cars have their lamps on.
+// cars have their lamps on; on the realistic scene, at night only (frogger_night.h).
 #pragma once
 
 #include "blast_paint.h"
 #include "frogger.h"
 #include "frogger_motion.h"
+#include "frogger_night.h"
 #include "frogger_splash.h"
 #include "spill.h"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -20,9 +22,10 @@ class FroggerFx {
 public:
     bool explosions = true; // the motion then leaves the game's drawings of a death out (hide_deaths)
     bool lights = true;
-    bool textured = false; // the river and the road have their own (frogger_scene.h): no glitter, the lamps light the asphalt
+    bool textured = false; // the river and the road have their own (frogger_scene.h): no glitter, but days and nights
 
     void reset();
+    float dark() const { return textured ? night_.dark() : 0.0f; } // the motion must mark its picture then
     // After every emulated frame, and after the motion's update.
     void update(const Frogger& s, const FroggerMotion& motion);
     // Adds the effects at display time t (in emulated frames) to `out`, the
@@ -62,7 +65,14 @@ private:
     void find_cars(const Frogger& s);
     void draw_water(double t, int k, std::vector<uint32_t>& out) const;
     void draw_lamps(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
+    void draw_night(const FroggerMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
+    void draw_falls(SpillCanvas& c, double t, float k) const;
     void draw_bursts(SpillCanvas& c, double t, float k) const;
+    struct Shown { // a car, where it is shown
+        bool right = false;
+        float front = 0.0f, back = 0.0f; // fine pixels
+    };
+    bool find(const Car& car, const FroggerMotion& motion, double t, int k, Shown& at) const;
     float random(float from, float to);
 
     std::vector<Bit> bits_;
@@ -73,6 +83,12 @@ private:
     static constexpr int kBeamLong = 34, kBeamHigh = 28;
     mutable std::vector<uint8_t> beam_;
     mutable int beam_k_ = 0;
+    // At night, longer and narrower: a cone from each lamp.
+    static constexpr int kConeLong = 54;
+    mutable std::vector<uint8_t> cone_, light_;
+    mutable int cone_k_ = 0;
+    std::array<int8_t, size_t(Frogger::kRows)> heads_{}; // where the cars of a row go, once seen: 1 right, -1 left
+    FroggerNight night_;
     Frogger::Sprite frog_; // the player's, the last time it was seen alive
     uint8_t code_ = 0;
     uint64_t frame_ = 0;

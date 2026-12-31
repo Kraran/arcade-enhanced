@@ -37,8 +37,9 @@ public:
     }
 
     void prepare(FrogKind kind, int k); // a tenth of a second, the first time
-    // Over the river and the hedge at display time t (in frames), the picture k times larger.
-    void paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out, uint8_t counted = 0) const;
+    // Over the river and the hedge at display time t (in frames), the picture k times larger; `mark`: the top byte of their dots.
+    void paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out, uint8_t counted = 0,
+               uint32_t mark = 0) const;
 
 private:
     uint8_t drawn(const Frogger& s, uint32_t what) const;

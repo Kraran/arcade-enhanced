@@ -16,7 +16,7 @@ constexpr int kW = Frogger::kScreenWidth;
 constexpr int kFine = 2; // drawn that much finer, then averaged
 // The hedge, in game pixels: every 48, a bay between two bushes.
 constexpr int kHedgeTop = 24, kHedgeEnd = 47, kBayTop = 31, kPeriod = 48, kBayLeft = 6, kBayRight = 25;
-constexpr int kHedgeFrom = 20, kHedgeHigh = 34; // its picture, with its shadow
+constexpr int kHedgeFrom = FroggerGarden::kHedgeFrom, kHedgeHigh = 34;
 
 struct Dice {
     uint32_t seed;

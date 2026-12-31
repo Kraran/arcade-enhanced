@@ -221,12 +221,13 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
                         }
                 }
         } else if (shaded_ && ground) shade(&band.fine[size_t(kEdge * k) * size_t(wide * k + 1)], wide * k, around, left, w, high * k, first * kTile * k, k, out);
+        const uint32_t mark = !marks || !shaded_ ? 0u : first < FroggerGarden::kHedgeRow || (board_ && bank) ? FroggerNight::kText : FroggerNight::kThing;
         for (int y = 0; y < high * k; ++y) {
             const uint32_t* from = &band.fine[size_t(y + kEdge * k) * size_t(wide * k) + size_t(kEdge * k)];
             uint32_t* to = &out[size_t(first * kTile * k + y) * size_t(w)];
             int u = ((-left) % around + around) % around;
             for (int x = 0; x < w; ++x) {
-                if (from[u]) to[x] = from[u] & 0xFFFFFFu;
+                if (from[u]) to[x] = (from[u] & 0xFFFFFFu) | mark;
                 if (++u == around) u = 0;
             }
         }
@@ -290,19 +291,20 @@ void FroggerMotion::shade(const uint32_t* from, int across, int around, int left
         uint32_t* to = &out[size_t(top + y) * size_t(w)];
         int u = around ? ((-left - right) % around + around) % around : 0;
         for (int x = around ? 0 : left + right; x < (around ? wide : left + right + wide); ++x) {
-            if (x >= 0 && x < w && line[u]) to[x] = (to[x] >> 1 & 0x7F7F7Fu) - (to[x] >> 4 & 0x0F0F0Fu);
+            if (x >= 0 && x < w && line[u]) to[x] = (to[x] & 0xFF000000u) | ((to[x] >> 1 & 0x7F7F7Fu) - (to[x] >> 4 & 0x0F0F0Fu));
             if (++u == around) u = 0;
         }
     }
 }
 
 // A drawing, k times larger, with its corner at x, y.
-void FroggerMotion::lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out) const {
+void FroggerMotion::lay(const std::vector<uint32_t>& cel, double x, double y, int k, std::vector<uint32_t>& out, uint32_t is) const {
     const int left = int(std::lround(x * k)) - kEdge * k, top = int(std::lround(y * k)) - kEdge * k, wide = (kSide + 2 * kEdge) * k;
     if (shaded_) shade(cel.data(), wide, 0, left, wide, wide, top, k, out);
+    const uint32_t mark = marks && shaded_ ? is : 0u;
     for (int j = std::max(0, Frogger::kSpritesTop * k - top); j < wide && top + j < kH * k; ++j)
         for (int i = std::max(0, -left); i < wide && left + i < kW * k; ++i)
-            if (const uint32_t dot = cel[size_t(j) * size_t(wide) + size_t(i)]) out[size_t(top + j) * size_t(kW * k) + size_t(left + i)] = dot & 0xFFFFFFu;
+            if (const uint32_t dot = cel[size_t(j) * size_t(wide) + size_t(i)]) out[size_t(top + j) * size_t(kW * k) + size_t(left + i)] = (dot & 0xFFFFFFu) | mark;
 }
 
 const std::vector<uint32_t>& FroggerMotion::drawing(const Frogger& s, const Frogger::Sprite& p, int level, int k) {
@@ -322,7 +324,8 @@ const std::vector<uint32_t>& FroggerMotion::drawing(const Frogger& s, const Frog
 
 void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene, FroggerHome* home, FrogKind kind) {
     const int k = factor(level), w = kW * k, h = kH * k;
-    if (!valid_ || frame_ != s.frame_count()) { // the picture as it is
+    composed_ = valid_ && frame_ == s.frame_count();
+    if (!composed_) { // the picture as it is
         work_.resize(size_t(kW) * kH);
         s.render_rgb(work_.data());
         enlarge_layer(work_, kW, kH, 0, k, out);
@@ -344,14 +347,15 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
     rows(s, t, level, k, out);
     blocks(s, t, k, &out);
     bar(s, t, k, out);
-    if (homes_) home->paint(homes_, t, k, out, home->counted(s));
+    if (homes_) home->paint(homes_, t, k, out, home->counted(s), marks ? FroggerNight::kThing : 0u);
     for (int i = Frogger::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];
         if (!slot.now.shown) continue;
         if (hide_deaths && i == Frogger::kFrogSlot && (Frogger::is_drowning(slot.now.code) || Frogger::is_crushed(slot.now.code))) continue;
         const Place at = place(slot, t);
         const double u = posing() ? way(slot.since, slot.length, t) : 1.0;
-        lay(u < 1.0 ? posing_.between(s, slot.from, slot.from_flips, slot.now.code, slot.now.flips, slot.now.colour, u, k) : drawing(s, slot.now, level, k), at.x, at.y, k, out);
+        lay(u < 1.0 ? posing_.between(s, slot.from, slot.from_flips, slot.now.code, slot.now.flips, slot.now.colour, u, k) : drawing(s, slot.now, level, k), at.x, at.y, k, out,
+            i == Frogger::kFrogSlot ? FroggerNight::kFrog : slot.now.code == Frogger::kTwoHundred ? FroggerNight::kText : FroggerNight::kThing);
     }
 }
 
