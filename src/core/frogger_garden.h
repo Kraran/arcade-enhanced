@@ -17,6 +17,7 @@ public:
     static constexpr std::array<int, 2> kBanks = {128, 224}; // pixels: their tops
     static constexpr int kBank = 16;
     static constexpr int kHedgeRow = 3, kHedgeRows = 3; // of tiles
+    static constexpr int kHedgeFrom = 20; // pixels: the top of its picture, with its shadow
 
     static bool is_bank_row(int row) { return row == 16 || row == 17 || row == 28 || row == 29; }
     // The tiles of the board that it is drawn instead of.

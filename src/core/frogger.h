@@ -62,6 +62,9 @@ public:
     void set_own_texts(bool own) override;
     // The key or button that starts a game, in capitals (GorfTexts::start_text).
     void set_start_key(const std::string& name);
+    bool playing() const; // a game is on, up to the pages that follow it
+    int homes_filled(int player) const; // of the board they are on; none as soon as the fifth is
+    int board_number(int player) const; // from 1 on; the next one once the five frogs are counted
     int texts_version() const { return texts_version_; } // changes with their words
 
     // Over as soon as "GAME OVER" is there for the last player.
@@ -105,6 +108,7 @@ public:
     uint8_t sprite_dot(const Sprite& s, int x, int y) const; // 0: clear
     // The players' frogs have their own slot; the drawings of one alive.
     static constexpr int kFrogSlot = 1;
+    static constexpr uint8_t kTwoHundred = 0x19; // the points of a fly or of a lady, for a while
     static constexpr bool is_frog(uint8_t code) { return code == 28 || code == 30 || code == 31 || code == 33; }
     // Its death's drawings, before the skull: in the water, on the road.
     static constexpr bool is_drowning(uint8_t code) { return code >= 34 && code <= 36; }

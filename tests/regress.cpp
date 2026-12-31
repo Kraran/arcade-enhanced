@@ -50,6 +50,7 @@
 #include "core/frogger.h"
 #include "core/frogger_fx.h"
 #include "core/frogger_motion.h"
+#include "core/frogger_night.h"
 #include "core/frogger_poses.h"
 #include "core/frogger_scene.h"
 #include "core/frogger_text.h"
@@ -10535,6 +10536,29 @@ void test_frogger_splash() {
     }
 }
 
+// Night over a picture made up: what each mark keeps, the lamps, and by day nothing.
+void test_frogger_night() {
+    std::printf("frogger (night)\n");
+    using N = ae::FroggerNight;
+    constexpr int kW = ae::Frogger::kScreenWidth, kH = ae::Frogger::kScreenHeight, k = 2, w = kW * k;
+    constexpr uint32_t kGrey = 0x646464;
+    std::vector<uint32_t> plain(size_t(w) * size_t(kH * k), kGrey);
+    const auto at = [&](int x, int y) { return size_t(y * k) * size_t(w) + size_t(x * k); };
+    plain[at(10, 100)] |= N::kThing, plain[at(20, 100)] |= N::kFrog, plain[at(30, 100)] |= N::kText, plain[at(40, 5)] |= N::kText, plain[at(50, 180)] |= N::kThing;
+    std::vector<uint8_t> light(plain.size(), 0);
+    light[at(60, 180)] = 255;
+    const auto green = [](uint32_t p) { return int(p >> 8 & 255); };
+    auto day = plain, dusk = plain, night = plain;
+    N::darken(0.0f, k, light, 0, kH * k, day);
+    N::darken(0.5f, k, light, 0, kH * k, dusk);
+    N::darken(1.0f, k, light, 0, kH * k, night);
+    check(std::all_of(day.begin(), day.end(), [&](uint32_t p) { return p == kGrey; }), "frogger: by day, the picture as it was, without its marks");
+    const int ground = green(night[at(0, 100)]), thing = green(night[at(10, 100)]), frog = green(night[at(20, 100)]);
+    check(ground > 15 && ground < thing && thing < frog && frog < 100 && ground < green(dusk[at(0, 100)]) && green(dusk[at(0, 100)]) < 100, "frogger: at night the ground is darker than what moves, the frog the clearest");
+    check(night[at(30, 100)] == kGrey && night[at(40, 5)] == kGrey && night[at(0, 5)] == kGrey && night[at(0, 250)] == kGrey, "frogger: the texts, the scores and the time stay clear at night");
+    check(green(night[at(60, 180)]) > 100 && green(night[at(50, 180)]) == thing, "frogger: the lamps show the ground");
+}
+
 void test_frogger_home() {
     std::printf("frogger (frogs at home)\n");
     using F = ae::Frogger;
@@ -14103,6 +14127,36 @@ void test_frogger_enhanced(const std::string& path) {
         }
         check(splashes == 1, "frogger: in the river, it makes a splash");
     }
+    { // day and night: dusk at the third frog, dawn with the next board
+        F s;
+        s.load_roms(path);
+        ae::FroggerNight night;
+        int homes = 0, third = 0, board = 0, dark_at = 0, light_at = 0;
+        bool day = true, steady = true;
+        float was = 0.0f;
+        std::vector<uint8_t> late;
+        for (int f = 1; f <= 5000; ++f) {
+            frogger_press(s, f);
+            s.run_frame();
+            night.update(s);
+            homes += s.events().homes;
+            if (homes == 3 && !third) third = f;
+            if (s.events().level) board = f;
+            const float now = night.dark();
+            day = day && (third || now == 0.0f);
+            steady = steady && std::abs(now - was) < 0.004f && (board ? now <= was : now >= was);
+            if (!dark_at && now == 1.0f) dark_at = f, late = s.save_state();
+            if (board && !light_at && now == 0.0f) light_at = f;
+            was = now;
+        }
+        const int turn = int(ae::FroggerNight::kTurnFrames);
+        std::printf("  third frog at %d, night at %d, next board at %d, day at %d\n", third, dark_at, board, light_at);
+        check(day && steady && third && std::abs(dark_at - third - turn) < 4 && board > dark_at && std::abs(light_at - board - turn) < 4, "frogger: night falls slowly after the third frog, the day breaks with the next board");
+        s.load_state(late);
+        s.run_frame();
+        night.update(s);
+        check(night.dark() == 1.0f, "frogger: a saved game comes back at its hour");
+    }
     { // the words
         F s;
         s.load_roms(path);
@@ -14275,6 +14329,7 @@ void test_without_rom(int argc, char** argv) {
     test_scramble_synthetic();
     test_frogger_synthetic();
     test_frogger_home();
+    test_frogger_night();
     test_frogger_texts();
     test_frogger_splash();
     test_frogger_scene();

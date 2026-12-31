@@ -52,7 +52,7 @@ constexpr int kWatchdogFrames = 8;
 // The game's memory.
 constexpr uint16_t kHurt = 0x8004;       // the frog dies
 constexpr uint16_t kLadyHome = 0x8041, kFlyEaten = 0x805F; // the drawing, and the place, of the "200" shown then
-constexpr uint8_t kTwoHundred = 0x19, kInBay = 0x20;
+constexpr uint8_t kInBay = 0x20;
 constexpr uint16_t kFilled = 0x825C;      // filled, for each player
 constexpr uint16_t kTwoPlayers = 0x8370; // how many play
 constexpr uint16_t kLevel = 0x83B8;      // for each player
@@ -404,6 +404,9 @@ bool Frogger::last_game_over() const {
 }
 
 bool Frogger::game_running() const { return booted_ && peek(kPlaying) && !last_game_over(); }
+bool Frogger::playing() const { return booted_ && peek(kPlaying); }
+int Frogger::homes_filled(int player) const { return peek(uint16_t(kFilled + (player ? 1 : 0))); }
+int Frogger::board_number(int player) const { return peek(uint16_t(kLevel + (player ? 1 : 0))); }
 int Frogger::credits() const { return booted_ ? (peek(kCredits) >> 4) * 10 + (peek(kCredits) & 15) : 0; }
 int Frogger::players() const { return peek(kTwoPlayers) == 2 ? 2 : 1; }
 int Frogger::current_player() const { return peek(kPlayerUp) == 2 ? 1 : 0; }
@@ -483,7 +486,7 @@ void Frogger::watch(uint16_t addr, uint8_t v) {
         events_.death = true;
         events_.last_life = peek(kPlaying) == 1 && peek(kLastFrog);
     } else if (addr == kLadyHome) {
-        if (v == kTwoHundred && was != v) ++events_.ladies;
+        if (v == Frogger::kTwoHundred && was != v) ++events_.ladies;
     } else if (addr == kFlyEaten) {
         if (v == kInBay && was != v) ++events_.flies;
     } else if (addr == kFilled + up) {
