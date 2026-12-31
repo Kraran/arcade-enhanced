@@ -197,8 +197,7 @@ void FroggerScene::make(int k) {
 void FroggerScene::paint(double t, int k, std::vector<uint32_t>& out, bool board) {
     prepare(k);
     const int w = kW * k, n = kTile * k;
-    out.assign(size_t(w) * size_t(kH * k), 0);
-    std::fill_n(out.begin(), size_t(w) * size_t(kRiverTop * k), Frogger::kWater);
+    out.assign(size_t(w) * size_t(kH * k), 0); // black behind the scores, as behind the time left
     const std::vector<uint32_t>& road = board ? road_ : page_;
     std::copy(road.begin(), road.end(), out.begin() + ptrdiff_t(w) * (board ? kRoadTop : Frogger::kRiver) * k);
     slope_x_.resize(size_t(w));

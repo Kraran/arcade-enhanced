@@ -10447,7 +10447,7 @@ void test_frogger_scene() {
         };
         check(a.size() == size_t(kW * k) * size_t(kH * k) && a == c, "frogger: the same water at the same time");
         check(part(a, S::kRiverTop, 128) != part(b, S::kRiverTop, 128) && part(a, S::kRoadTop, 222) == part(b, S::kRoadTop, 222), "frogger: the water moves, the road does not");
-        check(flat(0, 20, ae::Frogger::kWater) && flat(242, kH, 0), "frogger: the scores and the time keep the board's ground");
+        check(flat(0, 20, 0) && flat(242, kH, 0), "frogger: the scores and the time on black");
         // The lavender and the hedge, in the light wind.
         using G = ae::FroggerGarden;
         other.paint(1030.0, k, b);
@@ -10486,7 +10486,7 @@ void test_frogger_scene() {
         const auto river = part(a, 56, 124);
         scene.paint(1000.0, k, a, false);
         const auto [under, stones] = look(128, kH);
-        check(river == part(a, 56, 124) && under > 25.0 && under < 60.0 && stones > 4.0 && flat(0, S::kRiverTop, ae::Frogger::kWater), "frogger: water and asphalt under the texts");
+        check(river == part(a, 56, 124) && under > 25.0 && under < 60.0 && stones > 4.0 && flat(0, S::kRiverTop, 0), "frogger: water and asphalt under the texts");
     }
 }
 
