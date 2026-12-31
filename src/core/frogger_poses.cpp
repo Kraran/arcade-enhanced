@@ -36,8 +36,8 @@ int FroggerPoses::length(int from, int to, int held) {
     if (turtle(from) && turtle(to)) return most;
     if ((snake_head(from) && snake_head(to)) || (snake_tail(from) && snake_tail(to))) return most;
     if ((jaws(from) && jaws(to)) || (otter(from) && otter(to))) return 8; // they bite at once
-    if (Frogger::is_drowning(from) && Frogger::is_drowning(to)) return most;
-    if (Frogger::is_crushed(from) && Frogger::is_crushed(to)) return most;
+    const uint8_t a = uint8_t(from), b = uint8_t(to);
+    if ((Frogger::is_drowning(a) && Frogger::is_drowning(b)) || (Frogger::is_crushed(a) && Frogger::is_crushed(b))) return most;
     return 0;
 }
 
