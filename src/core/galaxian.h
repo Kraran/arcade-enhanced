@@ -225,7 +225,9 @@ public:
     bool quick = false;
     static constexpr int kNmiWait = 256; // cycles, at most (at most 41 seen)
 
-    // Moon Cresta speaks French; one English line of it follows the language.
+    // Moon Cresta speaks French: the other languages, English included, are
+    // translations (mooncresta_phrases). One English line left in its
+    // program is put in French there.
     void set_text_language(int lang) override;
 
     uint8_t peek(uint16_t addr) const;

@@ -24,6 +24,14 @@ struct VectorLine {
 
 using VectorList = std::vector<VectorLine>;
 
+// A drawing called by the display list (a letter, for instance).
+struct DvgCall {
+    uint16_t target;  // its place, in words from the start of the vector memory
+    int x, y, scale;  // the beam and the global scale then
+    size_t line;      // the lines drawn before it
+    uint32_t origin;  // as VectorLine's
+};
+
 // Gives a line a colour as seen through a screen tint (an artwork's
 // coloured overlay, 1,1,1 without one): divided by the tint, its strongest
 // channel full, then as bright through the tint as a white line would be
@@ -44,8 +52,10 @@ public:
 
     // Runs the display list from its start until HALT (or a runaway limit),
     // appending the lines to `out` in DVG units (0..1023, y up). Returns the
-    // time it takes on the board, in 12.096 MHz clocks.
-    int run(Reader read, const void* ctx, std::vector<VectorLine>& out);
+    // time it takes on the board, in 12.096 MHz clocks. `calls`: the drawings
+    // called, in order.
+    int run(Reader read, const void* ctx, std::vector<VectorLine>& out,
+            std::vector<DvgCall>* calls = nullptr);
 };
 
 } // namespace ae

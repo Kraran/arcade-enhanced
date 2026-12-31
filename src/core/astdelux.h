@@ -11,6 +11,7 @@
 #include "m6502.h"
 #include "pokey.h"
 #include "vector.h"
+#include "vector_text.h"
 
 #include <algorithm>
 #include <array>
@@ -196,11 +197,14 @@ public:
     // except 3 ships at start instead of 2.
     uint8_t dsw1 = 0x04;
     // The language switches (R5 1-2): English, German, French, Spanish;
-    // the other languages stay in English. "BONUS AT", which Atari left in
+    // the others are drawn in place of the English texts (vector_text.h).
+    // "BONUS AT", which Atari left in
     // English everywhere, and the French "JOUER 1" are put right (not in a
     // replay made before: longer texts change the game's random numbers).
     void set_text_language(int lang) override;
     void set_corrected(bool on);
+    // The texts of the last picture, as the program printed them.
+    std::vector<std::string> printed() const { return texts_.read(calls_); }
     uint8_t dsw2 = 0xFD;
 
     // Attract mode texts "1 COIN 1 CREDIT" and "CREDITS 0", by where the
@@ -267,6 +271,9 @@ private:
     // The lines of the last display list, in picture units, and the
     // frame's list being drawn.
     Dvg dvg_;
+    std::vector<DvgCall> calls_; // the drawings called in the last picture
+    VectorText texts_;
+    static constexpr int kTextLeft = 8, kTextRight = 1016;
     VectorList drawing_, shown_;
 
     // Sound, generated as the CPU runs (the POKEY also gives the random numbers).

@@ -534,12 +534,66 @@ void Berzerk::set_start_keys(std::string p1, std::string p2) {
     if (start_key1_.empty()) start_key1_ = "1";
 }
 
+namespace {
+
+// The Cyrillic capitals the translations use, in the style of the ROM's.
+struct TallGlyph {
+    char32_t c;
+    std::array<uint8_t, 9> rows;
+};
+constexpr TallGlyph kTall[] = {
+    {U'Б', {0x7F, 0x40, 0x40, 0x40, 0x7E, 0x41, 0x41, 0x41, 0x7E}},
+    {U'Д', {0x1E, 0x12, 0x12, 0x12, 0x12, 0x12, 0x22, 0x7F, 0x41}},
+    {U'Ж', {0x49, 0x49, 0x49, 0x2A, 0x1C, 0x2A, 0x49, 0x49, 0x49}},
+    {U'И', {0x41, 0x41, 0x43, 0x45, 0x49, 0x51, 0x61, 0x41, 0x41}},
+    {U'Л', {0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x21, 0x41}},
+    {U'П', {0x7F, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41}},
+    {U'У', {0x41, 0x41, 0x41, 0x41, 0x3F, 0x01, 0x01, 0x41, 0x3E}},
+    {U'Ы', {0x41, 0x41, 0x41, 0x41, 0x79, 0x45, 0x45, 0x45, 0x79}},
+};
+
+// Where the program prints its texts (the arguments of its print routine),
+// in the order of berzerk_phrases().
+struct TextPlace {
+    int x, y;
+};
+constexpr TextPlace kTextPlaces[] = {{0x48, 0x00}, {0x24, 0xBE}, {0x10, 0xBE}, {0x60, 0xD5}};
+
+} // namespace
+
+const uint8_t* Berzerk::font_rows(char32_t c, int& drop) const {
+    drop = 0;
+    c = latin_twin(c);
+    for (const TallGlyph& g : kTall)
+        if (g.c == c) return g.rows.data();
+    const size_t at = size_t(font_base_) + size_t(c) * 9;
+    if (c < 0x20 || c > 0x7E || font_base_ == 0 || at + 9 > kProgramSize) return nullptr;
+    if (rom_[at] & 0x80) drop = 3;
+    return &rom_[at];
+}
+
+bool Berzerk::text_there(int x, int y, std::string_view text) const {
+    for (const char ch : text) {
+        int drop = 0;
+        const uint8_t* rows = font_rows(char32_t(uint8_t(ch)), drop);
+        if (!rows) return false;
+        for (int r = 0; r < 9; ++r) {
+            const size_t at = size_t((y + drop + r + kFirstLine) * 32 + (x >> 3));
+            if (at + 1 >= video_.size()) return false;
+            const int bits = (video_[at] << 8 | video_[at + 1]) << (x & 7) >> 8 & 0xFF;
+            if (bits != (rows[r] & 0x7F)) return false;
+        }
+        x += 8;
+    }
+    return true;
+}
+
 std::string Berzerk::start_prompt_text() const {
     const std::string& k1 = start_key1_;
     const std::string& k2 = start_key2_;
     auto build = [&](const char* verb, const char* conj, const char* suffix) -> std::string {
         const std::string two = std::string(verb) + k1 + conj + k2 + suffix;
-        if (!k2.empty() && k2 != k1 && two.size() <= 30) return two;
+        if (!k2.empty() && k2 != k1 && utf8_to_u32(two).size() <= 30) return two;
         std::string one = std::string(verb) + k1 + suffix;
         if (one.size() > 30) one.resize(30);
         return one;
@@ -555,6 +609,7 @@ std::string Berzerk::start_prompt_text() const {
     case GlNo: return build("Trykk ", " eller ", "");
     case GlPl: return build("Wcisnij ", " lub ", "");
     case GlSv: return build("Tryck ", " eller ", "");
+    case GlRu: return build("НАЖМИТЕ ", " ИЛИ ", "");
     case GlTr: return build("", " veya ", " basin");
     default: return build("Press ", " or ", "");
     }
@@ -591,6 +646,24 @@ void Berzerk::render_rgb(uint32_t* out) const {
         if (!any_ink) replace_coin = false;
     }
 
+    // The program's texts in another language: found here, drawn at the end
+    // over the original, in its colour.
+    struct Text {
+        int x, y, w; // the original's place, pixels
+        std::u32string text;
+    };
+    std::vector<Text> texts;
+    const auto phrases = berzerk_phrases();
+    const int lang = own_texts_ || text_language_ == GlDe || text_language_ == GlEs ? int(kGameEnglish)
+                                                                                    : language_from_french(text_language_);
+    for (size_t i = 0; lang != kGameEnglish && i < phrases.size() && i < std::size(kTextPlaces); ++i) {
+        const std::u32string t = phrase_text(phrases[i], lang);
+        const std::string_view was = phrases[i].pattern;
+        const auto [x, y] = kTextPlaces[i];
+        // "...start 1" is not the beginning of "...start 1 ou 2": each has its own place.
+        if (t != utf8_to_u32(was) && text_there(x, y, was)) texts.push_back({x, y, int(was.size()) * 8, t});
+    }
+
     for (int y = 0; y < kScreenHeight; ++y) {
         const int row = y + kFirstLine;
         uint32_t* dst = out + size_t(y) * kScreenWidth;
@@ -609,26 +682,31 @@ void Berzerk::render_rgb(uint32_t* out) const {
         }
     }
 
-    if (replace_coin && font_base_ != 0) {
-        const std::string text = start_prompt_text();
-        const int x0 = (kScreenWidth - int(text.size()) * 8) / 2;
-        const uint32_t ink = pens[kPromptColour & 0x0F];
-        for (size_t idx = 0; idx < text.size(); ++idx) {
-            const unsigned char ch = static_cast<unsigned char>(text[idx]);
-            if (ch < 0x20 || ch > 0x7E) continue;
-            const size_t goff = size_t(font_base_) + size_t(ch) * 9;
-            if (goff + 9 > kProgramSize) continue;
-            const int y0 = kPromptY + ((rom_[goff] & 0x80) ? 3 : 0);
-            for (int r = 0; r < 9; ++r) {
-                const int py = y0 + r;
-                if (py < kPromptTop || py > kPromptBottom) continue;
-                const uint8_t bits = uint8_t(rom_[goff + size_t(r)] & 0x7F);
-                uint32_t* dst = out + size_t(py) * kScreenWidth + size_t(x0 + int(idx) * 8);
-                for (int i = 0; i < 8; ++i)
-                    if (bits & (0x80 >> i)) dst[i] = ink;
+    // A line of text, centred on x = `middle`.
+    auto draw = [&](const std::u32string& text, int middle, int y, uint32_t ink, int top, int bottom) {
+        const int w = int(text.size()) * 8;
+        int x = std::clamp(middle - w / 2, 0, std::max(0, kScreenWidth - w));
+        for (const char32_t c : text) {
+            int drop = 0;
+            const uint8_t* rows = font_rows(c, drop);
+            for (int r = 0; rows && r < 9; ++r) {
+                const int py = y + drop + r;
+                if (py < top || py > bottom) continue;
+                for (int i = 0; i < 8 && x + i < kScreenWidth; ++i)
+                    if (rows[r] & 0x7F & (0x80 >> i)) out[size_t(py) * kScreenWidth + size_t(x + i)] = ink;
             }
+            x += 8;
         }
+    };
+    for (const Text& t : texts) {
+        const int offs = (t.y + kFirstLine) * 32 + (t.x >> 3);
+        const uint8_t colour = colour_[size_t(((offs >> 2) & 0x07E0) | (offs & 0x001F))];
+        for (int y = t.y; y < std::min(t.y + 12, int(kScreenHeight)); ++y)
+            std::fill_n(out + size_t(y) * kScreenWidth + size_t(t.x), size_t(t.w), 0u);
+        draw(t.text, t.x + t.w / 2, t.y, pens[t.x & 4 ? colour & 0x0F : colour >> 4], 0, kScreenHeight - 1);
     }
+    if (replace_coin && font_base_ != 0)
+        draw(utf8_to_u32(start_prompt_text()), kScreenWidth / 2, kPromptY, pens[kPromptColour & 0x0F], kPromptTop, kPromptBottom);
 }
 
 // ---------------------------------------------------------------- sound

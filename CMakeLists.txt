@@ -52,6 +52,7 @@ add_library(ae_core STATIC
     src/core/m6502.cpp
     src/core/pokey.cpp
     src/core/vector.cpp
+    src/core/vector_text.cpp
     src/core/vector_render.cpp
     src/core/parallel.cpp
     src/core/asteroids_sound.cpp

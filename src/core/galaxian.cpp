@@ -295,26 +295,31 @@ void Galaxian::load_image(const std::vector<uint8_t>& image) {
     // The texts: each tile column is an upright row (31 at the bottom), the
     // tile rows 29 to 2 its 28 visible cells left to right. Digits 0-9,
     // 0x10 blank, letters from 0x11, the tiles "PTS" A0-A2 as p t s.
+    // Moon Cresta: letters from 0x0A, 0x24 blank.
     text_ = {};
-    if (moon_cresta()) { // its texts stay as they are
-        reset();
-        return;
-    }
     text_.rows = 32;
     text_.cols = 28;
     for (int urow = 0; urow < 32; ++urow)
         for (int ucol = 0; ucol < 28; ++ucol) text_.cell.push_back((29 - ucol) * 32 + urow);
     for (int c = 0; c < 10; ++c) text_.decode[size_t(c)] = U'0' + char32_t(c);
-    for (int c = 0; c < 26; ++c) text_.decode[size_t(0x11 + c)] = U'A' + char32_t(c);
-    text_.decode[0x10] = U' ';
+    const int first = moon_cresta() ? 0x0A : 0x11;
+    for (int c = 0; c < 26; ++c) text_.decode[size_t(first + c)] = U'A' + char32_t(c);
+    text_.blank = moon_cresta() ? 0x24 : 0x10;
+    text_.decode[text_.blank] = U' ';
     text_.decode[0x2B] = U'-';
-    text_.decode[0xA3] = U':';
-    text_.decode[0xA0] = U'p';
-    text_.decode[0xA1] = U't';
-    text_.decode[0xA2] = U's';
-    text_.blank = 0x10;
-    text_.extra = missing_letters(galaxian_phrases(), text_.decode);
-    append_glyph_tiles(tiles_, text_.extra, tile_ink(&tiles_[0x11 * 64]), [](int x, int y, int& ux, int& uy) {
+    if (moon_cresta()) {
+        text_.decode[0x28] = U'!';
+        text_.decode[0x29] = U'\'';
+        text_.decode[0x2D] = U':';
+    } else {
+        text_.decode[0xA3] = U':';
+        text_.decode[0xA0] = U'p';
+        text_.decode[0xA1] = U't';
+        text_.decode[0xA2] = U's';
+    }
+    text_.extra_base = n_tiles;
+    text_.extra = missing_letters(moon_cresta() ? mooncresta_phrases() : galaxian_phrases(), text_.decode);
+    append_glyph_tiles(tiles_, text_.extra, tile_ink(&tiles_[size_t(first) * 64]), [](int x, int y, int& ux, int& uy) {
         ux = 7 - y;
         uy = x;
     });
@@ -324,8 +329,10 @@ void Galaxian::load_image(const std::vector<uint8_t>& image) {
 const std::vector<uint16_t>& Galaxian::shown_codes() const {
     static thread_local std::vector<uint16_t> codes, colour_of;
     if (moon_cresta()) {
-        codes.resize(vram_.size());
-        for (size_t i = 0; i < vram_.size(); ++i) codes[i] = tile_code(vram_[i]);
+        translate_tiles(vram_.data(), vram_.size(), text_, mooncresta_phrases(),
+                        own_texts_ ? kGameEnglish : language_from_french(text_language_), codes, colour_of);
+        for (uint16_t& c : codes)
+            if (c < 0x100) c = tile_code(c); // not our letters
         return codes;
     }
     translate_tiles(vram_.data(), vram_.size(), text_, galaxian_phrases(), text_language_, codes, colour_of);
@@ -773,7 +780,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
     for (int col = 0; col < 32; ++col)
         if (col == 0 || pl.scroll[size_t(col)] != pl.scroll[size_t(col - 1)]) bounds.push_back(col);
     bool same = cache.board == this && cache.frame == frames_ && cache.epoch == picture_epoch_ && cache.k == k &&
-                cache.level == level && cache.lang == text_language_ && cache.credits_hidden == hide_credit_text &&
+                cache.level == level && cache.lang == (own_texts_ ? -1 : text_language_) && cache.credits_hidden == hide_credit_text &&
                 cache.stars_drawn == (stars_on_ && draw_stars) && cache.flame_hidden == pl.hide_flame &&
                 cache.ship_boom_hidden == hide_ship_boom &&
                 cache.hidden_cells == pl.hidden_cells &&
@@ -785,7 +792,7 @@ void Galaxian::render_scaled(uint32_t* out, int k, const Placement& pl, int leve
         cache.epoch = picture_epoch_;
         cache.k = k;
         cache.level = level;
-        cache.lang = text_language_;
+        cache.lang = own_texts_ ? -1 : text_language_;
         cache.stars_drawn = stars_on_ && draw_stars;
         cache.credits_hidden = hide_credit_text;
         cache.flame_hidden = pl.hide_flame;

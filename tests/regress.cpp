@@ -14,6 +14,7 @@
 #include "core/clear_speech.h"
 #include "core/achievements.h"
 #include "core/game_text.h"
+#include "core/vector_text.h"
 #include "core/attract_demo.h"
 #include "core/games.h"
 #include "core/pacman.h"
@@ -1036,6 +1037,9 @@ void test_game_texts() {
         {ae::galaxian_phrases(), "galaxian", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:pts"},
         {ae::galaga_phrases(), "galaga", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.!%"},
         {ae::dkong_phrases(), "dkong", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-<>?"},
+        {ae::mooncresta_phrases(), "mouncrst", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -!':"},
+        {ae::phoenix_phrases(), "phoenix", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"},
+        {ae::phoenix_prompt_phrases(), "phoenix", U"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"},
     };
     for (const Set& b : bold) {
         const auto problems = ae::phrase_problems(b.phrases, b.game, b.font, true);
@@ -1044,6 +1048,23 @@ void test_game_texts() {
     }
     for (char32_t c : ae::letters_used(ae::invaders_phrases()))
         check(c < 0x400 || ae::fallback_glyph_thin(c) || ae::latin_twin(c) != c, "Cyrillic letter drawn");
+
+    // The vector games' and Berzerk's letters are drawn elsewhere.
+    std::u32string drawn = U" 0123456789";
+    for (char32_t c = U'A'; c <= U'Z'; ++c) drawn.push_back(c);
+    for (char32_t c = 0x410; c < 0x430; ++c)
+        if (ae::VectorText::has_letter(c)) drawn.push_back(c);
+    std::u32string all = drawn;
+    for (char32_t c = U'a'; c <= U'z'; ++c) all.push_back(c);
+    for (const auto& [phrases, game, font] : {Set{ae::astdelux_phrases(), "astdelux", drawn}, Set{ae::llander_phrases(), "llander", drawn},
+                                              Set{ae::berzerk_phrases(), "berzerk", all}}) {
+        const auto problems = ae::phrase_problems(phrases, game, font, true);
+        size_t empty = 0;
+        for (const auto& p : phrases)
+            for (int l = 1; l < ae::kGameLanguageCount; ++l) empty += l != ae::GlFr && l != ae::GlEs && l != ae::GlDe && ae::phrase_text(p, l).empty();
+        for (const auto& p : problems) std::printf("  %s\n", p.c_str());
+        check(problems.empty() && empty == 0, (std::string(game) + ": every translation fits and has its letters").c_str());
+    }
 
     const auto row = [](const char* s) { return ae::utf8_to_u32(s); };
     auto placed = ae::translate_row(row(" SCORE<1> HI-SCORE SCORE<2> "), ae::invaders_phrases(), ae::GlEs);
@@ -1130,6 +1151,36 @@ void test_tile_texts_rom(const char* id, const std::string& rom_path, int frames
     b->render_rgb(back.data());
     check(fr != en && ru != fr, (std::string(id) + ": French and Russian texts drawn").c_str());
     check(back == en, (std::string(id) + ": English is the game's own picture").c_str());
+}
+
+// Texts drawn over the game's own: after `frames` frames of the attract mode,
+// each of `langs` gives another picture and leaves the game in the same state.
+void test_drawn_texts_rom(const char* id, const std::string& rom_path, int frames, std::initializer_list<int> langs) {
+    std::printf("game texts drawn over (%s)\n", id);
+    std::vector<std::vector<uint32_t>> seen;
+    std::vector<uint8_t> first;
+    bool same_game = true, all_differ = true;
+    for (int lang : langs) {
+        std::unique_ptr<ae::Board> b = ae::find_game(id)->make();
+        if (!b->load_roms(rom_path).ok) return;
+        b->set_text_language(lang);
+        for (int f = 0; f < frames; ++f) b->run_frame();
+        const ae::GameInfo& gi = b->info();
+        std::vector<uint32_t> px(size_t(gi.width) * size_t(gi.height));
+        if (const ae::VectorList* l = b->vectors()) {
+            ae::VectorRenderer vr(1);
+            vr.render(*l, float(gi.width), float(gi.height), px.data(), gi.width, gi.height, ae::VectorRenderer::Style{});
+        } else {
+            b->render_rgb(px.data());
+        }
+        const std::vector<uint8_t> state = b->save_state();
+        if (first.empty()) first = state;
+        same_game = same_game && state == first;
+        for (const auto& other : seen) all_differ = all_differ && other != px;
+        seen.push_back(std::move(px));
+    }
+    check(same_game, (std::string(id) + ": the language leaves the game alone").c_str());
+    check(all_differ, (std::string(id) + ": every language has its own picture").c_str());
 }
 
 void test_rewind_synthetic() {
@@ -13324,6 +13375,7 @@ int main(int argc, char** argv) {
         test_attract_demo("astdelux", args[1].substr(11));
         test_play_tracking("astdelux", args[1].substr(11));
         test_astdelux_rom(args[1].substr(11));
+        test_drawn_texts_rom("astdelux", args[1].substr(11), 1000, {ae::GlEn, ae::GlIt, ae::GlPl, ae::GlRu, ae::GlTr});
         test_spill_rom("astdelux", args[1].substr(11));
         test_astdelux_shield(args[1].substr(11));
         test_astdelux_flame(args[1].substr(11));
@@ -13333,6 +13385,7 @@ int main(int argc, char** argv) {
         test_attract_demo("llander", args[1].substr(10));
         test_play_tracking("llander", args[1].substr(10));
         test_llander_rom(args[1].substr(10));
+        test_drawn_texts_rom("llander", args[1].substr(10), 1000, {ae::GlEn, ae::GlPt, ae::GlIt, ae::GlNl, ae::GlRu});
         test_spill_rom("llander", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_attract_demo("galaga", args[1].substr(9));
@@ -13344,11 +13397,13 @@ int main(int argc, char** argv) {
         test_attract_demo("berzerkf", args[1].substr(10));
         test_play_tracking("berzerkf", args[1].substr(10));
         test_berzerk_rom(args[1].substr(10));
+        test_drawn_texts_rom("berzerkf", args[1].substr(10), 600, {ae::GlEn, ae::GlFr, ae::GlRu, ae::GlTr});
         test_spill_rom("berzerk", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
         test_attract_demo("phoenix", args[1].substr(10));
         test_play_tracking("phoenix", args[1].substr(10));
         test_phoenix_rom(args[1].substr(10));
+        test_drawn_texts_rom("phoenix", args[1].substr(10), 200, {ae::GlEn, ae::GlFr, ae::GlDe, ae::GlRu});
         test_spill_rom("phoenix", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--dkong=", 0) == 0) {
         test_attract_demo("dkong", args[1].substr(8));
@@ -13381,6 +13436,7 @@ int main(int argc, char** argv) {
         test_attract_demo("mouncrst", args[1].substr(11));
         test_play_tracking("mouncrst", args[1].substr(11));
         test_mooncrst_rom(args[1].substr(11));
+        test_drawn_texts_rom("mouncrst", args[1].substr(11), 1000, {ae::GlEn, ae::GlFr, ae::GlDe, ae::GlRu});
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_attract_demo("galaxian", args[1].substr(11));
         test_play_tracking("galaxian", args[1].substr(11));
