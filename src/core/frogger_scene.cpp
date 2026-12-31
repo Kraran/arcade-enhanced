@@ -107,16 +107,16 @@ void FroggerScene::make_light() {
         }
 }
 
-void FroggerScene::make_road(int k) {
-    const int w = kW * k, h = (kRoadEnd - kRoadTop) * k;
-    road_.assign(size_t(w) * size_t(h), 0);
+void FroggerScene::make_road(int k, int high, bool lanes, std::vector<uint32_t>& road) {
+    const int w = kW * k, h = high * k;
+    road.assign(size_t(w) * size_t(h), 0);
     // The stones in the tar: each cell has one, somewhere.
     constexpr float kStone = 0.85f; // game pixels
     // Cracks: lines that wander.
-    std::vector<float> crack(road_.size(), 0.0f);
+    std::vector<float> crack(road.size(), 0.0f);
     Dice dice{77};
-    for (int i = 0; i < 9; ++i) {
-        float x = dice(0.0f, float(kW)), y = dice(2.0f, 78.0f), a = dice(0.0f, kTurn);
+    for (int i = 0; i < 9 * high / 80; ++i) {
+        float x = dice(0.0f, float(kW)), y = dice(2.0f, float(high) - 2.0f), a = dice(0.0f, kTurn);
         const float turn = dice(-0.03f, 0.03f), strong = dice(0.35f, 0.75f);
         const int steps = int(dice(60.0f, 190.0f)) * k / 2;
         for (int s = 0; s < steps; ++s) {
@@ -158,7 +158,7 @@ void FroggerScene::make_road(int k) {
             grey += (stone * stone * 34.0f - 9.0f) * edge - 9.0f * (1.0f - edge) + 5.0f * (noise(i, j, 31) - 0.5f);
             // Wheels have polished two tracks in each lane, and oil has dripped between them.
             const float t1 = in_lane - 4.2f, t2 = in_lane - 11.8f, middle = in_lane - 8.0f;
-            grey -= 6.5f * (std::exp(-t1 * t1 / 3.0f) + std::exp(-t2 * t2 / 3.0f)) * (0.6f + 0.8f * cloud(x / 26.0f, y / 6.0f, 41));
+            if (lanes) grey -= 6.5f * (std::exp(-t1 * t1 / 3.0f) + std::exp(-t2 * t2 / 3.0f)) * (0.6f + 0.8f * cloud(x / 26.0f, y / 6.0f, 41));
             const float oil = cloud(x / 9.0f, std::floor(y / 16.0f) * 7.0f + in_lane / 6.0f, 51);
             grey -= 60.0f * std::max(0.0f, oil - 0.62f) * std::exp(-middle * middle / 7.0f);
             Rgb c{grey * 1.02f, grey, grey * 0.985f};
@@ -167,7 +167,7 @@ void FroggerScene::make_road(int k) {
             const bool side = y < 8.0f || y > 72.0f, dash = std::fmod(x + 6.0f, 28.0f) < 12.0f;
             const float from_side = std::min(std::abs(y - 1.6f), std::abs(y - 78.4f));
             const float line = side ? from_side : dash ? to_line : 9.0f;
-            if (line < 0.62f) {
+            if (lanes && line < 0.62f) {
                 const float worn = cloud(x / 2.3f, y / 1.7f, 61) * 0.7f + stone * 0.3f;
                 const float left = std::clamp((worn - 0.3f) * 4.0f, 0.0f, 1.0f) * std::clamp((0.62f - line) * float(k) + 0.3f, 0.0f, 1.0f);
                 c = mix(c, {168.0f + 0.4f * grey, 165.0f + 0.4f * grey, 150.0f + 0.4f * grey}, 0.62f * left);
@@ -176,7 +176,7 @@ void FroggerScene::make_road(int k) {
             c = gap > 0.0f ? mix(c, {8.0f, 8.0f, 9.0f}, gap) : mix(c, {110.0f, 108.0f, 104.0f}, -gap);
             // The banks throw a little shade.
             const float shade = 1.0f - 0.45f * std::exp(-y / 1.6f);
-            road_[size_t(j) * size_t(w) + size_t(i)] = clip(c.r * shade) << 16 | clip(c.g * shade) << 8 | clip(c.b * shade);
+            road[size_t(j) * size_t(w) + size_t(i)] = clip(c.r * shade) << 16 | clip(c.g * shade) << 8 | clip(c.b * shade);
         }
 }
 
@@ -189,16 +189,18 @@ void FroggerScene::make(int k) {
     waves_[1].vx = 0.09, waves_[1].vy = -0.07;
     waves_[2].vx = 0.20, waves_[2].vy = 0.06;
     make_light();
-    make_road(k);
+    make_road(k, kRoadEnd - kRoadTop, true, road_);
+    make_road(k, kH - Frogger::kRiver, false, page_);
     garden_.make(k);
 }
 
-void FroggerScene::paint(double t, int k, std::vector<uint32_t>& out) {
+void FroggerScene::paint(double t, int k, std::vector<uint32_t>& out, bool board) {
     prepare(k);
     const int w = kW * k, n = kTile * k;
     out.assign(size_t(w) * size_t(kH * k), 0);
     std::fill_n(out.begin(), size_t(w) * size_t(kRiverTop * k), Frogger::kWater);
-    std::copy(road_.begin(), road_.end(), out.begin() + ptrdiff_t(w) * kRoadTop * k);
+    const std::vector<uint32_t>& road = board ? road_ : page_;
+    std::copy(road.begin(), road.end(), out.begin() + ptrdiff_t(w) * (board ? kRoadTop : Frogger::kRiver) * k);
     slope_x_.resize(size_t(w));
     slope_y_.resize(size_t(w));
     struct Layer {
@@ -247,7 +249,7 @@ void FroggerScene::paint(double t, int k, std::vector<uint32_t>& out) {
             to[x] = light_[size_t(b) * kLight + size_t(a)];
         }
     }
-    garden_.paint(t, k, out);
+    if (board) garden_.paint(t, k, out);
 }
 
 } // namespace ae

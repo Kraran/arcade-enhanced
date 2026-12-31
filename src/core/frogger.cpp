@@ -334,7 +334,10 @@ void Frogger::run_frame() {
     sound_.end_frame(kFrameUnits);
     place_sounds();
     ++frames_;
-    if (!booted_) booted_ = nmi_on_ && peek(kSoundOn) == 8;
+    if (!booted_ && nmi_on_ && peek(kSoundOn) == 8) {
+        booted_ = true;
+        put_score(kScore1, 0); // from the factory: nobody has played yet
+    }
 }
 
 // ---------------------------------------------------------------- for the effects
@@ -435,7 +438,18 @@ void Frogger::set_score_list(const std::vector<ScoreEntry>& list) {
     for (const ScoreEntry& e : list) all.push_back(std::clamp(e.score, 0, kInfo.max_score));
     std::stable_sort(all.begin(), all.end(), std::greater<>());
     all.resize(size_t(kRanked), 0);
-    for (int k = 0; k < kRanked; ++k) put_score(uint16_t(kRanking + 2 * k), all[size_t(k)]);
+    // The page of the ranking is written once, right after a game with the
+    // score just made: put right while it is there.
+    constexpr int kFirstRow = 15, kFirstColumn = 16, kDigits = 5;
+    const auto tile = [](int row, int column) { return uint16_t(0xA800 + (31 - column) * 32 + row); };
+    for (int k = 0; k < kRanked; ++k) {
+        put_score(uint16_t(kRanking + 2 * k), all[size_t(k)]);
+        const int row = kFirstRow + 2 * k;
+        bool there = peek(tile(row, 9)) == k + 1 && peek(tile(row, 22)) == konami_tile(U'P'); // "1 ST   00000 PTS"
+        for (int c = 0; c < kDigits; ++c) there = there && peek(tile(row, kFirstColumn + c)) <= 9;
+        for (int c = kDigits - 1, left = all[size_t(k)]; there && c >= 0; --c, left /= 10)
+            if (peek(tile(row, kFirstColumn + c)) != left % 10) poke(tile(row, kFirstColumn + c), uint8_t(left % 10));
+    }
     // Between games the record follows the list, but a score that has just
     // been made stays until the list has it, or not.
     if (all != listed_) {

@@ -10481,6 +10481,11 @@ void test_frogger_scene() {
         const auto [water, waves] = look(S::kRiverTop, 128);
         const auto [road, grain] = look(S::kRoadTop, S::kRoadEnd);
         check(water > 25.0 && water < 90.0 && waves > 5.0 && road > 25.0 && road < 80.0 && grain > 4.0, "frogger: water and asphalt, not too bright");
+        // Under a page of text: the same river, and asphalt down to the bottom.
+        const auto river = part(a, 56, 124);
+        scene.paint(1000.0, k, a, false);
+        const auto [under, stones] = look(128, kH);
+        check(river == part(a, 56, 124) && under > 25.0 && under < 60.0 && stones > 4.0 && flat(0, S::kRiverTop, ae::Frogger::kWater), "frogger: water and asphalt under the texts");
     }
 }
 
@@ -10544,6 +10549,12 @@ void test_frogger_home() {
         }
         check(moves == 29, "frogger: without the realistic scene, the board's own");
     }
+    // The board draws them another way as it counts them, at the end of a board.
+    home.counted_drawing = home.drawing;
+    home.drawing = 0;
+    check(home.filled(g) == 0b01010 && home.counted(g) == 0b01010, "frogger: the frogs being counted are known too");
+    home.counted_drawing = 0;
+    home.drawing = H::outline(g, 1);
     // It breathes and blinks: over still ground, its picture changes.
     std::vector<uint32_t> before;
     int changes = 0;
@@ -13728,7 +13739,7 @@ void test_frogger_rom(const std::string& path) {
         if (!r.ok) return;
         int booted = 0;
         for (; s.booting() && booted < 2000; ++booted) s.run_frame();
-        check(booted > 30 && booted < 300 && s.high_score() == 4630, "frogger: boots, with its factory record");
+        check(booted > 30 && booted < 300 && s.high_score() == 4630 && s.score(0) == 0, "frogger: boots, with its factory record and no score");
         s.set_score_list({{"FRK", 12340}, {"-A-", 40}});
         check(s.high_score() == 12340 && s.peek(0x83F1) == 0x34 && s.peek(0x83F2) == 0x12 && s.peek(0x83F3) == 0x04 && s.peek(0x83F5) == 0,
               "frogger: the application's scores in the game's ranking");
@@ -13816,6 +13827,19 @@ void test_frogger_rom(const std::string& path) {
         check(players == 1 ? swaps == 0 : swaps >= 4, "frogger: the two players take turns");
         check(same, "frogger: the same game after a saved state");
         check(last_words > 60 && last_words < 1500, "frogger: a tune at the end");
+        // The page of the ranking follows: the application's scores, also when they change under it.
+        const auto line = [&](int rank) {
+            int v = 0;
+            for (int c = 16; c < 21; ++c) v = v * 10 + s.peek(uint16_t(0xA800 + (31 - c) * 32 + 13 + 2 * rank));
+            return v;
+        };
+        int waited = 0;
+        for (; waited < 600 && s.peek(0xA800 + (31 - 22) * 32 + 23) == 0x10; ++waited) s.run_frame();
+        const int own = line(1);
+        s.set_score_list({{"FRK", 12340}});
+        const bool dropped = line(1) == 12340 && line(2) == 0 && line(5) == 0;
+        s.set_score_list({{"NEW", 54320}, {"FRK", 12340}});
+        check(waited < 600 && own >= s.score(0) && dropped && line(1) == 54320 && line(2) == 12340 && line(3) == 0, "frogger: the page of the ranking shows the application's scores");
         check(peak > 0.05f && peak <= 1.0f, "frogger: heard");
     }
     {
@@ -13825,6 +13849,7 @@ void test_frogger_rom(const std::string& path) {
         ae::GameRecord rec;
         int homes = 0, flies = 0, ladies = 0, levels = 0, deaths = 0;
         bool counted = true, seated = true;
+        int most = 0;
         ae::FroggerHome home;
         int sat = 1000;
         for (int f = 1; f <= frogger_presses().back().at + 100; ++f) {
@@ -13842,10 +13867,15 @@ void test_frogger_rom(const std::string& path) {
             // Each one sits in its bay, and is known there.
             if (e.homes) sat = 0;
             else if (++sat == 60 && homes % 5) seated = seated && home.filled(s) && std::popcount(home.filled(s)) == homes % 5;
+            // Counted one after the other once the five are there.
+            if (home.counted(s)) {
+                most = std::max(most, std::popcount(home.counted(s)));
+                seated = seated && home.filled(s) == 0b11111;
+            }
         }
         std::printf("  %d homes, %d flies, %d ladies, %d boards, %d frogs lost, score %d\n", homes, flies, ladies, levels, deaths, s.score(0));
         check(counted && homes == 8 && flies == 1 && ladies == 1 && levels == 1 && deaths == 0 && s.lives() == 3, "frogger: each frog home, the flies, the ladies, the full board");
-        check(seated, "frogger: the frogs in their bays are found");
+        check(seated && most == 5, "frogger: the frogs in their bays are found, also when they are counted");
         check(rec.total[size_t(ae::Metric::Kills)] == homes && rec.total[size_t(ae::Metric::Feat)] == flies && rec.total[size_t(ae::Metric::Special)] == ladies &&
                   rec.total[size_t(ae::Metric::Levels)] == levels && rec.done.count("fr_homes"),
               "frogger: they reach the statistics and the achievements");

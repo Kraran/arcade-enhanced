@@ -2,7 +2,8 @@
 // them from the front, 16 pixels wide. In the realistic scene
 // (frogger_scene.h) they sit there in the same pose, but lifelike: the
 // species of the one that lives on the bezel (bezel_frog.h). They breathe and
-// blink, which depends on the time alone.
+// blink, which depends on the time alone; when the five are counted, at the
+// end of a board, each one hops and croaks from its turn on.
 #pragma once
 
 #include "bezel_frog.h"
@@ -24,9 +25,11 @@ public:
 
     // Which bays have the board's own drawing of a frog, a bit each.
     uint8_t filled(const Frogger& s) const;
+    // Among them, those the board has counted: it draws them a little differently.
+    uint8_t counted(const Frogger& s) const { return drawn(s, counted_drawing); }
     // The outline of what is in a bay, summed up (FNV-1a of its lines, a bit a dot).
     static uint32_t outline(const Frogger& s, int bay);
-    uint32_t drawing = 0xA5C9E115; // that of the board's frog; the tests have their own
+    uint32_t drawing = 0xA5C9E115, counted_drawing = 0x53B27F8D; // those of the board's frog; the tests have their own
     static bool covers(uint8_t bays, int row, int col) {
         if (row < kRow || row >= kRow + kRows || col < column(0)) return false;
         const int bay = (col - column(0)) / 6;
@@ -35,10 +38,11 @@ public:
 
     void prepare(FrogKind kind, int k); // a tenth of a second, the first time
     // Over the river and the hedge at display time t (in frames), the picture k times larger.
-    void paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out) const;
+    void paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out, uint8_t counted = 0) const;
 
 private:
-    static constexpr int kBreaths = 3, kPictures = kBreaths + 2; // then half and quite shut
+    uint8_t drawn(const Frogger& s, uint32_t what) const;
+    static constexpr int kBreaths = 3, kCroak = kBreaths + 2, kPictures = kCroak + 1; // then half and quite shut, and the throat full
     static int picture(int bay, double t);
 
     std::unique_ptr<FrogBody> body_;

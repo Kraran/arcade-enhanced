@@ -29,11 +29,13 @@ uint32_t FroggerHome::outline(const Frogger& s, int bay) {
     return sum;
 }
 
-uint8_t FroggerHome::filled(const Frogger& s) const {
+uint8_t FroggerHome::filled(const Frogger& s) const { return uint8_t(drawn(s, drawing) | drawn(s, counted_drawing)); }
+
+uint8_t FroggerHome::drawn(const Frogger& s, uint32_t what) const {
     if (s.row_shift(kRow) || s.row_shift(kRow + 1)) return 0;
     uint32_t bays = 0;
     for (int bay = 0; bay < Frogger::kBays; ++bay)
-        if (outline(s, bay) == drawing) bays |= 1u << bay;
+        if (outline(s, bay) == what) bays |= 1u << bay;
     return uint8_t(bays);
 }
 
@@ -43,7 +45,7 @@ void FroggerHome::prepare(FrogKind kind, int k) {
     k_ = k;
     if (!body_) body_ = std::make_unique<FrogBody>();
     for (int i = 0; i < kPictures; ++i) {
-        const float breath = i < kBreaths ? float(i) - 1.0f : 0.0f, shut = i < kBreaths ? 0.0f : i == kBreaths ? 0.5f : 1.0f;
+        const float breath = i < kBreaths ? float(i) - 1.0f : i == kCroak ? 2.6f : 0.0f, shut = i < kBreaths || i == kCroak ? 0.0f : i == kBreaths ? 0.5f : 1.0f;
         body_->draw_portrait(kind, breath, shut, kSide * k, pictures_[size_t(i)]);
     }
 }
@@ -56,17 +58,18 @@ int FroggerHome::picture(int bay, double t) {
     return breath < -0.4 ? 0 : breath > 0.4 ? 2 : 1;
 }
 
-void FroggerHome::paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out) const {
+void FroggerHome::paint(uint8_t bays, double t, int k, std::vector<uint32_t>& out, uint8_t counted) const {
     if (k != k_) return;
-    const int side = kSide * k, w = kW * k, top = kTop * k;
+    const int side = kSide * k, w = kW * k, ground = kTop * k;
     for (int bay = 0; bay < Frogger::kBays; ++bay) {
         if (!(bays >> bay & 1)) continue;
-        const std::vector<uint32_t>& from = pictures_[size_t(picture(bay, t))];
+        const std::vector<uint32_t>& from = pictures_[size_t(counted >> bay & 1 ? (std::fmod(t, 16.0) < 8.0 ? kCroak : 1) : picture(bay, t))];
+        const int hop = counted >> bay & 1 ? int(std::lround(2.5 * k * std::abs(std::sin(t * 3.14159265 / 16.0)))) : 0;
         const int x0 = int(std::lround(left(bay) * float(k)));
         // Its shadow, as the others' (FroggerMotion): a pixel to the right, two below.
         for (int pass = 0; pass < 2; ++pass)
             for (int y = 0; y < side; ++y) {
-                const int line = top + y + (pass ? 0 : 2 * k);
+                const int line = ground + y + (pass ? -hop : 2 * k);
                 if (line < 0 || line >= kH * k) continue;
                 for (int x = 0; x < side; ++x) {
                     const uint32_t c = from[size_t(y) * size_t(side) + size_t(x)];

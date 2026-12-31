@@ -100,6 +100,7 @@ void FroggerFx::firework(double born) {
 // What is on the road: tiles side by side.
 void FroggerFx::find_cars(const Frogger& s) {
     cars_.clear();
+    if (!FroggerScene::shows(s)) return; // words
     constexpr int kColumns = kLong / kTile;
     for (int row = kRoad; row < kRoadEnd; row += 2) {
         const auto there = [&](int c) { return s.shown_tile(row, (c + kColumns) % kColumns) != kNothing || s.shown_tile(row + 1, (c + kColumns) % kColumns) != kNothing; };

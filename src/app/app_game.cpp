@@ -722,6 +722,8 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     tracker.resync(*board);
     game_started = true;
     if (board->high_score() < best_score()) board->set_high_score(best_score());
+    // Kept with an older record: the scores may have been cleared since.
+    if (scramble() || frogger()) board->set_high_score(std::max({best_score(), board->score(0), board->score(1)}));
     game_over.reset(*board);
     return true;
 }
