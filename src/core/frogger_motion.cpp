@@ -128,13 +128,13 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
         const int first = row;
         const double at = shift(row, t);
         do ++row;
-        while (row < shown && shift(row, t) == at && !(shaded_ && parts(row)));
+        while (row < shown && shift(row, t) == at && !(shaded_ && (board_ ? parts(row) : row == FroggerGarden::kHedgeRow)));
         const int high = (row - first) * kTile;
         work_.assign(size_t(kLong) * size_t(high), 0);
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
                 const uint16_t tile = s.shown_tile(r, c);
-                if (shaded_ && (FroggerGarden::covers(r, tile) || FroggerHome::covers(homes_, r, c))) continue;
+                if (board_ && (FroggerGarden::covers(r, tile) || FroggerHome::covers(homes_, r, c))) continue;
                 const uint8_t set = s.row_colour(r);
                 for (int y = 0; y < kTile; ++y)
                     for (int x = 0; x < kTile; ++x)
@@ -154,8 +154,8 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
             band.small = work_;
         }
         const int left = int(std::lround(at * k)) - (kLong - kW) / 2 * k; // where the band's first pixel is
-        const bool bank = FroggerGarden::is_bank_row(first), ground = first >= FroggerGarden::kHedgeRow && row <= 28;
-        if (shaded_ && bank) { // a text there: on black, as on the board, but the lavender shows through
+        const bool bank = FroggerGarden::is_bank_row(first), ground = first >= FroggerGarden::kHedgeRow && (row <= 28 || !board_);
+        if (board_ && bank) { // a text there: on black, as on the board, but the lavender shows through
             for (int r = first; r < row; ++r)
                 for (int c = 0; c < kW / kTile; ++c) {
                     if (FroggerGarden::covers(r, s.shown_tile(r, c + (kLong - kW) / 2 / kTile))) continue;
@@ -227,16 +227,17 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
     }
     if (scene) scene->prepare(k); // before the first board shows
     if (scene && home) home->prepare(kind, k);
-    shaded_ = scene && FroggerScene::shows(s);
+    shaded_ = scene != nullptr;
+    board_ = scene && FroggerScene::shows(s);
     if (shaded_) {
-        scene->paint(t, k, out);
+        scene->paint(t, k, out, board_);
     } else {
         out.assign(size_t(w) * size_t(h), 0);
         std::fill_n(out.begin(), size_t(w) * size_t(Frogger::kRiver * k), Frogger::kWater);
     }
-    homes_ = shaded_ && home ? home->filled(s) : uint8_t(0);
+    homes_ = board_ && home ? home->filled(s) : uint8_t(0);
     rows(s, t, level, k, out);
-    if (homes_) home->paint(homes_, t, k, out);
+    if (homes_) home->paint(homes_, t, k, out, home->counted(s));
     for (int i = Frogger::kSpriteSlots - 1; i >= 0; --i) {
         const Slot& slot = slots_[size_t(i)];
         if (!slot.now.shown) continue;

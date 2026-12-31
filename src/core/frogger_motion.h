@@ -89,6 +89,7 @@ private:
     int level_ = -1;
     uint8_t homes_ = 0;   // the bays whose frogs are not the board's
     bool shaded_ = false; // on the scene, what moves throws its shadow
+    bool board_ = false;  // ... and the scene is the river and the road, not a page of text
     std::vector<uint32_t> work_, wide_;
     struct Drawing {
         int key = -1;
