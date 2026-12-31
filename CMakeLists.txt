@@ -120,6 +120,7 @@ add_library(ae_core STATIC
     src/core/konami_sound.cpp
     src/core/cave_echo.cpp
     src/core/scramble.cpp
+    src/core/frogger.cpp
     src/core/scramble_motion.cpp
     src/core/scramble_poses.cpp
     src/core/scramble_fx.cpp
@@ -267,6 +268,10 @@ if(AE_BUILD_TOOLS)
     if(AE_SCRAMBLE_ROM)
         add_test(NAME regress_scramble COMMAND ae_regress --scramble=${AE_SCRAMBLE_ROM})
     endif()
+    set(AE_FROGGER_ROM "" CACHE FILEPATH "The user's frogger.zip, for the Frogger tests (never committed)")
+    if(AE_FROGGER_ROM)
+        add_test(NAME regress_frogger COMMAND ae_regress --frogger=${AE_FROGGER_ROM})
+    endif()
     set(AE_LLANDER_ROM "" CACHE FILEPATH "The user's llander.zip, for the Lunar Lander tests (never committed)")
     if(AE_LLANDER_ROM)
         add_test(NAME regress_llander COMMAND ae_regress --llander=${AE_LLANDER_ROM})
@@ -274,7 +279,7 @@ if(AE_BUILD_TOOLS)
     # Replays: an invented board always, then every game whose ROM is given.
     add_test(NAME replay COMMAND ae_replay_tests)
     foreach(game ROM=invaders PACMAN_ROM=pacman GALAXIAN_ROM=galaxian GALAGA_ROM=galaga ASTDELUX_ROM=astdelux
-                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong GORF_ROM=gorf SPIDERS_ROM=spiders SHOLLOW_ROM=shollow SCRAMBLE_ROM=scramble LLANDER_ROM=llander)
+                 BERZERK_ROM=berzerkf MOONCRST_ROM=mouncrst PHOENIX_ROM=phoenix DKONG_ROM=dkong GORF_ROM=gorf SPIDERS_ROM=spiders SHOLLOW_ROM=shollow SCRAMBLE_ROM=scramble FROGGER_ROM=frogger LLANDER_ROM=llander)
         string(REPLACE "=" ";" game ${game})
         list(GET game 0 var)
         list(GET game 1 id)

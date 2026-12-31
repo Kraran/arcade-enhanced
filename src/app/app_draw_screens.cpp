@@ -320,6 +320,70 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "frogger") {
+        // The river and its logs, the road and its cars, and the frog that
+        // hops from one bank to the other.
+        const ae::Color water = ae::Color{30, 70, 190, 255}.alpha(vis * 0.75f);
+        const ae::Color bank = ae::Color{150, 80, 235, 255}.alpha(vis);
+        const ae::Color wood = ae::Color{200, 120, 70, 255}.alpha(vis);
+        const ae::Color grain = ae::Color{120, 65, 40, 255}.alpha(vis);
+        const ae::Color skin = ae::Color{90, 220, 90, 255}.alpha(vis);
+        const ae::Color belly = ae::Color{215, 240, 90, 255}.alpha(vis);
+        const ae::Color red = ae::Color{240, 80, 70, 255}.alpha(vis);
+        const ae::Color gold = ae::Color{255, 205, 70, 255}.alpha(vis);
+        const ae::Color dark = ae::Color{15, 20, 30, 255}.alpha(vis);
+        const float time = lit ? float(t) : 0.35f;
+        const float x0 = r.x + u * 0.6f, x1 = r.x + r.w - u * 0.6f, wide = x1 - x0;
+        const float lane = (r.h - u) / 7.0f, top = r.y + u * 0.5f; // a bank, two of water, a bank, two of road, a bank
+        auto middle = [&](int k) { return top + (float(k) + 0.5f) * lane; };
+        // A piece that goes round, cut at the edges.
+        auto piece = [&](float left, float w, float y, float h, const ae::Color& c) {
+            const float a = std::max(left, x0), b = std::min(left + w, x1);
+            if (b > a) ui.fill({a, y - h * 0.5f, b - a, h}, c);
+        };
+        auto passing = [&](float speed, float gap, float start, float w) { // the left of the first one
+            const float at = time * speed * u + start * u;
+            return x0 - w + at - std::floor(at / (gap * u)) * (gap * u) - gap * u;
+        };
+        ui.fill({x0, top + lane, wide, lane * 2.0f}, water);
+        for (int k : {0, 3, 6}) ui.fill({x0, middle(k) - lane * 0.36f, wide, lane * 0.72f}, bank);
+        for (int k = 0; k < 2; ++k) {
+            const float w = u * (k ? 3.4f : 4.6f), gap = k ? 6.0f : 7.4f, h = lane * 0.6f;
+            for (float x = passing(k ? -1.1f : 1.5f, gap, k ? 1.0f : 3.0f, w); x < x1; x += gap * u) {
+                piece(x, w, middle(1 + k), h, wood);
+                piece(x + w * 0.12f, w * 0.5f, middle(1 + k) - h * 0.18f, std::max(1.0f, h * 0.12f), grain);
+                piece(x + w * 0.4f, w * 0.45f, middle(1 + k) + h * 0.2f, std::max(1.0f, h * 0.12f), grain);
+            }
+        }
+        for (int k = 0; k < 2; ++k) {
+            const float w = u * 1.5f, gap = k ? 5.2f : 6.4f, h = lane * 0.5f;
+            for (float x = passing(k ? 2.6f : -2.1f, gap, k ? 0.5f : 2.5f, w); x < x1; x += gap * u) {
+                for (const float wheel : {0.12f, 0.66f}) piece(x + w * wheel, w * 0.22f, middle(4 + k), h * 1.4f, hi);
+                piece(x, w, middle(4 + k), h, k ? gold : red);
+                piece(x + w * 0.35f, w * 0.28f, middle(4 + k), h * 0.7f, dark);
+            }
+        }
+        // A hop every so often, from the bank below to the one above, then again.
+        const float hop = std::fmod(time * 1.6f, 8.0f), done = std::floor(hop);
+        const float leap = std::clamp((hop - done) * 2.6f, 0.0f, 1.0f);
+        const float row = std::max(6.0f - done - (leap < 1.0f ? leap : 1.0f), 0.0f);
+        const float air = row > 0.0f && leap < 1.0f ? std::sin(leap * 3.14159f) : 0.0f;
+        const float fy = top + (row + 0.5f) * lane - air * lane * 0.2f, s = std::min(lane * 0.42f, u * 0.62f) * (1.0f + air * 0.3f);
+        for (const float side : {-1.0f, 1.0f}) {
+            const float back = s * (0.75f + air * 0.75f), width = std::max(1.0f, s * 0.28f);
+            ui.line({cx + side * s * 0.5f, fy + s * 0.3f}, {cx + side * s * 1.15f, fy + back}, width, skin);
+            ui.line({cx + side * s * 0.5f, fy - s * 0.2f}, {cx + side * s * 1.1f, fy - s * (0.5f + air * 0.6f)}, width, skin);
+        }
+        ui.circle(cx, fy + s * 0.15f, s * 0.8f, skin);
+        ui.circle(cx, fy - s * 0.4f, s * 0.6f, skin);
+        ui.circle(cx, fy + s * 0.2f, s * 0.38f, belly);
+        for (const float side : {-1.0f, 1.0f}) {
+            ui.circle(cx + side * s * 0.45f, fy - s * 0.75f, s * 0.27f, red);
+            ui.circle(cx + side * s * 0.45f, fy - s * 0.8f, s * 0.12f, dark);
+        }
+        return;
+    }
+
     if (id == "scramble") {
         // The jet over the hills, its bombs falling, the rockets that rise
         // from the ground and the fuel tanks between them.

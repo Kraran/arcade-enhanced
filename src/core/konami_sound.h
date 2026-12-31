@@ -1,6 +1,6 @@
-// Konami's sound board of 1981 (Scramble): a Z80 at 1.79 MHz, two AY-3-8910
-// whose six voices each go through a filter the program sets, and the
-// amplifier that adds them up. The cabinet's amplifier cuts the tops off as
+// Konami's sound board of 1981: a Z80 at 1.79 MHz, two AY-3-8910 (Scramble) or
+// a single one (Frogger), whose voices each go through a filter the program
+// sets, and the amplifier that adds them up. The cabinet's amplifier cuts the tops off as
 // soon as two or three voices are loud; here it has all the room it needs.
 // Original implementation for Arcade Enhanced, following MAME's documented
 // behaviour (galaxian.cpp by Aaron Giles, nl_konami.cpp by Couriersud: see
@@ -23,7 +23,9 @@ public:
     static constexpr double kClockHz = 14318181.0 / 8.0;
     static constexpr size_t kRomSize = 0x2000;
 
-    KonamiSound();
+    // One: the first chip only, elsewhere in the processor's memory.
+    enum class Chips { Two, One };
+    explicit KonamiSound(Chips chips = Chips::Two);
 
     void load_rom(const uint8_t* rom); // kRomSize bytes
     void reset();
@@ -85,6 +87,7 @@ private:
     void write(uint16_t addr, uint8_t v);
     uint8_t in(uint8_t port) const;
     void out(uint8_t port, uint8_t v);
+    bool one() const { return kind_ == Chips::One; }
     uint8_t timer() const;
     Voices tick();
 
@@ -93,6 +96,7 @@ private:
 
     int64_t tick_units() const { return Ay8910::kClocksPerSample * unit_; }
 
+    Chips kind_;
     Z80 cpu_;
     std::array<uint8_t, kRomSize> rom_{};
     std::array<uint8_t, 0x400> ram_{};

@@ -6,6 +6,7 @@
 #include "core/gorf.h"
 #include "core/machine.h"
 #include "core/phoenix.h"
+#include "core/frogger.h"
 #include "core/scramble.h"
 #include "core/shollow.h"
 #include "core/spiders.h"
@@ -164,6 +165,19 @@ const std::vector<Achievement>& achievements() {
         {"sc_total", "scramble", M::Feat, kTotal, 500, "Le plein, s'il te plaît", "Fill her up",
          "Détruis 500 réservoirs au total", "Destroy 500 fuel tanks in all"},
 
+        {"fr_homes", "frogger", M::Levels, kRun, 1, "Famille au complet", "Full house",
+         "Remplis les 5 abris", "Fill the 5 homes"},
+        {"fr_flies", "frogger", M::Feat, kRun, 3, "Gobe-mouches", "Flycatcher",
+         "Gobe 3 mouches en une partie", "Eat 3 flies in one game"},
+        {"fr_lady", "frogger", M::Special, kRun, 1, "En bonne compagnie", "In good company",
+         "Ramène une grenouille amie à l'abri", "Bring a lady frog home"},
+        {"fr_score", "frogger", M::Score, kRun, 10000, "Bond en avant", "Leap forward",
+         "Marque 10 000 points en une partie", "Score 10,000 points in one game"},
+        {"fr_flawless", "frogger", M::Flawless, kRun, 2, "Regarde bien des deux côtés", "Look both ways",
+         "Remplis 2 fois de suite les 5 abris sans perdre de grenouille", "Fill the 5 homes twice in a row without losing a frog"},
+        {"fr_total", "frogger", M::Kills, kTotal, 200, "Passeur de grenouilles", "Frog ferry",
+         "Ramène 200 grenouilles à l'abri au total", "Bring 200 frogs home in all"},
+
         {"bz_rooms", "berzerkf", M::Levels, kRun, 5, "Évasion", "Escape",
          "Traverse 5 salles en une partie", "Get through 5 rooms in one game"},
         {"bz_robots", "berzerkf", M::Kills, kRun, 40, "Tas de ferraille", "Scrap heap",
@@ -250,6 +264,10 @@ bool metric_label(std::string_view game, Metric m, const char*& fr, const char*&
         {"scramble", Metric::Feat, "Réservoirs détruits", "Fuel tanks destroyed"},
         {"scramble", Metric::Levels, "Secteurs passés", "Sectors passed"},
         {"scramble", Metric::Special, "Bases détruites", "Bases destroyed"},
+        {"frogger", Metric::Kills, "Grenouilles à l'abri", "Frogs brought home"},
+        {"frogger", Metric::Feat, "Mouches gobées", "Flies eaten"},
+        {"frogger", Metric::Special, "Grenouilles amies raccompagnées", "Lady frogs brought home"},
+        {"frogger", Metric::Levels, "Niveaux terminés", "Stages cleared"},
         {"berzerkf", Metric::Kills, "Robots détruits", "Robots destroyed"},
         {"berzerkf", Metric::Levels, "Salles traversées", "Rooms crossed"},
         {"astdelux", Metric::Kills, "Astéroïdes détruits", "Asteroids destroyed"},
@@ -485,6 +503,14 @@ PlayTracker::Events PlayTracker::watch(const Board& b) {
         add(Metric::Feat, e.tanks);
         if (e.sector) add(Metric::Levels);
         if (e.base) add(Metric::Special);
+        if (e.extra_life) add(Metric::Extra);
+    } else if (id == "frogger") {
+        const auto& e = static_cast<const Frogger&>(b).events();
+        ev.death = e.death;
+        add(Metric::Kills, e.homes);
+        add(Metric::Feat, e.flies);
+        add(Metric::Special, e.ladies);
+        if (e.level) add(Metric::Levels);
         if (e.extra_life) add(Metric::Extra);
     } else if (id == "berzerkf") {
         const auto& z = static_cast<const Berzerk&>(b);

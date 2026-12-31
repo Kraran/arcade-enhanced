@@ -43,8 +43,8 @@ and others, and its discrete sound core by K.Wilkins, D.Renaud and
 Couriersud), the Satan's Hollow board (src/core/shollow.cpp, after MAME's
 mcr.cpp, mcr_v.cpp and midway.cpp by Aaron Giles; src/core/ay8910.cpp, after
 ay8910.cpp by Couriersud; src/core/z80_ctc.h, after z80ctc.cpp by Wilbert
-Pol), and the Scramble board (src/core/scramble.cpp and konami_sound.cpp,
-after MAME's galaxian.cpp and galaxian_v.cpp by Aaron Giles, Couriersud,
+Pol), and the Scramble and Frogger boards (src/core/scramble.cpp,
+frogger.cpp and konami_sound.cpp, after MAME's galaxian.cpp and galaxian_v.cpp by Aaron Giles, Couriersud,
 Stephane Humbert and Robbbert; src/core/i8255.h, after i8255.cpp by Curt
 Coder), same licence:
   Redistribution and use in source and binary forms, with or without

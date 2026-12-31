@@ -165,6 +165,7 @@ struct App {
     bool dkong() const { return !invaders() && std::string_view(board->info().id) == "dkong"; }
     bool spiders() const { return !invaders() && std::string_view(board->info().id) == "spiders"; }
     bool shollow() const { return !invaders() && std::string_view(board->info().id) == "shollow"; }
+    bool frogger() const { return !invaders() && std::string_view(board->info().id) == "frogger"; }
     bool scramble() const { return !invaders() && std::string_view(board->info().id) == "scramble"; }
     bool gorf() const { return !invaders() && std::string_view(board->info().id) == "gorf"; }
     const ae::GameInfo& info() const { return board->info(); }
