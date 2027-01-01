@@ -12,6 +12,7 @@
 #include "frogger_night.h"
 #include "frogger_poses.h"
 #include "frogger_scene.h"
+#include "frogger_sign.h"
 
 #include <array>
 #include <cstdint>
@@ -79,6 +80,8 @@ public:
     double shift(int row, double t) const;
     double speed(int row) const { return lanes_[size_t(row)].speed; } // pixels a frame, + to the right
 
+    const FroggerSign& sign() const { return sign_; }
+
     // The picture, factor(level) times larger, upright; `scene`: its river and its road, where they are; `home`:
     // in the scene, its frogs in their bays, of that kind.
     void compose(const Frogger& s, double t, int level, std::vector<uint32_t>& out, FroggerScene* scene = nullptr,
@@ -121,6 +124,7 @@ private:
     std::array<bool, size_t(Frogger::kRows * kColumns)> posed_{}; // tiles drawn by blocks()
     FroggerPoses posing_;
     std::vector<uint32_t> cel_;
+    FroggerSign sign_; // the messages of the middle bank, on the scene
     bool smoothed_ = false; // the pixels
 
     std::array<Lane, size_t(Frogger::kRows)> lanes_{};

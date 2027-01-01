@@ -130,6 +130,7 @@ public:
     // vector games set their language switches.
     virtual void set_text_language(int lang) { text_language_ = lang; }
     int text_language() const { return text_language_; }
+    bool own_texts() const { return own_texts_; }
     // The program's own texts, whatever the language: some speak French
     // (Scramble, Moon Cresta, Berzerk), where English is a translation too.
     virtual void set_own_texts(bool own) { own_texts_ = own; }

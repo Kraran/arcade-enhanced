@@ -10627,6 +10627,91 @@ void test_frogger_scene() {
 }
 
 // The frogs in their bays, seen from the front, of the bezel's kind.
+// The wooden sign of the middle bank: what it knows of the board's texts, when it comes and goes.
+void test_frogger_sign() {
+    std::printf("frogger (sign)\n");
+    using F = ae::Frogger;
+    using S = ae::FroggerSign;
+    constexpr int kW = F::kScreenWidth, k = ae::FroggerMotion::kFactor;
+    for (const std::string& p : S::problems()) check(false, ("frogger: the sign, " + p).c_str());
+    check(S::words(S::Message::Time, 37, ae::GlFr) == U"TEMPS 37" && S::words(S::Message::TimeOver, 0, ae::GlFr) == U"TEMPS \u00C9COUL\u00C9", "frogger: the sign's words, with their accents");
+    std::vector<uint8_t> image(F::kImageSize, 0);
+    const std::vector<uint8_t> program = {0x31, 0x00, 0x88, 0x3A, 0x00, 0x88, 0x18, 0xFB}; // the watchdog
+    std::copy(program.begin(), program.end(), image.begin());
+    F g;
+    g.load_image(image);
+    const auto put = [&](int row, int column, uint8_t tile) { g.poke(uint16_t(0xA800 + (31 - column) * 32 + row), tile); };
+    const auto bank = [&] {
+        for (int c = 0; c < 32; ++c)
+            for (const int row : {16, 28}) put(row, c, c & 1 ? 0x48 : 0x4A), put(row + 1, c, c & 1 ? 0x49 : 0x4B);
+    };
+    const auto type = [&](int row, int column, std::string_view text) {
+        for (const char c : text) put(row, column++, c >= '0' && c <= '9' ? uint8_t(c - '0') : uint8_t(ae::konami_tile(char32_t(c))));
+    };
+    bank();
+    put(3, 3, 0x43); // the realistic scene shows
+    ae::FroggerMotion m;
+    ae::FroggerScene scene;
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) g.run_frame(), m.update(g);
+    };
+    std::vector<uint32_t> bare, a, b;
+    const auto shot = [&](std::vector<uint32_t>& out) { m.compose(g, double(g.frame_count()), 0, out, &scene); };
+    // What the sign changes: how many dots, and whether only on the bank.
+    const auto changed = [&] {
+        int dots = 0;
+        bool inside = true;
+        ae::FroggerScene plain;
+        plain.prepare(k);
+        plain.paint(double(g.frame_count()), k, bare);
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i] != bare[i]) ++dots, inside = inside && int(i / size_t(kW * k)) >= (S::kTop - 1) * k && int(i / size_t(kW * k)) < 144 * k;
+        check(inside, "frogger: the sign stays on its bank");
+        return dots;
+    };
+    int number = 0;
+    run(3);
+    shot(a);
+    check(ae::FroggerScene::shows(g) && S::written(g, number) == S::Message::None && !m.sign().shown(double(g.frame_count())) && changed() == 0, "frogger: no message, no sign");
+    type(17, 13, "TIME 37");
+    check(S::written(g, number) == S::Message::Time && number == 37, "frogger: the time is read on the board");
+    run(1);
+    shot(a);
+    const int first = changed();
+    run(int(S::kRise));
+    shot(a);
+    const int whole = changed();
+    check(first < whole / 2 && whole > 60 * 10 * k * k, "frogger: the sign rises");
+    m.compose(g, double(g.frame_count()), 0, b, nullptr);
+    check(a != b && m.sign().takes(17), "frogger: without the scene, the board's own text");
+    bank();
+    run(4);
+    shot(a);
+    const int sinking = changed();
+    run(int(S::kSink));
+    shot(a);
+    check(sinking > 0 && sinking < whole && changed() == 0, "frogger: ... and goes back down");
+    // After a rewind or a state it is there at once.
+    type(17, 13, "TIME OVER");
+    g.run_frame();
+    m.update(g);
+    const float rising = float(m.sign().shown(double(g.frame_count())));
+    g.run_frame(), g.run_frame();
+    m.update(g);
+    shot(a);
+    const int at_once = changed();
+    run(40);
+    shot(a);
+    check(rising > 0.0f && std::abs(at_once - changed()) < at_once / 20, "frogger: after a state, the sign is already up");
+    type(16, 12, "GAME OVER");
+    check(S::written(g, number) == S::Message::GameOver, "frogger: the end of the game comes first");
+    bank();
+    type(17, 13, "HELLO");
+    run(40);
+    shot(a);
+    check(S::written(g, number) == S::Message::None && !m.sign().takes(17) && m.sign().takes(16) && changed() > 0, "frogger: a text it does not know stays the board's");
+}
+
 // A frog in the river, without the game.
 void test_frogger_splash() {
     std::printf("frogger (splash)\n");
@@ -14930,6 +15015,7 @@ void test_without_rom(int argc, char** argv) {
     test_defender_synthetic();
     test_frogger_synthetic();
     test_frogger_home();
+    test_frogger_sign();
     test_frogger_night();
     test_frogger_rain();
     test_rain_sound();

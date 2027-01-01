@@ -27,6 +27,7 @@ public:
     // What is behind the tiles (but those of FroggerGarden::covers()) at display time t (in frames), the picture k times larger.
     // A page of text (not `board`) has the river above and asphalt without lines under it.
     void paint(double t, int k, std::vector<uint32_t>& out, bool board = true);
+    FroggerGarden& garden() { return garden_; }
 
 private:
     static constexpr int kTile = 128; // game pixels: each layer of waves begins again

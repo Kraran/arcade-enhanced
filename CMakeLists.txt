@@ -135,6 +135,8 @@ add_library(ae_core STATIC
     src/core/frogger_rain.cpp
     src/core/rain_sound.cpp
     src/core/frogger_scene.cpp
+    src/core/frogger_sign.cpp
+    src/core/sign_letters.cpp
     src/core/frogger_splash.cpp
     src/core/frogger_text.cpp
     src/core/konami_letters.cpp
