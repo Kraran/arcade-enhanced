@@ -13,6 +13,7 @@ Mets ici tes ROM, au format MAME, sous leur nom MAME :
   spiders.zip   (Spiders, Sigma)
   shollow.zip   (Satan's Hollow, Bally Midway)
   scramblebf.zip  (Scramble, version française Karateco, ou scramble.zip : Konami, scrambles.zip : Stern)
+  defender.zip  (Defender, Williams, version « red label »)
   frogger.zip   (Frogger, Konami, ou froggers1.zip : Sega)
 Les jeux présents sont « Prêts à jouer » sur l'écran de choix.
 

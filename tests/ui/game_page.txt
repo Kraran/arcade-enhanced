@@ -45,6 +45,11 @@
 # expect GAME frogger
 # expect ITEMS page=3 title=Jeu n=15: Profil | Mouvements fluides | Poses intermédiaires | Explosions animées | Lissage des pixels | Rémanence | Décor | Effets lumineux | Cadre vivant | Grenouille du cadre | Langue du jeu | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
 # expect ITEMS page=7 title=Son n=5: Volume | Muet | Stéréo | Sons du menu | Retour
+# Defender: no effects of its own yet, no translation, no stereo; its five buttons.
+# expect GAME defender
+# expect ITEMS page=3 title=Jeu n=7: Profil | Lissage des pixels | Rémanence | Retour arrière et avance rapide | Retour arrière | Avance rapide | Retour
+# expect ITEMS page=7 title=Son n=4: Volume | Muet | Sons du menu | Retour
+# expect Haut | Bas | Tir | Poussée | Super bombe | Hyperespace | Demi-tour | Partie 1 joueur
 # reject test input: unknown command
 1.0 game pacman
 1.3 menu game
@@ -103,4 +108,11 @@
 17.2 items
 17.5 menu sound
 17.8 items
-18.1 quit
+18.1 game defender
+18.4 menu game
+18.7 items
+19.0 menu sound
+19.3 items
+19.6 menu controls
+19.9 items
+20.2 quit

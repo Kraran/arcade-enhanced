@@ -320,6 +320,77 @@ void App::draw_game_emblem(const ae::GameInfo& g, const SDL_FRect& r, bool lit, 
         return;
     }
 
+    if (id == "defender") {
+        // The ship over the mountains, its laser, a lander leaving with a
+        // human, and the scanner above it all.
+        const ae::Color ground = ae::Color{205, 110, 50, 255}.alpha(vis);
+        const ae::Color frame = ae::Color{70, 80, 240, 255}.alpha(vis);
+        const ae::Color green = ae::Color{90, 225, 90, 255}.alpha(vis);
+        const ae::Color gold = ae::Color{255, 205, 70, 255}.alpha(vis);
+        const ae::Color pink = ae::Color{240, 90, 210, 255}.alpha(vis);
+        const ae::Color red = ae::Color{245, 80, 70, 255}.alpha(vis);
+        const float time = lit ? float(t) : 0.4f;
+        const float x0 = r.x + u * 0.5f, x1 = r.x + r.w - u * 0.5f, wide = x1 - x0;
+        const float thin = std::max(1.0f, u * 0.12f);
+        // The scanner.
+        const float sw = wide * 0.5f, sh = u * 1.5f, sx = cx - sw * 0.5f, sy = r.y + u * 0.4f;
+        ui.fill({x0, sy + sh, wide, thin}, frame);
+        ui.fill({sx, sy, thin, sh}, frame);
+        ui.fill({sx + sw - thin, sy, thin, sh}, frame);
+        ui.fill({sx, sy, sw, thin}, frame);
+        const auto mountain = [](float at) { // a period of 1, 0 to 1 high
+            const float p = (at - std::floor(at)) * 4.0f;
+            static constexpr std::array<float, 9> kHigh = {0.1f, 0.15f, 0.9f, 0.3f, 0.45f, 0.1f, 0.6f, 0.15f, 0.1f};
+            const int k = std::clamp(int(p * 2.0f), 0, 7);
+            return kHigh[size_t(k)] + (kHigh[size_t(k + 1)] - kHigh[size_t(k)]) * (p * 2.0f - float(k));
+        };
+        const float gone = time * 0.16f;
+        constexpr int kSteps = 48;
+        for (int k = 0; k < kSteps; ++k) {
+            const float a = float(k) / kSteps, b = float(k + 1) / kSteps, low = r.y + r.h - u * 0.7f;
+            ui.line({x0 + a * wide, low - mountain(a + gone) * u * 2.0f}, {x0 + b * wide, low - mountain(b + gone) * u * 2.0f}, thin, ground);
+            if (k % 2 == 0)
+                ui.line({sx + a * sw, sy + sh - u * 0.15f - mountain(a * 3.0f + gone) * u * 0.4f},
+                        {sx + (a + b) * 0.5f * sw + sw / kSteps, sy + sh - u * 0.15f - mountain(b * 3.0f + gone) * u * 0.4f}, std::max(1.0f, thin * 0.6f), ground);
+        }
+        for (int k = 0; k < 4; ++k) {
+            const float at = float(k) * 0.27f + 0.1f - gone * 0.4f;
+            ui.circle(sx + (at - std::floor(at)) * sw, sy + sh * (0.25f + 0.12f * float(k % 3)), thin * 0.8f, k == 2 ? pink : green);
+        }
+        // The lander rises with its human, and is blown up now and then.
+        const float round = std::fmod(time, 3.2f), rise = std::min(round / 2.4f, 1.0f);
+        const float lx = x0 + wide * 0.78f, ly = r.y + r.h - u * 1.6f - rise * (r.h * 0.34f);
+        const float s = u * 0.55f;
+        const float py = r.y + r.h * 0.5f + std::sin(time * 1.7f) * u * 0.25f, px = x0 + wide * 0.22f;
+        const bool hit = round > 2.4f;
+        if (!hit) {
+            ui.circle(lx, ly, s * 0.75f, green);
+            ui.circle(lx, ly, s * 0.3f, gold);
+            for (const float side : {-1.0f, 0.0f, 1.0f})
+                ui.line({lx + side * s * 0.4f, ly + s * 0.5f}, {lx + side * s * 1.1f, ly + s * 1.4f}, std::max(1.0f, s * 0.22f), green);
+        } else {
+            for (int k = 0; k < 10; ++k) {
+                const float a = float(k) * 0.6283f, d = (round - 2.4f) * u * 3.2f + s * 0.3f;
+                ui.circle(lx + std::cos(a) * d, ly + std::sin(a) * d, std::max(1.0f, s * 0.2f * (1.2f - (round - 2.4f))), k % 2 ? gold : green);
+            }
+        }
+        const float fall = hit ? (round - 2.4f) * (round - 2.4f) * u * 3.0f : 0.0f;
+        ui.fill({lx - s * 0.18f, ly + s * 1.45f + fall, s * 0.36f, s * 0.8f}, pink);
+        ui.circle(lx, ly + s * 1.4f + fall, s * 0.24f, gold);
+        // The laser, then the ship.
+        if (round > 2.15f && round < 2.6f) {
+            const float head = std::min((round - 2.15f) / 0.25f, 1.0f), tail = std::max((round - 2.35f) / 0.25f, 0.0f);
+            const float from = px + u * 1.7f, reach = lx - from;
+            ui.fill({from + reach * tail, py, std::max(0.0f, reach * (head - tail)), std::max(1.0f, u * 0.14f)}, red);
+        }
+        ui.triangle({px + u * 1.7f, py + u * 0.1f}, {px - u * 1.0f, py - u * 0.45f}, {px - u * 1.0f, py + u * 0.4f}, hi);
+        ui.triangle({px - u * 0.3f, py - u * 0.25f}, {px - u * 1.3f, py - u * 0.9f}, {px - u * 1.1f, py - u * 0.1f}, pink);
+        ui.fill({px - u * 0.9f, py + u * 0.1f, u * 1.5f, std::max(1.0f, u * 0.16f)}, pink);
+        const float flame = u * (0.7f + 0.3f * std::sin(time * 31.0f));
+        ui.triangle({px - u * 1.05f, py - u * 0.25f}, {px - u * 1.05f, py + u * 0.25f}, {px - u * 1.05f - flame, py}, gold);
+        return;
+    }
+
     if (id == "frogger") {
         // The river and its logs, the road and its cars, and the frog that
         // hops from one bank to the other.

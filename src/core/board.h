@@ -37,6 +37,8 @@ struct Inputs {
     // thrust and shields).
     bool p1_button2 = false, p1_button3 = false;
     bool p2_button2 = false, p2_button3 = false;
+    // Defender, whose two players share its controls: hyperspace, reverse.
+    bool p1_button4 = false, p1_button5 = false;
     bool tilt = false;
     // An analog control (Lunar Lander's thrust lever), 0 to 255; -1 when the
     // application leaves it to the buttons.

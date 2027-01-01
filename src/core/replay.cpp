@@ -140,7 +140,8 @@ ReplayRules ReplayRules::parse(const std::string& text) {
 uint32_t pack_inputs(const Inputs& in) {
     const bool bits[] = {in.coin,       in.start1,     in.start2,     in.p1_left,    in.p1_right, in.p1_fire,
                          in.p2_left,    in.p2_right,   in.p2_fire,    in.p1_up,      in.p1_down,  in.p2_up,
-                         in.p2_down,    in.p1_button2, in.p1_button3, in.p2_button2, in.p2_button3, in.tilt};
+                         in.p2_down,    in.p1_button2, in.p1_button3, in.p2_button2, in.p2_button3, in.tilt,
+                         in.p1_button4, in.p1_button5};
     uint32_t v = 0;
     for (size_t i = 0; i < std::size(bits); ++i) v |= uint32_t(bits[i]) << i;
     return v | uint32_t(std::clamp(in.pedal, -1, 255) + 1) << 20;
@@ -150,7 +151,8 @@ Inputs unpack_inputs(uint32_t v) {
     Inputs in;
     bool* const bits[] = {&in.coin,       &in.start1,     &in.start2,     &in.p1_left,    &in.p1_right, &in.p1_fire,
                           &in.p2_left,    &in.p2_right,   &in.p2_fire,    &in.p1_up,      &in.p1_down,  &in.p2_up,
-                          &in.p2_down,    &in.p1_button2, &in.p1_button3, &in.p2_button2, &in.p2_button3, &in.tilt};
+                          &in.p2_down,    &in.p1_button2, &in.p1_button3, &in.p2_button2, &in.p2_button3, &in.tilt,
+                          &in.p1_button4, &in.p1_button5};
     for (size_t i = 0; i < std::size(bits); ++i) *bits[i] = (v >> i & 1) != 0;
     in.pedal = int(v >> 20 & 0x1FF) - 1;
     return in;

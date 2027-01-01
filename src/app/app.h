@@ -170,6 +170,7 @@ struct App {
     bool dkong() const { return !invaders() && std::string_view(board->info().id) == "dkong"; }
     bool spiders() const { return !invaders() && std::string_view(board->info().id) == "spiders"; }
     bool shollow() const { return !invaders() && std::string_view(board->info().id) == "shollow"; }
+    bool defender() const { return !invaders() && std::string_view(board->info().id) == "defender"; }
     bool frogger() const { return !invaders() && std::string_view(board->info().id) == "frogger"; }
     bool scramble() const { return !invaders() && std::string_view(board->info().id) == "scramble"; }
     bool gorf() const { return !invaders() && std::string_view(board->info().id) == "gorf"; }
@@ -652,6 +653,9 @@ struct App {
     // ------------------------------------------------------------ input
 
     bool key_down(ae::Action a, const bool* k) const;
+    // The key of an action in this game: Thrust and Shield are also Up and Down
+    // by default (Asteroids Deluxe), which a stick that goes up and down needs.
+    SDL_Scancode key_of(ae::Action a) const;
     bool pad_pressed(SDL_GamepadButton b) const;
     bool button_down(ae::Action a) const;
 

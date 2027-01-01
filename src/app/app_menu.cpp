@@ -376,6 +376,8 @@ std::vector<int> App::game_actions() const {
     if (info().has_button(0)) v.push_back(A::Fire);
     if (info().has_button(1)) v.push_back(A::Thrust);
     if (info().has_button(2)) v.push_back(A::Shield);
+    if (info().has_button(3)) v.push_back(A::Hyperspace);
+    if (info().has_button(4)) v.push_back(A::Reverse);
     v.push_back(A::Start1);
     v.push_back(A::Start2);
     std::vector<int> out;
@@ -395,7 +397,9 @@ std::string App::action_name(ae::Action a) const {
     case ae::Action::Up: return T("Haut", "Up");
     case ae::Action::Down: return T("Bas", "Down");
     case ae::Action::Thrust: return scramble() ? T("Bombe", "Bomb") : T("Poussée", "Thrust");
-    case ae::Action::Shield: return llander() ? T("Abandon", "Abort") : T("Bouclier", "Shield");
+    case ae::Action::Shield: return llander() ? T("Abandon", "Abort") : defender() ? T("Super bombe", "Smart bomb") : T("Bouclier", "Shield");
+    case ae::Action::Hyperspace: return T("Hyperespace", "Hyperspace");
+    case ae::Action::Reverse: return T("Demi-tour", "Reverse");
     default: return "?";
     }
 }

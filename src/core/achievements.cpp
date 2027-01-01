@@ -6,6 +6,7 @@
 #include "core/gorf.h"
 #include "core/machine.h"
 #include "core/phoenix.h"
+#include "core/defender.h"
 #include "core/frogger.h"
 #include "core/scramble.h"
 #include "core/shollow.h"
@@ -178,6 +179,19 @@ const std::vector<Achievement>& achievements() {
         {"fr_total", "frogger", M::Kills, kTotal, 200, "Passeur de grenouilles", "Frog ferry",
          "Ramène 200 grenouilles à l'abri au total", "Bring 200 frogs home in all"},
 
+        {"df_waves", "defender", M::Levels, kRun, 3, "Première ligne", "Front line",
+         "Repousse 3 vagues en une partie", "Hold off 3 waves in one game"},
+        {"df_rescue", "defender", M::Feat, kRun, 3, "Rattrapé au vol", "Good catch",
+         "Rattrape 3 humains en pleine chute en une partie", "Catch 3 falling humans in one game"},
+        {"df_score", "defender", M::Score, kRun, 15000, "Temple de la renommée", "Hall of fame",
+         "Marque 15 000 points en une partie", "Score 15,000 points in one game"},
+        {"df_pods", "defender", M::Special, kRun, 3, "Boîte de Pandore", "Pandora's box",
+         "Détruis 3 nacelles en une partie", "Destroy 3 pods in one game"},
+        {"df_flawless", "defender", M::Flawless, kRun, 2, "Sans faille", "Watertight",
+         "Repousse 2 vagues de suite sans perdre de vaisseau", "Hold off 2 waves in a row without losing a ship"},
+        {"df_total", "defender", M::Kills, kTotal, 1000, "Défenseur de l'humanité", "Defender of mankind",
+         "Détruis 1 000 ennemis au total", "Destroy 1,000 enemies in all"},
+
         {"bz_rooms", "berzerkf", M::Levels, kRun, 5, "Évasion", "Escape",
          "Traverse 5 salles en une partie", "Get through 5 rooms in one game"},
         {"bz_robots", "berzerkf", M::Kills, kRun, 40, "Tas de ferraille", "Scrap heap",
@@ -264,6 +278,10 @@ bool metric_label(std::string_view game, Metric m, const char*& fr, const char*&
         {"scramble", Metric::Feat, "Réservoirs détruits", "Fuel tanks destroyed"},
         {"scramble", Metric::Levels, "Secteurs passés", "Sectors passed"},
         {"scramble", Metric::Special, "Bases détruites", "Bases destroyed"},
+        {"defender", Metric::Kills, "Ennemis détruits", "Enemies destroyed"},
+        {"defender", Metric::Special, "Nacelles détruites", "Pods destroyed"},
+        {"defender", Metric::Feat, "Humains rattrapés", "Humans caught"},
+        {"defender", Metric::Levels, "Vagues repoussées", "Waves held off"},
         {"frogger", Metric::Kills, "Grenouilles à l'abri", "Frogs brought home"},
         {"frogger", Metric::Feat, "Mouches gobées", "Flies eaten"},
         {"frogger", Metric::Special, "Grenouilles amies raccompagnées", "Lady frogs brought home"},
@@ -511,6 +529,14 @@ PlayTracker::Events PlayTracker::watch(const Board& b) {
         add(Metric::Feat, e.flies);
         add(Metric::Special, e.ladies);
         if (e.level) add(Metric::Levels);
+        if (e.extra_life) add(Metric::Extra);
+    } else if (id == "defender") {
+        const auto& e = static_cast<const Defender&>(b).events();
+        ev.death = e.death;
+        add(Metric::Kills, e.kills);
+        add(Metric::Special, e.pods);
+        add(Metric::Feat, e.rescued);
+        if (e.wave) add(Metric::Levels);
         if (e.extra_life) add(Metric::Extra);
     } else if (id == "berzerkf") {
         const auto& z = static_cast<const Berzerk&>(b);
