@@ -762,11 +762,11 @@ La version vient du tag : pousser un tag `vX.Y.Z` lance `.github/workflows/relea
 ```
 git checkout main
 git pull
-git tag v1.6.1
-git push origin v1.6.1
+git tag v1.6.2
+git push origin v1.6.2
 ```
 
-Un tag qui n'est pas de la forme `vX.Y.Z` fait échouer le workflow. Pour refaire une release, supprime d'abord la release et le tag sur GitHub. En local, `cmake -S . -B build -DAE_VERSION=1.6.1` donne le même numéro (sans cette option, c'est la valeur par défaut de `AE_VERSION` dans `CMakeLists.txt`). Le workflow ne pousse rien sur `main` : il ne fait que compiler et publier.
+Un tag qui n'est pas de la forme `vX.Y.Z` fait échouer le workflow. Pour refaire une release, supprime d'abord la release et le tag sur GitHub. En local, `cmake -S . -B build -DAE_VERSION=1.6.2` donne le même numéro (sans cette option, c'est la valeur par défaut de `AE_VERSION` dans `CMakeLists.txt`). Le workflow ne pousse rien sur `main` : il ne fait que compiler et publier.
 
 ## Ajouter un thème
 
