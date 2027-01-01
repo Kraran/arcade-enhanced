@@ -12,6 +12,7 @@ namespace {
 constexpr int kWorldWidth = 2048;
 constexpr std::array<double, 3> kSpeed = {0.25, 0.5, 1.0}; // of the far range, the near one, the ground
 constexpr uint8_t kBetweenShips = 0x7F;
+constexpr uint8_t kNowhere = 0x77; // in hyperspace, or the end of a wave
 constexpr int kSides = 2; // pixels of `owner` to a game pixel
 
 float noise(int x, int y) {
@@ -233,7 +234,9 @@ void DefenderScene::update(const Defender& d, const DefenderMotion& motion) {
         return;
     }
     shown_ = true;
-    if (status == kBetweenShips && follows) return; // the ground is not drawn then: as it was
+    if (d.events().jump) jumping_ = true;
+    else if (!follows || status != kNowhere) jumping_ = false;
+    if ((status == kBetweenShips || jumping_) && follows) return; // the ground is not drawn then: as it was
     const bool there = !(status & 2);
     if (there != planet_) {
         if (!there) blown_ = double(f) - 5000.0; // long ago

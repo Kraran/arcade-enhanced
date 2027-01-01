@@ -1,6 +1,7 @@
 #include "core/defender_fx.h"
 
 #include "core/blast_paint.h"
+#include "core/defender_warp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,8 @@ constexpr float kWorld = 2048.0f;
 void DefenderFx::reset() {
     sparks_.clear();
     blasts_.clear();
+    doomed_.clear();
+    bomb_ = -1e9;
     valid_ = false;
 }
 
@@ -49,6 +52,12 @@ void DefenderFx::update(const Defender& d, const DefenderMotion& motion) {
     const double now = double(f);
     std::erase_if(sparks_, [&](const Spark& p) { return now - p.born > p.life + 1.0; });
     std::erase_if(blasts_, [&](const Blast& b) { return now - b.born > std::max(b.fire ? kFireFrames : 0.0f, (kRingFrames + 4.0f) * std::max(1.0f, b.scale)); });
+    std::erase_if(doomed_, [&](const Doomed& v) { return now > v.until + 1.0; });
+    if (d.events().bomb) {
+        bomb_ = now;
+        bomb_x_ = float(d.word(0xA0C3)) / 128.0f + 8.0f + float(d.word(0xA020)) / 32.0f;
+        bomb_y_ = float(d.peek(0xA0C5)) + 3.0f - float(Defender::kTop);
+    }
     laser_ = d.shade(1);
     shot_ = d.shade(9);
 
@@ -75,7 +84,18 @@ void DefenderFx::update(const Defender& d, const DefenderMotion& motion) {
         }
         colours.push_back(0xFFF0C0u);
         const float scale = std::clamp(float(lit) / 34.0f, 0.5f, 1.4f);
-        burst(float(c.across) / 32.0f, float(c.line - Defender::kTop), scale, int(64.0f * scale), colours, now);
+        const float x = float(c.across) / 32.0f, y = float(c.line - Defender::kTop);
+        double born = now;
+        if (waves && now - bomb_ <= 1.0) {
+            const float far = std::hypot(std::remainder(x - bomb_x_, kWorld), y - bomb_y_);
+            born = std::max(now, bomb_ + double(DefenderWarp::arrival(far)));
+            if (born > now) {
+                Doomed v{x - 2.0f * float(c.dx), y - float(c.dy), p.w, std::vector<uint32_t>(p.v.size()), born};
+                std::transform(p.v.begin(), p.v.end(), v.px.begin(), [&](uint8_t own) { return own ? d.shade(own) | 0xFF000000u : 0u; });
+                doomed_.push_back(std::move(v));
+            }
+        }
+        burst(x, y, scale, int(64.0f * scale), colours, born);
     }
     if (!d.events().burst) return;
     ++ships_;
@@ -116,15 +136,32 @@ void DefenderFx::draw(const DefenderMotion& motion, double t, int k, std::vector
                 c.light((tip + way * away) * s, y, 9.0f * s, laser.r, laser.g, laser.b, 0.24f * (1.0f - away / 110.0f));
         }
     }
+    // White-hot as the wave comes.
+    for (const Doomed& v : doomed_) {
+        const float left = float(v.until - t) - 1.0f;
+        if (left <= 0.0f || v.w <= 0) continue;
+        const float edge = float(motion.view(t) / 32.0) + float(Defender::kLeft);
+        const int x0 = int(std::lround((std::remainder(v.x - edge - float(kW) / 2.0f, kWorld) + float(kW) / 2.0f) * s)), y0 = int(std::lround(v.y * s));
+        const float hot = std::clamp(1.0f - left / 6.0f, 0.0f, 0.9f);
+        for (size_t n = 0; n < v.px.size(); ++n)
+            if (v.px[n]) {
+                const Rgb own = mix(rgb(v.px[n]), {235.0f, 245.0f, 255.0f}, hot);
+                c.block(x0 + int(n) % v.w * k, y0 + int(n) / v.w * k, k, clip(own.r) << 16 | clip(own.g) << 8 | clip(own.b));
+            }
+    }
     draw_explosions(c, motion, t, s);
 }
 
-bool DefenderFx::spill(const DefenderMotion& motion, double t, int k, std::vector<uint32_t>& out, SpillBox& box) const {
-    if (!active()) {
+bool DefenderFx::spill(const DefenderMotion& motion, double t, int k, std::vector<uint32_t>& out, SpillBox& box, const DefenderWarp* warp) const {
+    const bool waving = warp && warp->waving(), here = active() && !(warp && warp->away(t));
+    if (!here && !waving) {
         box = {};
         return false;
     }
-    return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& c) { draw_explosions(c, motion, t, float(k)); });
+    return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& c) {
+        if (here) draw_explosions(c, motion, t, float(k));
+        if (waving) warp->draw_past_edge(c, motion, t, k);
+    });
 }
 
 void DefenderFx::draw_explosions(SpillCanvas& c, const DefenderMotion& motion, double t, float s) const {

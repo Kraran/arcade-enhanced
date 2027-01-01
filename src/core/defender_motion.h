@@ -28,6 +28,7 @@ public:
     bool glide = true;        // off: everything at the game's own places
     bool poses = true;        // the pictures between two of the game's, with the glide
     bool bare = false;        // over a scenery: what is left of the ground's line between two ships goes
+    bool calm = false;        // the board's flashes are left out (defender_warp.h has its own)
     bool hide_blasts = false; // the explosions are drawn by the effects (defender_fx.h)
 
     void reset();
@@ -144,7 +145,7 @@ private:
     std::vector<uint32_t> small_, back_, patch_, big_;
     uint64_t back_frame_ = ~uint64_t(0);
     int back_level_ = -1;
-    bool back_clear_ = false;
+    bool back_clear_ = false, back_calm_ = false;
 };
 
 } // namespace ae

@@ -47,6 +47,7 @@ void App::start_game() {
     df_motion.reset();
     df_fx.reset();
     df_alarm.reset();
+    df_warp.reset();
     if (df_scene) df_scene->reset();
     web_alarm.reset();
     bz_fx.reset();
@@ -717,6 +718,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     df_motion.reset();
     df_fx.reset();
     df_alarm.reset();
+    df_warp.reset();
     if (df_scene) df_scene->reset();
     web_alarm.reset();
     bz_fx.reset();

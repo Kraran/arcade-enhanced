@@ -410,6 +410,7 @@ void Defender::watch() {
     }
     case 0xE597: events_.shot = true; break;
     case 0xE8CB: events_.bomb = true; break;
+    case 0xE927: events_.jump = true; break;
     case 0xEDA9: ++events_.rescued; break;
     case 0xDDEC: events_.wave = true; break;
     case 0xD3B0: events_.extra_life = true; break;
