@@ -40,6 +40,7 @@ struct ReplayRules {
     int spiders_skip = 0;    // Spiders::Skip: how much of its instructions a press skipped then
     bool quick = false;      // the same for Asteroids Deluxe and Moon Cresta
     bool spiders_quick = false; // and for Spiders
+    bool defender_quick = false; // and for Defender
     int ll_fuel_bonus = 2;
     std::vector<ScoreEntry> scores; // the table, for the games that show one
 

@@ -315,6 +315,8 @@ void App::abandon_game() {
     sc_fx.reset();
     fg_motion.reset();
     fg_fx.reset();
+    df_motion.reset();
+    df_fx.reset();
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();

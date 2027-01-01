@@ -1,8 +1,12 @@
 #include "core/defender.h"
 
+#include "core/stereo.h"
+
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <type_traits>
+#include <utility>
 
 namespace ae {
 
@@ -84,6 +88,7 @@ RomLoadResult Defender::load_roms(const std::string& path) {
 void Defender::load_image(const std::vector<uint8_t>& image) {
     rom_ = image;
     rom_.resize(kImageSize, 0);
+    texts_.set_font(std::span(rom_).subspan(kBanks + 0x1000, 0x1000));
     reset();
 }
 
@@ -106,6 +111,12 @@ void Defender::reset() {
     levels_.clear();
     tail_.clear();
     last_ = wave_ = bass_ = 0.0;
+    drawings_.clear();
+    beams_.clear();
+    views_.fill(0);
+    drawn_object_ = drawn_shell_ = 0;
+    bursting_ = lost_ = false;
+    place_ = heard_ = 0.0f;
     cpu_.reset();
     sound_cpu_.reset();
     update_lines();
@@ -304,13 +315,19 @@ void Defender::mix_sound(float* out, int frames, int rate) {
     }
     last_ = before;
     const double slow = 1.0 - std::exp(-2.0 * 3.14159265358979 * 10.0 / rate); // what is constant is not heard
+    const bool placed = stereo_ > 0.0f;
+    const int slide = std::max(1, int(kPanGlideSeconds * float(rate)));
+    std::array<float, 2> gains{1.0f, 1.0f};
+    if (placed) pan_gains(place_ * stereo_, gains.data());
     for (int j = 0; j < frames; ++j) {
+        if (placed && place_ != heard_ && j <= slide) pan_gains((heard_ + (place_ - heard_) * float(j) / float(slide)) * stereo_, gains.data());
         wave_ += tail_[size_t(j)];
         bass_ += (wave_ - bass_) * slow;
         const float v = float((wave_ - bass_) * kGain);
-        out[2 * j] += v;
-        out[2 * j + 1] += v;
+        out[2 * j] += v * gains[0];
+        out[2 * j + 1] += v * gains[1];
     }
+    heard_ = place_;
     tail_.erase(tail_.begin(), tail_.begin() + frames);
 }
 
@@ -349,14 +366,27 @@ void Defender::watch() {
     const uint16_t pc = cpu_.pc;
     if (pc < 0xD000) {
         if (bank_ == kAuditsBank && pc == kAudits && !booted_) cpu_.pc = kCheckSettings;
+        if (bank_ == 2) note_text(pc);
+        else if (bank_ == 7 && pc == 0xC649) {
+            bursting_ = true;
+            if (std::exchange(lost_, false)) {
+                events_.burst = true;
+                events_.last_life = last_ship_;
+            }
+        }
         if (bank_ != 1) return;
         if (pc == 0xC822) booted_ = true; // the title is drawn, the Start buttons work from now on
         // The application asks for the initials: the score is never good
         // enough for the game's own page.
         else if (pc == 0xC03C) cpu_.cc &= uint8_t(~M6809::CF);
-        else if (pc == 0xC903) cpu_.pc = 0xC919; // "CREDITS:": the coins are the application's
+        else if (pc == 0xC8F4) { // again and again under the title and the scores
+            if (!own_texts_) texts_.start(ram_);
+        } else if (pc == 0xC903) { // "CREDITS:": the coins are the application's
+            cpu_.pc = 0xC919;
+        }
         return;
     }
+    if (pc >= 0xD000) note_drawing(pc);
     switch (pc) {
     case 0xD9A8: flying_ = true; break;  // a ship leaves the reserve
     case 0xDAA8: flying_ = false; break; // the last of its sparks are out
@@ -378,25 +408,213 @@ void Defender::watch() {
         if (cpu_.d() == 0x0210) ++events_.pods; // 1000 points
         break;
     }
+    case 0xE597: events_.shot = true; break;
+    case 0xE8CB: events_.bomb = true; break;
     case 0xEDA9: ++events_.rescued; break;
     case 0xDDEC: events_.wave = true; break;
     case 0xD3B0: events_.extra_life = true; break;
     case 0xDA46: // it blows up
         events_.death = true;
         events_.last_life = !ram_[record(up) + kReserve] && (players() < 2 || !ram_[record(1 - up) + kReserve]);
+        last_ship_ = events_.last_life;
+        lost_ = true;
         break;
     default: break;
     }
 }
 
+// A drawing routine's entry or end: what it draws, for the effects.
+void Defender::note_drawing(uint16_t pc) {
+    const auto cut = [&](Drawing& d) {
+        for (int k = 0; k < std::min<int>(d.columns * d.lines, int(d.bytes.size())); ++k)
+            if (const uint16_t a = uint16_t(d.at + (k / d.lines) * 256 + k % d.lines); a < 0x9C00) d.bytes[size_t(k)] = ram_[a];
+    };
+    const auto rub_out = [&](Mark kind, uint16_t owner, bool gone = false) {
+        Drawing d;
+        d.kind = kind;
+        d.rubs_out = true;
+        d.gone = gone;
+        d.owner = owner;
+        d.turn = turn_;
+        drawings_.push_back(d);
+    };
+    switch (pc) {
+    case 0xD54D: note_sound(); break;
+    case 0xD59A: place_ = std::clamp((float(ram_[0xA0C1]) + 4.0f - 76.0f) / 70.0f, -1.0f, 1.0f); break; // the thrust
+    case 0xE07E: // the view has moved
+        views_[++turn_ % views_.size()] = word(0xA020);
+        break;
+    case 0xE3EA: drawn_object_ = cpu_.x; break;
+    case 0xE3ED:
+        if (!drawn_object_) break;
+        [[fallthrough]];
+    case 0xE493: {
+        const bool shell = pc == 0xE493;
+        uint16_t& what = shell ? drawn_shell_ : drawn_object_;
+        if (!what) break;
+        Drawing d;
+        d.kind = shell ? Mark::Shell : Mark::Object;
+        d.owner = what;
+        d.picture = shell ? word(uint16_t(what + 0x12)) : word(uint16_t(what + 2));
+        d.turn = turn_;
+        d.across = word(uint16_t(what + 10));
+        if (shell) d.across = uint16_t(d.across / 4); // 128 a pixel
+        d.down = word(uint16_t(what + 12));
+        d.at = word(uint16_t(what + 4));
+        d.columns = shell ? 2 : peek(d.picture);
+        d.lines = shell ? 3 : peek(uint16_t(d.picture + 1));
+        what = 0;
+        if (!d.lines || d.columns * d.lines > int(d.bytes.size())) break;
+        cut(d);
+        drawings_.push_back(d);
+        break;
+    }
+    case 0xE490: drawn_shell_ = cpu_.x; break;
+    case 0xE4C6: rub_out(Mark::Shell, cpu_.x, true); break;
+    case 0xE3BB: rub_out(Mark::Object, cpu_.x); break;
+    case 0xF408: // from anywhere in the program
+        rub_out(Mark::Object, cpu_.x, true);
+        rub_out(Mark::Shell, cpu_.x, true);
+        break;
+    case 0xE19A: case 0xE1CC: note_ship(); break;
+    case 0xDA46: rub_out(Mark::Ship, kShipOwner, true); break;
+    case 0xE5E9: beams_.push_back({cpu_.u, cpu_.x, false}); break;
+    case 0xE656: beams_.push_back({cpu_.u, cpu_.x, true}); break;
+    default: break;
+    }
+}
+
+// The ship and, behind it, its flame.
+void Defender::note_ship() {
+    constexpr int kFlame = kFlameColumns, kShip = 8, kLines_ = 6;
+    Drawing d;
+    d.kind = Mark::Ship;
+    d.owner = kShipOwner;
+    d.turn = turn_;
+    const bool left = ram_[0xA0BD] & 0x80, burning = ram_[0xA07B] & 2;
+    const uint16_t ship = word(0xA0BF);
+    d.picture = left ? 0xF9CB : 0xF9C1;
+    d.across = uint16_t(word(0xA0C3) / 4);
+    d.down = word(0xA0C5);
+    d.columns = kShip + kFlame;
+    d.lines = kLines_;
+    d.at = ship;
+    if (!left) d.at = uint16_t(ship - kFlame * 256);
+    for (int c = 0; c < d.columns; ++c) {
+        const int away = left ? c - kShip + 1 : kFlame - c; // from the ship
+        for (int y = 0; y < kLines_; ++y) {
+            if (away == 1 && y < 1) continue;
+            if ((away == 2 || away == 3) && (!burning || y < 2 || y > 4)) continue;
+            if (away == 4 && (!burning || y != 3)) continue;
+            const uint16_t a = uint16_t(d.at + c * 256 + y);
+            if (a < 0x9C00) d.bytes[size_t(c * kLines_ + y)] = ram_[a];
+        }
+    }
+    drawings_.push_back(d);
+}
+
+// A noise is asked for, its score at D: it comes from what asks for it,
+// unless a more urgent one is heard.
+void Defender::note_sound() {
+    if (peek(cpu_.d()) < ram_[0xA0B2]) return;
+    const uint16_t from = word(cpu_.s);
+    const auto at = [](int column) { return std::clamp((float(column) + 3.0f - 76.0f) / 70.0f, -1.0f, 1.0f); };
+    if (from == 0xE59F || from == 0xDA5F) { // the laser, the ship blown up
+        place_ = at(ram_[0xA0C1]);
+        return;
+    }
+    place_ = 0.0f;
+    const uint16_t x = cpu_.x;
+    if (x < 0xA200 || x >= 0xB200) return;
+    const int away = int16_t(uint16_t(word(uint16_t(x + 10)) - word(0xA020))) >> 6;
+    bool lives = false;
+    uint16_t o = word(kObjects);
+    for (int k = 0; o && k < 256 && !lives; ++k, o = word(o)) lives = o == x;
+    if (lives || (away >= 0 && away < 0xA0)) place_ = at(away);
+}
+
+void Defender::note_text(uint16_t pc) {
+    if (pc == 0xCAA7) texts_.begin(cpu_.u, cpu_.x);
+    else if (pc == 0xCB09 && !own_texts_) texts_.finish(ram_);
+}
+
+void Defender::set_text_language(int lang) {
+    if (lang == text_language_) return;
+    Board::set_text_language(lang);
+    texts_.set(lang, start_key_);
+}
+
+void Defender::set_start_key(const std::string& name) {
+    if (name.empty() || name == start_key_) return;
+    start_key_ = name;
+    texts_.set(text_language_, name);
+}
+
+bool Defender::scanner_ground(uint16_t view, std::array<std::array<uint8_t, 3>, size_t(kScannerColumns) + 1>& columns) const {
+    if (ram_[kStatus] & 2) return false;
+    const size_t from = kBanks + 0xD69 + 3 * size_t(uint16_t(view - kScannerView) >> 10); // bank 1
+    if (rom_.size() < from + 3 * columns.size()) return false;
+    for (size_t c = 0; c < columns.size(); ++c) columns[c] = {rom_[from + 3 * c], rom_[from + 3 * c + 1], rom_[from + 3 * c + 2]};
+    return true;
+}
+
+bool Defender::ground(std::array<uint8_t, size_t(kGroundColumns)>& lines, uint16_t& view) const {
+    if (ram_[kStatus] & 2) return false;
+    view = word(0xA015);
+    // From the right: a line, then two pixels one above the other.
+    uint16_t p = word(view & 0x20 ? 0xA005 : 0xA007);
+    if (p < 0xB700 || p > 0xBC60) return false;
+    for (int column = kGroundColumns / 2; column > 0; --column, p = uint16_t(p + 3)) {
+        const uint8_t y = ram_[p];
+        const bool down = ram_[size_t(p + 1)] == 0x70;
+        const size_t x = size_t(2 * column);
+        if (x < lines.size()) lines[x] = uint8_t(y + !down);
+        if (x + 1 < lines.size()) lines[x + 1] = uint8_t(y + down);
+    }
+    lines[0] = lines[2];
+    lines[1] = lines[2];
+    return true;
+}
+
+Defender::Picture Defender::picture(uint16_t description) const {
+    const auto byte = [&](uint16_t a) { return a >= 0xC000 && a < 0xD000 ? rom_[kBanks + 0x1000 + size_t(a - 0xC000)] : a >= 0xD000 ? peek(a) : uint8_t(0); };
+    Picture p;
+    const int columns = byte(description), lines = byte(uint16_t(description + 1));
+    if (description < 0xC000 || !columns || !lines || columns > 16 || lines > 32) return p;
+    const uint16_t from = uint16_t(byte(uint16_t(description + 2)) << 8 | byte(uint16_t(description + 3)));
+    p.w = 2 * columns;
+    p.h = lines;
+    p.v.resize(size_t(p.w) * size_t(p.h));
+    for (int c = 0; c < columns; ++c)
+        for (int y = 0; y < lines; ++y) {
+            const uint8_t two = byte(uint16_t(from + c * lines + y));
+            p.v[size_t(y * p.w + 2 * c)] = two >> 4;
+            p.v[size_t(y * p.w + 2 * c + 1)] = two & 15;
+        }
+    return p;
+}
+
+uint32_t Defender::shade(uint8_t c) const { return colour(colours_[c & 15]); }
+
 void Defender::step() {
     watch();
-    t_ += cpu_.step();
+    const int cycles = cpu_.step();
+    if (!quick) {
+        t_ += cycles;
+        return;
+    }
+    half_ += cycles;
+    t_ += half_ / 2;
+    half_ %= 2;
 }
 
 void Defender::run_frame() {
     levels_.clear();
     events_ = {};
+    drawings_.clear();
+    beams_.clear();
+    bursting_ = false;
+    half_ = 0; // so that a saved state has no need of it
     for (int k = 0; k < kLines; ++k) {
         const int line = (kFirstLine + k) % kLines;
         while (t_ < k * kCyclesPerLine) step();
@@ -566,6 +784,10 @@ bool Defender::load_state(const std::vector<uint8_t>& data) {
     }
     levels_.clear();
     events_ = {};
+    drawings_.clear();
+    beams_.clear();
+    drawn_object_ = drawn_shell_ = 0;
+    views_.fill(word(0xA020));
     update_lines();
     sound_cpu_.set_irq(Pia6821::irq(sound_pia_.a) || Pia6821::irq(sound_pia_.b));
     for (int line = kTop; line < kTop + kScreenHeight; ++line) draw_line(line);

@@ -22,6 +22,8 @@
 #include "../core/dkong_motion.h"
 #include "../core/gorf_fx.h"
 #include "../core/gorf_motion.h"
+#include "../core/defender_fx.h"
+#include "../core/defender_motion.h"
 #include "../core/frogger_fx.h"
 #include "../core/frogger_motion.h"
 #include "../core/frogger_home.h"
@@ -324,6 +326,8 @@ struct App {
     ae::ScrambleSky sc_sky;
     ae::FroggerMotion fg_motion; // and for Frogger
     ae::FroggerFx fg_fx;
+    ae::DefenderMotion df_motion; // and for Defender
+    ae::DefenderFx df_fx;
     ae::FroggerScene fg_scene;
     ae::FroggerHome fg_home;     // the frogs in their bays, of the bezel's kind
     // Its painted landscapes (artwork/shollow_hd), read in the background.
@@ -508,7 +512,7 @@ struct App {
     // applied_rules is what the board holds; launch() resets the board when
     // the menu's rules are no longer those, so they apply to the next game.
     std::string rules_key() const;
-    void set_quick(bool on); // Asteroids Deluxe, Moon Cresta, Spiders
+    void set_quick(bool on); // Asteroids Deluxe, Moon Cresta, Spiders, Defender
     std::string applied_rules;
     // The games' own texts (core/game_text.h): set at once, the picture follows.
     void apply_text_language();
@@ -728,6 +732,7 @@ struct App {
     void on_shollow_events();
     void on_scramble_events();
     void on_frogger_events();
+    void on_defender_events();
 
     // Asteroids Deluxe: the shot, the ship blowing up, the bonus ship.
     void on_asteroids_events();

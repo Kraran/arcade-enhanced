@@ -121,6 +121,10 @@ add_library(ae_core STATIC
     src/core/cave_echo.cpp
     src/core/scramble.cpp
     src/core/defender.cpp
+    src/core/defender_text.cpp
+    src/core/defender_motion.cpp
+    src/core/defender_poses.cpp
+    src/core/defender_fx.cpp
     src/core/frogger.cpp
     src/core/frogger_motion.cpp
     src/core/frogger_home.cpp
