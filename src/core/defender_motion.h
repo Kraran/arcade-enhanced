@@ -9,6 +9,7 @@
 #pragma once
 
 #include "defender.h"
+#include "defender_poses.h"
 
 #include <array>
 #include <cstdint>
@@ -23,6 +24,7 @@ public:
     static constexpr int kW = Defender::kScreenWidth, kH = Defender::kScreenHeight;
 
     bool glide = true;        // off: everything at the game's own places
+    bool poses = true;        // the pictures between two of the game's, with the glide
     bool hide_blasts = false; // the explosions are drawn by the effects (defender_fx.h)
 
     void reset();
@@ -46,11 +48,18 @@ public:
         int known = 0;
         bool on = false;   // still in the picture memory
         bool lives = true; // not rubbed out by the program for good
+        // The picture it had before, until which turn it goes from it to its own.
+        uint16_t picture = 0, before = 0;
+        uint32_t since = 0;
+        int pose = 0;
     };
     const std::vector<Thing>& things() const { return things_; }
-    // Seen in this frame; the top left corner of its picture at time t.
+    // Seen in this frame; the top left corner of its picture at time t (the ship's without its flame).
     bool shown(const Thing& th) const;
     Place place(const Thing& th, double t) const;
+    // How far it has gone from its last picture to this one, 0 to 1.
+    double posed(const Thing& th, double t) const;
+    double heading(const Thing& th, double t) const; // the ship's: -1 left, 1 right, in between as it goes round
     double view(double t) const; // the picture memory's left in the world, 1/32 of a pixel
     double share(double t) const; // of the way from the turn before the one shown to that one
 
@@ -92,6 +101,9 @@ private:
     void read_clouds(const Defender& d);
     void read_sparks(const Defender& d);
     void read_sky_and_ground(const Defender& d);
+    void read_scanner(const Defender& d);
+    void draw_scanner(const Defender& d, double t, int f, std::vector<uint32_t>& out) const;
+    bool draw_pose(const Defender& d, const Thing& th, double t, int f, std::vector<uint32_t>& out);
     // Draws a picture on the finer grid, its colour 0 left out.
     void paint(const uint8_t* v, int w, int h, double x, double y, int level, std::vector<uint32_t>& out);
 
@@ -111,6 +123,10 @@ private:
         std::array<uint8_t, size_t(Defender::kGroundColumns)> lines{};
     };
     Ground ground_, ground_before_;
+
+    DefenderPoses poses_;
+    DefenderPoses::Cel cel_;
+    int scanner_ = 0; // frames since it was last seen whole, 0: it is not there
 
     std::array<uint16_t, 3> views_{}; // of the last turn, of the one shown, of the one before
     uint32_t turn_ = 0; // the last one; the one before is on the screen

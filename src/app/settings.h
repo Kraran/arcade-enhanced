@@ -92,7 +92,7 @@ struct Settings {
     bool sc_echo = true;     // Scramble: the sounds echo in the caves (not on the board)
     int mc_bonus = 30000;    // Moon Cresta: extra life at 30000 or 50000
     bool gorf_quick = true;  // Gorf: the missions without the cabinet's processor falling behind
-    bool quick = true;       // Asteroids Deluxe, Moon Cresta, Spiders: no frame lost by the cabinet's processor
+    bool quick = true;       // Asteroids Deluxe, Moon Cresta, Spiders, Defender: no frame lost by the cabinet's processor
     bool gorf_voice = false; // Gorf: a voice easier to follow, off = the chip as the cabinet plays it
     bool bz_voice = false;   // Berzerk: a clearer voice (filtered), off = the chip as the cabinet plays it
     bool bz_rooms = true;    // Berzerk: smooth room changes (glide, fades); set by the profile

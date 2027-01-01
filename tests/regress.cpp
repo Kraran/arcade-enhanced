@@ -50,6 +50,7 @@
 #include "core/defender.h"
 #include "core/defender_fx.h"
 #include "core/defender_motion.h"
+#include "core/defender_poses.h"
 #include "core/defender_text.h"
 #include "core/frogger.h"
 #include "core/frogger_fx.h"
@@ -14137,11 +14138,73 @@ void test_defender_rom(const std::string& path) {
               "defender: they reach the statistics");
     }
 
+    // The in-between pictures: each pair begins and ends with the game's own.
+    {
+        using P = ae::DefenderPoses;
+        D s;
+        s.load_roms(path);
+        P poses;
+        bool own = true, moves = true;
+        constexpr int k = 4;
+        const auto is = [&](const P::Cel& c, uint16_t description, bool first) {
+            const D::Picture p = s.picture(description);
+            bool same = c.w == (p.w + 2 * P::kMargin) * k && c.h == (p.h + 2 * P::kMargin) * k;
+            for (int y = 0; same && y < p.h * k; ++y)
+                for (int x = 0; same && x < p.w * k; ++x) {
+                    const uint16_t v = c.v[size_t((y + P::kMargin * k) * c.w + x + P::kMargin * k)];
+                    same = (v >> 8 ? v >> 4 & 15 : v & 15) == p.v[size_t(y / k * p.w + x / k)] && (!(v >> 8) || (!first && v >> 8 == 16));
+                }
+            return same;
+        };
+        const std::vector<std::vector<uint16_t>> rounds = {
+            {0xF985, 0xF98F, 0xF999}, {0xF9A3, 0xF9AD, 0xF9B7}, {0xF901, 0xF90B}, {0xF915, 0xF91F}, {0xF929, 0xF933, 0xF93D, 0xF947, 0xF93D, 0xF933}};
+        for (const auto& round : rounds)
+            for (size_t n = 0; n < round.size(); ++n) {
+                const uint16_t from = round[n], to = round[(n + 1) % round.size()];
+                own = own && P::length(from, to, 6) == 6 && is(poses.between(s, from, to, 0.0, k), from, true) && is(poses.between(s, from, to, 1.0, k), to, false);
+                const auto third = poses.between(s, from, to, 0.3, k).v, half = poses.between(s, from, to, 0.6, k).v;
+                moves = moves && third != half && third != poses.between(s, from, to, 0.0, k).v;
+            }
+        check(own, "defender: the in-between pictures begin and end with the game's own");
+        check(moves && P::length(0xF985, 0xF9A3, 6) == 0, "defender: they move on the way, and only within an animation");
+    }
+    // The cabinet's processor loses frames; twice as fast, none, and the game keeps its pace.
+    {
+        int lost[2] = {}, turns[2] = {};
+        for (int quick = 0; quick < 2; ++quick) {
+            D s;
+            s.quick = quick != 0;
+            s.load_roms(path);
+            for (int f = 1; f < 9000; ++f) {
+                const int g = f - 2200;
+                s.inputs = {};
+                s.inputs.coin = g >= 0 && g < 6;
+                s.inputs.start1 = g >= 60 && g < 66;
+                if (g == 75) s.poke(D::kPlayer + D::kWave, 9);
+                if (g > 150) {
+                    s.poke(D::kPlayer + D::kReserve, 3);
+                    s.inputs.p1_fire = g % 8 < 4;
+                    s.inputs.p1_left = g % 480 < 240;
+                    s.inputs.p1_right = !s.inputs.p1_left;
+                    s.inputs.p1_up = g % 160 < 40;
+                    s.inputs.p1_down = g % 160 >= 80 && g % 160 < 120;
+                }
+                const uint32_t before = s.turn();
+                s.run_frame();
+                if (g < 150 || s.peek(D::kStatus)) continue;
+                lost[quick] += s.peek(0xA05D) > 1; // pictures begun since the program's last round
+                turns[quick] += s.turn() != before + 1;
+            }
+        }
+        std::printf("  frames lost: %d, %d when quick\n", lost[0], lost[1]);
+        check(lost[0] > 4 && lost[1] == 0 && turns[1] == 0, "defender: no frame lost with a faster processor, one turn a frame");
+    }
     // The motion, the effects, the stereo and the texts, on a game played well.
     {
         using M = ae::DefenderMotion;
         constexpr int kW = D::kScreenWidth, kH = D::kScreenHeight, k = M::kFactor;
         D s, plain;
+        s.quick = plain.quick = true; // as the application runs it
         s.load_roms(path);
         plain.load_roms(path);
         plain.set_own_texts(true);
@@ -14154,7 +14217,7 @@ void test_defender_rom(const std::string& path) {
         ae::DefenderFx fx;
         std::vector<uint32_t> out, step, bright;
         std::vector<float> snd;
-        int residue = 0, apart = 0, lit = 0, bursts = 0, waves = 0, pictures = 0, glides = 0, cuts = 0;
+        int residue = 0, scanner = 0, apart = 0, lit = 0, bursts = 0, waves = 0, pictures = 0, glides = 0, cuts = 0;
         double left = 0.0, right = 0.0, before = 0.0;
         bool same = true, prompted = false, spilt = false;
         for (int f = 1; f < 9000; ++f) {
@@ -14202,6 +14265,8 @@ void test_defender_rom(const std::string& path) {
                     const uint8_t v = m.under()[size_t(y * M::kMemoryWidth + x)];
                     residue += v != 0 && v != 1 && v != 9;
                 }
+            for (int y = D::kScannerTop + 1; y < D::kScannerBottom - 1; ++y)
+                for (int x = D::kScannerLeft; x < D::kScannerLeft + 2 * D::kScannerColumns; ++x) scanner += m.under()[size_t(y * M::kMemoryWidth + x)] % 9 != 0;
             // The ship never jumps from a frame to the next, but when it is given back.
             for (const M::Thing& th : m.things())
                 if (th.now.kind == D::Mark::Ship && m.shown(th)) {
@@ -14228,9 +14293,10 @@ void test_defender_rom(const std::string& path) {
             ae::SpillBox box;
             spilt = fx.spill(m, f - 0.5, k, bright, box) || spilt;
         }
-        std::printf("  motion: %d pixels left, %d of %d apart in %d pictures, %d glides, %d cuts; %d hits, %d ships, %d waves; stereo %.1f %.1f\n", residue, apart, lit, pictures,
+        std::printf("  motion: %d pixels left, %d in the scanner, %d of %d apart in %d pictures, %d glides, %d cuts; %d hits, %d ships, %d waves; stereo %.1f %.1f\n", residue, scanner, apart, lit, pictures,
                     glides, cuts, fx.hits(), fx.ships(), waves, left, right);
         check(residue < 400, "defender: nothing but the laser left in the picture without all that moves");
+        check(scanner < 400, "defender: nothing but its frame left in the scanner");
         check(apart * 6 < lit, "defender: without the glide, the game's picture");
         check(glides > 1000 && cuts < glides / 50, "defender: the ship glides");
         check(fx.hits() > 10 && fx.ships() == bursts && bursts > 0 && same && spilt, "defender: explosions told, past the edge too, the same picture for the same time");

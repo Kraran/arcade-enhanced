@@ -100,10 +100,11 @@ void DefenderFx::draw(const DefenderMotion& motion, double t, int k, std::vector
                 c.light((x + 2.0f) * s, (y + 1.5f) * s, 20.0f * s, shot.r, shot.g, shot.b, 0.18f);
             } else if (th.now.kind == Defender::Mark::Ship) {
                 const bool left = th.now.picture == 0xF9CB;
-                ship = x + (left ? 0.0f : 24.0f);
+                const float way = float(motion.heading(th, t));
+                ship = x + 8.0f + 8.0f * way;
                 int flame = 0;
                 for (int i = 0; i < 4 * th.now.lines; ++i) flame += th.now.bytes[size_t(i + (left ? 8 * th.now.lines : 0))] != 0;
-                if (flame > 5) c.light((x + (left ? 19.0f : 5.0f)) * s, (y + 3.5f) * s, 18.0f * s, 255.0f, 150.0f, 60.0f, 0.02f * float(std::min(flame, 14)));
+                if (flame > 5) c.light((x + 8.0f - 11.0f * way) * s, (y + 3.5f) * s, 18.0f * s, 255.0f, 150.0f, 60.0f, 0.02f * float(std::min(flame, 14)));
             }
         }
         for (const DefenderMotion::Beam& b : motion.beams()) {

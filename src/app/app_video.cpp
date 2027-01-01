@@ -418,6 +418,7 @@ void App::upload_colour_frame() {
         const int kg = ae::DefenderMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         df_motion.glide = settings.smooth_motion;
+        df_motion.poses = settings.invader_poses;
         df_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
         df_motion.compose(static_cast<const ae::Defender&>(*board), tg, level, frame_rgb);

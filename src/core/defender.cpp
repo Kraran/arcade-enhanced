@@ -486,7 +486,7 @@ void Defender::note_drawing(uint16_t pc) {
 
 // The ship and, behind it, its flame.
 void Defender::note_ship() {
-    constexpr int kFlame = 4, kShip = 8, kLines_ = 6;
+    constexpr int kFlame = kFlameColumns, kShip = 8, kLines_ = 6;
     Drawing d;
     d.kind = Mark::Ship;
     d.owner = kShipOwner;
@@ -499,10 +499,7 @@ void Defender::note_ship() {
     d.columns = kShip + kFlame;
     d.lines = kLines_;
     d.at = ship;
-    if (!left) {
-        d.at = uint16_t(ship - kFlame * 256);
-        d.across = uint16_t(d.across - kFlame * 64);
-    }
+    if (!left) d.at = uint16_t(ship - kFlame * 256);
     for (int c = 0; c < d.columns; ++c) {
         const int away = left ? c - kShip + 1 : kFlame - c; // from the ship
         for (int y = 0; y < kLines_; ++y) {
@@ -553,6 +550,14 @@ void Defender::set_start_key(const std::string& name) {
     texts_.set(text_language_, name);
 }
 
+bool Defender::scanner_ground(uint16_t view, std::array<std::array<uint8_t, 3>, size_t(kScannerColumns) + 1>& columns) const {
+    if (ram_[kStatus] & 2) return false;
+    const size_t from = kBanks + 0xD69 + 3 * size_t(uint16_t(view - kScannerView) >> 10); // bank 1
+    if (rom_.size() < from + 3 * columns.size()) return false;
+    for (size_t c = 0; c < columns.size(); ++c) columns[c] = {rom_[from + 3 * c], rom_[from + 3 * c + 1], rom_[from + 3 * c + 2]};
+    return true;
+}
+
 bool Defender::ground(std::array<uint8_t, size_t(kGroundColumns)>& lines, uint16_t& view) const {
     if (ram_[kStatus] & 2) return false;
     view = word(0xA015);
@@ -593,7 +598,14 @@ uint32_t Defender::shade(uint8_t c) const { return colour(colours_[c & 15]); }
 
 void Defender::step() {
     watch();
-    t_ += cpu_.step();
+    const int cycles = cpu_.step();
+    if (!quick) {
+        t_ += cycles;
+        return;
+    }
+    half_ += cycles;
+    t_ += half_ / 2;
+    half_ %= 2;
 }
 
 void Defender::run_frame() {
@@ -602,6 +614,7 @@ void Defender::run_frame() {
     drawings_.clear();
     beams_.clear();
     bursting_ = false;
+    half_ = 0; // so that a saved state has no need of it
     for (int k = 0; k < kLines; ++k) {
         const int line = (kFirstLine + k) % kLines;
         while (t_ < k * kCyclesPerLine) step();

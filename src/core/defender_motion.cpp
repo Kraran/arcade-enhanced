@@ -13,6 +13,7 @@ namespace {
 using Mark = Defender::Mark;
 
 constexpr int kLeft = Defender::kLeft, kTop = Defender::kTop;
+constexpr double kPi = 3.14159265358979;
 constexpr double kUnit = 32.0;             // of a place across, in a pixel
 constexpr int kMaxStep = 20 * int(kUnit);  // at once: farther, a jump cut
 constexpr int kMaxFall = 20 * 256;
@@ -34,6 +35,7 @@ void DefenderMotion::reset() {
     beams_.clear();
     stars_.fill({});
     ground_ = ground_before_ = {};
+    scanner_ = 0;
     valid_ = false;
     back_frame_ = ~uint64_t(0);
 }
@@ -90,6 +92,17 @@ void DefenderMotion::update(const Defender& d) {
             th.known = std::min(th.known + 1, int(th.spots.size()));
         }
         th.spots[0] = {w.turn, w.across, w.down};
+        const uint16_t picture = w.picture;
+        if (th.known == 1) {
+            th.picture = picture;
+            th.since = w.turn;
+            th.pose = 0;
+        } else if (w.kind != Mark::Shell && picture != th.picture) {
+            th.before = th.picture;
+            th.picture = picture;
+            th.pose = w.kind == Mark::Ship ? DefenderPoses::kHalfTurn : DefenderPoses::length(th.before, picture, int(w.turn - th.since));
+            th.since = w.turn;
+        }
         th.now = w;
         th.on = th.lives = true;
     }
@@ -117,6 +130,7 @@ void DefenderMotion::update(const Defender& d) {
     read_clouds(d);
     read_sparks(d);
     read_sky_and_ground(d);
+    read_scanner(d);
 
     std::vector<Beam> now;
     for (const Defender::Beam& b : d.beams()) {
@@ -232,6 +246,144 @@ void DefenderMotion::read_sky_and_ground(const Defender& d) {
 }
 
 uint32_t DefenderMotion::spark_colour() const { return shades_[kSparkColour]; }
+
+void DefenderMotion::read_scanner(const Defender& d) {
+    constexpr int kLeftDot = Defender::kScannerLeft, kRightDot = kLeftDot + 2 * Defender::kScannerColumns;
+    const uint8_t* side = dot(kLeftDot - 1, Defender::kScannerTop + 10);
+    if (!side || !*side) { // no frame around it: another page
+        scanner_ = 0;
+        return;
+    }
+    int seen = 0;
+    const auto take = [&](int x, int y) {
+        if (x < kLeftDot || x >= kRightDot || y < Defender::kScannerTop + 1 || y >= Defender::kScannerBottom) return false;
+        uint8_t& p = *dot(x, y);
+        const bool lit = p != 0;
+        p = 0;
+        return lit;
+    };
+    // The marks of the view, above and below, are drawn with the dots.
+    std::array<uint8_t, 8> marks{};
+    const auto mark = [&](size_t k) { return dot(2 * (k & 1 ? 0x53 : 0x4C) + int(k & 1), (k & 4 ? 0x26 : 9) + int(k >> 1 & 1)); };
+    for (size_t k = 0; k < marks.size(); ++k) marks[k] = *mark(k);
+
+    for (int c = 0; c < Defender::kScannerColumns; ++c) {
+        const uint16_t at = d.word(uint16_t(Defender::kScannerGround + 2 * c));
+        for (int i = 0; i < 4; ++i) seen += take(2 * (at >> 8) + i % 2, (at & 0xFF) + i / 2);
+    }
+    const uint16_t ship = std::min<uint16_t>(d.word(Defender::kScannerShip), Defender::kScannerGround - 2);
+    for (uint16_t p = Defender::kScannerDots; p < ship; p = uint16_t(p + 2)) {
+        const uint16_t at = d.word(p);
+        for (int i = 0; i < 4; ++i) seen += take(2 * (at >> 8) + i % 2, (at & 0xFF) + i / 2);
+    }
+    const uint16_t at = d.word(ship);
+    const int x = 2 * (at >> 8), y = at & 0xFF;
+    int own = take(x, y) + take(x, y + 1) + take(x + 1, y + 1) + take(x, y + 2) + take(x - 1, y + 1);
+    for (size_t k = 0; k < marks.size(); ++k)
+        if (marks[k] == 9) *mark(k) = 9;
+    if (own >= 3 || seen > 100) scanner_ = 1;
+    else if (scanner_ && ++scanner_ > 4) scanner_ = 0; // blank for a moment while the program draws it again
+}
+
+void DefenderMotion::draw_scanner(const Defender& d, double t, int f, std::vector<uint32_t>& out) const {
+    if (!scanner_) return;
+    constexpr double kWide = 2.0 * Defender::kScannerColumns, kStep = 512.0; // of the world, in a pixel of it
+    constexpr int kEdge = Defender::kScannerLeft - kLeft;
+    const int ow = kW * f;
+    const auto block = [&](double x, double y, int w, int h, uint8_t v) { // from its left
+        if (!v) return;
+        const int x0 = int(std::lround(x * f)), y0 = int(std::lround((y - kTop) * f));
+        for (int j = std::max(y0, 0); j < y0 + h * f && j < kH * f; ++j)
+            for (int i = std::max(x0, 0); i < x0 + w * f && i < int(kWide) * f; ++i) out[size_t(j) * size_t(ow) + size_t(kEdge * f + i)] = shades_[v & 15];
+    };
+    const double now = view(t);
+    const double edge = now - Defender::kScannerView;
+    std::array<std::array<uint8_t, 3>, size_t(Defender::kScannerColumns) + 1> ground;
+    const double whole = std::floor(edge / 1024.0);
+    if (d.scanner_ground(uint16_t(int(whole) * 1024 + Defender::kScannerView), ground))
+        for (size_t c = 0; c < ground.size(); ++c)
+            for (int i = 0; i < 4; ++i) {
+                const uint8_t two = ground[c][size_t(1 + i / 2)];
+                block(2.0 * (double(c) - (edge / 1024.0 - whole)) + i % 2, ground[c][0] + i / 2, 1, 1, i % 2 ? two & 15 : two >> 4);
+            }
+    for (const uint16_t list : {Defender::kObjects, Defender::kFarObjects}) {
+        uint16_t o = d.word(list);
+        for (int k = 0; o && k < 256; ++k, o = d.word(o)) {
+            double x = std::fmod(double(d.word(uint16_t(o + 10))) - edge, 65536.0);
+            if (x < 0.0) x += 65536.0;
+            const double y = d.word(uint16_t(o + 12)) / 2048.0 + Defender::kScannerTop;
+            for (const double turn : {0.0, kWide}) // across its two sides
+                for (int i = 0; i < 4; ++i) {
+                    const uint8_t two = d.peek(uint16_t(o + 0x12 + i / 2));
+                    block(x / kStep - turn + i % 2, y + i / 2, 1, 1, i % 2 ? two & 15 : two >> 4);
+                }
+        }
+    }
+    // The ship, a cross: where it is in the picture.
+    double x = 2.0 * (d.peek(0xA0BF) / 16.0), y = d.peek(0xA0C0) / 8.0;
+    for (const Thing& th : things_)
+        if (th.now.kind == Mark::Ship && shown(th)) {
+            const Place p = place(th, t);
+            x = (p.x + kLeft) / 16.0;
+            y = (p.y + kTop) / 8.0;
+        }
+    x += 2.0 * 0x4B - Defender::kScannerLeft;
+    y += Defender::kScannerTop;
+    block(x, y, 1, 3, 9);
+    block(x - 1.0, y + 1.0, 3, 1, 9);
+}
+
+double DefenderMotion::posed(const Thing& th, double t) const {
+    if (!th.pose || !poses || !glide) return 1.0;
+    return std::clamp((double(int32_t(turn_ - 1 - th.since)) + share(t)) / th.pose, 0.0, 1.0);
+}
+
+double DefenderMotion::heading(const Thing& th, double t) const {
+    return (th.picture == DefenderPoses::kShipLeft ? 1.0 : -1.0) * std::cos(kPi * posed(th, t));
+}
+
+bool DefenderMotion::draw_pose(const Defender& d, const Thing& th, double t, int f, std::vector<uint32_t>& out) {
+    const double u = posed(th, t);
+    if (u >= 1.0) return false;
+    const Place p = place(th, t);
+    double x = p.x, y = p.y;
+    const DefenderPoses::Cel* cel = &cel_;
+    if (th.now.kind == Mark::Ship) {
+        // Seen from the side it leaves, then from the other: its picture of now, turned over.
+        constexpr int kFlame = 2 * Defender::kFlameColumns;
+        const int w = 2 * th.now.columns, h = th.now.lines;
+        const bool left = th.now.picture == DefenderPoses::kShipLeft, over = u < 0.5;
+        strip_.assign(size_t(w) * size_t(h), 0);
+        for (int c = 0; c < w; ++c)
+            for (int j = 0; j < h; ++j) {
+                const uint8_t two = th.now.bytes[size_t(c / 2 * h + j)];
+                strip_[size_t(j * w + (over ? w - 1 - c : c))] = c % 2 ? two & 15 : two >> 4;
+            }
+        const double axis = left != over ? 8.0 : kFlame + 8.0;
+        // Its nose and its tail are never seen thinner than it is high.
+        DefenderPoses::turned(strip_, w, h, axis, std::max(0.3, std::abs(std::cos(kPi * u))), f, cel_);
+        x += 8.0 - axis;
+    } else {
+        cel = &poses_.between(d, th.before, th.picture, u, f);
+        x -= DefenderPoses::kMargin;
+        y -= DefenderPoses::kMargin;
+    }
+    const int x0 = int(std::lround(x * f)), y0 = int(std::lround(y * f)), ow = kW * f, oh = kH * f;
+    for (int j = std::max(0, -y0); j < cel->h && y0 + j < oh; ++j)
+        for (int i = std::max(0, -x0); i < cel->w && x0 + i < ow; ++i)
+            if (const uint16_t v = cel->v[size_t(j * cel->w + i)]) {
+                uint32_t& dot_now = out[size_t(y0 + j) * size_t(ow) + size_t(x0 + i)];
+                const uint32_t share = v >> 8, a = v & 15 ? shades_[v & 15] : dot_now, b = v >> 4 & 15 ? shades_[v >> 4 & 15] : dot_now;
+                if (!share) {
+                    dot_now = a;
+                    continue;
+                }
+                uint32_t mean = a & 0xFF000000u;
+                for (const int shift : {0, 8, 16}) mean |= (((a >> shift & 0xFF) * (16 - share) + (b >> shift & 0xFF) * share) >> 4) << shift;
+                dot_now = mean;
+            }
+    return true;
+}
 
 double DefenderMotion::share(double t) const { return glide ? std::clamp(t - double(frame_) + 1.0, 0.0, 1.0) : 1.0; }
 
@@ -370,8 +522,10 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
             const double back = 1.0 - share(t);
             block(s.x - (s.x - s.from_x) * back, s.y - (s.y - s.from_y) * back, 2.0, 2.0, shades_[kSparkColour]);
         }
+    draw_scanner(d, glide ? t : double(frame_), f, out);
     for (const Thing& th : things_) {
         if (!shown(th)) continue;
+        if (level == 0 && draw_pose(d, th, t, f, out)) continue;
         const int w = 2 * th.now.columns, h = th.now.lines;
         strip_.resize(size_t(w) * size_t(h));
         for (int c = 0; c < th.now.columns; ++c)
@@ -384,6 +538,7 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
         // is that of its first byte.
         Place p = place(th, t);
         p.x -= th.now.at && ((th.now.across - (th.now.kind == Mark::Object ? d.view(th.now.turn) : 0)) & 0x20) ? 1.0 : 0.0;
+        if (th.now.kind == Mark::Ship && th.now.picture == DefenderPoses::kShipRight) p.x -= 2.0 * Defender::kFlameColumns;
         paint(strip_.data(), w, h, p.x, p.y, level, out);
     }
 }

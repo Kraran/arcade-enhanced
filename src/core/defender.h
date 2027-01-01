@@ -110,7 +110,7 @@ public:
         uint16_t owner = 0;   // its record in the work RAM
         uint16_t picture = 0; // its description in the ROM
         uint32_t turn = 0;
-        uint16_t across = 0; // in the world; a shell, the ship: in the picture memory, from its left
+        uint16_t across = 0; // in the world; a shell, the ship (without its flame): in the picture memory, from its left
         uint16_t down = 0;
         uint16_t at = 0; // the address of its first byte
         uint8_t columns = 0, lines = 0;
@@ -118,6 +118,7 @@ public:
     };
     const std::vector<Drawing>& drawings() const { return drawings_; }
     static constexpr uint16_t kShipOwner = 1;
+    static constexpr int kFlameColumns = 4; // drawn behind the ship: first when it looks right
     uint32_t turn() const { return turn_; }
     uint16_t view(uint32_t turn) const { return views_[turn % views_.size()]; } // the left of the picture memory in the world, the last turns only
     // The tips of the laser beams drawn in the last frame: the byte, and the way they go.
@@ -154,6 +155,20 @@ public:
     // Each noise from where it is made: the board has only one at a time.
     void set_stereo(float width) override { stereo_ = width; }
     float place() const { return place_; } // -1 left, 1 right
+
+    // The cabinet's processor falls behind now and then: 1 frame in 100 is
+    // lost early in a game, 1 in 15 in the later waves. With `quick` it is twice as
+    // fast, so none is; the game itself goes by the frame, at the same speed.
+    bool quick = false;
+
+    // The scanner at the top, 64 columns for the whole world. The program only
+    // draws it again every 8 frames: the addresses of its dots are in two lists.
+    static constexpr int kScannerColumns = 64, kScannerLeft = 2 * 0x30, kScannerTop = 7, kScannerBottom = 0x28;
+    static constexpr uint16_t kScannerView = 0x6D40;                        // from its left to the picture's
+    static constexpr uint16_t kScannerGround = 0xB125, kScannerDots = 0xB05D, kScannerShip = 0xA097; // (the last: where the second list ends)
+    static constexpr uint16_t kFarObjects = 0xA06B;                         // those too far to be drawn
+    // The ground there: for each column, its line and two lines of two pixels. False when there is none.
+    bool scanner_ground(uint16_t view, std::array<std::array<uint8_t, 3>, size_t(kScannerColumns) + 1>& columns) const;
 
     // The texts, and how to start a game where the coins were told.
     void set_start_key(const std::string& name);
@@ -229,6 +244,7 @@ private:
     uint32_t turn_ = 0;
     std::array<uint16_t, 8> views_{};
     uint16_t drawn_object_ = 0, drawn_shell_ = 0;
+    int half_ = 0;
     bool bursting_ = false, lost_ = false, last_ship_ = false;
     float stereo_ = 0.0f, place_ = 0.0f, heard_ = 0.0f;
     DefenderTexts texts_;
