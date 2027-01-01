@@ -128,6 +128,7 @@ add_library(ae_core STATIC
     src/core/frogger_night.cpp
     src/core/frogger_poses.cpp
     src/core/frogger_rain.cpp
+    src/core/rain_sound.cpp
     src/core/frogger_scene.cpp
     src/core/frogger_splash.cpp
     src/core/frogger_text.cpp

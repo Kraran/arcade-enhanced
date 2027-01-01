@@ -316,6 +316,7 @@ bool App::play_frame(bool shown) {
         fg_fx.explosions = settings.invader_explosions;
         fg_fx.update(s, fg_motion);
     }
+    audio.raining = frogger() && settings.gal_stars ? fg_fx.rain().rain() : 0.0f; // it is heard when it is seen
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
     if (filming()) {
         film->samples_due += kAudioRate / info().refresh_hz;
