@@ -66,6 +66,7 @@ void test_defaults() {
     check(s.volume == 70 && s.lives == 3 && s.rewind_seconds == 30 && s.fast_forward == 3, "no file: defaults kept");
     check(s.language == ae::kFrench, "no file: French");
     check(s.game_language == ae::kEnglish, "no file: games in English (original)");
+    check(s.menu_autohide, "no file: the menu slides away during a game");
     check(s.keys[size_t(ae::Action::Fire)] == SDL_SCANCODE_SPACE, "default fire key: Space");
     check(s.buttons[size_t(ae::Action::Fire)] == SDL_GAMEPAD_BUTTON_SOUTH, "default fire button: south");
 }
@@ -92,7 +93,7 @@ void test_round_trip() {
     a.state_slot = 4;
     a.theme = ae::theme_count() - 1;
     a.menu_left = true;
-    a.menu_autohide = true;
+    a.menu_autohide = false;
     a.language = ae::kTurkish;
     a.game_language = ae::kFrench;
     a.ui_sounds = false;
@@ -135,7 +136,7 @@ void test_round_trip() {
           "sound and controllers");
     check(b.lives == 5 && b.bonus_at_1000 && b.rewind_seconds == 60 && b.fast_forward == 8 && b.state_slot == 4,
           "rules, rewind, slot");
-    check(b.theme == a.theme && b.menu_left && b.menu_autohide && b.language == ae::kTurkish && !b.ui_sounds &&
+    check(b.theme == a.theme && b.menu_left && !b.menu_autohide && b.language == ae::kTurkish && !b.ui_sounds &&
               !b.announce_achievements && b.video_game_only &&
               b.game_language == ae::kFrench,
           "interface");
