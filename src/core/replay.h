@@ -41,6 +41,7 @@ struct ReplayRules {
     bool quick = false;      // the same for Asteroids Deluxe and Moon Cresta
     bool spiders_quick = false; // and for Spiders
     bool defender_quick = false; // and for Defender
+    int defender_world = -1; // Defender: the scenery of the game, drawn at random (DefenderScene::World); -1: unknown
     int ll_fuel_bonus = 2;
     std::vector<ScoreEntry> scores; // the table, for the games that show one
 

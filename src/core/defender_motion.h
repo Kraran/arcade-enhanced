@@ -17,6 +17,8 @@
 
 namespace ae {
 
+class DefenderScene;
+
 class DefenderMotion {
 public:
     static constexpr int kFactor = 4; // sub-steps per pixel, without the pixel smoothing
@@ -25,6 +27,7 @@ public:
 
     bool glide = true;        // off: everything at the game's own places
     bool poses = true;        // the pictures between two of the game's, with the glide
+    bool bare = false;        // over a scenery: what is left of the ground's line between two ships goes
     bool hide_blasts = false; // the explosions are drawn by the effects (defender_fx.h)
 
     void reset();
@@ -33,7 +36,10 @@ public:
     // The picture, factor(level) times larger, at display time t (in emulated
     // frames, between frame_count() - 1 and frame_count()). Level: the pixel
     // smoothing (scale.h), 0 for none.
-    void compose(const Defender& d, double t, int level, std::vector<uint32_t>& out);
+    // With a scene, the scenery behind it all, in place of the black and of
+    // the ground's line, whenever it is shown.
+    void compose(const Defender& d, double t, int level, std::vector<uint32_t>& out, DefenderScene* scene = nullptr);
+    bool grounded() const { return ground_.there; } // the ground's line is drawn
 
     struct Place { // in pixels of the picture shown
         double x = 0.0, y = 0.0;
@@ -122,7 +128,7 @@ private:
         uint16_t view = 0;
         std::array<uint8_t, size_t(Defender::kGroundColumns)> lines{};
     };
-    Ground ground_, ground_before_;
+    Ground ground_, ground_before_, ground_last_;
 
     DefenderPoses poses_;
     DefenderPoses::Cel cel_;
@@ -138,6 +144,7 @@ private:
     std::vector<uint32_t> small_, back_, patch_, big_;
     uint64_t back_frame_ = ~uint64_t(0);
     int back_level_ = -1;
+    bool back_clear_ = false;
 };
 
 } // namespace ae

@@ -34,6 +34,7 @@
 #include "../core/shollow_fx.h"
 #include "../core/shollow_motion.h"
 #include "../core/shollow_scene.h"
+#include "../core/defender_scene.h"
 #include "../core/spiders_fx.h"
 #include "../core/spiders_motion.h"
 #include "../core/game_text.h"
@@ -336,6 +337,10 @@ struct App {
     std::unique_ptr<ae::ShollowScene> sh_scene;
     std::thread sh_scene_thread;
     std::atomic<int> sh_scene_state{0}; // as ph_sky_state
+    // Defender's sceneries (artwork/defender_hd), the same way: df_loaded, then df_scene, the one in use.
+    std::unique_ptr<ae::DefenderScene> df_loaded, df_scene;
+    std::thread df_scene_thread;
+    std::atomic<int> df_scene_state{0};
     ae::WebAlarm web_alarm;
     ae::GorfPanel gorf_panel;       // Gorf's bezel, a dashboard at work
     std::unique_ptr<GorfBezelShow> gorf_bezel_show; // as the next one
@@ -457,6 +462,9 @@ struct App {
     bool shollow_scene() const; // the painted landscapes take the place of the game's
     void shollow_scene_poll();
     void release_shollow_scene();
+    bool defender_scene() const; // a realistic scenery behind the game
+    void defender_scene_poll();
+    void release_defender_scene();
     fs::path supplied_folder(const char* name, const char* file) const;
     fs::path shollow_files() const; // the folder of its pictures, empty if there is none
 

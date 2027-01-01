@@ -17,7 +17,8 @@ et le cadre d'Asteroids Deluxe (astdelux), les voyants de Lunar Lander (llander)
 Les autres décors MAME doivent provenir de ta propre copie.
 Le ciel HD de Phoenix est inclus dans phoenix_sky. Choisis « Peint (HD) »
 dans le réglage « Fond étoilé » pour activer les trois plans.
-Les paysages HD de Satan's Hollow sont inclus dans shollow_hd (réglage « Décor »).
+Les paysages HD de Satan's Hollow sont inclus dans shollow_hd (réglage « Décor »),
+les décors HD de Defender dans defender_hd (même réglage).
 
 Fourteen 21:9 bezels are included, one folder a game: invaders, pacman,
 galaxian, galaga, mouncrst, phoenix, gorf, dkong, berzerkf, llander, spiders, shollow, scramble and frogger. Your own zip ("gorf.zip"...)
@@ -26,4 +27,5 @@ What the effects need is included too: the Space Invaders moon, the Asteroids
 Deluxe backdrop and bezel (astdelux), the Lunar Lander mission lamps (llander).
 Supply your own MAME artwork for the other games. The three HD sky layers for Phoenix
 are included in phoenix_sky. Select the painted HD starfield to use them.
-The HD landscapes for Satan's Hollow are included in shollow_hd ("Scenery" setting).
+The HD landscapes for Satan's Hollow are included in shollow_hd ("Scenery" setting),
+the HD sceneries for Defender in defender_hd (same setting).

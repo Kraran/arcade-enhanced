@@ -180,6 +180,7 @@ void App::rewind_frame() {
     if (defender()) {
         df_motion.reset();
         df_fx.reset();
+        if (df_scene) df_scene->reset();
     }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
@@ -321,9 +322,14 @@ bool App::play_frame(bool shown) {
         fg_fx.update(s, fg_motion);
     } else if (defender()) {
         const auto& s = static_cast<const ae::Defender&>(*board);
+        df_motion.bare = defender_scene();
         df_motion.update(s);
         df_fx.explosions = settings.invader_explosions;
         df_fx.update(s, df_motion);
+        if (df_scene) {
+            if (!replay) df_scene->follow(-1);
+            df_scene->update(s, df_motion);
+        }
     }
     audio.raining = frogger() && settings.gal_stars ? fg_fx.rain().rain() : 0.0f; // it is heard when it is seen
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
@@ -754,6 +760,7 @@ void App::shutdown() {
     save_settings();
     release_phoenix_sky();
     release_shollow_scene();
+    release_defender_scene();
     if (sky_texture) {
         SDL_DestroyTexture(sky_texture);
         sky_texture = nullptr;
