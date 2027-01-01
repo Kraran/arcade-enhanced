@@ -9,6 +9,7 @@
 
 #include "ay8910.h"
 #include "cave_echo.h"
+#include "limiter.h"
 #include "z80.h"
 
 #include <array>
@@ -92,7 +93,6 @@ private:
     Voices tick();
 
     void quiet();
-    void limit(float* sample, int rate);
 
     int64_t tick_units() const { return Ay8910::kClocksPerSample * unit_; }
 
@@ -121,13 +121,7 @@ private:
     // their true times, the samples follow each other evenly from a frame to the next.
     int64_t first_ = 0, length_ = 0;
     std::vector<Voices> read_;         // it, then this frame's
-    // Never past full scale: turned down ahead of the peak, then back up slowly.
-    static constexpr size_t kAhead = 96;
-    std::array<std::array<float, 2>, kAhead> wait_{};
-    std::array<float, kAhead> room_{};
-    size_t wait_at_ = 0;
-    float held_ = 1.0f;
-    double turned_ = double(kAhead);
+    Limiter limiter_;
     CaveEcho echo_;
     Voices echoes_{};
     std::array<double, 6> slow_{}; // what is constant is not heard

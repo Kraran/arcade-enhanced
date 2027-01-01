@@ -113,6 +113,7 @@ void App::apply_settings_to_machine() {
         auto& sc = static_cast<ae::Scramble&>(*board);
         sc.cave_echo = settings.sc_echo;
     }
+    if (defender()) static_cast<ae::Defender&>(*board).full_sound = settings.df_sound;
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);
         if (!replaying()) dk.repair_level_22(settings.dk_level22);

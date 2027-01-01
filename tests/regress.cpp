@@ -10789,6 +10789,40 @@ void test_defender_warp() {
 void test_defender_synthetic() {
     for (const std::string& p : ae::DefenderTexts::problems()) check(false, ("defender texts: " + p).c_str());
     std::printf("defender (synthetic)\n");
+    { // Defender's fuller sound: deeper, an echo after an explosion only, mono stays mono.
+        constexpr int kSecond = 48000;
+        const std::array<float, 2> even{1.0f, 1.0f};
+        // A tone for half a second, then nothing: what is heard during it and just after.
+        const auto play = [&](float hz, bool blast, float width, bool& centred) {
+            ae::FullSound f;
+            std::array<double, 2> sums{};
+            for (int j = 0; j < kSecond; ++j) {
+                std::array<float, 2> out{};
+                f.run(j < kSecond / 2 ? 0.3f * float(std::sin(6.2831853 * hz * j / kSecond)) : 0.0f, blast, even.data(), width, out.data(), kSecond);
+                centred = centred && out[0] == out[1];
+                if (j > kSecond / 4 && j < kSecond / 2) sums[0] += out[0] * out[0];
+                else if (j > kSecond * 6 / 10 && j < kSecond * 85 / 100) sums[1] += out[0] * out[0];
+            }
+            for (double& v : sums) v = std::sqrt(v / (kSecond / 4)) / (0.3 / std::sqrt(2.0));
+            return sums;
+        };
+        bool centred = true, aside = true;
+        const auto low = play(70.0f, false, 0.0f, centred), deep = play(70.0f, true, 0.0f, centred);
+        const auto high = play(1000.0f, false, 0.0f, centred), blast = play(1000.0f, true, 0.0f, centred);
+        play(1000.0f, true, 1.0f, aside);
+        std::printf("  full sound: 70 Hz x%.2f, x%.2f in a blast; 1 kHz x%.2f, x%.2f; its echo x%.3f\n", low[0], deep[0], high[0], blast[0], blast[1]);
+        check(low[0] > 1.1 && deep[0] > 1.5 && deep[0] > low[0] && std::abs(high[0] - 1.0) < 0.1, "full sound: the bass goes up, more in a blast, the rest stays");
+        check(blast[1] > 0.04 && blast[1] < 0.35 && high[1] < 0.001, "full sound: a blast echoes, another noise does not");
+        check(centred && !aside, "full sound: mono stays mono");
+        ae::FullSound f;
+        float most = 0.0f;
+        for (int j = 0; j < kSecond; ++j) {
+            std::array<float, 2> out{};
+            f.run(j / 400 % 2 ? 0.6f : -0.6f, true, even.data(), 0.0f, out.data(), kSecond);
+            most = std::max(most, std::abs(out[0]));
+        }
+        check(most > 0.7f && most <= 0.97f, "full sound: turned down before full scale");
+    }
     using D = ae::Defender;
     const std::vector<uint8_t> program = {
         0x10, 0xCE, 0xBF, 0xFF,             // LDS #BFFF
@@ -14479,6 +14513,41 @@ void test_defender_rom(const std::string& path) {
             restarted = restarted || s.booting();
         }
         check(!any && !s.game_running() && !restarted && s.high_score() == 32345, "defender: nothing told in the attract mode, the scores stay");
+    }
+    { // The fuller sound: only in what is heard, told to the explosions by the program.
+        D with, without;
+        for (D* s : {&with, &without}) {
+            s->load_roms(path);
+            while (s->booting()) s->run_frame();
+        }
+        with.full_sound = true;
+        ae::Launcher la, lb;
+        la.request(1);
+        lb.request(1);
+        bool same = true, full = true;
+        int blasts = 0, others = 0, kills = 0, heard = 0;
+        for (int f = 0; f < 3000; ++f) {
+            std::vector<float> a(1600, 0.0f), b(1600, 0.0f);
+            for (D* s : {&with, &without}) {
+                (s == &with ? la : lb).drive(*s, s->inputs);
+                if (s->game_running()) {
+                    s->inputs.p1_fire = f % 24 < 4;
+                    s->inputs.p1_up = f % 160 < 40;
+                    s->inputs.p1_down = f % 160 >= 80 && f % 160 < 120;
+                    s->inputs.p1_right = f % 120 < 50;
+                }
+                s->run_frame();
+                s->mix_sound((s == &with ? a : b).data(), 800, 48000);
+            }
+            for (const D::Noise& n : with.noises()) (n.blast() ? blasts : others) += 1;
+            kills += with.events().kills + with.events().death;
+            heard += a != b;
+            for (const float v : a) full = full && std::abs(v) <= 1.0f;
+            same = same && with.save_state() == without.save_state();
+        }
+        std::printf("  full sound: %d explosions in the sound, %d other noises, %d in the game\n", blasts, others, kills);
+        check(kills > 0 && blasts > 0 && others > 10 && heard > 500, "defender: the program's explosions are known among its noises");
+        check(same && full, "defender: the fuller sound changes nothing in the game, nor passes full scale");
     }
     for (int players = 1; players <= 2; ++players) {
         D s;

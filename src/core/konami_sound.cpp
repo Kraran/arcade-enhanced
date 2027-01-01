@@ -50,7 +50,6 @@ const std::array<float, 2>& paces() {
 
 // Volts to full scale: in play about as loud as Pac-Man.
 constexpr float kGain = 0.62f, kGainOne = 1.15f; // half the voices: louder, as in MAME
-constexpr float kFull = 0.95f; // the most that goes out
 
 // The filter the samples are read through, at kPhases places between two of
 // them: a sine cardinal under Kaiser's window. Flat to 18 kHz, nothing left from 26 kHz.
@@ -115,11 +114,7 @@ void KonamiSound::reset() {
 void KonamiSound::quiet() {
     slow_ = {};
     settled_ = false;
-    wait_ = {};
-    room_.fill(1.0f);
-    wait_at_ = 0;
-    held_ = 1.0f;
-    turned_ = double(kAhead);
+    limiter_.clear();
     echo_.clear();
 }
 
@@ -239,23 +234,6 @@ void KonamiSound::end_frame(int64_t units) {
     next_tick_ -= units;
 }
 
-// The sample given goes in; the one of kAhead samples ago comes out, turned
-// down if anything since then needs it.
-void KonamiSound::limit(float* sample, int rate) {
-    const float peak = std::max(std::abs(sample[0]), std::abs(sample[1]));
-    const float need = peak > kFull ? kFull / peak : 1.0f;
-    held_ = std::min(need, held_ + (1.0f - held_) * (8.0f / float(rate))); // back up in an eighth of a second
-    turned_ += double(held_) - double(room_[wait_at_]);
-    room_[wait_at_] = held_;
-    std::array<float, 2>& slot = wait_[wait_at_];
-    if (++wait_at_ == kAhead) wait_at_ = 0;
-    const std::array<float, 2> now = {sample[0], sample[1]};
-    // The average of the gains over the wait: none is a step.
-    const float gain = std::min(1.0f, float(turned_ / double(kAhead)));
-    for (size_t side = 0; side < 2; ++side) sample[side] = std::clamp(slot[side] * gain, -1.0f, 1.0f);
-    slot = now;
-}
-
 void KonamiSound::mix(float* out, int frames, int rate, const Voices& from, const Voices& to, float width) {
     const size_t n = samples_.size();
     if (!n || frames <= 0 || rate <= 0) return;
@@ -308,7 +286,7 @@ void KonamiSound::mix(float* out, int frames, int rate, const Voices& from, cons
             const float middle = 0.5f * (back[0] + back[1]); // mono stays mono
             for (size_t side = 0; side < 2; ++side) dry[side] += middle + (back[side] - middle) * width;
         }
-        limit(dry.data(), rate);
+        limiter_.run(dry.data(), rate);
         for (size_t side = 0; side < 2; ++side) out[2 * j + int(side)] += dry[side];
     }
 }
