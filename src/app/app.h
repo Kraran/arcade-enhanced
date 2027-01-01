@@ -271,6 +271,8 @@ struct App {
     float panel_slide = 1.0f, region_slide = 1.0f;
     uint64_t panel_slide_at = 0;
     bool panel_peek = false; // brought back by the pointer at the window edge
+    bool menu_folded = false;    // put away after kMenuIdleNs without an action
+    uint64_t menu_action_at = 0; // the last action, or when the panel came out
 
     // Display
     Layout layout;
@@ -979,6 +981,16 @@ struct App {
     // window edge on the panel's side brings the panel back over the game, and
     // keeps it while it stays over the panel.
     bool panel_needed() const;
+    bool panel_wanted() const; // the same, left alone or not
+    // With a game open, the menu left alone for 7 seconds goes away too, until
+    // the next action. Never while it waits for an answer (a question, the
+    // initials, a key to bind...).
+    static constexpr uint64_t kMenuIdleNs = 7'000'000'000ull;
+    void update_menu_idle();
+    // The player did something. True when that only brought an open menu back:
+    // the action goes no further, its line was out of sight.
+    bool menu_action();
+    bool pause_title_shown() const; // "Pause" over the picture
     // Only the edge opens it: a pointer left over the panel after clicking
     // "1 player" does not keep it out.
     bool panel_peeked(const Layout& l, const SDL_FRect& panel);

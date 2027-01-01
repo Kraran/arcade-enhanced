@@ -540,7 +540,7 @@ ae::Color App::th_title() const { return ui.th().title; }
 void App::draw_panel() {
     const SDL_FRect& P = layout.panel;
     const bool overlay = !layout.side;
-    if (overlay && !in_menu) {
+    if (overlay && (!in_menu || menu_folded)) {
         draw_toast(P.x, layout.h - ui.px(30), P.w);
         return;
     }

@@ -5,6 +5,7 @@
 namespace ae::app {
 
 void App::compute_layout() {
+    update_menu_idle();
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
     Layout l;
@@ -58,10 +59,37 @@ void App::compute_layout() {
     layout = l;
 }
 
-bool App::panel_needed() const {
+bool App::panel_needed() const { return panel_wanted() && !menu_folded; }
+
+bool App::panel_wanted() const {
     if (!settings.menu_autohide || in_menu || paused || confirm || initials) return true;
     if (replaying()) return false;
     return !(game_running() || launcher.busy());
+}
+
+void App::update_menu_idle() {
+    const uint64_t now = SDL_GetTicksNS();
+    const bool answer = confirm || about || initials || slider_drag || capture_key_for || capture_button_for || capture_joy_for;
+    if (!settings.menu_autohide || !game_started || selecting || filming() || answer || !panel_wanted()) {
+        menu_folded = false;
+        menu_action_at = now;
+    } else if (now - menu_action_at >= kMenuIdleNs) {
+        menu_folded = true;
+    }
+}
+
+bool App::menu_action() {
+    menu_action_at = SDL_GetTicksNS();
+    if (!menu_folded) return false;
+    menu_folded = false;
+    // A direction that brings the menu back waits for its release.
+    pad_dir_prev = controller_direction();
+    pad_dir_latched = true;
+    return in_menu;
+}
+
+bool App::pause_title_shown() const {
+    return in_menu ? menu_folded && game_in_progress() : paused && !replaying();
 }
 
 bool App::panel_peeked(const Layout& l, const SDL_FRect& panel) {
@@ -82,7 +110,7 @@ void App::step_panel_slide(const Layout& l, const SDL_FRect& panel) {
     auto move = [step](float& v, bool out) { v = out ? std::min(1.0f, v + step) : std::max(0.0f, v - step); };
     const bool needed = panel_needed();
     if (needed) panel_peek = false;
-    move(panel_slide, needed || panel_peeked(l, panel));
+    move(panel_slide, needed || (!menu_folded && panel_peeked(l, panel)));
     move(region_slide, needed);
 }
 

@@ -1235,7 +1235,7 @@ void App::draw() {
     ++perf.draws;
     update_hover();
 
-    bool want_cursor = in_menu || selecting || !game_started || paused || now - mouse_moved_at < 2'000'000'000ull;
+    bool want_cursor = (!menu_folded && (in_menu || paused)) || selecting || !game_started || now - mouse_moved_at < 2'000'000'000ull;
     if (want_cursor != cursor_visible) {
         cursor_visible = want_cursor;
         if (want_cursor) SDL_ShowCursor();
