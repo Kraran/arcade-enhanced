@@ -103,7 +103,7 @@ struct Settings {
     int state_slot = 1;          // save state slot, 1..9 (hotkey + up/down, F6/F7)
     int theme = 0;               // index in the theme list (theme.h), saved by id
     bool menu_left = false;      // side panel on the left of the game
-    bool menu_autohide = false;  // side panel slides away while a game is played
+    bool menu_autohide = true;   // side panel slides away while a game is played
     int language = 1;            // interface language: index in ae::kLanguages (1 = French)
     int game_language = 0;       // the games' own texts: index in ae::kLanguages (0 = English, the original)
     bool ui_sounds = true;       // menu beeps
