@@ -14579,6 +14579,59 @@ void test_frogger_enhanced(const std::string& path) {
         check(rides > 300 && glued, "frogger: the frog rides its log without slipping");
         check(homes > 3 && fx.greeted() == homes && fx.crushed() == 0 && fx.splashes() == 0, "frogger: each frog home is greeted");
     }
+    { // the lady frog on her log, the snakes and the otter
+        double lady = 0.0, lady_game = 0.0, creatures = 0.0, creatures_game = 0.0, apart = 0.0;
+        int ladies = 0, seen = 0, otters = 0, pairs = 0;
+        bool near = true;
+        for (const int level : {0, 6}) {
+            F s;
+            s.load_roms(path);
+            M m;
+            std::array<double, size_t(F::kSpriteSlots)> went{}, stepped{};
+            std::array<int, size_t(F::kSpriteSlots)> there{}, was{}; // for how many frames; where
+            int sits = 0;
+            for (int f = 1; f <= kFrames; ++f) {
+                frogger_press(s, level && f > 320 ? 0 : f);
+                if (level && f == 440) s.poke(0x83B7, uint8_t(level));
+                if (level && f > 440 && f % 200 == 0) s.poke(0x83E5, 3); // the game goes on
+                s.run_frame();
+                m.update(s);
+                const double t = double(s.frame_count());
+                for (int i = 0; i < F::kSpriteSlots; ++i) {
+                    const auto& slot = m.slots()[size_t(i)];
+                    const size_t n = size_t(i);
+                    const double go = m.place(slot, t).x - m.place(slot, t - 1.0).x, step = slot.now.x - was[n];
+                    was[n] = slot.now.x;
+                    there[n] = s.game_running() && slot.now.shown && std::abs(step) < 4.0 ? there[n] + 1 : 0;
+                    if (i == 0) sits = there[n] && slot.now.code == 30 ? sits + 1 : 0;
+                    if (i == 0 && sits > 2) {
+                        ++ladies;
+                        lady = std::max(lady, std::abs(go - went[n]));
+                        lady_game = std::max(lady_game, std::abs(step - stepped[n]));
+                    } else if (there[n] > 2 && i >= 2 && i <= 6) {
+                        ++seen;
+                        otters += i == 6;
+                        creatures += std::abs(go - went[n]);
+                        creatures_game += std::abs(step - stepped[n]);
+                        near = near && std::abs(slot.x - slot.now.x) <= 2.0 * M::kMaxAhead;
+                    }
+                    went[n] = go;
+                    stepped[n] = step;
+                }
+                for (const size_t head : {2u, 4u}) {
+                    const auto &a = m.slots()[head], &b = m.slots()[head + 1];
+                    if (!s.game_running() || !a.now.shown || !b.now.shown || a.now.y != b.now.y) continue;
+                    ++pairs;
+                    apart = std::max(apart, std::abs((a.x - b.x) - (a.now.x - b.now.x)));
+                }
+            }
+        }
+        std::printf("  jolts: the lady %.2f (the game's %.2f, %d frames), snakes and otter %.3f a frame (%.3f, %d frames, otter %d)\n", lady, lady_game, ladies,
+                    creatures / std::max(1, seen), creatures_game / std::max(1, seen), seen, otters);
+        check(ladies > 30 && lady_game >= 1.0 && lady < 0.1, "frogger: the lady frog rides her log without slipping");
+        check(seen > 2000 && otters > 100 && near && creatures * 10.0 < creatures_game, "frogger: the snakes and the otter glide, near the game's places");
+        check(pairs > 500 && apart < 1e-6, "frogger: a snake stays in one piece");
+    }
     { // the pictures between the drawings
         F s;
         s.load_roms(path);
