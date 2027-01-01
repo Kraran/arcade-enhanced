@@ -36,7 +36,7 @@ void App::start_demo(int card, int w, int h) {
     r.vector_colors = settings.ast_colors;
     r.varied_rocks = settings.ast_rocks;
     const std::string_view id = g.info->id;
-    const bool fr = settings.shown_game_language() == ae::GlFr && id != "gorf" && id != "spiders" && id != "shollow"; // these translate it
+    const bool fr = settings.shown_game_language() == ae::GlFr && id != "gorf" && id != "spiders" && id != "shollow" && id != "defender"; // these translate it
     r.start1 = prompt_label(ae::Action::Start1, ae::JoyRole::Start1, fr);
     r.start2 = prompt_label(ae::Action::Start2, ae::JoyRole::Start2, fr);
     demo->start(std::move(r));

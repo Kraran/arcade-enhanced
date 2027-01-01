@@ -10,6 +10,7 @@ namespace ae::app {
 
 void App::skip_boot() {
     board->inputs = {};
+    if (!replaying()) board->set_text_language(settings.shown_game_language()); // Defender writes its title once, as it boots
     for (int f = 0; f < 60 * 30 && board->booting(); ++f) board->run_frame();
 }
 
@@ -43,6 +44,8 @@ void App::start_game() {
     sc_fx.reset();
     fg_motion.reset();
     fg_fx.reset();
+    df_motion.reset();
+    df_fx.reset();
     web_alarm.reset();
     bz_fx.reset();
     bz_bezel.reset();
@@ -707,6 +710,8 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     sc_fx.reset();
     fg_motion.reset();
     fg_fx.reset();
+    df_motion.reset();
+    df_fx.reset();
     web_alarm.reset();
     bz_fx.reset();
     bz_bezel.reset();

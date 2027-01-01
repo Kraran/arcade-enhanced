@@ -48,6 +48,9 @@
 #include "core/spiders.h"
 #include "core/shollow.h"
 #include "core/defender.h"
+#include "core/defender_fx.h"
+#include "core/defender_motion.h"
+#include "core/defender_text.h"
 #include "core/frogger.h"
 #include "core/frogger_fx.h"
 #include "core/frogger_motion.h"
@@ -10396,6 +10399,7 @@ void test_scramble_synthetic() {
 
 // Defender without its ROM: the board on a small program.
 void test_defender_synthetic() {
+    for (const std::string& p : ae::DefenderTexts::problems()) check(false, ("defender texts: " + p).c_str());
     std::printf("defender (synthetic)\n");
     using D = ae::Defender;
     const std::vector<uint8_t> program = {
@@ -14053,7 +14057,7 @@ void test_defender_rom(const std::string& path) {
             }
             const auto& e = s.events();
             deaths += e.death;
-            last_ones += e.last_life;
+            last_ones += e.death && e.last_life;
             bonus += e.extra_life;
             if (s.game_running() && started >= 0) {
                 swaps += s.current_player() != last_player;
@@ -14131,6 +14135,111 @@ void test_defender_rom(const std::string& path) {
         check(rec.total[size_t(ae::Metric::Kills)] == kills && rec.total[size_t(ae::Metric::Special)] == pods && rec.total[size_t(ae::Metric::Feat)] == rescued &&
                   rec.total[size_t(ae::Metric::Levels)] == waves,
               "defender: they reach the statistics");
+    }
+
+    // The motion, the effects, the stereo and the texts, on a game played well.
+    {
+        using M = ae::DefenderMotion;
+        constexpr int kW = D::kScreenWidth, kH = D::kScreenHeight, k = M::kFactor;
+        D s, plain;
+        s.load_roms(path);
+        plain.load_roms(path);
+        plain.set_own_texts(true);
+        s.set_start_key("1");
+        s.set_text_language(ae::GlFr);
+        s.set_stereo(1.0f);
+        M m, still;
+        still.glide = false;
+        m.hide_blasts = true;
+        ae::DefenderFx fx;
+        std::vector<uint32_t> out, step, bright;
+        std::vector<float> snd;
+        int residue = 0, apart = 0, lit = 0, bursts = 0, waves = 0, pictures = 0, glides = 0, cuts = 0;
+        double left = 0.0, right = 0.0, before = 0.0;
+        bool same = true, prompted = false, spilt = false;
+        for (int f = 1; f < 9000; ++f) {
+            s.inputs = {};
+            const int g = f - 2200;
+            s.inputs.coin = g >= 0 && g < 6;
+            s.inputs.start1 = g >= 60 && g < 66;
+            if (g > 150) {
+                for (D* x : {&s, &plain}) {
+                    x->poke(D::kPlayer + D::kReserve, 3);
+                    x->poke(D::kPlayer + D::kBombs, 3);
+                }
+                s.inputs.p1_fire = g % 16 < 8;
+                s.inputs.p1_button2 = g % 300 < 200;
+                s.inputs.p1_button3 = g % (g < 5600 ? 590 : 40) == 39;
+                s.inputs.p1_button5 = g % 700 < 5;
+                s.inputs.p1_up = g % 160 < 40;
+                s.inputs.p1_down = g % 160 >= 80 && g % 160 < 120;
+            }
+            plain.inputs = s.inputs;
+            s.run_frame();
+            plain.run_frame();
+            m.update(s);
+            still.update(s);
+            fx.update(s, m);
+            snd.assign(1600, 0.0f);
+            s.mix_sound(snd.data(), 800, 48000);
+            bursts += s.events().burst;
+            waves += s.events().wave;
+            if (f == 2000) { // the key that starts a game, under the title
+                int there = 0;
+                for (int c = 0; c < 0x98; ++c)
+                    for (int y = 0xE5; y < 0xED; ++y) there += s.ram()[size_t(c * 256 + y)] != plain.ram()[size_t(c * 256 + y)];
+                prompted = there > 100;
+            }
+            if (s.peek(D::kStatus) || g < 300) {
+                before = 0.0;
+                continue;
+            }
+            if (s.events().shot) // from the ship, left or right of the middle
+                for (int i = 0; i < 800; ++i) (s.place() < 0.0f ? left : right) += double(std::abs(snd[size_t(2 * i)]) - std::abs(snd[size_t(2 * i + 1)]));
+            // What is left without all that moves: only the laser, its two colours.
+            for (int y = 38 + D::kTop; y < kH + D::kTop - 4; ++y)
+                for (int x = D::kLeft; x < D::kLeft + kW; ++x) {
+                    const uint8_t v = m.under()[size_t(y * M::kMemoryWidth + x)];
+                    residue += v != 0 && v != 1 && v != 9;
+                }
+            // The ship never jumps from a frame to the next, but when it is given back.
+            for (const M::Thing& th : m.things())
+                if (th.now.kind == D::Mark::Ship && m.shown(th)) {
+                    const double a = m.place(th, f - 1.0).x, b = m.place(th, f).x;
+                    if (before != 0.0) ++(std::abs(a - before) < 0.1 ? glides : cuts);
+                    before = b;
+                }
+            if (f % 10) continue;
+            // Without the glide, at the end of the frame: the game's own picture.
+            ++pictures;
+            s.render_rgb(px.data());
+            still.compose(s, f, 0, out);
+            for (int y = 130; y < kH - 4; ++y)
+                for (int x = 2; x < kW - 2; ++x) {
+                    const bool own = px[size_t(y * kW + x)] != 0, ours = out[size_t(y * k * kW * k + x * k)] != 0;
+                    lit += own;
+                    apart += own != ours;
+                }
+            m.compose(s, f - 0.5, 0, out);
+            step = out;
+            m.compose(s, f - 0.5, 0, out);
+            same = same && out == step;
+            fx.draw(m, f - 0.5, k, out);
+            ae::SpillBox box;
+            spilt = fx.spill(m, f - 0.5, k, bright, box) || spilt;
+        }
+        std::printf("  motion: %d pixels left, %d of %d apart in %d pictures, %d glides, %d cuts; %d hits, %d ships, %d waves; stereo %.1f %.1f\n", residue, apart, lit, pictures,
+                    glides, cuts, fx.hits(), fx.ships(), waves, left, right);
+        check(residue < 400, "defender: nothing but the laser left in the picture without all that moves");
+        check(apart * 6 < lit, "defender: without the glide, the game's picture");
+        check(glides > 1000 && cuts < glides / 50, "defender: the ship glides");
+        check(fx.hits() > 10 && fx.ships() == bursts && bursts > 0 && same && spilt, "defender: explosions told, past the edge too, the same picture for the same time");
+        check(left > 0.0 && right <= 0.0, "defender: the laser is heard from the ship's side");
+        check(prompted, "defender: the key that starts a game under the title");
+        bool equal = true; // a saved state or a replay does not depend on the language
+        for (int a = 0xA000; a < 0xBF00; ++a) equal = equal && (a == 0xA050 || a == 0xA051 || s.peek(uint16_t(a)) == plain.peek(uint16_t(a)));
+        check(equal, "defender: the texts change nothing of the game");
+        check(waves > 0, "defender: a wave won in French");
     }
 }
 

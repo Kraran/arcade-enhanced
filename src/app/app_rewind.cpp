@@ -177,6 +177,10 @@ void App::rewind_frame() {
         fg_motion.reset();
         fg_fx.reset();
     }
+    if (defender()) {
+        df_motion.reset();
+        df_fx.reset();
+    }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
     // frames rewound past would be drawn over the frame shown.
     if (berzerk()) {
@@ -315,6 +319,11 @@ bool App::play_frame(bool shown) {
         fg_motion.update(s);
         fg_fx.explosions = settings.invader_explosions;
         fg_fx.update(s, fg_motion);
+    } else if (defender()) {
+        const auto& s = static_cast<const ae::Defender&>(*board);
+        df_motion.update(s);
+        df_fx.explosions = settings.invader_explosions;
+        df_fx.update(s, df_motion);
     }
     audio.raining = frogger() && settings.gal_stars ? fg_fx.rain().rain() : 0.0f; // it is heard when it is seen
     if (game_running() && !launcher.busy() && !replay) rewind.push(board->save_state());
@@ -589,6 +598,26 @@ void App::on_frogger_events() {
     if (ev.extra_life) flash = 1.0f;
 }
 
+void App::on_defender_events() {
+    const auto& ev = static_cast<const ae::Defender&>(*board).events();
+    if (!ev.any()) return;
+    if (!test_lines.empty())
+        SDL_Log("DEFENDER f=%llu shot=%d bomb=%d kills=%d pods=%d rescued=%d wave=%d death=%d burst=%d last=%d bonus=%d", (unsigned long long)board->frame_count(),
+                int(ev.shot), int(ev.bomb), ev.kills, ev.pods, ev.rescued, int(ev.wave), int(ev.death), int(ev.burst), int(ev.last_life), int(ev.extra_life));
+    if (ev.burst) { // the ship flashes for a moment before
+        rumble(ev.last_life ? Rumble::GameOver : Rumble::Death);
+        flash_light(ev.last_life ? 1.6 : 0.8);
+    } else if (ev.bomb) {
+        rumble(Rumble::Landing);
+        flash_light(0.25);
+    } else if (ev.wave || ev.rescued) {
+        rumble(Rumble::Landing);
+    } else if (ev.shot || ev.kills) {
+        rumble(Rumble::Shot);
+    }
+    if (ev.extra_life) flash = 1.0f;
+}
+
 void App::on_asteroids_events() {
     const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*board);
     // The shield: a soft hum, renewed while it is up (after a stronger shake).
@@ -697,6 +726,10 @@ void App::on_pacman_events() {
     }
     if (frogger()) {
         on_frogger_events();
+        return;
+    }
+    if (defender()) {
+        on_defender_events();
         return;
     }
     if (std::string_view(info().id) != "pacman") return;

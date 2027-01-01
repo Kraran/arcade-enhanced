@@ -10,6 +10,7 @@
 #pragma once
 
 #include "board.h"
+#include "defender_text.h"
 #include "m6800.h"
 #include "m6809.h"
 #include "pia6821.h"
@@ -67,14 +68,17 @@ public:
 
     // What happened in the last frame, in a game.
     struct Events {
+        bool shot = false;       // the laser
+        bool bomb = false;       // a smart bomb
         int kills = 0;           // enemies destroyed, pods included
         int pods = 0;
         int rescued = 0;         // humans caught in their fall
         bool wave = false;       // an attack wave is over
-        bool death = false;      // the ship blows up
+        bool death = false;      // the ship is lost: it flashes...
+        bool burst = false;      // ... then blows up
         bool last_life = false;  // ... and it was the last one of the game
         bool extra_life = false; // for the points
-        bool any() const { return kills || pods || rescued || wave || death || extra_life; }
+        bool any() const { return shot || bomb || kills || pods || rescued || wave || death || burst || extra_life; }
     };
     const Events& events() const { return events_; }
 
@@ -92,6 +96,68 @@ public:
     static constexpr uint16_t kToday = 0xB260, kAllTime = 0xC41D;
     static constexpr int kRanked = 8, kEntrySize = 12;
     int ranked_score(uint16_t table, int k) const;
+
+    // What the program draws in the picture memory and rubs out, in order, in
+    // the last frame. It works a turn a frame: it moves its view of the world,
+    // draws the top of the picture while the beam is at the bottom, then the
+    // bottom as the next picture begins (so at a frame's end the top is a turn
+    // ahead). A place is exact: 1/32 of a pixel across, 1/256 down.
+    enum class Mark : uint8_t { Object, Shell, Ship };
+    struct Drawing {
+        Mark kind = Mark::Object;
+        bool rubs_out = false;
+        bool gone = false; // rubbed out for good, unless it is drawn again
+        uint16_t owner = 0;   // its record in the work RAM
+        uint16_t picture = 0; // its description in the ROM
+        uint32_t turn = 0;
+        uint16_t across = 0; // in the world; a shell, the ship: in the picture memory, from its left
+        uint16_t down = 0;
+        uint16_t at = 0; // the address of its first byte
+        uint8_t columns = 0, lines = 0;
+        std::array<uint8_t, 96> bytes{}; // column by column, what was written
+    };
+    const std::vector<Drawing>& drawings() const { return drawings_; }
+    static constexpr uint16_t kShipOwner = 1;
+    uint32_t turn() const { return turn_; }
+    uint16_t view(uint32_t turn) const { return views_[turn % views_.size()]; } // the left of the picture memory in the world, the last turns only
+    // The tips of the laser beams drawn in the last frame: the byte, and the way they go.
+    struct Beam {
+        uint16_t owner, tip;
+        bool left;
+    };
+    const std::vector<Beam>& beams() const { return beams_; }
+    static constexpr int kBeamStep = 4; // bytes a frame
+    bool ship_bursting() const { return bursting_; } // its sparks were drawn in the last frame
+    static constexpr uint16_t kSparks = 0xB300, kSparksEnd = 0xB800, kSparkSize = 10;
+    // What grows or gathers: 16 records, each an enemy blown to pieces or
+    // one that takes shape, as blocks of 2 x 2 pixels farther and farther apart.
+    static constexpr uint16_t kClouds = 0x9C00, kCloudSize = 0x40;
+    static constexpr int kCloudCount = 16;
+    // The lists of what lives, linked by the records' first word; the stars.
+    static constexpr uint16_t kObjects = 0xA065, kShells = 0xA06D, kStars = 0xAF9D;
+    static constexpr int kStarCount = 16;
+    static constexpr uint8_t kGroundColour = 7;
+    static constexpr int kGroundColumns = 2 * 0x98;
+    // The line of the ground on each column of the picture memory, as last
+    // drawn, and the view then; false when there is no ground.
+    bool ground(std::array<uint8_t, size_t(kGroundColumns)>& lines, uint16_t& view) const;
+    // A picture of the program's, by its description: a colour a pixel.
+    struct Picture {
+        int w = 0, h = 0;
+        std::vector<uint8_t> v;
+    };
+    Picture picture(uint16_t description) const;
+    uint32_t shade(uint8_t colour) const; // as the picture ends
+    const std::array<uint8_t, 0xC000>& ram() const { return ram_; }
+    uint16_t word(uint16_t addr) const { return uint16_t(peek(addr) << 8 | peek(uint16_t(addr + 1))); }
+
+    // Each noise from where it is made: the board has only one at a time.
+    void set_stereo(float width) override { stereo_ = width; }
+    float place() const { return place_; } // -1 left, 1 right
+
+    // The texts, and how to start a game where the coins were told.
+    void set_start_key(const std::string& name);
+    void set_text_language(int lang) override;
 
     uint8_t peek(uint16_t addr) const; // the ROMs at C000: the bank in place
     void poke(uint16_t addr, uint8_t v);
@@ -118,6 +184,10 @@ private:
     void restart();
     void step();
     void watch();
+    void note_drawing(uint16_t pc);
+    void note_sound();
+    void note_text(uint16_t pc);
+    void note_ship();
     int steer() const;
     uint16_t record(int player) const { return uint16_t(kPlayer + (player == 1 ? kPlayerSize : 0)); }
     uint8_t half_byte(uint16_t addr) const { return (addr < 0xC000 ? ram_[addr] : cmos_[addr & 0xFF]) & 15; }
@@ -152,6 +222,17 @@ private:
 
     std::vector<uint32_t> picture_; // the colours are those of each line's time
     std::vector<Level> levels_;
+
+    // For the effects; not part of a state.
+    std::vector<Drawing> drawings_;
+    std::vector<Beam> beams_;
+    uint32_t turn_ = 0;
+    std::array<uint16_t, 8> views_{};
+    uint16_t drawn_object_ = 0, drawn_shell_ = 0;
+    bool bursting_ = false, lost_ = false, last_ship_ = false;
+    float stereo_ = 0.0f, place_ = 0.0f, heard_ = 0.0f;
+    DefenderTexts texts_;
+    std::string start_key_;
     // The sound's output: what each change still adds to the next samples.
     std::vector<double> tail_;
     double last_ = 0.0, wave_ = 0.0, bass_ = 0.0;
