@@ -25,6 +25,7 @@
 #include "../core/defender_alert.h"
 #include "../core/defender_fx.h"
 #include "../core/defender_motion.h"
+#include "../core/defender_warp.h"
 #include "../core/frogger_fx.h"
 #include "../core/frogger_motion.h"
 #include "../core/frogger_home.h"
@@ -333,6 +334,7 @@ struct App {
     ae::DefenderMotion df_motion; // and for Defender
     ae::DefenderFx df_fx;
     ae::DefenderAlert df_alarm;
+    ae::DefenderWarp df_warp;
     ae::FroggerScene fg_scene;
     ae::FroggerHome fg_home;     // the frogs in their bays, of the bezel's kind
     // Its painted landscapes (artwork/shollow_hd), read in the background.

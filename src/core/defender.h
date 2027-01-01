@@ -70,6 +70,7 @@ public:
     struct Events {
         bool shot = false;       // the laser
         bool bomb = false;       // a smart bomb
+        bool jump = false;       // the ship leaves through hyperspace
         int kills = 0;           // enemies destroyed, pods included
         int pods = 0;
         int rescued = 0;         // humans caught in their fall
@@ -78,7 +79,7 @@ public:
         bool burst = false;      // ... then blows up
         bool last_life = false;  // ... and it was the last one of the game
         bool extra_life = false; // for the points
-        bool any() const { return shot || bomb || kills || pods || rescued || wave || death || burst || extra_life; }
+        bool any() const { return shot || bomb || jump || kills || pods || rescued || wave || death || burst || extra_life; }
     };
     const Events& events() const { return events_; }
 

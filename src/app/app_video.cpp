@@ -423,10 +423,14 @@ void App::upload_colour_frame() {
         df_motion.poses = settings.invader_poses;
         df_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
+        df_warp.on = settings.gal_fx;
+        df_warp.keep(frame_rgb);
+        df_motion.calm = df_warp.calm(tg);
         df_motion.compose(static_cast<const ae::Defender&>(*board), tg, level, frame_rgb, scene);
         df_fx.explosions = settings.invader_explosions;
         df_fx.lights = settings.gal_fx;
         df_fx.draw(df_motion, tg, kg, frame_rgb);
+        df_warp.draw(df_motion, tg, kg, frame_rgb);
         if (settings.df_alert) df_alarm.draw(df_motion, tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
@@ -641,7 +645,7 @@ void App::upload_spill(double t, int k, float glow_dt) {
     else if (shollow()) sh_fx.spill(t, k, spill_pixels, box);
     else if (scramble()) sc_fx.spill(sc_motion, t, k, spill_pixels, box);
     else if (frogger()) fg_fx.spill(t, k, spill_pixels, box);
-    else if (defender()) df_fx.spill(df_motion, t, k, spill_pixels, box);
+    else if (defender()) df_fx.spill(df_motion, t, k, spill_pixels, box, &df_warp);
     else if (phoenix()) ph_fx.spill(t, spill_pixels, box);
     else if (dkong()) dk_fx.spill(t, k, spill_pixels, box);
     else if (berzerk()) bz_fx.spill(t, spill_pixels, box);

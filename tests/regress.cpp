@@ -52,6 +52,7 @@
 #include "core/defender_fx.h"
 #include "core/defender_motion.h"
 #include "core/defender_scene.h"
+#include "core/defender_warp.h"
 #include "core/defender_poses.h"
 #include "core/defender_text.h"
 #include "core/frogger.h"
@@ -10536,6 +10537,133 @@ void test_defender_alert() {
     check(a.alarms().empty(), "defender: nothing between two ships");
 }
 
+// The smart bomb's wave and the hyperspace, without the ROM: a program that
+// goes through the places where the game's does, when told to.
+void test_defender_warp() {
+    std::printf("defender bomb and hyperspace\n");
+    using D = ae::Defender;
+    using W = ae::DefenderWarp;
+    constexpr uint16_t kGo = 0xA200, kPicture = 0xFA00;
+    std::vector<uint8_t> image(D::kImageSize, 0);
+    const auto code = [&](int at, std::initializer_list<int> v) { std::transform(v.begin(), v.end(), image.begin() + at, [](int b) { return uint8_t(b); }); };
+    code(D::kProgram, {0x86, 0x01, 0xB7, 0xD0, 0x00, 0x7E, 0xC8, 0x22}); // the first bank, and there
+    code(D::kBanks + 0x822, {0x7E, 0xE0, 0x7E});
+    code(D::kProgram + 0x107E, {0x6E, 0x9F, 0xA2, 0x00}); // JMP [kGo]: here again, or to the bomb, or to the hyperspace
+    for (const int at : {0x18CB, 0x1927}) code(D::kProgram + at, {0xCC, 0xE0, 0x7E, 0xFD, 0xA2, 0x00, 0x7E, 0xE0, 0x7E}); // once
+    code(D::kProgram + int(kPicture) - 0xD000, {1, 2, 0xFA, 0x10}); // two pixels by two
+    code(D::kProgram + int(kPicture) - 0xD000 + 0x10, {0x22, 0x22});
+    image[D::kProgram + 0x2FFE] = 0xD0;
+    D s;
+    s.load_image(image);
+    const auto put = [&](uint16_t at, int v) {
+        s.poke(at, uint8_t(v >> 8));
+        s.poke(uint16_t(at + 1), uint8_t(v));
+    };
+    const auto ship = [&](int x, int y) { // its middle, in the picture
+        put(0xA0C3, (x - 8 + D::kLeft) * 128);
+        s.poke(0xA0C5, uint8_t(y - 3 + D::kTop));
+    };
+    put(kGo, 0xE07E);
+    ship(60, 120);
+    ae::DefenderMotion m;
+    ae::DefenderFx fx;
+    W w;
+    fx.waves = true;
+    m.hide_blasts = true;
+    const auto run = [&](int frames) {
+        for (int f = 0; f < frames; ++f) {
+            s.run_frame();
+            m.update(s);
+            w.update(s);
+            fx.update(s, m);
+        }
+    };
+    constexpr int k = ae::DefenderMotion::kFactor, kWide = D::kScreenWidth * k, kHigh = D::kScreenHeight * k, kPanel = W::kPanel * k;
+    std::vector<uint32_t> plain(size_t(kWide) * size_t(kHigh)), out, again;
+    for (int y = 0; y < kHigh; ++y)
+        for (int x = 0; x < kWide; ++x) plain[size_t(y * kWide + x)] = x / 32 % 2 == y / 32 % 2 ? 0x405060u : 0x203010u;
+    const auto draw = [&](double t, std::vector<uint32_t>& to) {
+        to = plain;
+        w.draw(m, t, k, to);
+    };
+    const auto at = [&](const std::vector<uint32_t>& p, int x, int y) { return p[size_t(y * k) * size_t(kWide) + size_t(x * k)]; };
+    const auto panel = [&] { return std::equal(plain.begin(), plain.begin() + kPanel * kWide, out.begin()); };
+    const auto now = [&] { return double(s.frame_count()); };
+    run(3);
+    draw(now(), out);
+    check(s.game_running() && !w.waving() && !w.jumping() && out == plain, "defender: no bomb, no jump: the picture as it is");
+
+    // An enemy blown up by the bomb, 100 pixels away: it lasts until the wave is there.
+    put(D::kClouds, 0x0180);
+    put(D::kClouds + 2, kPicture);
+    put(D::kClouds + 4, D::kClouds + D::kCloudSize);
+    s.poke(D::kClouds + 6, uint8_t((160 + D::kLeft) / 2));
+    s.poke(D::kClouds + 7, uint8_t(120 + D::kTop));
+    s.poke(D::kClouds + 8, uint8_t((160 + D::kLeft) / 2));
+    s.poke(D::kClouds + 9, uint8_t(120 + D::kTop));
+    put(kGo, 0xE8CB);
+    run(1);
+    check(w.waving() && w.calm(now()), "defender: the bomb's wave goes, the board's flashes are left out");
+    const auto there = [&] { // the enemy, in its own place on a black picture
+        std::vector<uint32_t> p(plain.size(), 0);
+        fx.draw(m, now(), k, p);
+        return p;
+    };
+    run(4);
+    const auto count = [&](const std::vector<uint32_t>& p) { return std::count_if(p.begin(), p.end(), [](uint32_t c) { return c != 0; }); };
+    const auto whole = count(there());
+    check(fx.hits() == 1 && whole == 4 * k * k, "defender: an enemy the wave has not reached is whole");
+    draw(now() - 0.5, out);
+    draw(now() - 0.5, again);
+    check(out == again && panel(), "defender: the same wave for the same time, never over the scanner");
+    run(5); // its age is 10 frames now: it was there 0.6 frame ago
+    draw(now() - 0.6, out);
+    check((at(out, 160, 120) & 0xFF) > 0xF0 && (at(out, 176, 120) & 0xFF) < 0xC0, "defender: its front is where the enemy stands");
+    run(4);
+    check(count(there()) > 20 * k * k, "defender: and it blows up there");
+    run(8);
+    ae::SpillBox box;
+    check(fx.spill(m, now(), k, again, box, &w) && box.x0 < -10 * k, "defender: the wave goes on past the picture's edge");
+    run(25);
+    draw(now(), out);
+    check(!w.waving() && out == plain, "defender: nothing is left of it");
+
+    // The hyperspace.
+    out = plain;
+    w.keep(out);
+    put(kGo, 0xE927);
+    s.poke(D::kStatus, 0x77);
+    run(1);
+    out.assign(plain.size(), 0);
+    w.keep(out); // no more: the last picture is the one that drains
+    w.draw(m, now() - 1.0, k, out);
+    int same = 0;
+    for (int y = W::kPanel + 20; y < D::kScreenHeight - 20; y += 10)
+        for (int x = 120; x < D::kScreenWidth - 20; x += 10) same += at(out, x, y) == at(plain, x, y);
+    check(w.jumping() && w.away(now()) && same > 150, "defender: the jump begins with the picture as it was");
+    run(8);
+    draw(now(), out);
+    const auto mid = out;
+    check(panel() && at(out, 280, 230) != at(plain, 280, 230), "defender: it drains, the scanner stays");
+    run(9);
+    draw(now(), out);
+    check((at(out, 60, 120) & 0xFF) > 0xF0 && at(out, 4, 60) != at(mid, 4, 60), "defender: a star is left where the ship was");
+    ship(200, 50);
+    s.poke(D::kStatus, 0x50);
+    run(1);
+    check(w.jumping() && w.away(now()), "defender: the new place");
+    run(25);
+    draw(now(), out);
+    check(panel() && !w.away(now()) && at(out, 20, 200) == at(plain, 20, 200) && at(out, 200, 50) != at(plain, 200, 50), "defender: open again, still bent around the ship");
+    s.poke(D::kStatus, 0);
+    run(45);
+    draw(now(), out);
+    check(!w.jumping() && out == plain, "defender: and all is as before");
+    s.poke(D::kStatus, 0x77); // the end of a wave has the same status
+    run(2);
+    check(!w.jumping(), "defender: the end of a wave is no jump");
+}
+
 void test_defender_synthetic() {
     for (const std::string& p : ae::DefenderTexts::problems()) check(false, ("defender texts: " + p).c_str());
     std::printf("defender (synthetic)\n");
@@ -14461,6 +14589,46 @@ void test_defender_rom(const std::string& path) {
         check(taken > 3 && lost > 1 && longest > 120 && longest < 1200 && wrong == 0, "defender: every human carried off is told, until the top");
         check(sides == 3 && fewer == 0, "defender: an arrow on either side");
     }
+    // The smart bomb and the hyperspace, on the game itself.
+    {
+        D s;
+        s.quick = true;
+        s.load_roms(path);
+        ae::DefenderMotion m;
+        ae::DefenderWarp w;
+        ae::DefenderScene scene(3);
+        ae::Launcher l;
+        while (s.booting()) s.run_frame();
+        l.request(1);
+        int bombs = 0, jumps = 0, landed = 0, longest = 0, gone = 0, planets = 0;
+        for (int f = 0; f < 60 * 90; ++f) {
+            s.inputs = {};
+            l.drive(s, s.inputs);
+            if (s.game_running()) {
+                s.poke(D::kPlayer + D::kReserve, 3);
+                s.poke(D::kPlayer + D::kBombs, 3);
+                s.inputs.p1_button3 = f % 400 < 5;
+                s.inputs.p1_button4 = f % 400 >= 200 && f % 400 < 205;
+            }
+            const bool was = w.jumping() && !w.away(double(s.frame_count()));
+            s.run_frame();
+            m.update(s);
+            w.update(s);
+            scene.update(s, m);
+            bombs += s.events().bomb;
+            if (s.events().jump) {
+                ++jumps;
+                gone = 0;
+            }
+            if (w.jumping()) {
+                planets += !scene.planet() && !(s.peek(D::kStatus) & 2);
+                longest = std::max(longest, ++gone);
+                if (!was && !w.away(double(s.frame_count()))) ++landed;
+            }
+        }
+        std::printf("  %d bombs, %d jumps, %d landed, %d frames at most\n", bombs, jumps, landed, longest);
+        check(bombs > 5 && jumps > 5 && landed == jumps && longest > 70 && longest < 110 && planets == 0, "defender: every bomb and every jump is told, and ends");
+    }
     // The sceneries: another world each game, the planet lost with the last human.
     {
         D s;
@@ -15247,6 +15415,7 @@ void test_without_rom(int argc, char** argv) {
     test_defender_synthetic();
     test_defender_scene();
     test_defender_alert();
+    test_defender_warp();
     test_frogger_synthetic();
     test_frogger_home();
     test_frogger_sign();

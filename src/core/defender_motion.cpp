@@ -455,9 +455,11 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
     }
     const int f = factor(level), ow = kW * f, oh = kH * f;
     const bool clear = scene && scene->shown();
-    shades_[0] = clear ? kClear : d.shade(0);
-    if (back_frame_ != frame_ || back_level_ != level || back_clear_ != clear) {
+    const uint32_t sky = calm ? 0u : d.shade(0);
+    shades_[0] = clear ? kClear : sky;
+    if (back_frame_ != frame_ || back_level_ != level || back_clear_ != clear || back_calm_ != calm) {
         back_clear_ = clear;
+        back_calm_ = calm;
         small_.resize(size_t(kW) * kH);
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x) small_[size_t(y * kW + x)] = shades_[memory_[size_t((y + kTop) * kMemoryWidth + x + kLeft)]];
@@ -549,7 +551,7 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
         if (th.now.kind == Mark::Ship && th.now.picture == DefenderPoses::kShipRight) p.x -= 2.0 * Defender::kFlameColumns;
         paint(strip_.data(), w, h, p.x, p.y, level, out);
     }
-    if (clear) scene->paint(now / kUnit, t, f, d.shade(0), out);
+    if (clear) scene->paint(now / kUnit, t, f, sky, out);
 }
 
 } // namespace ae

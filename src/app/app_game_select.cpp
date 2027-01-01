@@ -117,6 +117,7 @@ bool App::load_rom(const std::string& path, bool start) {
     df_motion.reset();
     df_fx.reset();
     df_alarm.reset();
+    df_warp.reset();
     if (df_scene) df_scene->reset();
     bz_fx.reset();
     bz_bezel.reset();

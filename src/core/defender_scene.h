@@ -102,6 +102,7 @@ private:
     bool chosen_ = false, playing_ = false, shown_ = false, planet_ = true;
     int follow_ = -1;
     uint8_t status_ = 0xFF;
+    bool jumping_ = false;
     uint64_t frame_ = 0;
     bool valid_ = false;
     double blown_ = -1e9, back_ = -1e9, centre_ = 0.0;
