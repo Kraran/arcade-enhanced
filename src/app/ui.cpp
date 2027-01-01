@@ -160,6 +160,8 @@ void Ui::close_fonts() {
     for (auto*& f : symbol_) if (f) { TTF_CloseFont(f); f = nullptr; }
     for (auto& [k, f] : scaled_fonts_) if (f) TTF_CloseFont(f);
     scaled_fonts_.clear();
+    for (auto& [k, f] : ink_fonts_) if (f) TTF_CloseFont(f);
+    ink_fonts_.clear();
     for (TTF_Font* f : fallbacks_) TTF_CloseFont(f);
     fallbacks_.clear();
 }
@@ -298,6 +300,35 @@ TTF_Font* Ui::scaled_font(Font f, int pct) {
     TTF_Font* font = open_font(ff, std::max(8.0f, base * scale_ * (float(pct) / 100.0f)));
     scaled_fonts_.emplace(key, font);
     return font;
+}
+
+Ui::Ink Ui::ink(FontFile f, int pixels, const std::string& s) {
+    Ink ink;
+    const auto [it, fresh] = ink_fonts_.try_emplace(int(f) << 16 | pixels, nullptr);
+    if (fresh) it->second = open_font(f, float(pixels));
+    SDL_Surface* raw = it->second ? TTF_RenderText_Blended(it->second, s.c_str(), 0, {255, 255, 255, 255}) : nullptr;
+    SDL_Surface* full = raw ? SDL_ConvertSurface(raw, SDL_PIXELFORMAT_ARGB8888) : nullptr;
+    SDL_DestroySurface(raw);
+    if (!full) return ink;
+    const auto at = [&](int x, int y) { return uint8_t(reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(full->pixels) + y * full->pitch)[x] >> 24); };
+    int x0 = full->w, y0 = full->h, x1 = -1, y1 = -1;
+    for (int y = 0; y < full->h; ++y)
+        for (int x = 0; x < full->w; ++x)
+            if (at(x, y)) {
+                x0 = std::min(x0, x);
+                x1 = std::max(x1, x);
+                y0 = std::min(y0, y);
+                y1 = std::max(y1, y);
+            }
+    if (x1 >= x0) {
+        ink.w = x1 - x0 + 1;
+        ink.h = y1 - y0 + 1;
+        ink.v.reserve(size_t(ink.w) * size_t(ink.h));
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) ink.v.push_back(at(x, y));
+    }
+    SDL_DestroySurface(full);
+    return ink;
 }
 
 TTF_Text* Ui::cached_scaled(Font f, int pct, const std::string& s) {

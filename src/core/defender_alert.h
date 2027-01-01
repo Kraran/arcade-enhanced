@@ -21,6 +21,8 @@ public:
     // Over the picture, k times larger, at display time t (in emulated frames).
     void draw(const DefenderMotion& motion, double t, int k, std::vector<uint32_t>& out) const;
 
+    bool climb = false; // over the glass panel (defender_panel.h): a dotted line to the top, where the human is lost
+
     struct Alarm {
         uint16_t lander = 0;
         uint16_t across = 0, across_before = 0; // in the world, 1/32 of a pixel

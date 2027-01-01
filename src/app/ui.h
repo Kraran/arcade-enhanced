@@ -78,6 +78,13 @@ public:
     float tabular_width(Font f, const std::string& s);
     SDL_FPoint measure(Font f, const std::string& s);
     float line_height(Font f);
+    // How much of each pixel a text covers (0 to 255), cut to its ink: for what
+    // is drawn in a game's own picture. Pixels: the size of the letters, whatever the window's.
+    struct Ink {
+        int w = 0, h = 0;
+        std::vector<uint8_t> v;
+    };
+    Ink ink(FontFile f, int pixels, const std::string& s);
     // Wrapped paragraph. Returns its height.
     float paragraph(Font f, float x, float y, float width, const std::string& s, Color c);
     std::string label(const std::string& s) const; // capitals when the theme asks for it
@@ -187,6 +194,7 @@ private:
     std::array<TTF_Font*, 1> symbol_{}; // Rajdhani, for key caps in every theme
     std::unordered_map<int, TTF_Font*> scaled_fonts_; // (Font << 8) | pct
     std::vector<TTF_Font*> fallbacks_;  // opened with the fonts above, closed after them
+    std::unordered_map<int, TTF_Font*> ink_fonts_; // (FontFile << 16) | pixels
     TTF_Font* open_font(FontFile f, float px);
     void close_fonts();
     std::unordered_map<std::string, TTF_Text*> cache_;
