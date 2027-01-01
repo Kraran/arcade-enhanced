@@ -125,6 +125,7 @@ add_library(ae_core STATIC
     src/core/defender_motion.cpp
     src/core/defender_poses.cpp
     src/core/defender_fx.cpp
+    src/core/defender_scene.cpp
     src/core/frogger.cpp
     src/core/frogger_motion.cpp
     src/core/frogger_home.cpp
@@ -401,7 +402,7 @@ if(AE_BUILD_APP)
         set(AE_VIDEO_LINK /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
     endif()
 
-    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_shollow_scene.cpp src/app/app_shollow_bezel.cpp src/app/app_gorf_bezel.cpp src/app/app_dkong_bezel.cpp src/app/app_lander_bezel.cpp src/app/app_phoenix_bezel.cpp src/app/app_galaga_bezel.cpp src/app/app_galaxian_bezel.cpp src/app/app_mooncrst_bezel.cpp src/app/app_astdelux_bezel.cpp src/app/app_pacman_bezel.cpp src/app/app_scramble_bezel.cpp src/app/app_bezel_walls.cpp src/app/app_berzerk_bezel.cpp src/app/app_bezel_spider.cpp src/app/app_bezel_frog.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_stats.cpp src/app/app_draw_stats.cpp src/app/app_replay.cpp src/app/app_film.cpp src/app/video_file.cpp ${AE_VIDEO_ENCODER} src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
+    set(AE_APP_SOURCES src/app/main.cpp src/app/app_prelude.cpp src/app/app_capture.cpp src/app/app_test_input.cpp src/app/app_paths.cpp src/app/app_messages.cpp src/app/app_layout.cpp src/app/app_screen.cpp src/app/app_artwork.cpp src/app/app_phoenix_sky.cpp src/app/app_shollow_scene.cpp src/app/app_defender_scene.cpp src/app/app_shollow_bezel.cpp src/app/app_gorf_bezel.cpp src/app/app_dkong_bezel.cpp src/app/app_lander_bezel.cpp src/app/app_phoenix_bezel.cpp src/app/app_galaga_bezel.cpp src/app/app_galaxian_bezel.cpp src/app/app_mooncrst_bezel.cpp src/app/app_astdelux_bezel.cpp src/app/app_pacman_bezel.cpp src/app/app_scramble_bezel.cpp src/app/app_bezel_walls.cpp src/app/app_berzerk_bezel.cpp src/app/app_bezel_spider.cpp src/app/app_bezel_frog.cpp src/app/app_pacing.cpp src/app/app_input.cpp src/app/app_game_select.cpp src/app/app_menu.cpp src/app/app_menu_build.cpp src/app/app_draw_game.cpp src/app/app_draw_panel.cpp src/app/app_draw_screens.cpp src/app/app_draw_selector.cpp src/app/app_demo.cpp src/app/app_events.cpp src/app/app_stats.cpp src/app/app_draw_stats.cpp src/app/app_replay.cpp src/app/app_film.cpp src/app/video_file.cpp ${AE_VIDEO_ENCODER} src/app/app_game.cpp src/app/app_rewind.cpp src/app/app_video.cpp src/app/settings.cpp src/app/lang.cpp src/app/lang_text.cpp src/app/ui.cpp src/app/theme.cpp src/app/crt.cpp src/app/artwork.cpp ${AE_EMBEDDED})
     if(WIN32)
         set(AE_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/arcade_enhanced.ico)
         configure_file(assets/windows/arcade_enhanced.rc.in ${CMAKE_CURRENT_BINARY_DIR}/arcade_enhanced.rc @ONLY)
@@ -606,6 +607,7 @@ if(AE_BUILD_APP)
         artwork/scramble_hd/cadre-lueur.png
         artwork/scramble_hd/cadre-parois.png
         DESTINATION artwork/scramble_hd)
+    install(DIRECTORY artwork/defender_hd DESTINATION artwork FILES_MATCHING PATTERN "*.png")
     install(FILES artwork/frogger_hd/cadre-parois.png DESTINATION artwork/frogger_hd)
     install(FILES artwork/spiders_hd/cadre-parois.png DESTINATION artwork/spiders_hd)
     install(FILES

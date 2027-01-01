@@ -107,6 +107,7 @@ void test_rules() {
     r.gorf_clock = true;
     r.gorf_texts = r.spiders_texts = r.ast_texts = true;
     r.spiders_skip = 2;
+    r.defender_world = 1;
     r.quick = true;
     r.pac_alt_names = true;
     r.scores = {{"ABC", 12340}, {"---", 50}};
@@ -119,6 +120,8 @@ void test_rules() {
     CHECK(ae::ReplayRules::parse("spiders_texts=1\n").spiders_skip == 0); // recorded before the instructions could be skipped
     CHECK(ae::ReplayRules::parse("spiders_skip=1\n").spiders_skip == 1); // the first ones only, then all
     CHECK(ae::ReplayRules::parse("spiders_skip=99\n").spiders_skip == 2);
+    CHECK(ae::ReplayRules::parse("quick=1\n").defender_world == -1); // recorded before the sceneries: any of them
+    CHECK(ae::ReplayRules::parse("defender_world=9\n").defender_world == 2);
     CHECK(!ae::ReplayRules::parse("gorf_quick=1\n").quick); // version 1.4.0: Gorf only
 }
 

@@ -42,6 +42,7 @@ ae::ReplayRules App::current_rules() const {
     r.gorf_texts = r.spiders_texts = r.ast_texts = true;
     r.spiders_skip = int(ae::Spiders::Skip::All);
     r.quick = r.spiders_quick = r.defender_quick = settings.quick;
+    if (defender() && df_scene && df_scene->chosen()) r.defender_world = int(df_scene->world());
     r.scores = scoreboard.entries();
     if (initials && (scramble() || frogger() || defender())) {
         // Their ranking comes while the initials are asked: the new score is
@@ -85,6 +86,7 @@ void App::apply_replay_rules(const ae::ReplayRules& r) {
         s.set_skipping(ae::Spiders::Skip(r.spiders_skip));
     }
     set_quick(spiders() ? r.spiders_quick : defender() ? r.defender_quick : r.quick);
+    if (defender() && df_scene) df_scene->follow(r.defender_world);
     if (dkong()) {
         auto& dk = static_cast<ae::DonkeyKong&>(*board);
         dk.set_rules(r.dk_lives, r.dk_bonus);
@@ -131,6 +133,7 @@ void App::reset_effects() {
     fg_fx.reset();
     df_motion.reset();
     df_fx.reset();
+    if (df_scene) df_scene->reset();
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();

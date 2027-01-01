@@ -1,5 +1,6 @@
 #include "core/defender_motion.h"
 
+#include "core/defender_scene.h"
 #include "core/scale.h"
 
 #include <algorithm>
@@ -19,7 +20,7 @@ constexpr int kMaxStep = 20 * int(kUnit);  // at once: farther, a jump cut
 constexpr int kMaxFall = 20 * 256;
 constexpr int kMaxTurn = 16 * int(kUnit);  // the view's
 constexpr int kWorld = 2048;               // pixels round
-constexpr uint32_t kClear = 0x01000000u;   // the board's colours never use the top byte
+constexpr uint32_t kClear = DefenderScene::kClear;
 constexpr uint8_t kSparkColour = 11;
 
 int apart(uint16_t a, uint16_t b) { return int16_t(uint16_t(a - b)); }
@@ -34,7 +35,7 @@ void DefenderMotion::reset() {
     sparks_.clear();
     beams_.clear();
     stars_.fill({});
-    ground_ = ground_before_ = {};
+    ground_ = ground_before_ = ground_last_ = {};
     scanner_ = 0;
     valid_ = false;
     back_frame_ = ~uint64_t(0);
@@ -239,8 +240,12 @@ void DefenderMotion::read_sky_and_ground(const Defender& d) {
     ground_ = g;
     if (!g.there) {
         ground_before_ = {};
+        if (bare && ground_last_.there)
+            for (int x = 2; x < Defender::kGroundColumns; ++x)
+                if (uint8_t* p = dot(x, ground_last_.lines[size_t(x)]); p && *p == Defender::kGroundColour) *p = 0;
         return;
     }
+    ground_last_ = g;
     for (int x = 2; x < Defender::kGroundColumns; ++x)
         if (uint8_t* p = dot(x, g.lines[size_t(x)]); p && *p == Defender::kGroundColour) *p = 0;
 }
@@ -443,13 +448,16 @@ void DefenderMotion::paint(const uint8_t* v, int w, int h, double x, double y, i
     }
 }
 
-void DefenderMotion::compose(const Defender& d, double t, int level, std::vector<uint32_t>& out) {
+void DefenderMotion::compose(const Defender& d, double t, int level, std::vector<uint32_t>& out, DefenderScene* scene) {
     if (!valid_ || frame_ != d.frame_count()) { // never seen, a state just loaded: the game's own picture
         reset();
         update(d);
     }
     const int f = factor(level), ow = kW * f, oh = kH * f;
-    if (back_frame_ != frame_ || back_level_ != level) {
+    const bool clear = scene && scene->shown();
+    shades_[0] = clear ? kClear : d.shade(0);
+    if (back_frame_ != frame_ || back_level_ != level || back_clear_ != clear) {
+        back_clear_ = clear;
         small_.resize(size_t(kW) * kH);
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x) small_[size_t(y * kW + x)] = shades_[memory_[size_t((y + kTop) * kMemoryWidth + x + kLeft)]];
@@ -486,7 +494,7 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
         if (!glide) x = std::ceil(x);
         block(x - kLeft, s.line - kTop, 1.0, 1.0, shades_[s.colour]);
     }
-    if (ground_.there) {
+    if (ground_.there && !clear) {
         const double edge = now / kUnit;
         const int first = int(std::floor(edge)) + kLeft, w = kW + 1;
         const auto line = [&](int x) { // of the ground, at a pixel of the world
@@ -541,6 +549,7 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
         if (th.now.kind == Mark::Ship && th.now.picture == DefenderPoses::kShipRight) p.x -= 2.0 * Defender::kFlameColumns;
         paint(strip_.data(), w, h, p.x, p.y, level, out);
     }
+    if (clear) scene->paint(now / kUnit, t, f, d.shade(0), out);
 }
 
 } // namespace ae

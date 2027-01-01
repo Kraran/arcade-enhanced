@@ -40,6 +40,7 @@ void App::select_board(const ae::GameEntry& g) {
     settings.select_game(g.info->id);
     settings.apply_profile(); // the profile of this game
     if (shollow() && renderer) shollow_scene_poll();
+    if (defender() && renderer) defender_scene_poll();
     if (phoenix() && renderer) phoenix_sky_poll(); // overlap decoding with artwork and ROM setup
     board->set_text_language(settings.shown_game_language());
     settings.last_game = g.info->id;
@@ -115,6 +116,7 @@ bool App::load_rom(const std::string& path, bool start) {
     fg_fx.reset();
     df_motion.reset();
     df_fx.reset();
+    if (df_scene) df_scene->reset();
     bz_fx.reset();
     bz_bezel.reset();
     ph_fx.reset();

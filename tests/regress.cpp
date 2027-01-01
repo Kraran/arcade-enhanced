@@ -50,6 +50,7 @@
 #include "core/defender.h"
 #include "core/defender_fx.h"
 #include "core/defender_motion.h"
+#include "core/defender_scene.h"
 #include "core/defender_poses.h"
 #include "core/defender_text.h"
 #include "core/frogger.h"
@@ -10399,6 +10400,50 @@ void test_scramble_synthetic() {
 }
 
 // Defender without its ROM: the board on a small program.
+// Its sceneries, without the ROM nor the files: pictures of one colour a layer.
+void test_defender_scene() {
+    std::printf("defender sceneries\n");
+    using S = ae::DefenderScene;
+    S s(7);
+    bool sizes = true;
+    for (int w = 0; w < S::kWorlds; ++w)
+        for (int i = 0; i < S::kSheets; ++i) {
+            const auto world = S::World(w);
+            const auto sheet = S::Sheet(i);
+            if (!S::file(world, sheet)) continue;
+            const int pw = S::width(sheet) * S::kMaster, ph = S::height(sheet) * S::kMaster;
+            std::vector<uint32_t> px(size_t(pw) * size_t(ph));
+            for (size_t n = 0; n < px.size(); ++n) { // the ranges: a crest, clear above it
+                const int x = int(n % size_t(pw)), y = int(n / size_t(pw));
+                const bool there = sheet <= S::Sheet::Space || y > ph / 2 + int(20.0 * std::sin(6.28318530718 * 3 * x / pw));
+                px[n] = there ? 0xFF000000u | uint32_t(0x202020 * (w + 1) + 0x000010 * i + (x & 7)) : 0;
+            }
+            sizes = sizes && !s.complete() && !s.install(world, sheet, px.data(), pw - 1, ph) && s.install(world, sheet, px.data(), pw, ph);
+        }
+    check(sizes && s.complete(), "defender: every picture of the sceneries taken at its size, no other");
+    for (int level = 0; level <= 3; ++level) {
+        const int k = ae::DefenderMotion::factor(level), w = S::kWidth * k, h = S::kHeight * k;
+        const size_t own = size_t(h / 2 * w + w / 2);
+        const auto picture = [&](double view, uint32_t sky) {
+            std::vector<uint32_t> out(size_t(w) * size_t(h), S::kClear);
+            out[own] = 0x00FF10;
+            s.paint(view, 10.0, k, sky, out);
+            return out;
+        };
+        const auto a = picture(0.0, 0), b = picture(2048.0, 0), c = picture(300.0, 0), white = picture(0.0, 0xFFFFFF);
+        check(std::none_of(a.begin(), a.end(), [](uint32_t v) { return v >> 24; }) && a[own] == 0x00FF10, "defender: the scenery behind the game, nowhere else");
+        check(a == b && a != c, "defender: it goes round with the world, and slides");
+        check((white[0] & 255) > (a[0] & 255) + 90 && white[own] == 0x00FF10, "defender: the board's flashes light it");
+    }
+    bool kept = true;
+    for (int w = 0; w < S::kWorlds; ++w) {
+        s.follow(w);
+        kept = kept && s.chosen() && int(s.world()) == w;
+    }
+    s.follow(-1);
+    check(kept && int(s.world()) == S::kWorlds - 1, "defender: a replay's own scenery");
+}
+
 void test_defender_synthetic() {
     for (const std::string& p : ae::DefenderTexts::problems()) check(false, ("defender texts: " + p).c_str());
     std::printf("defender (synthetic)\n");
@@ -14284,6 +14329,61 @@ void test_defender_rom(const std::string& path) {
         std::printf("  frames lost: %d, %d when quick\n", lost[0], lost[1]);
         check(lost[0] > 4 && lost[1] == 0 && turns[1] == 0, "defender: no frame lost with a faster processor, one turn a frame");
     }
+    // The sceneries: another world each game, the planet lost with the last human.
+    {
+        D s;
+        s.quick = true;
+        s.load_roms(path);
+        ae::DefenderMotion m;
+        m.bare = true;
+        ae::DefenderScene scene(3);
+        ae::Launcher l;
+        while (s.booting()) s.run_frame();
+        std::set<int> worlds;
+        int last = -1, games = 0, blown = 0;
+        bool changes = true, steady = true, was = false;
+        std::array<uint8_t, size_t(D::kGroundColumns)> lines{};
+        int left = 0;
+        for (int f = 0; f < 60 * 300 && games < 5; ++f) {
+            s.inputs = {};
+            if (!s.game_running() && !l.busy()) l.request(1);
+            l.drive(s, s.inputs);
+            const bool playing = s.game_running();
+            if (playing) {
+                s.poke(D::kPlayer + D::kReserve, 0);
+                if (games == 1) s.poke(D::kPlayer + D::kHumans, 1);
+                s.inputs.p1_fire = f % 8 < 4;
+                s.inputs.p1_down = f % 200 < 120;
+                s.inputs.p1_right = f % 90 < 60;
+            }
+            const bool planet = scene.planet();
+            s.run_frame();
+            m.update(s);
+            scene.update(s, m);
+            if (s.game_running() && !was) {
+                ++games;
+                changes = changes && int(scene.world()) != last;
+                last = int(scene.world());
+                worlds.insert(last);
+            }
+            was = s.game_running();
+            steady = steady && (!was || (scene.shown() && int(scene.world()) == last));
+            if (was && planet && !scene.planet() && scene.blowing(double(s.frame_count()))) ++blown;
+            // Between two ships nothing is left of the ground's line (but the
+            // debris of its colour which happen to lie there).
+            uint16_t view = 0;
+            if (!s.ground(lines, view) && was && s.peek(D::kStatus) == 0x7F) {
+                int n = 0;
+                for (int x = 2; x < D::kGroundColumns; ++x)
+                    n += m.under()[size_t(lines[size_t(x)]) * ae::DefenderMotion::kMemoryWidth + size_t(x)] == D::kGroundColour;
+                left = std::max(left, n);
+            }
+        }
+        std::printf("  sceneries: %d games, %d worlds, %d planets blown up, %d pixels of the ground's line left\n", games, int(worlds.size()), blown, left);
+        check(games == 5 && changes && steady && worlds.size() == 3, "defender: another scenery at each game, the same all along it");
+        check(blown >= 1, "defender: the planet blows up with the last human");
+        check(left < 10, "defender: no ground's line left over the scenery");
+    }
     // The motion, the effects, the stereo and the texts, on a game played well.
     {
         using M = ae::DefenderMotion;
@@ -15013,6 +15113,7 @@ void test_without_rom(int argc, char** argv) {
     test_shollow_synthetic();
     test_scramble_synthetic();
     test_defender_synthetic();
+    test_defender_scene();
     test_frogger_synthetic();
     test_frogger_home();
     test_frogger_sign();

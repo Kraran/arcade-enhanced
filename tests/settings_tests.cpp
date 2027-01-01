@@ -627,6 +627,13 @@ void test_galaxian_stars() {
     h.profile = ae::ProfileOriginal;
     h.apply_profile();
     check(!h.gal_stars && h.profile_matches(), "Satan's Hollow, Original: its own landscapes");
+    ae::Settings d;
+    d.select_game("defender");
+    d.profile = ae::ProfileEnhanced;
+    d.apply_profile();
+    check(d.gal_stars && d.profile_matches(), "Defender, Enhanced: the realistic sceneries");
+    d.gal_stars = false;
+    check(!d.profile_matches(), "Defender: its black sky by hand: no longer Enhanced");
 }
 
 

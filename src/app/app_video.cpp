@@ -414,14 +414,16 @@ void App::upload_colour_frame() {
         return;
     }
     // Defender's, the same way.
-    if (defender() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx) && !(capture_pending || !test_shot.empty())) {
+    if (defender()) defender_scene_poll();
+    if (defender() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || defender_scene()) && !(capture_pending || !test_shot.empty())) {
+        ae::DefenderScene* scene = defender_scene() ? df_scene.get() : nullptr;
         const int kg = ae::DefenderMotion::factor(level);
-        if (!ensure_game_texture(kg, sf > 1)) return;
+        if (!ensure_game_texture(kg, sf > 1 || scene)) return; // a painting is filtered
         df_motion.glide = settings.smooth_motion;
         df_motion.poses = settings.invader_poses;
         df_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        df_motion.compose(static_cast<const ae::Defender&>(*board), tg, level, frame_rgb);
+        df_motion.compose(static_cast<const ae::Defender&>(*board), tg, level, frame_rgb, scene);
         df_fx.explosions = settings.invader_explosions;
         df_fx.lights = settings.gal_fx;
         df_fx.draw(df_motion, tg, kg, frame_rgb);
