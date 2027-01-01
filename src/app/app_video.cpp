@@ -415,7 +415,7 @@ void App::upload_colour_frame() {
     }
     // Defender's, the same way.
     if (defender()) defender_scene_poll();
-    if (defender() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || defender_scene()) && !(capture_pending || !test_shot.empty())) {
+    if (defender() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || settings.df_alert || defender_scene()) && !(capture_pending || !test_shot.empty())) {
         ae::DefenderScene* scene = defender_scene() ? df_scene.get() : nullptr;
         const int kg = ae::DefenderMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1 || scene)) return; // a painting is filtered
@@ -427,6 +427,7 @@ void App::upload_colour_frame() {
         df_fx.explosions = settings.invader_explosions;
         df_fx.lights = settings.gal_fx;
         df_fx.draw(df_motion, tg, kg, frame_rgb);
+        if (settings.df_alert) df_alarm.draw(df_motion, tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;

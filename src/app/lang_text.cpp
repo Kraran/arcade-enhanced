@@ -660,6 +660,8 @@ const Row kRows[] = {
      {"Originales", "Originais", "Original", "Originali", "Originale", "Origineel", "Originale", "Oryginalne", "Оригинальные", "Original", "Orijinal"}},
     {"Alerte de toile", "Web alert",
      {"Alerta de telaraña", "Alerta de teia", "Netzwarnung", "Allarme ragnatela", "Spindelvævsalarm", "Webalarm", "Nettalarm", "Alarm pajęczyny", "Тревога паутины", "Nätlarm", "Ağ uyarısı"}},
+    {"Alerte d'enlèvement", "Abduction alert",
+     {"Alerta de secuestro", "Alerta de rapto", "Entführungsalarm", "Allarme rapimento", "Bortførelsesalarm", "Ontvoeringsalarm", "Bortføringsalarm", "Alarm porwania", "Тревога похищения", "Bortrövningslarm", "Kaçırılma uyarısı"}},
     {"Cadre vivant", "Living bezel",
      {"Marco vivo", "Moldura viva", "Lebendiger Rahmen", "Cornice viva", "Levende ramme", "Levende rand", "Levende ramme", "Żywa ramka", "Живая рамка", "Levande ram", "Canlı çerçeve"}},
     {"Araignée du cadre", "Spider on the bezel",

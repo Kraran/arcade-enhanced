@@ -133,6 +133,7 @@ void App::reset_effects() {
     fg_fx.reset();
     df_motion.reset();
     df_fx.reset();
+    df_alarm.reset();
     if (df_scene) df_scene->reset();
     bz_fx.reset();
     bz_bezel.reset();

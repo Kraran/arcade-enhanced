@@ -142,6 +142,12 @@ public:
     // The line of the ground on each column of the picture memory, as last
     // drawn, and the view then; false when there is no ground.
     bool ground(std::array<uint8_t, size_t(kGroundColumns)>& lines, uint16_t& view) const;
+    // The landers that carry a human up, now: where each is, as the objects' records tell it.
+    struct Abduction {
+        uint16_t lander = 0, human = 0; // their records
+        uint16_t across = 0, down = 0;  // the lander's: 1/32 of a pixel in the world, 1/256 in the picture memory
+    };
+    std::vector<Abduction> abductions() const;
     // A picture of the program's, by its description: a colour a pixel.
     struct Picture {
         int w = 0, h = 0;

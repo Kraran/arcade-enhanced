@@ -180,6 +180,7 @@ void App::rewind_frame() {
     if (defender()) {
         df_motion.reset();
         df_fx.reset();
+        df_alarm.reset();
         if (df_scene) df_scene->reset();
     }
     // Berzerk's effects (sparks, flashes, room changes) kept from the
@@ -326,6 +327,7 @@ bool App::play_frame(bool shown) {
         df_motion.update(s);
         df_fx.explosions = settings.invader_explosions;
         df_fx.update(s, df_motion);
+        df_alarm.update(s);
         if (df_scene) {
             if (!replay) df_scene->follow(-1);
             df_scene->update(s, df_motion);

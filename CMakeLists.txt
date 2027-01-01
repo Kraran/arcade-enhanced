@@ -125,6 +125,7 @@ add_library(ae_core STATIC
     src/core/defender_motion.cpp
     src/core/defender_poses.cpp
     src/core/defender_fx.cpp
+    src/core/defender_alert.cpp
     src/core/defender_scene.cpp
     src/core/frogger.cpp
     src/core/frogger_motion.cpp
