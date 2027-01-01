@@ -10420,9 +10420,34 @@ void test_defender_scene() {
                 const bool there = sheet <= S::Sheet::Space || y > ph / 2 + int(20.0 * std::sin(6.28318530718 * 3 * x / pw));
                 px[n] = there ? 0xFF000000u | uint32_t(0x202020 * (w + 1) + 0x000010 * i + (x & 7)) : 0;
             }
+            if (world == S::World::Ice && sheet <= S::Sheet::Space) // a star, and a planet far from it
+                for (int y = 160; y < 400; ++y)
+                    for (int x = 200; x < 900; ++x)
+                        if (std::hypot(x - 300, y - 200) < 2.5 || std::hypot(x - 700, y - 300) < 60.0) px[size_t(y * pw + x)] = 0xFFC0C0C0;
             sizes = sizes && !s.complete() && !s.install(world, sheet, px.data(), pw - 1, ph) && s.install(world, sheet, px.data(), pw, ph);
         }
     check(sizes && s.complete(), "defender: every picture of the sceneries taken at its size, no other");
+    {
+        s.follow(0);
+        const auto at = [&](double t) {
+            std::vector<uint32_t> out(size_t(S::kWidth * 4) * size_t(S::kHeight * 4), S::kClear);
+            s.paint(0.0, t, 4, 0, out);
+            return out;
+        };
+        const auto first = at(10.0);
+        int least = 255, most = 0, elsewhere = 0;
+        for (int f = 0; f < 240; f += 8) {
+            const auto now = at(10.0 + f);
+            const int v = int(now[size_t(200 * S::kWidth * 4 + 302)] & 255);
+            least = std::min(least, v);
+            most = std::max(most, v);
+            for (size_t n = 0; n < now.size(); ++n)
+                elsewhere += now[n] != first[n] && std::hypot(double(n % size_t(S::kWidth * 4)) - 300.0, double(n / size_t(S::kWidth * 4)) - 200.0) > 24.0;
+        }
+        check(s.twinkling(S::World::Ice) == 1 && s.twinkling(S::World::Moon) == 0, "defender: the sky's stars found, not its planet");
+        check(most > least + 60 && !elsewhere && at(10.0) == first, "defender: they twinkle with the game's time, nothing else does");
+        s.follow(-1);
+    }
     for (int level = 0; level <= 3; ++level) {
         const int k = ae::DefenderMotion::factor(level), w = S::kWidth * k, h = S::kHeight * k;
         const size_t own = size_t(h / 2 * w + w / 2);
@@ -14643,7 +14668,8 @@ void test_defender_rom(const std::string& path) {
         int last = -1, games = 0, blown = 0;
         bool changes = true, steady = true, was = false;
         std::array<uint8_t, size_t(D::kGroundColumns)> lines{};
-        int left = 0;
+        int left = 0, stars_left = 0;
+        std::array<std::pair<int, int>, size_t(D::kStarCount)> stars{};
         for (int f = 0; f < 60 * 300 && games < 5; ++f) {
             s.inputs = {};
             if (!s.game_running() && !l.busy()) l.request(1);
@@ -14671,6 +14697,21 @@ void test_defender_rom(const std::string& path) {
             if (was && planet && !scene.planet() && scene.blowing(double(s.frame_count()))) ++blown;
             // Between two ships nothing is left of the ground's line (but the
             // debris of its colour which happen to lie there).
+            const bool between = s.peek(D::kStatus) == 0x7F;
+            for (size_t n = 0; n < stars.size() && !between; ++n) stars[n] = {s.peek(uint16_t(D::kStars + 4 * n)), s.peek(uint16_t(D::kStars + 4 * n + 1))};
+            for (const auto& [column, line] : stars) // both halves of its byte; alone: not an enemy's
+                for (int x = 2 * column; was && between && column && x < 2 * column + 2; ++x) {
+                    const uint8_t* p = &m.under()[size_t(line) * ae::DefenderMotion::kMemoryWidth + size_t(x)];
+                    stars_left += *p && !p[-1] && !p[1] && !p[ae::DefenderMotion::kMemoryWidth] && !p[-ae::DefenderMotion::kMemoryWidth];
+                }
+            for (int y = 60; was && between && y < 230; ++y) // wherever: one may jump once the ship is lost
+                for (int x = 12; x < 290; ++x) {
+                    const uint8_t* p = &m.under()[size_t(y) * ae::DefenderMotion::kMemoryWidth + size_t(x)];
+                    int lit = 0;
+                    for (int j = -2; *p > 1 && *p != 9 && j <= 2; ++j)
+                        for (int i = -2; i <= 2; ++i) lit += p[j * ae::DefenderMotion::kMemoryWidth + i] != 0;
+                    stars_left += lit == 1;
+                }
             uint16_t view = 0;
             if (!s.ground(lines, view) && was && s.peek(D::kStatus) == 0x7F) {
                 int n = 0;
@@ -14679,9 +14720,10 @@ void test_defender_rom(const std::string& path) {
                 left = std::max(left, n);
             }
         }
-        std::printf("  sceneries: %d games, %d worlds, %d planets blown up, %d pixels of the ground's line left\n", games, int(worlds.size()), blown, left);
+        std::printf("  sceneries: %d games, %d worlds, %d planets blown up, %d pixels of the ground's line left, %d of the stars\n", games, int(worlds.size()), blown, left, stars_left);
         check(games == 5 && changes && steady && worlds.size() == 3, "defender: another scenery at each game, the same all along it");
         check(blown >= 1, "defender: the planet blows up with the last human");
+        check(stars_left == 0, "defender: none of the board's stars left over the scenery");
         check(left < 10, "defender: no ground's line left over the scenery");
     }
     // The motion, the effects, the stereo and the texts, on a game played well.

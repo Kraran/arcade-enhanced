@@ -21,6 +21,7 @@ constexpr int kMaxFall = 20 * 256;
 constexpr int kMaxTurn = 16 * int(kUnit);  // the view's
 constexpr int kWorld = 2048;               // pixels round
 constexpr uint32_t kClear = DefenderScene::kClear;
+constexpr uint8_t kBetweenShips = 0x7F; // the status
 constexpr uint8_t kSparkColour = 11;
 
 int apart(uint16_t a, uint16_t b) { return int16_t(uint16_t(a - b)); }
@@ -35,6 +36,7 @@ void DefenderMotion::reset() {
     sparks_.clear();
     beams_.clear();
     stars_.fill({});
+    stars_last_.fill({});
     ground_ = ground_before_ = ground_last_ = {};
     scanner_ = 0;
     valid_ = false;
@@ -225,9 +227,30 @@ void DefenderMotion::read_sky_and_ground(const Defender& d) {
         // One changes colour at each frame: what is drawn counts, unless it is
         // the laser's.
         s.lit = p && *p && (*p == s.colour || (*p != 1 && *p != 9));
+        // Over a scenery it goes whatever its colour, unless it is within a beam.
+        if (bare && p && *p) s.lit = (*p != 1 && *p != 9) || !p[-1] || !p[1];
         if (!s.lit) continue;
         s.colour = *p;
         *p = 0;
+    }
+    // A ship lost, the program makes other stars and leaves those in the picture.
+    if (d.peek(Defender::kStatus) != kBetweenShips) {
+        for (size_t k = 0; k < stars_.size(); ++k)
+            stars_last_[k] = {stars_[k].column ? 2 * stars_[k].column + !(views_[0] & 0x40) : 0, stars_[k].line};
+    } else if (bare) {
+        for (const auto& [x, y] : stars_last_)
+            if (uint8_t* p = x ? dot(x, y) : nullptr; p && (!p[-1] || !p[1])) *p = 0;
+        // One more may jump after that, to a place no list tells: a pixel with
+        // nothing around it, unlike those of an enemy or of a text.
+        for (int y = Defender::kScannerBottom + 3; y < kMemoryHeight - 2; ++y)
+            for (int x = 2; x < kMemoryWidth - 2; ++x) {
+                uint8_t* p = dot(x, y);
+                if (!*p || *p == 1 || *p == 9) continue;
+                int lit = 0;
+                for (int j = -2; j <= 2; ++j)
+                    for (int i = -2; i <= 2; ++i) lit += p[j * kMemoryWidth + i] != 0;
+                if (lit == 1) *p = 0;
+            }
     }
     Ground g;
     if (d.ground(g.lines, g.view)) {
@@ -490,8 +513,8 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
             block(std::min(at, end), b.line - kTop, std::abs(at - end), 1.0, shades_[0]);
         }
     const double now = view(t);
-    for (const Star& s : stars_) {
-        if (!s.lit) continue;
+    for (const Star& s : stars_) { // the scenery has its own
+        if (!s.lit || clear) continue;
         double x = 2.0 * s.column + 1.0 - (views_[0] & 0x7F) / 64.0 + std::remainder(views_[0] - now, 65536.0) / 64.0;
         if (!glide) x = std::ceil(x);
         block(x - kLeft, s.line - kTop, 1.0, 1.0, shades_[s.colour]);
