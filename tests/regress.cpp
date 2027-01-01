@@ -48,6 +48,7 @@
 #include "core/spiders.h"
 #include "core/shollow.h"
 #include "core/defender.h"
+#include "core/defender_alert.h"
 #include "core/defender_fx.h"
 #include "core/defender_motion.h"
 #include "core/defender_scene.h"
@@ -10444,6 +10445,97 @@ void test_defender_scene() {
     check(kept && int(s.world()) == S::kWorlds - 1, "defender: a replay's own scenery");
 }
 
+// The abduction alert, without the ROM: records written as the game does, on a program that only waits.
+void test_defender_alert() {
+    std::printf("defender abductions\n");
+    using D = ae::Defender;
+    std::vector<uint8_t> image(D::kImageSize, 0);
+    const std::array<uint8_t, 8> start = {0x86, 0x01, 0xB7, 0xD0, 0x00, 0x7E, 0xC8, 0x22}; // the first bank, and there
+    std::copy(start.begin(), start.end(), image.begin() + D::kProgram);
+    const std::array<uint8_t, 3> title = {0x7E, 0xE0, 0x7E}, loop = {0x7E, 0xE0, 0x7E}; // the view is read at E07E, over and over
+    std::copy(title.begin(), title.end(), image.begin() + D::kBanks + 0x822);
+    std::copy(loop.begin(), loop.end(), image.begin() + D::kProgram + 0x107E);
+    image[D::kProgram + 0x2FFE] = 0xD0;
+    D s;
+    s.load_image(image);
+    const auto put = [&](uint16_t at, int v) {
+        s.poke(at, uint8_t(v >> 8));
+        s.poke(uint16_t(at + 1), uint8_t(v));
+    };
+    // Lander k of the list, x pixels from the picture memory's left, on line y, with its human.
+    const auto lander = [&](int k, int x, int y) {
+        const uint16_t o = uint16_t(0xA200 + 0x40 * k), human = uint16_t(o + 0x20), task = uint16_t(0xA800 + 0x10 * k), slot = uint16_t(0xA11A + 2 * k);
+        put(o, 0);
+        put(k ? uint16_t(o - 0x40) : D::kFarObjects, o);
+        put(uint16_t(o + 6), task);
+        put(uint16_t(o + 8), 0xF1E0);
+        put(uint16_t(o + 10), x * 32);
+        put(uint16_t(o + 12), y * 256);
+        put(uint16_t(task + 9), human);
+        put(uint16_t(task + 11), slot);
+        put(slot, human);
+    };
+    ae::DefenderMotion m;
+    ae::DefenderAlert a;
+    const auto run = [&](int frames) {
+        for (int f = 0; f < frames; ++f) {
+            s.run_frame();
+            m.update(s);
+            a.update(s);
+        }
+    };
+    constexpr int k = ae::DefenderMotion::kFactor, w = D::kScreenWidth * k, h = D::kScreenHeight * k;
+    const auto lit = [&](int x0, int x1, int y0, int y1) { // pixels drawn in a part of the picture
+        std::vector<uint32_t> out(size_t(w) * size_t(h), 0);
+        a.draw(m, double(s.frame_count()) - 0.5, k, out);
+        int n = 0;
+        for (int y = y0 * k; y < y1 * k; ++y)
+            for (int x = x0 * k; x < x1 * k; ++x) n += out[size_t(y) * size_t(w) + size_t(x)] != 0;
+        return n;
+    };
+    run(3);
+    check(s.game_running() && s.abductions().empty() && a.alarms().empty() && lit(0, 292, 0, 240) == 0, "defender: nothing told while no human is carried off");
+    lander(0, 700, 180);
+    run(20);
+    check(s.abductions().size() == 1 && a.alarms().size() == 1 && a.alarms()[0].side == 1, "defender: a human carried off on the right");
+    check(lit(262, 292, 160, 200) > 1000 && lit(0, 262, 40, 240) == 0, "defender: an arrow at the right edge, at the lander's height");
+    const int dot = (700 * 32 + D::kScannerView) / 512 + D::kScannerLeft - D::kLeft;
+    check(lit(dot - 9, dot + 11, 0, 34) > 50 && lit(0, dot - 9, 0, 34) == 0 && lit(dot + 11, 262, 0, 34) == 0, "defender: a ring around its dot on the scanner, nowhere else");
+    lander(0, 2048 - 400, 180);
+    run(30);
+    check(a.alarms()[0].side == -1 && lit(0, 30, 160, 200) > 1000 && lit(262, 292, 40, 240) == 0, "defender: on the left, the shorter way round");
+    lander(0, 2048 - 880, 180); // just past the far point
+    run(30);
+    check(a.alarms()[0].side == -1, "defender: nearly as far both ways, the arrow does not hesitate");
+    lander(0, 150, 180);
+    run(20);
+    check(a.alarms().size() == 1 && a.alarms()[0].arrow == 0.0f && lit(0, 292, 40, 240) == 0 && lit(0, 292, 0, 34) > 50, "defender: in sight, the scanner alone");
+    for (int n = 0; n < 5; ++n) lander(n, 700 + 9 * n, 190);
+    run(30);
+    std::vector<float> at = a.arrow_places(double(s.frame_count()));
+    std::sort(at.begin(), at.end());
+    bool room = at.size() == 5 && at.front() > 40.0f && at.back() < 234.0f;
+    for (size_t n = 1; n < at.size(); ++n) room = room && at[n] - at[n - 1] >= ae::DefenderAlert::kArrowHeight;
+    check(room, "defender: several arrows never lie on each other");
+    const float low = a.alarms()[0].haste(), slow = a.alarms()[0].pace;
+    for (int n = 0; n < 5; ++n) lander(n, 700 + 9 * n, 60);
+    run(3);
+    check(low < 0.4f && a.alarms()[0].haste() > 0.9f && a.alarms()[0].pace > slow * 1.5f, "defender: it beats faster near the top");
+    at = a.arrow_places(double(s.frame_count()));
+    check(*std::min_element(at.begin(), at.end()) > 40.0f, "defender: no arrow over the scanner");
+    for (int n = 1; n < 5; ++n) put(uint16_t(0xA11A + 2 * n), 0); // these humans were shot
+    put(0xA208, 0xF0F0);                                          // and this lander too, but not its human
+    run(1);
+    check(s.abductions().empty() && a.alarms().size() == 5, "defender: over, they go out softly");
+    run(12);
+    check(a.alarms().empty() && lit(0, 292, 0, 240) == 0, "defender: and nothing is left");
+    lander(0, 700, 180);
+    run(5);
+    s.poke(D::kStatus, 0x7F);
+    run(12);
+    check(a.alarms().empty(), "defender: nothing between two ships");
+}
+
 void test_defender_synthetic() {
     for (const std::string& p : ae::DefenderTexts::problems()) check(false, ("defender texts: " + p).c_str());
     std::printf("defender (synthetic)\n");
@@ -14329,6 +14421,46 @@ void test_defender_rom(const std::string& path) {
         std::printf("  frames lost: %d, %d when quick\n", lost[0], lost[1]);
         check(lost[0] > 4 && lost[1] == 0 && turns[1] == 0, "defender: no frame lost with a faster processor, one turn a frame");
     }
+    // The abductions: a ship that only waits at the top, and lets the landers work.
+    {
+        D s;
+        s.quick = true;
+        s.load_roms(path);
+        ae::DefenderMotion m;
+        ae::DefenderAlert alert;
+        ae::Launcher l;
+        while (s.booting()) s.run_frame();
+        l.request(1);
+        std::map<uint16_t, int> carried; // for how many frames, by lander
+        int taken = 0, lost = 0, freed = 0, longest = 0, sides = 0, wrong = 0, fewer = 0;
+        for (int f = 0; f < 60 * 240; ++f) {
+            s.inputs = {};
+            l.drive(s, s.inputs);
+            if (s.game_running()) s.poke(D::kPlayer + D::kReserve, 3);
+            s.run_frame();
+            m.update(s);
+            alert.update(s);
+            const auto now = s.abductions();
+            std::map<uint16_t, int> next;
+            for (const D::Abduction& a : now) {
+                const int n = carried.count(a.lander) ? carried[a.lander] + 1 : 1;
+                taken += n == 1;
+                next[a.lander] = n;
+                longest = std::max(longest, n);
+                // Its human hangs below it, there and as high.
+                const int dx = int16_t(uint16_t(s.word(uint16_t(a.human + 10)) - a.across)) / 32, dy = int(s.peek(uint16_t(a.human + 12))) - (a.down >> 8);
+                wrong += std::abs(dx) > 12 || dy < -2 || dy > 20;
+            }
+            for (const auto& [o, n] : carried)
+                if (!next.count(o)) ++(s.peek(uint16_t(o + 12)) < 0x40 && n > 60 ? lost : freed);
+            carried = std::move(next);
+            for (const ae::DefenderAlert::Alarm& a : alert.alarms()) sides |= a.arrow >= 1.0f ? a.side < 0 ? 1 : 2 : 0;
+            fewer += int(alert.alarms().size()) < int(now.size());
+        }
+        std::printf("  abductions: %d, %d humans lost at the top, %d freed or cut short, %d frames at most, %d away from their lander\n", taken, lost, freed, longest, wrong);
+        check(taken > 3 && lost > 1 && longest > 120 && longest < 1200 && wrong == 0, "defender: every human carried off is told, until the top");
+        check(sides == 3 && fewer == 0, "defender: an arrow on either side");
+    }
     // The sceneries: another world each game, the planet lost with the last human.
     {
         D s;
@@ -15114,6 +15246,7 @@ void test_without_rom(int argc, char** argv) {
     test_scramble_synthetic();
     test_defender_synthetic();
     test_defender_scene();
+    test_defender_alert();
     test_frogger_synthetic();
     test_frogger_home();
     test_frogger_sign();

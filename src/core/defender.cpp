@@ -576,6 +576,25 @@ bool Defender::ground(std::array<uint8_t, size_t(kGroundColumns)>& lines, uint16
     return true;
 }
 
+// A lander that has just taken a human is given another routine for when it
+// is shot, the one that lets the human fall. Its task knows the human, and
+// where the list of those alive has it (nothing there: shot on the way).
+std::vector<Defender::Abduction> Defender::abductions() const {
+    constexpr uint16_t kCarrier = 0xF1E0, kLiving = 0xA11A, kLivingEnd = 0xA15A;
+    std::vector<Abduction> all;
+    if (!game_running() || ram_[kStatus]) return all;
+    for (const uint16_t list : {kObjects, kFarObjects}) {
+        uint16_t o = word(list);
+        for (int k = 0; o && k < 256; ++k, o = word(o)) {
+            if (word(uint16_t(o + 8)) != kCarrier) continue;
+            const uint16_t task = word(uint16_t(o + 6)), human = word(uint16_t(task + 9)), at = word(uint16_t(task + 11));
+            if (!human || at < kLiving || at >= kLivingEnd || word(at) != human) continue;
+            all.push_back({o, human, word(uint16_t(o + 10)), word(uint16_t(o + 12))});
+        }
+    }
+    return all;
+}
+
 Defender::Picture Defender::picture(uint16_t description) const {
     const auto byte = [&](uint16_t a) { return a >= 0xC000 && a < 0xD000 ? rom_[kBanks + 0x1000 + size_t(a - 0xC000)] : a >= 0xD000 ? peek(a) : uint8_t(0); };
     Picture p;
