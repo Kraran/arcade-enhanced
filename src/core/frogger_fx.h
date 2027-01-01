@@ -9,6 +9,7 @@
 #include "frogger.h"
 #include "frogger_motion.h"
 #include "frogger_night.h"
+#include "frogger_rain.h"
 #include "frogger_splash.h"
 #include "spill.h"
 
@@ -25,7 +26,10 @@ public:
     bool textured = false; // the river and the road have their own (frogger_scene.h): no glitter, but days and nights
 
     void reset();
-    float dark() const { return textured ? night_.dark() : 0.0f; } // the motion must mark its picture then
+    float dark() const { return textured ? night_.dark() : 0.0f; }
+    // At night and in the rain, the motion must mark its picture.
+    bool weather() const { return textured && (night_.dark() > 0.0f || rain_.any()); }
+    const FroggerRain& rain() const { return rain_; }
     // After every emulated frame, and after the motion's update.
     void update(const Frogger& s, const FroggerMotion& motion);
     // Adds the effects at display time t (in emulated frames) to `out`, the
@@ -89,6 +93,7 @@ private:
     mutable int cone_k_ = 0;
     std::array<int8_t, size_t(Frogger::kRows)> heads_{}; // where the cars of a row go, once seen: 1 right, -1 left
     FroggerNight night_;
+    FroggerRain rain_;
     Frogger::Sprite frog_; // the player's, the last time it was seen alive
     uint8_t code_ = 0;
     uint64_t frame_ = 0;

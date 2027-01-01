@@ -128,6 +128,7 @@ void FroggerFx::update(const Frogger& s, const FroggerMotion& motion) {
     for (const Car& car : cars_)
         if (const double speed = motion.speed(car.row); speed != 0.0) heads_[size_t(car.row)] = speed > 0.0 ? 1 : -1;
     night_.update(s);
+    rain_.update(s);
     const FroggerMotion::Slot& slot = motion.slots()[size_t(Frogger::kFrogSlot)];
     const uint8_t code = slot.now.shown ? slot.now.code : uint8_t(0), was = code_;
     code_ = code;
@@ -225,7 +226,8 @@ void FroggerFx::draw_night(const FroggerMotion& motion, double t, int k, std::ve
                 }
             }
         }
-    FroggerNight::darken(hour, k, light_, from, end, out);
+    FroggerNight::darken(hour, rain_.clouds(), k, light_, from, end, out);
+    rain_.draw_drops(t, k, hour, light_, from, end, out);
     SpillCanvas c{out, w, kH * k};
     const float s = float(k);
     for (const Lamp& l : lamps)
@@ -334,10 +336,14 @@ void FroggerFx::draw(const FroggerMotion& motion, double t, int k, std::vector<u
         draw_water(t, k, out);
         draw_lamps(motion, t, k, out);
     }
+    if (textured) rain_.prepare(k); // not when it begins
     // What falls in the water is in the light of the hour; what shines is not.
     for (const FroggerSplash& p : falls_) p.draw_water(t, k, kW * k, kH * k, out);
     draw_falls(c, t, float(k));
-    if (motion.marked()) draw_night(motion, t, k, out);
+    if (motion.marked()) {
+        rain_.draw_ground(t, k, out);
+        draw_night(motion, t, k, out);
+    }
     draw_bursts(c, t, float(k));
 }
 
@@ -348,7 +354,7 @@ bool FroggerFx::spill(double t, int k, std::vector<uint32_t>& out, SpillBox& box
     }
     return draw_spilt(kW * k, kH * k, k, out, box, [&](SpillCanvas& c) {
         draw_falls(c, t, float(k));
-        if (const float hour = dark(); hour > 0.0f && !c.reach) FroggerNight::darken_layer(hour, c.out);
+        if (weather() && !c.reach) FroggerNight::darken_layer(dark(), rain_.clouds(), c.out);
         draw_bursts(c, t, float(k));
     });
 }
