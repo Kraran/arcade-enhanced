@@ -322,6 +322,7 @@ ROWS = [
  "Стерео: выстрел и взрыв ракеты звучат с её места, пение пришельцев следует за летящими, сбитый пришелец слышен там, где взрывается. Мелодии остаются в центре. Моно: как на автомате.",
  "Stereo: raketens skott och explosion kommer från dess plats, utomjordingarnas sång följer dem som flyger, en träffad utomjording hörs där den exploderar. Melodier stannar i mitten. Mono: som automaten.",
  "Stereo: roketin atışı ve patlaması bulunduğu yerden gelir, uzaylıların ötüşü uçanları izler, vurulan uzaylı patladığı yerde duyulur. Müzikler ortada kalır. Mono: makinedeki gibi."],
+["Son ample", "Fuller sound", "Sonido amplio", "Som amplo", "Voller Klang", "Suono ampio", "Fyldigere lyd", "Voller geluid", "Fyldigere lyd", "Pełniejszy dźwięk", "Объёмный звук", "Fylligare ljud", "Dolgun ses"],
 ["Écho des cavernes", "Cave echo", "Eco de las cuevas", "Eco das cavernas", "Höhlenecho", "Eco delle caverne", "Hulernes ekko", "Echo in de grotten", "Ekko i hulene", "Echo w jaskiniach", "Эхо в пещерах", "Eko i grottorna", "Mağara yankısı"],
 ["Bruit d'amarrage", "Docking sound", "Sonido de acoplamiento", "Som de acoplagem", "Andockgeräusch", "Suono di aggancio", "Koblingslyd", "Koppelgeluid", "Koblingslyd", "Dźwięk dokowania", "Звук стыковки", "Dockningsljud", "Kenetlenme sesi"],
 ["Flamme du réacteur", "Engine flame", "Llama del motor", "Chama do motor", "Triebwerksflamme", "Fiamma del motore", "Motorflamme", "Motorvlam", "Motorflamme", "Płomień silnika", "Пламя двигателя", "Motorlåga", "Motor alevi"],

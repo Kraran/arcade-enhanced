@@ -109,6 +109,7 @@ void Defender::reset() {
     events_ = {};
     std::fill(picture_.begin(), picture_.end(), 0u);
     levels_.clear();
+    noises_.clear();
     tail_.clear();
     last_ = wave_ = bass_ = 0.0;
     drawings_.clear();
@@ -117,6 +118,8 @@ void Defender::reset() {
     drawn_object_ = drawn_shell_ = 0;
     bursting_ = lost_ = false;
     place_ = heard_ = 0.0f;
+    score_ = 0;
+    blasting_ = was_full_ = false; // the next sound begins anew
     cpu_.reset();
     sound_cpu_.reset();
     update_lines();
@@ -228,6 +231,7 @@ void Defender::update_lines() { cpu_.set_irq(Pia6821::irq(board_pia_.a) || Pia68
 void Defender::send_command() {
     const uint8_t order = Pia6821::output(board_pia_.b, 0xFF) | 0xC0;
     Pia6821::set_c1(sound_pia_.b, order != 0xFF);
+    if (order != 0xFF) noises_.push_back({float(double(sound_t_) / double(kCyclesPerFrame * kMainUnit)), uint8_t(~order), score_});
     sound_cpu_.set_irq(Pia6821::irq(sound_pia_.a) || Pia6821::irq(sound_pia_.b));
 }
 
@@ -300,6 +304,15 @@ const std::vector<float>& steps() {
 
 } // namespace
 
+// What the program plays for something that blows up: the ship, the planet, a
+// smart bomb, a human, a pod, a mutant, a baiter, a bomber, a lander, a
+// swarmer. The thrust (16), its end (0F) and silence (13) are not in a score.
+bool Defender::Noise::blast() const {
+    if (number == 0x0F || number == 0x13 || number == 0x16) return false;
+    constexpr std::array<uint16_t, 10> kBlasts = {0xD4B5, 0xD4C7, 0xD4D2, 0xD4E4, 0xD4F3, 0xD4F8, 0xD4FD, 0xD502, 0xD507, 0xD516};
+    return std::find(kBlasts.begin(), kBlasts.end(), score) != kBlasts.end();
+}
+
 void Defender::mix_sound(float* out, int frames, int rate) {
     if (frames <= 0 || rate <= 0) return;
     constexpr double kGain = 0.5 / 255.0;
@@ -319,14 +332,26 @@ void Defender::mix_sound(float* out, int frames, int rate) {
     const int slide = std::max(1, int(kPanGlideSeconds * float(rate)));
     std::array<float, 2> gains{1.0f, 1.0f};
     if (placed) pan_gains(place_ * stereo_, gains.data());
+    if (full_sound && !was_full_) full_.clear();
+    was_full_ = full_sound;
+    size_t next = 0; // of the orders
     for (int j = 0; j < frames; ++j) {
+        for (; next < noises_.size() && noises_[next].at * float(frames) <= float(j); ++next) blasting_ = noises_[next].blast();
         if (placed && place_ != heard_ && j <= slide) pan_gains((heard_ + (place_ - heard_) * float(j) / float(slide)) * stereo_, gains.data());
         wave_ += tail_[size_t(j)];
         bass_ += (wave_ - bass_) * slow;
         const float v = float((wave_ - bass_) * kGain);
+        if (full_sound) {
+            std::array<float, 2> both{};
+            full_.run(v, blasting_, gains.data(), stereo_, both.data(), rate);
+            out[2 * j] += both[0];
+            out[2 * j + 1] += both[1];
+            continue;
+        }
         out[2 * j] += v * gains[0];
         out[2 * j + 1] += v * gains[1];
     }
+    if (!noises_.empty()) blasting_ = noises_.back().blast();
     heard_ = place_;
     tail_.erase(tail_.begin(), tail_.begin() + frames);
 }
@@ -518,6 +543,7 @@ void Defender::note_ship() {
 // unless a more urgent one is heard.
 void Defender::note_sound() {
     if (peek(cpu_.d()) < ram_[0xA0B2]) return;
+    score_ = cpu_.d();
     const uint16_t from = word(cpu_.s);
     const auto at = [](int column) { return std::clamp((float(column) + 3.0f - 76.0f) / 70.0f, -1.0f, 1.0f); };
     if (from == 0xE59F || from == 0xDA5F) { // the laser, the ship blown up
@@ -630,6 +656,7 @@ void Defender::step() {
 
 void Defender::run_frame() {
     levels_.clear();
+    noises_.clear();
     events_ = {};
     drawings_.clear();
     beams_.clear();
@@ -803,9 +830,12 @@ bool Defender::load_state(const std::vector<uint8_t>& data) {
         return false;
     }
     levels_.clear();
+    noises_.clear();
     events_ = {};
     drawings_.clear();
     beams_.clear();
+    score_ = 0;
+    blasting_ = was_full_ = false;
     drawn_object_ = drawn_shell_ = 0;
     views_.fill(word(0xA020));
     update_lines();

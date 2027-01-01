@@ -11,6 +11,7 @@
 
 #include "board.h"
 #include "defender_text.h"
+#include "full_sound.h"
 #include "m6800.h"
 #include "m6809.h"
 #include "pia6821.h"
@@ -163,6 +164,9 @@ public:
     void set_stereo(float width) override { stereo_ = width; }
     float place() const { return place_; } // -1 left, 1 right
 
+    // More body than the cabinet's: deeper bass, and an echo on the explosions.
+    bool full_sound = false;
+
     // The cabinet's processor falls behind now and then: 1 frame in 100 is
     // lost early in a game, 1 in 15 in the later waves. With `quick` it is twice as
     // fast, so none is; the game itself goes by the frame, at the same speed.
@@ -190,6 +194,14 @@ public:
         uint8_t value;
     };
     const std::vector<Level>& levels() const { return levels_; }
+    // An order given to the sound board, and when: it drops what it was doing.
+    struct Noise {
+        float at;
+        uint8_t number; // 1 to 1F
+        uint16_t score; // what the program is playing: its address
+        bool blast() const; // something blows up
+    };
+    const std::vector<Noise>& noises() const { return noises_; }
 
 private:
     uint8_t read(uint16_t addr);
@@ -244,6 +256,7 @@ private:
 
     std::vector<uint32_t> picture_; // the colours are those of each line's time
     std::vector<Level> levels_;
+    std::vector<Noise> noises_;
 
     // For the effects; not part of a state.
     std::vector<Drawing> drawings_;
@@ -253,6 +266,9 @@ private:
     uint16_t drawn_object_ = 0, drawn_shell_ = 0;
     int half_ = 0;
     bool bursting_ = false, lost_ = false, last_ship_ = false;
+    uint16_t score_ = 0; // of the noise asked for last
+    bool blasting_ = false, was_full_ = false;
+    FullSound full_;
     float stereo_ = 0.0f, place_ = 0.0f, heard_ = 0.0f;
     DefenderTexts texts_;
     std::string start_key_;

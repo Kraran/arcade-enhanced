@@ -119,6 +119,7 @@ add_library(ae_core STATIC
     src/core/shollow.cpp
     src/core/konami_sound.cpp
     src/core/cave_echo.cpp
+    src/core/full_sound.cpp
     src/core/scramble.cpp
     src/core/defender.cpp
     src/core/defender_text.cpp
