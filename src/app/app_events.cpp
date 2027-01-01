@@ -102,6 +102,7 @@ void App::update_hover() {
 }
 
 void App::mouse_motion(float x, float y) {
+    if (x != mouse_x || y != mouse_y) menu_action();
     mouse_x = x;
     mouse_y = y;
     mouse_moved_at = SDL_GetTicksNS();
@@ -147,6 +148,7 @@ void App::mouse_motion(float x, float y) {
 
 void App::mouse_click(float x, float y, int button) {
     last_input_pad = false;
+    if (menu_action()) return;
     if (button == SDL_BUTTON_RIGHT || button == SDL_BUTTON_X1) { // X1: the mouse's back button
         if (initials_active()) skip_initials();
         else if (in_menu) back();
@@ -407,12 +409,14 @@ void App::handle_event(SDL_Event ev) {
         mouse_release(ev.button.button);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
+        if (menu_action()) break;
         if (selecting && !about) selector_wheel(ev.wheel.y);
         else if (initials_active() && ev.wheel.y != 0.0f) initials_step(ev.wheel.y > 0 ? 1 : 2);
         else if (in_menu && ev.wheel.y != 0.0f) menu_move(ev.wheel.y > 0 ? -1 : 1);
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         if (!use_pad(ev.gbutton.which)) break;
+        if (menu_action()) break;
         auto b = SDL_GamepadButton(ev.gbutton.button);
         if (in_menu && capture_joy_for) break; // waiting for the joystick
         if (in_menu && capture_button_for) {
@@ -469,6 +473,7 @@ void App::handle_event(SDL_Event ev) {
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(ev.gaxis.value) > 16000) {
             use_pad(ev.gaxis.which);
+            if (menu_action()) break;
             // A trigger pulled while a pad binding waits: it becomes the binding.
             const bool trigger = ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
                                  ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
@@ -506,6 +511,7 @@ void App::handle_event(SDL_Event ev) {
             if (!ev.key.repeat) toggle_fullscreen();
             break;
         }
+        if (menu_action()) break;
         if (selecting && about) { menu_key(ev.key); break; }
         if (selecting) { selector_key(ev.key); break; }
         if (initials_active()) { initials_key(ev.key); break; }
@@ -520,6 +526,7 @@ void App::handle_event(SDL_Event ev) {
 
 void App::joy_button_down(int b) {
     last_input_pad = last_input_joy = true;
+    if (menu_action()) return;
     if (in_menu && capture_joy_for) {
         settings.joy_buttons[size_t(*capture_joy_for)] = b;
         capture_joy_for.reset();

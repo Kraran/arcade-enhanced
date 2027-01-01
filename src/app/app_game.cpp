@@ -582,6 +582,7 @@ void App::poll_directions() {
     const int dir = pd ? pd : joy_direction();
     const bool active = directions_active();
     const uint64_t now = SDL_GetTicksNS();
+    if (dir && menu_action()) return;
     if (dir != pad_dir_prev) {
         pad_dir_prev = dir;
         pad_dir_latched = !active;

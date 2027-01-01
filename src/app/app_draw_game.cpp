@@ -52,7 +52,7 @@ void App::draw_game_area() {
         // A replay stays bright: it is paused to look at the picture.
         const bool halted = paused && !replaying();
         if ((in_menu || halted) && !preview) ui.fill(g, ae::Color{0, 0, 0, 110});
-        if (halted && !in_menu)
+        if (pause_title_shown())
             ui.text_shadowed(ae::Font::Title, g.x + g.w / 2, g.y + g.h / 2 - ui.line_height(ae::Font::Title) / 2,
                              ui.label(T("Pause", "Pause")), th.title, th.title_shadow, ui.px(3), ae::Align::Center);
         draw_time_badge(g);
@@ -152,7 +152,7 @@ void App::draw_artwork() {
     bool preview = in_menu && !stack.empty() && (stack.back() == Page::Crt || stack.back() == Page::Artwork);
     const bool halted = paused && !replaying();
     if ((in_menu || halted) && !preview) ui.fill(region, ae::Color{0, 0, 0, 110});
-    if (halted && !in_menu)
+    if (pause_title_shown())
         ui.text_shadowed(ae::Font::Title, shown.x + shown.w / 2,
                          shown.y + shown.h / 2 - ui.line_height(ae::Font::Title) / 2, ui.label(T("Pause", "Pause")), th.title,
                          th.title_shadow, ui.px(3), ae::Align::Center);

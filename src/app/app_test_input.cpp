@@ -158,9 +158,9 @@ void App::run_test_input() {
         else if (c == "state") {
             const int page = stack.empty() ? -1 : int(stack.back());
             SDL_Log("STATE t=%.1f about=%d menu=%d page=%d cursor=%d confirm=%d paused=%d running=%d initials=%s "
-                    "volume=%d rumble=%d joy.fire=%d capture_joy=%d pad=%d joy=%d last_joy=%d in=%d%d%d",
+                    "folded=%d volume=%d rumble=%d joy.fire=%d capture_joy=%d pad=%d joy=%d last_joy=%d in=%d%d%d",
                     seconds(), about ? *about : -1, int(in_menu), page, page >= 0 ? pages[size_t(page)].cursor : -1, int(bool(confirm)),
-                    int(paused), int(game_running()), initials ? initials->text().c_str() : "-", settings.volume, settings.rumble,
+                    int(paused), int(game_running()), initials ? initials->text().c_str() : "-", int(menu_folded), settings.volume, settings.rumble,
                     settings.joy_buttons[0], capture_joy_for ? *capture_joy_for : -1, int(pad != nullptr),
                     int(joy != nullptr), int(last_input_joy), int(board->inputs.p1_left),
                     int(board->inputs.p1_right), int(board->inputs.p1_fire));
