@@ -2,7 +2,9 @@
 // whole pixels, one every two frames, every three, every six...: each lane
 // glides here at its own mean speed, never more than two pixels away from the
 // game's place. A frog that rides a log goes with it; its hops, two pixels a frame,
-// are shown between their places of the last two frames.
+// are shown between their places of the last two frames. The snakes and the
+// otter glide the same way along what carries them, and the lady frog, whom
+// the game moves one frame after her log, goes with it.
 #pragma once
 
 #include "frogger.h"
@@ -35,6 +37,27 @@ public:
     // After every emulated frame.
     void update(const Frogger& s);
 
+private:
+    struct Lane {
+        int shift = 0;       // the game's
+        int step = 0;        // ... of the last frame
+        double ahead = 0.0;  // shown that much farther
+        double moved = 0.0;  // of what is shown, in the last frame
+        double speed = 0.0;
+        // Its last steps, with the frames it waited before each one.
+        static constexpr int kPast = 24;
+        struct Step {
+            int wait = 0, d = 0;
+        };
+        std::array<Step, size_t(kPast)> past{};
+        int known = 0, next = 0, idle = 0, longest = 0;
+        bool stopped = true;
+
+        void cut(int to);
+        void go(int d, int usual = 0); // usual: frames between two steps, before they are known
+    };
+
+public:
     struct Slot {
         Frogger::Sprite now;
         double x = 0.0, y = 0.0;                 // where it is shown at the last frame
@@ -44,6 +67,7 @@ public:
         uint8_t from = 0, from_flips = 0;
         uint64_t since = 0;
         int length = 0;
+        Lane own; // of a snake or the otter: along what carries it
     };
     const std::array<Slot, size_t(Frogger::kSpriteSlots)>& slots() const { return slots_; }
     struct Place {
@@ -99,24 +123,8 @@ private:
     std::vector<uint32_t> cel_;
     bool smoothed_ = false; // the pixels
 
-    struct Lane {
-        int shift = 0;       // the game's
-        double ahead = 0.0;  // shown that much farther
-        double moved = 0.0;  // of what is shown, in the last frame
-        double speed = 0.0;
-        // Its last steps, with the frames it waited before each one.
-        static constexpr int kPast = 24;
-        struct Step {
-            int wait = 0, d = 0;
-        };
-        std::array<Step, size_t(kPast)> past{};
-        int known = 0, next = 0, idle = 0, longest = 0;
-        bool stopped = true;
-
-        void cut(int to);
-        void go(int d);
-    };
     std::array<Lane, size_t(Frogger::kRows)> lanes_{};
+    const Lane* under(int y) const; // the lane that carries the creature there; null: the ground
     std::array<Slot, size_t(Frogger::kSpriteSlots)> slots_{};
     uint64_t frame_ = 0;
     bool valid_ = false;

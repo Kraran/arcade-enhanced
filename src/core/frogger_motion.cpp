@@ -17,6 +17,7 @@ constexpr double kBack = 0.03, kSettle = 0.1; // of the way back to the game's p
 // lower, a few pixels higher on the farthest.
 constexpr int kBarRow = 31, kBarTile = 0x0C; // the time left
 constexpr int kFirstRow = 6, kLanes = 5, kLane = 16, kStandsAt = 49, kFarthestAt = 44, kHomeAt = 33;
+constexpr int kLadySlot = 0, kFirstCreature = 2, kLastCreature = 6, kCreatureWait = 8; // the snakes, by halves, and the otter: a step of 1 or 2 pixels every 8 frames
 
 // Where the realistic scene goes from one ground to another.
 bool parts(int row) { return row == FroggerGarden::kHedgeRow || row == kFirstRow || row == 16 || row == 18 || row == 28 || row == 30; }
@@ -44,8 +45,11 @@ void FroggerMotion::Lane::cut(int to) {
     shift = to;
 }
 
-void FroggerMotion::Lane::go(int d) {
+void FroggerMotion::Lane::go(int d, int usual) {
+    step = d;
     if (d) {
+        if (known && past[size_t((next + kPast - 1) % kPast)].d * d < 0) // it turns round, as fast as before
+            for (Step& s : past) s.d = -s.d;
         if (stopped && known) idle = past[size_t((next + kPast - 1) % kPast)].wait - 1; // it goes on as before
         past[size_t(next)] = {idle + 1, d};
         next = (next + 1) % kPast;
@@ -61,7 +65,7 @@ void FroggerMotion::Lane::go(int d) {
             pixels += s.d;
             longest = std::max(longest, s.wait);
         }
-        speed = frames ? double(pixels) / frames : 0.0;
+        speed = frames ? double(pixels) / frames : usual ? double(d) / usual : 0.0;
     } else if (!stopped && ++idle > (longest ? longest + 1 : 8)) {
         stopped = true;
     }
@@ -71,6 +75,12 @@ void FroggerMotion::Lane::go(int d) {
     ahead = std::clamp(ahead - ahead * (stopped ? kSettle : kBack), -kMaxAhead, kMaxAhead);
     if (std::abs(ahead) < 1e-3 && stopped) ahead = 0.0;
     moved = d + ahead - before;
+}
+
+// (The snakes show two pixels higher than the others.)
+const FroggerMotion::Lane* FroggerMotion::under(int y) const {
+    const int lane = (y + 2 - kStandsAt + kLane) / kLane - 1;
+    return y + 2 >= kStandsAt && lane < kLanes ? &lanes_[size_t(kFirstRow + 2 * lane)] : nullptr;
 }
 
 double FroggerMotion::ahead(double y) const {
@@ -134,6 +144,7 @@ void FroggerMotion::update(const Frogger& s) {
         else lane.go(step);
         lane.shift = now;
     }
+    std::array<bool, size_t(Frogger::kSpriteSlots)> cut{};
     for (int k = 0; k < Frogger::kSpriteSlots; ++k) {
         Slot& slot = slots_[size_t(k)];
         const Frogger::Sprite before = slot.now, now = s.sprite(k);
@@ -141,8 +152,19 @@ void FroggerMotion::update(const Frogger& s) {
         slot.shown_before = before.shown;
         slot.x_before = slot.x;
         slot.y_before = slot.y;
-        slot.x = now.x + ahead(now.y);
         slot.y = now.y;
+        const Lane* lane = under(now.y);
+        if (k == kLadySlot) {
+            slot.x = now.x + (lane ? lane->ahead + lane->step : 0.0);
+        } else if (k >= kFirstCreature && k <= kLastCreature) {
+            const int step = now.x - before.x - (lane ? lane->step : 0);
+            cut[size_t(k)] = !follows || !before.shown || !now.shown || before.y != now.y || std::abs(step) > kMaxLaneStep;
+            if (cut[size_t(k)]) slot.own.cut(0);
+            else slot.own.go(step, kCreatureWait);
+            slot.x = now.x + (lane ? lane->ahead : 0.0) + slot.own.ahead;
+        } else {
+            slot.x = now.x + ahead(now.y);
+        }
         if (!follows || !before.shown || !now.shown || before.colour != now.colour) {
             slot.length = 0;
             slot.since = f;
@@ -156,6 +178,15 @@ void FroggerMotion::update(const Frogger& s) {
         if (follows && before.shown && now.shown && std::abs(now.x - before.x) <= kMaxStep && std::abs(now.y - before.y) <= kMaxStep) continue;
         slot.x_before = slot.x;
         slot.y_before = slot.y;
+    }
+    // Half a snake that comes into the picture goes on as the other half.
+    for (int k = kFirstCreature; k < kLastCreature; ++k) {
+        Slot& slot = slots_[size_t(k)];
+        const Slot& other = slots_[size_t(k ^ 1)];
+        if (!cut[size_t(k)] || cut[size_t(k ^ 1)] || !slot.now.shown || slot.now.y != other.now.y) continue;
+        slot.x += other.own.ahead;
+        slot.x_before = slot.x - (other.x - other.x_before);
+        slot.own = other.own;
     }
 }
 
