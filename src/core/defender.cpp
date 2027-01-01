@@ -580,7 +580,7 @@ bool Defender::ground(std::array<uint8_t, size_t(kGroundColumns)>& lines, uint16
 // is shot, the one that lets the human fall. Its task knows the human, and
 // where the list of those alive has it (nothing there: shot on the way).
 std::vector<Defender::Abduction> Defender::abductions() const {
-    constexpr uint16_t kCarrier = 0xF1E0, kAlive = 0xA11A, kAliveEnd = 0xA15A;
+    constexpr uint16_t kCarrier = 0xF1E0, kLiving = 0xA11A, kLivingEnd = 0xA15A;
     std::vector<Abduction> all;
     if (!game_running() || ram_[kStatus]) return all;
     for (const uint16_t list : {kObjects, kFarObjects}) {
@@ -588,7 +588,7 @@ std::vector<Defender::Abduction> Defender::abductions() const {
         for (int k = 0; o && k < 256; ++k, o = word(o)) {
             if (word(uint16_t(o + 8)) != kCarrier) continue;
             const uint16_t task = word(uint16_t(o + 6)), human = word(uint16_t(task + 9)), at = word(uint16_t(task + 11));
-            if (!human || at < kAlive || at >= kAliveEnd || word(at) != human) continue;
+            if (!human || at < kLiving || at >= kLivingEnd || word(at) != human) continue;
             all.push_back({o, human, word(uint16_t(o + 10)), word(uint16_t(o + 12))});
         }
     }
