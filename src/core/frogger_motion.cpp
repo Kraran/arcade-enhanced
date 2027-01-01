@@ -1,5 +1,6 @@
 #include "core/frogger_motion.h"
 
+#include "core/konami_letters.h"
 #include "core/scale.h"
 
 #include <algorithm>
@@ -38,6 +39,7 @@ void FroggerMotion::reset() {
     blocks_ = {};
     bays_ = {};
     bar_ = {};
+    sign_.reset();
 }
 
 void FroggerMotion::Lane::cut(int to) {
@@ -137,6 +139,7 @@ void FroggerMotion::update(const Frogger& s) {
     frame_ = f;
     take_blocks(s, follows);
     take_bar(s, follows);
+    sign_.update(s, follows);
     for (int row = 0; row < Frogger::kRows; ++row) {
         Lane& lane = lanes_[size_t(row)];
         const int now = s.row_shift(row), step = wrapped(now - lane.shift);
@@ -219,7 +222,7 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
         for (int r = first; r < row; ++r)
             for (int c = 0; c < kLong / kTile; ++c) {
                 const uint16_t tile = s.shown_tile(r, c);
-                if (board_ && (FroggerGarden::covers(r, tile) || FroggerHome::covers(homes_, r, c))) continue;
+                if (board_ && (FroggerGarden::covers(r, tile) || FroggerHome::covers(homes_, r, c) || sign_.takes(r))) continue;
                 if (posed_[size_t(r * kColumns + c)]) continue;
                 const uint8_t set = s.row_colour(r);
                 for (int y = 0; y < kTile; ++y)
@@ -242,15 +245,21 @@ void FroggerMotion::rows(const Frogger& s, double t, int level, int k, std::vect
         const int left = int(std::lround(at * k)) - (kLong - kW) / 2 * k; // where the band's first pixel is
         const bool bank = FroggerGarden::is_bank_row(first), ground = first >= FroggerGarden::kHedgeRow && (row <= 28 || !board_);
         if (board_ && bank) { // a text there: on black, as on the board, but the lavender shows through
-            for (int r = first; r < row; ++r)
-                for (int c = 0; c < kW / kTile; ++c) {
-                    if (FroggerGarden::covers(r, s.shown_tile(r, c + (kLong - kW) / 2 / kTile))) continue;
+            for (int r = first; r < row; ++r) {
+                const auto tile = [&](int c) { return s.shown_tile(r, c + (kLong - kW) / 2 / kTile); };
+                // Under the sign, only what the board has rubbed out, from the right, at the end of a game.
+                int from = 0;
+                if (sign_.takes(r))
+                    for (from = kW / kTile; from > 0 && tile(from - 1) == kKonamiBlank;) --from;
+                for (int c = from; c < kW / kTile; ++c) {
+                    if (FroggerGarden::covers(r, tile(c))) continue;
                     for (int y = r * kTile * k; y < (r + 1) * kTile * k; ++y)
                         for (int x = c * kTile * k; x < (c + 1) * kTile * k; ++x) {
                             uint32_t& p = out[size_t(y) * size_t(w) + size_t(x)];
                             p = p >> 3 & 0x1F1F1Fu;
                         }
                 }
+            }
         } else if (shaded_ && ground) shade(&band.fine[size_t(kEdge * k) * size_t(wide * k + 1)], wide * k, around, left, w, high * k, first * kTile * k, k, out);
         const uint32_t mark = !marks || !shaded_ ? 0u : first < FroggerGarden::kHedgeRow || (board_ && bank) ? FroggerNight::kText : FroggerNight::kThing;
         for (int y = 0; y < high * k; ++y) {
@@ -377,6 +386,7 @@ void FroggerMotion::compose(const Frogger& s, double t, int level, std::vector<u
     blocks(s, t, k, nullptr);
     rows(s, t, level, k, out);
     blocks(s, t, k, &out);
+    if (board_) sign_.paint(t, k, scene->garden(), out, marks ? FroggerNight::kFrog : 0u, marks ? FroggerNight::kText : 0u);
     bar(s, t, k, out);
     if (homes_) home->paint(homes_, t, k, out, home->counted(s), marks ? FroggerNight::kThing : 0u);
     for (int i = Frogger::kSpriteSlots - 1; i >= 0; --i) {

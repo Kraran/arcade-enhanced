@@ -237,32 +237,68 @@ void FroggerGarden::blow(const uint32_t* from, int k, uint32_t* to) const {
     }
 }
 
-void FroggerGarden::paint(double t, int k, std::vector<uint32_t>& out) {
-    const int w = kW * k, runs = w / kRun, across = (kW + 2 * kPad) * k;
+namespace {
+float phase(double t, double turns) { return float(turns * t - std::floor(turns * t)) * kTurn; } // turns a frame
+} // namespace
+
+// Gusts that go to the right, over the banks.
+void FroggerGarden::feel_wind(double t, int k, size_t bank, size_t row) {
+    const int runs = kW * k / kRun;
     move_.resize(size_t(runs));
     wind_.resize(size_t(runs));
-    const auto phase = [&](double turns) { return float((turns * t - std::floor(turns * t))) * kTurn; }; // turns a frame
-    // Gusts that go to the right, over the banks.
+    const float own = float(row) * 0.5f + float(bank) * 2.0f, a = phase(t, 1.0 / 170.0), b = phase(t, 1.0 / 74.0), c = phase(t, 1.0 / 410.0);
+    for (int x = 0; x < runs; ++x) {
+        const float at = float(x * kRun + kRun / 2) / float(k);
+        wind_[size_t(x)] = int((0.35f + 0.3f * std::sin(at * 0.031f - a + own) + 0.24f * (0.7f + 0.5f * std::sin(at * 0.017f - c)) * std::sin(at * 0.21f - b + own * 1.7f)) * float(16 * k * 64));
+    }
+}
+
+void FroggerGarden::bend(const Strip& strip, int k, int y) {
+    const int foot = (strip.high - 2) * k;
+    const float up = std::max(0.0f, float(foot - y) / float(foot)), high = up * std::sqrt(up);
+    const int much = -int(high * 64.0f); // what shows there comes from the left
+    for (size_t x = 0; x < move_.size(); ++x) move_[x] = wind_[x] * much >> 12;
+}
+
+void FroggerGarden::paint_front(double t, int k, int from, int end, std::vector<uint32_t>& out) {
+    constexpr size_t kRowsInFront = 2;
+    const int w = kW * k, across = (kW + 2 * kPad) * k, most = kPad * k * 16 - 16;
+    from = std::max(from, 0);
+    end = std::min(end, w);
+    for (size_t row = plants_[0].size() - std::min(plants_[0].size(), kRowsInFront); row < plants_[0].size(); ++row) {
+        const Strip& strip = plants_[0][row];
+        feel_wind(t, k, 0, row);
+        for (int y = 0; y < strip.high * k; ++y) {
+            bend(strip, k, y);
+            const uint32_t* dots = &strip.dots[size_t(y) * size_t(across) + size_t(kPad * k)];
+            uint32_t* to = &out[size_t(strip.top * k + y) * size_t(w)];
+            for (int x = from; x < end; ++x) { // as blow(), but what does not hide a dot leaves its top byte
+                const int at = std::clamp(move_[size_t(x / kRun)], -most, most);
+                const uint32_t *p = dots + x + (at >> 4), b = uint32_t(at & 15), a = 16 - b;
+                const uint32_t low = ((p[0] & 0xFF00FFu) * a + (p[1] & 0xFF00FFu) * b) >> 4 & 0xFF00FFu;
+                const uint32_t up = ((p[0] >> 8 & 0xFF00FFu) * a + (p[1] >> 8 & 0xFF00FFu) * b) >> 4 & 0xFF00FFu;
+                const uint32_t hides = up >> 16;
+                if (hides) to[x] = (((low | (up & 0xFFu) << 8) + (scale(to[x], 255 - hides) & 0xFFFFFFu)) & 0xFFFFFFu) | (hides < 128 ? to[x] & 0xFF000000u : 0u);
+            }
+        }
+    }
+}
+
+void FroggerGarden::paint(double t, int k, std::vector<uint32_t>& out) {
+    const int w = kW * k, runs = w / kRun, across = (kW + 2 * kPad) * k;
     for (size_t bank = 0; bank < kBanks.size(); ++bank) {
         std::copy(ground_[bank].begin(), ground_[bank].end(), out.begin() + ptrdiff_t(w) * kBanks[bank] * k);
         for (size_t row = 0; row < plants_[bank].size(); ++row) {
             const Strip& strip = plants_[bank][row];
-            const float own = float(row) * 0.5f + float(bank) * 2.0f, a = phase(1.0 / 170.0), b = phase(1.0 / 74.0), c = phase(1.0 / 410.0);
-            for (int x = 0; x < runs; ++x) {
-                const float at = float(x * kRun + kRun / 2) / float(k);
-                wind_[size_t(x)] = int((0.35f + 0.3f * std::sin(at * 0.031f - a + own) + 0.24f * (0.7f + 0.5f * std::sin(at * 0.017f - c)) * std::sin(at * 0.21f - b + own * 1.7f)) * float(16 * k * 64));
-            }
-            const int foot = (strip.high - 2) * k;
+            feel_wind(t, k, bank, row);
             for (int y = 0; y < strip.high * k; ++y) {
-                const float up = std::max(0.0f, float(foot - y) / float(foot)), high = up * std::sqrt(up);
-                const int bend = -int(high * 64.0f); // what shows there comes from the left
-                for (int x = 0; x < runs; ++x) move_[size_t(x)] = wind_[size_t(x)] * bend >> 12;
+                bend(strip, k, y);
                 blow(&strip.dots[size_t(y) * size_t(across)], k, &out[size_t(strip.top * k + y) * size_t(w)]);
             }
         }
     }
     // The hedge only quivers: two waves that cross it.
-    const float a = phase(1.0 / 96.0), b = phase(1.0 / 143.0);
+    const float a = phase(t, 1.0 / 96.0), b = phase(t, 1.0 / 143.0);
     for (auto& wave : waves_) wave.resize(size_t(runs));
     for (int x = 0; x < runs; ++x) {
         const float at = float(x * kRun + kRun / 2) / float(k), size = 0.17f * float(16 * k * 16);

@@ -30,6 +30,8 @@ public:
     void make(int k);
     // Over the river and the road, the picture k times larger.
     void paint(double t, int k, std::vector<uint32_t>& out);
+    // The nearest lavender of the middle bank once more, from one fine pixel to another: in front of what stands there.
+    void paint_front(double t, int k, int from, int end, std::vector<uint32_t>& out);
 
 private:
     static constexpr int kPad = 3; // clear pixels on each side, for what the wind brings
@@ -40,6 +42,8 @@ private:
     void make_bank(int k, int top, uint32_t seed);
     void make_hedge(int k);
     static constexpr int kRun = 8; // fine pixels moved together
+    void feel_wind(double t, int k, size_t bank, size_t row); // into wind_
+    void bend(const Strip& strip, int k, int y);              // ... and move_, for a line of it
     // A line of a strip, each run moved by move_ (in 1/16 of a fine pixel).
     void blow(const uint32_t* from, int k, uint32_t* to) const;
 
