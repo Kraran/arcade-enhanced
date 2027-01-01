@@ -43,7 +43,7 @@ ae::ReplayRules App::current_rules() const {
     r.spiders_skip = int(ae::Spiders::Skip::All);
     r.quick = r.spiders_quick = settings.quick;
     r.scores = scoreboard.entries();
-    if (initials && (scramble() || frogger())) {
+    if (initials && (scramble() || frogger() || defender())) {
         // Their ranking comes while the initials are asked: the new score is
         // in it already, with the initials as they are typed, and leaves it
         // if it is not kept.

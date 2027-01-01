@@ -73,7 +73,7 @@ public:
 };
 
 ae::Inputs random_inputs(std::mt19937& rng) {
-    ae::Inputs in = ae::unpack_inputs(rng() & 0x3FFF8u); // no coin, no start
+    ae::Inputs in = ae::unpack_inputs(rng() & 0xFFFF8u); // no coin, no start
     in.pedal = int(rng() % 256);
     return in;
 }
@@ -88,7 +88,7 @@ void record_frame(ae::ReplayRecorder& rec, ae::Board& b, const ae::ReplayRules& 
 void test_inputs() {
     std::mt19937 rng(1);
     for (int i = 0; i < 1000; ++i) {
-        ae::Inputs in = ae::unpack_inputs(rng() & 0x3FFFFu);
+        ae::Inputs in = ae::unpack_inputs(rng() & 0xFFFFFu);
         in.pedal = int(rng() % 257) - 1;
         const uint32_t v = ae::pack_inputs(in);
         CHECK(ae::pack_inputs(ae::unpack_inputs(v)) == v);

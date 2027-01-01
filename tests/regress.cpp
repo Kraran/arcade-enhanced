@@ -47,6 +47,7 @@
 #include "core/phoenix_sky.h"
 #include "core/spiders.h"
 #include "core/shollow.h"
+#include "core/defender.h"
 #include "core/frogger.h"
 #include "core/frogger_fx.h"
 #include "core/frogger_motion.h"
@@ -10393,6 +10394,123 @@ void test_scramble_synthetic() {
     check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "scramble: damaged states never stop the board");
 }
 
+// Defender without its ROM: the board on a small program.
+void test_defender_synthetic() {
+    std::printf("defender (synthetic)\n");
+    using D = ae::Defender;
+    const std::vector<uint8_t> program = {
+        0x10, 0xCE, 0xBF, 0xFF,             // LDS #BFFF
+        0x86, 0x12, 0xB7, 0x10, 0x64,       // two pixels, colours 1 and 2
+        0x4F, 0xB7, 0xD0, 0x00,             // the bank of the inputs
+        0x86, 0x07, 0xB7, 0xC0, 0x01,       // colour 1: red
+        0x86, 0x38, 0xB7, 0xC0, 0x02,       // colour 2: green
+        0x86, 0x05, 0xB7, 0xC4, 0x00,       // the battery memory: 4 bits
+        0x86, 0xFF, 0xB7, 0xCC, 0x02,       // the sound's port: out
+        0x86, 0x04, 0xB7, 0xCC, 0x01, 0xB7, 0xCC, 0x03, 0xB7, 0xCC, 0x05, 0xB7, 0xCC, 0x07,
+        0x86, 0xFF, 0xB7, 0xCC, 0x02,       // no order...
+        0x8E, 0x01, 0x00, 0x30, 0x1F, 0x26, 0xFC,
+        0x86, 0x15, 0xB7, 0xCC, 0x02,       // ... then one
+        0x86, 0x02, 0xB7, 0xD0, 0x00, 0xB6, 0xC0, 0x10, 0xB7, 0x90, 0x00, // another bank
+        0x4F, 0xB7, 0xD0, 0x00,             // the inputs, over and over
+        0xB6, 0xCC, 0x04, 0xB7, 0x90, 0x01,
+        0xB6, 0xCC, 0x06, 0xB7, 0x90, 0x02,
+        0xB6, 0xCC, 0x00, 0xB7, 0x90, 0x03,
+        0xB6, 0xC4, 0x00, 0xB7, 0x90, 0x04,
+        0xB6, 0xC8, 0x00, 0xB7, 0x90, 0x05, // the beam's line
+        0x86, 0x39, 0xB7, 0xC3, 0xFF,       // the watchdog
+        0x20, 0xDB,
+    };
+    const std::vector<uint8_t> sound = {
+        0x8E, 0x00, 0x7F,                               // LDS #007F
+        0x86, 0xFF, 0xB7, 0x04, 0x00,                   // the converter's port: out
+        0x86, 0x04, 0xB7, 0x04, 0x01,
+        0x86, 0x07, 0xB7, 0x04, 0x03, 0x0E, 0x20, 0xFE, // an order interrupts
+        0xB6, 0x04, 0x02, 0xB7, 0x04, 0x00, 0x3B,       // and goes to the converter
+    };
+    std::vector<uint8_t> image(D::kImageSize, 0);
+    std::copy(program.begin(), program.end(), image.begin() + D::kProgram);
+    image[D::kProgram + 0x2FFE] = 0xD0;
+    std::copy(sound.begin(), sound.end(), image.begin() + D::kSoundRom);
+    image[D::kSoundRom + 0x7FE] = 0xF8;
+    image[D::kSoundRom + 0x7F8] = 0xF8;
+    image[D::kSoundRom + 0x7F9] = 21;
+    image[D::kBanks + 0x1010] = 0x77;
+    D g;
+    g.load_image(image);
+    g.inputs.p1_fire = g.inputs.p1_button4 = g.inputs.start1 = g.inputs.p1_up = g.inputs.coin = true;
+    g.run_frame();
+    check(!g.levels().empty() && g.levels().back().value == 0xD5, "defender: an order reaches the sound board");
+    std::vector<float> snd(1600, 0.0f);
+    g.mix_sound(snd.data(), 800, 48000);
+    check(std::any_of(snd.begin(), snd.end(), [](float v) { return std::abs(v) > 0.05f; }), "defender: its converter is heard");
+    g.run_frame();
+    std::vector<uint32_t> a(size_t(D::kScreenWidth) * D::kScreenHeight), b(a.size());
+    g.render_rgb(a.data());
+    auto at = [&](int x, int y) { return a[size_t(y - D::kTop) * D::kScreenWidth + size_t(x - D::kLeft)]; };
+    check(at(0x20, 0x64) == 0xFF0000 && at(0x21, 0x64) == 0x00FF00 && std::count(a.begin(), a.end(), 0u) == std::ptrdiff_t(a.size()) - 2,
+          "defender: two pixels at their place, in their colours");
+    check(g.peek(0x9000) == 0x77 && g.peek(0x9004) == 0xF5, "defender: the banks, the battery memory");
+    check(g.peek(0x9001) == 0x29 && g.peek(0x9002) == 0x01 && g.peek(0x9003) == 0x10 && g.peek(0x9005) != 0, "defender: the controls and the beam");
+
+    // The stick to a side, which the cabinet does not have.
+    const auto sides = [&](bool left, bool right, uint8_t heading, uint8_t status) {
+        g.inputs = {};
+        g.inputs.p1_left = left;
+        g.inputs.p1_right = right;
+        g.poke(D::kHeading, heading);
+        g.poke(D::kStatus, status);
+        int seen = 0;
+        for (int f = 0; f < 8; ++f) {
+            g.run_frame();
+            seen |= g.peek(0x9001);
+        }
+        return seen;
+    };
+    check(sides(false, true, 0x03, 0) == 0x02 && sides(true, false, 0xFD, 0) == 0x02, "defender: the stick the way the ship looks: thrust");
+    check(sides(true, false, 0x03, 0) == 0x40 && sides(false, true, 0xFD, 0) == 0x40, "defender: the other way: reverse");
+    check(sides(true, true, 0x03, 0) == 0 && sides(true, false, 0x03, 0x77) == 0, "defender: nothing with both, nor out of play");
+    g.poke(D::kTurning, 1);
+    check(sides(true, false, 0x03, 0) == 0, "defender: reverse is let go while the ship turns");
+
+    check(g.booting() && !g.game_running() && g.lives() == 0 && g.credits() == 0 && g.score(0) == 0 && g.high_score() == 0, "defender: nothing taken for a game");
+    g.set_high_score(1230);
+    g.set_score_list({{"FRK", 1230}});
+    check(g.ranked_score(D::kAllTime, 0) == 0 && g.ranked_score(D::kToday, 0) == 0, "defender: nothing written before the program is ready");
+
+    const auto st = g.save_state();
+    D h;
+    h.load_image(image);
+    check(h.load_state(st) && h.save_state() == st, "defender: board state round trip");
+    for (int f = 0; f < 3; ++f) {
+        h.inputs = g.inputs;
+        g.run_frame();
+        h.run_frame();
+    }
+    g.render_rgb(a.data());
+    h.render_rgb(b.data());
+    check(a == b && g.save_state() == h.save_state(), "defender: the same frames after it");
+    const auto kept = h.save_state();
+    auto cut = st;
+    cut.pop_back();
+    check(!h.load_state(cut) && !h.load_state({}) && h.save_state() == kept, "defender: short states refused, nothing changed");
+    std::mt19937 rng(5);
+    int refused = 0;
+    bool whole = true;
+    for (int k = 0; k < 300; ++k) {
+        auto bad = st;
+        const size_t near = k % 3 == 0 ? 0 : k % 3 == 1 ? bad.size() - 100 : rng() % 1300;
+        bad[near + rng() % 90] = uint8_t(rng());
+        const auto was = h.save_state();
+        if (!h.load_state(bad)) {
+            ++refused;
+            whole = whole && h.save_state() == was;
+            continue;
+        }
+        h.run_frame();
+    }
+    check(refused > 0 && whole && h.load_state(st) && h.save_state() == st, "defender: damaged states never stop the board");
+}
+
 // Frogger without its ROM: Konami's sound board with one chip, then the
 // game's board on a small program.
 // Frogger's texts: the translations, and a few lines at their places.
@@ -13859,6 +13977,163 @@ void test_scramble_rom(const std::string& path) {
     }
 }
 
+// Defender with the player's ROM: the attract mode, one and two player games
+// to their end, then a long one with ships and bombs given back.
+void test_defender_rom(const std::string& path) {
+    std::printf("defender (ROM)\n");
+    using D = ae::Defender;
+    check(ae::game_for_rom_name("defender.zip") == ae::find_game("defender") && ae::find_game("defender")->available(), "defender.zip is Defender's set");
+    std::vector<uint32_t> px(size_t(D::kScreenWidth) * D::kScreenHeight), other(px.size());
+    {
+        D s;
+        const ae::RomLoadResult r = s.load_roms(path);
+        check(r.ok && r.verified, "Defender ROM loads, every chip known");
+        if (!r.ok) return;
+        int booted = 0;
+        for (; s.booting() && booted < 2000; ++booted) s.run_frame();
+        check(booted > 900 && booted < 1500 && s.high_score() == 21270 && s.ranked_score(D::kAllTime, 7) == 6010, "defender: boots on its own, with its factory scores");
+        s.set_score_list({{"FRK", 32345}, {"-A-", 40}});
+        check(s.high_score() == 32345 && s.ranked_score(D::kAllTime, 1) == 40 && s.ranked_score(D::kAllTime, 2) == 0 && s.ranked_score(D::kToday, 0) == 0,
+              "defender: the application's scores in the hall of fame, none of them from today");
+        bool any = false, restarted = false;
+        for (int f = 0; f < 6000; ++f) {
+            s.run_frame();
+            any = any || s.events().any();
+            restarted = restarted || s.booting();
+        }
+        check(!any && !s.game_running() && !restarted && s.high_score() == 32345, "defender: nothing told in the attract mode, the scores stay");
+    }
+    for (int players = 1; players <= 2; ++players) {
+        D s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        ae::GameOverWatch watch;
+        watch.reset(s);
+        l.request(players);
+        std::mt19937 rng(uint32_t(30 + players));
+        int started = -1, over = -1, deaths = 0, last_ones = 0, bonus = 0, swaps = 0, last_player = 0, lives_seen = 0, way = 0, side = 0;
+        bool ready = false, same = true;
+        float peak = 0.0f;
+        std::vector<float> snd;
+        for (int f = 0; f < 60 * 400 && over < 0; ++f) {
+            s.inputs = {};
+            if (l.drive(s, s.inputs) == ae::Launcher::Result::Started) started = f;
+            if (started >= 0 && f == started + 60) ready = s.players() == players && s.current_player() == 0 && s.credits() == 0;
+            if (f % 24 == 0) way = int(rng() % 3);
+            if (f % 150 == 0) side = int(rng() % 2);
+            if (s.game_running()) {
+                s.inputs.p1_fire = f % 8 < 4;
+                s.inputs.p1_up = way == 0;
+                s.inputs.p1_down = way == 1;
+                s.inputs.p1_left = side == 0;
+                s.inputs.p1_right = side == 1;
+            }
+            if (started >= 0 && f == started + 250) {
+                lives_seen = s.lives();
+                s.poke(D::kPlayer + 2, 0x99); // near the ship given at 10,000
+            }
+            s.run_frame();
+            snd.assign(1600, 0.0f);
+            s.mix_sound(snd.data(), 800, 48000);
+            for (const float v : snd) peak = std::max(peak, std::abs(v));
+            if (started >= 0 && f == started + 400) {
+                D t, u;
+                for (D* x : {&t, &u}) {
+                    x->load_roms(path);
+                    same = same && x->load_state(s.save_state()) && !x->events().any();
+                    for (int k = 0; k < 200; ++k) {
+                        x->inputs = s.inputs;
+                        x->run_frame();
+                    }
+                }
+                t.render_rgb(px.data());
+                u.render_rgb(other.data());
+                same = same && t.save_state() == u.save_state() && px == other;
+            }
+            const auto& e = s.events();
+            deaths += e.death;
+            last_ones += e.last_life;
+            bonus += e.extra_life;
+            if (s.game_running() && started >= 0) {
+                swaps += s.current_player() != last_player;
+                last_player = s.current_player();
+            }
+            if (watch.update(s)) over = f;
+        }
+        const int first = s.score(0);
+        s.set_score_list({{"FRK", 99990}, {"NEW", first}});
+        std::printf("  %d players: started at %d, over at %d, %d ships lost, %d turns, %d bonus ships, scores %d and %d, peak %.2f\n", players, started, over, deaths,
+                    swaps, bonus, first, s.score(1), double(peak));
+        check(started > 0 && ready && lives_seen == 3, "defender: the launcher starts a game, 3 ships, no credit left");
+        check(over > 0 && deaths == 3 * players + bonus && last_ones == 1 && bonus == 1, "defender: every ship lost is told, the bonus ship, and the end of the game");
+        check(players == 1 ? swaps == 0 : swaps >= 4, "defender: the two players take turns");
+        check(same, "defender: the same game after a saved state");
+        check(peak > 0.05f && peak <= 1.0f, "defender: heard");
+        check(s.ranked_score(D::kToday, 0) == first && s.ranked_score(D::kAllTime, 1) == first && s.ranked_score(D::kAllTime, 0) == 99990,
+              "defender: a score of this session is also in today's table");
+        for (int f = 0; f < 1500; ++f) s.run_frame(); // the game's own page for the initials never comes
+        check(!s.game_running() && s.peek(D::kStatus) != 0xFF, "defender: the attract mode comes back by itself");
+    }
+    {
+        D s;
+        s.load_roms(path);
+        while (s.booting()) s.run_frame();
+        ae::Launcher l;
+        l.request(1);
+        ae::PlayTracker t;
+        ae::GameRecord rec;
+        std::mt19937 rng(2);
+        int kills = 0, pods = 0, rescued = 0, waves = 0, way = 0, side = 0, steady = 0, turns = 0;
+        bool turned = true;
+        const auto word = [&](int at) { return s.peek(uint16_t(at)) << 8 | s.peek(uint16_t(at + 1)); };
+        for (int f = 0; f < 20000; ++f) {
+            s.inputs = {};
+            l.drive(s, s.inputs);
+            if (s.game_running()) {
+                if (f % 30 == 0) way = int(rng() % 3);
+                if (f % 200 == 0) side = int(rng() % 2);
+                s.inputs.p1_fire = f % 8 < 4;
+                s.inputs.p1_up = way == 0;
+                s.inputs.p1_down = way == 1;
+                s.inputs.p1_left = side == 0;
+                s.inputs.p1_right = side == 1;
+                s.inputs.p1_button3 = f % 300 < 6;
+                if (f % 50 == 0) {
+                    s.poke(D::kPlayer + D::kReserve, 4);
+                    s.poke(D::kPlayer + D::kBombs, 4);
+                }
+                // A human in its fall is put on the ship's way.
+                for (int at = 0xA11A; at < 0xA15A; at += 2) {
+                    const int human = word(at), task = human ? word(human + 6) : 0;
+                    if (task < 0xA000 || task >= 0xC000 || word(task + 2) != 0xF216) continue;
+                    const int x = word(0xA0CC) + 0x80;
+                    s.poke(uint16_t(human + 10), uint8_t(x >> 8));
+                    s.poke(uint16_t(human + 11), uint8_t(x));
+                    s.poke(uint16_t(human + 12), s.peek(0xA0C5));
+                }
+                // Well after the stick changed side, the ship looks that way.
+                steady = s.peek(D::kStatus) || f % 200 == 0 ? 0 : steady + 1;
+                if (steady == 30) ++turns;
+                if (steady >= 30) turned = turned && ((s.peek(D::kHeading) & 0x80) != 0) == (side == 0);
+            }
+            s.run_frame();
+            t.update(s, true, "2027-01-01", rec);
+            const auto& e = s.events();
+            kills += e.kills;
+            pods += e.pods;
+            rescued += e.rescued;
+            waves += e.wave;
+        }
+        std::printf("  %d enemies, %d pods, %d humans caught, %d waves, %d turns, score %d\n", kills, pods, rescued, waves, turns, s.score(0));
+        check(kills > 40 && pods > 0 && rescued > 0 && waves > 1 && s.score(0) >= 150 * (kills - pods) + 1000 * pods + 500 * rescued, "defender: enemies, pods, humans and waves, told apart");
+        check(turned && turns > 30, "defender: the ship turns with the stick");
+        check(rec.total[size_t(ae::Metric::Kills)] == kills && rec.total[size_t(ae::Metric::Special)] == pods && rec.total[size_t(ae::Metric::Feat)] == rescued &&
+                  rec.total[size_t(ae::Metric::Levels)] == waves,
+              "defender: they reach the statistics");
+    }
+}
+
 // Frogger with the player's ROM: the attract mode, one and two player games
 // to their end, then a board played well with its inputs written down.
 // A whole board and three more frogs home, a fly and a lady among them.
@@ -14424,6 +14699,7 @@ void test_without_rom(int argc, char** argv) {
     test_gorf_texts();
     test_shollow_synthetic();
     test_scramble_synthetic();
+    test_defender_synthetic();
     test_frogger_synthetic();
     test_frogger_home();
     test_frogger_night();
@@ -14508,6 +14784,10 @@ int main(int argc, char** argv) {
         test_attract_demo("scramble", args[1].substr(11));
         test_play_tracking("scramble", args[1].substr(11));
         test_scramble_rom(args[1].substr(11));
+    } else if (args.size() > 1 && args[1].rfind("--defender=", 0) == 0) {
+        test_attract_demo("defender", args[1].substr(11));
+        test_play_tracking("defender", args[1].substr(11));
+        test_defender_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--frogger=", 0) == 0) {
         test_attract_demo("frogger", args[1].substr(10));
         test_play_tracking("frogger", args[1].substr(10));

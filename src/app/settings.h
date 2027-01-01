@@ -12,8 +12,9 @@ namespace ae {
 
 // Up and Down come last, so that older settings files keep their order;
 // only the games with a 4-way stick use them.
-// Thrust and Shield: the extra buttons of Asteroids Deluxe's cabinet.
-enum class Action { Left, Right, Fire, Coin, Start1, Start2, Up, Down, Thrust, Shield, Count };
+// Thrust and Shield: the extra buttons of Asteroids Deluxe's cabinet;
+// Hyperspace and Reverse: two more, Defender's.
+enum class Action { Left, Right, Fire, Coin, Start1, Start2, Up, Down, Thrust, Shield, Hyperspace, Reverse, Count };
 constexpr int kActionCount = int(Action::Count);
 
 // Buttons of a plain joystick (one SDL does not know as a gamepad: arcade

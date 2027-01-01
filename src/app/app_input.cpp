@@ -4,7 +4,15 @@
 
 namespace ae::app {
 
-bool App::key_down(ae::Action a, const bool* k) const { return k[settings.keys[size_t(a)]]; }
+SDL_Scancode App::key_of(ae::Action a) const {
+    const SDL_Scancode k = settings.keys[size_t(a)];
+    if (info().four_way && (a == ae::Action::Thrust || a == ae::Action::Shield) &&
+        (k == settings.keys[size_t(ae::Action::Up)] || k == settings.keys[size_t(ae::Action::Down)]))
+        return a == ae::Action::Thrust ? SDL_SCANCODE_X : SDL_SCANCODE_C;
+    return k;
+}
+
+bool App::key_down(ae::Action a, const bool* k) const { return k[key_of(a)]; }
 
 bool App::pad_pressed(SDL_GamepadButton b) const {
     if (!pad) return false;
@@ -99,6 +107,8 @@ void App::read_inputs() {
     in.pedal = lander_pedal(thrust, hotkey);
     in.p1_button2 = in.p2_button2 = thrust;
     in.p1_button3 = in.p2_button3 = shield;
+    in.p1_button4 = info().has_button(3) && held(ae::Action::Hyperspace);
+    in.p1_button5 = info().has_button(4) && held(ae::Action::Reverse);
     in.p1_up = in.p2_up = up;
     in.p1_down = in.p2_down = down;
     in.p1_left = in.p2_left = left;

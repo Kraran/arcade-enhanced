@@ -618,7 +618,7 @@ std::string App::pad_kind() const {
 
 bool App::key_bound(SDL_Scancode sc) const {
     for (int i = 0; i < ae::kActionCount; ++i)
-        if (ae::Action(i) != ae::Action::Coin && settings.keys[size_t(i)] == sc) return true;
+        if (ae::Action(i) != ae::Action::Coin && key_of(ae::Action(i)) == sc) return true;
     return false;
 }
 

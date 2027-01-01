@@ -395,7 +395,7 @@ bool App::next_entry() {
         pad_dir_latched = pad_dir_prev != 0; // a direction already held waits for its release
         if (!in_menu) {
             in_menu = true;
-            last_words = gorf() || berzerk() || scramble() || frogger() ? kLastWordsFrames : 0; // Scramble, Frogger: their tune
+            last_words = gorf() || berzerk() || scramble() || frogger() || defender() ? kLastWordsFrames : 0; // Scramble, Frogger: their tune; Defender: its last noise
             last_words_silence = 0;
             if (!last_words) audio.pause(true);
         }
@@ -459,7 +459,7 @@ void App::skip_initials() {
     initials.reset();
     beep(UiSound::Back);
     if (next_entry()) return;
-    if ((scramble() || frogger()) && board->high_score() > best_score()) board->set_high_score(best_score()); // not kept: not the game's record either
+    if ((scramble() || frogger() || defender()) && board->high_score() > best_score()) board->set_high_score(best_score()); // not kept: not the game's record either
     if (!fresh_ranks.empty()) show_scores_after_game();
     else close_menu();
 }
@@ -731,7 +731,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     game_started = true;
     if (board->high_score() < best_score()) board->set_high_score(best_score());
     // Kept with an older record: the scores may have been cleared since.
-    if (scramble() || frogger()) board->set_high_score(std::max({best_score(), board->score(0), board->score(1)}));
+    if (scramble() || frogger() || defender()) board->set_high_score(std::max({best_score(), board->score(0), board->score(1)}));
     game_over.reset(*board);
     return true;
 }

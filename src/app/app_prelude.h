@@ -299,6 +299,7 @@ struct MenuItem {
     bool astdelux_only = false;                // Options > Game: an Asteroids Deluxe setting, hidden for the other games
     bool vector_fx_only = false;               // Options > Game: colours and flame of Asteroids Deluxe and Lunar Lander
     bool llander_only = false;                 // Options > Game: a Lunar Lander setting, hidden for the other games
+    bool translated_only = false;              // Options > Game: the language of the texts (not Defender's, which has no translation)
     bool motion_only = false;                  // Options > Game: smooth motion, for the games that have it
     bool poses_only = false;                   // Options > Game: in-between poses (Space Invaders, Pac-Man)
     bool raster_only = false;                  // Options > Game: pixel settings, hidden for the vector games

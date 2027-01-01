@@ -158,7 +158,7 @@ void App::draw_controls_help(float x, float y, float w, float bottom) {
     bool p = show_pad();
     float gh = ui.px(36), row = std::max(gh, ui.line_height(ae::Font::Body)) + ui.px(10);
     auto act = [&](ae::Action a) {
-        return p ? pad_glyph(settings.buttons[size_t(a)]) : key_glyph(settings.keys[size_t(a)]);
+        return p ? pad_glyph(settings.buttons[size_t(a)]) : key_glyph(key_of(a));
     };
     std::vector<std::pair<std::vector<ae::Glyph>, std::string>> rows;
     const bool four = info().four_way;
@@ -172,6 +172,8 @@ void App::draw_controls_help(float x, float y, float w, float bottom) {
         rows.push_back({{act(ae::Action::Shield), act(ae::Action::Thrust)}, action_name(ae::Action::Shield)});
     else if (info().has_button(2))
         rows.push_back({{act(ae::Action::Shield)}, action_name(ae::Action::Shield)});
+    for (const auto a : {ae::Action::Hyperspace, ae::Action::Reverse})
+        if (info().has_button(a == ae::Action::Hyperspace ? 3 : 4)) rows.push_back({{act(a)}, action_name(a)});
     rows.push_back({{act(ae::Action::Start1)}, action_name(ae::Action::Start1)});
     rows.push_back({{act(ae::Action::Start2)}, action_name(ae::Action::Start2)});
     // The shortcuts, RetroBat's: hotkey (Select) + a button on a gamepad.
