@@ -27,7 +27,7 @@ public:
 
     bool glide = true;        // off: everything at the game's own places
     bool poses = true;        // the pictures between two of the game's, with the glide
-    bool bare = false;        // over a scenery: what is left of the ground's line between two ships goes
+    bool bare = false;        // over a scenery: nothing is left of the stars, nor of the ground's line between two ships
     bool calm = false;        // the board's flashes are left out (defender_warp.h has its own)
     bool hide_blasts = false; // the explosions are drawn by the effects (defender_fx.h)
 
@@ -37,8 +37,8 @@ public:
     // The picture, factor(level) times larger, at display time t (in emulated
     // frames, between frame_count() - 1 and frame_count()). Level: the pixel
     // smoothing (scale.h), 0 for none.
-    // With a scene, the scenery behind it all, in place of the black and of
-    // the ground's line, whenever it is shown.
+    // With a scene, the scenery behind it all, in place of the black, of the
+    // stars and of the ground's line, whenever it is shown.
     void compose(const Defender& d, double t, int level, std::vector<uint32_t>& out, DefenderScene* scene = nullptr);
     bool grounded() const { return ground_.there; } // the ground's line is drawn
 
@@ -124,6 +124,7 @@ private:
         bool lit = false;
     };
     std::array<Star, size_t(Defender::kStarCount)> stars_{};
+    std::array<std::pair<int, int>, size_t(Defender::kStarCount)> stars_last_{}; // where they were drawn while a ship was there
     struct Ground {
         bool there = false;
         uint16_t view = 0;

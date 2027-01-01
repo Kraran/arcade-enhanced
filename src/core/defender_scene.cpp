@@ -74,8 +74,51 @@ bool DefenderScene::install(World world, Sheet sheet, const uint32_t* pixels, in
         const uint32_t a = c >> 24;
         return a == 255 ? c : a << 24 | (dimmed(c, a + (a >> 7)) & 0xFFFFFFu);
     });
+    if (sheet == Sheet::Sky) find_stars(world);
     k_ = 0;
     return true;
+}
+
+// The brightest stars of a sky, not too close to one another: bright points
+// with nothing bright around, unlike a planet, its rings or its craters.
+void DefenderScene::find_stars(World world) {
+    constexpr int kMost = 36, kApart = 44, kFaintest = 120, kAround = 9; // the file's pixels
+    const Plane& p = files_[size_t(world)][size_t(Sheet::Sky)];
+    const auto light = [&](int x, int y) {
+        const uint32_t c = p.px[size_t(y) * size_t(p.w) + size_t(x)];
+        return int((c >> 16 & 255) * 3 + (c >> 8 & 255) * 4 + (c & 255)) / 8;
+    };
+    struct Found {
+        int light, x, y;
+    };
+    std::vector<Found> found;
+    for (int y = kScanner * kMaster + 2 * kAround; y < p.h - 2 * kAround; ++y)
+        for (int x = 2 * kAround; x < p.w - 2 * kAround; ++x) {
+            const int own = light(x, y);
+            if (own < kFaintest) continue;
+            bool star = true;
+            for (int j = -4; star && j <= 4; ++j)
+                for (int i = -4; star && i <= 4; ++i) {
+                    const int other = light(x + i, y + j);
+                    star = other < own || (other == own && (j > 0 || (j == 0 && i >= 0))); // the first of equals
+                }
+            for (int n = 0; star && n < 16; ++n) {
+                const double a = n * 3.14159265358979 / 8.0;
+                star = light(x + int(std::lround(kAround * std::cos(a))), y + int(std::lround(kAround * std::sin(a)))) * 2 < own;
+            }
+            if (star) found.push_back({own, x, y});
+        }
+    std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.light > b.light; });
+    std::vector<Glint>& glints = glints_[size_t(world)];
+    glints.clear();
+    for (const Found& f : found) {
+        if (glints.size() >= size_t(kMost)) break;
+        const float x = (float(f.x) + 0.5f) / float(kMaster), y = (float(f.y) + 0.5f) / float(kMaster);
+        constexpr float kFar = float(kApart) / float(kMaster);
+        if (std::any_of(glints.begin(), glints.end(), [&](const Glint& g) { return std::hypot(g.x - x, g.y - y) < kFar; })) continue;
+        const auto any = [&](int k) { return noise(f.x + 977 * k, f.y); };
+        glints.push_back({x, y, 0.035f + 0.045f * any(1), 0.10f + 0.09f * any(2), 6.2832f * any(3), 6.2832f * any(4)});
+    }
 }
 
 bool DefenderScene::complete() const {
@@ -382,6 +425,43 @@ void DefenderScene::blaze(double view, double t) {
 }
 
 // How dark the scenery is close to what the game draws, so that it stands out.
+// Some stars fade and flare up, each at its own pace; at their brightest they
+// have short rays. In the sky alone: what is laid afterwards hides them.
+void DefenderScene::twinkle(double t) {
+    constexpr float kReach = 2.1f, kRay = 3.4f; // game pixels: the star with its halo, its rays
+    const float k = float(k_);
+    for (const Glint& g : glints_[size_t(world_)]) {
+        const float wave = 0.6f * float(std::sin(t * g.slow + g.at)) + 0.4f * float(std::sin(t * g.quick + g.as));
+        const float gain = wave > 0.0f ? 1.0f + 1.2f * wave : 1.0f + 0.9f * wave, flare = ease(0.3f, 0.95f, wave);
+        const float cx = g.x * k, cy = g.y * k;
+        const auto at = [&](float x, float y) { return scene_[size_t(std::clamp(int(y), 0, oh_ - 1)) * size_t(ow_) + size_t(std::clamp(int(x), 0, ow_ - 1))]; };
+        std::array<float, 3> sky{}, own{};
+        const auto part = [](uint32_t c, size_t n) { return float(c >> (8 * n) & 255); };
+        for (int n = 0; n < 8; ++n) {
+            const float a = float(n) * 0.785398f;
+            const uint32_t c = at(cx + kReach * k * std::cos(a), cy + kReach * k * std::sin(a));
+            for (size_t i = 0; i < 3; ++i) sky[i] += part(c, i) / 8.0f;
+        }
+        for (size_t i = 0; i < 3; ++i) own[i] = std::max(0.0f, part(at(cx, cy), i) - sky[i]);
+        const int reach = int(std::ceil(kRay * k));
+        for (int y = std::max(kScanner * k_, int(cy) - reach); y <= std::min(oh_ - 1, int(cy) + reach); ++y)
+            for (int x = std::max(0, int(cx) - reach); x <= std::min(ow_ - 1, int(cx) + reach); ++x) {
+                const float dx = std::abs(float(x) + 0.5f - cx) / k, dy = std::abs(float(y) + 0.5f - cy) / k;
+                const float near = 1.0f - ease(0.6f * kReach, kReach, std::hypot(dx, dy)); // the star's own light
+                const float along = std::max(dx, dy), off = std::min(dx, dy);
+                const float ray = along < kRay ? flare * 0.8f * (1.0f - along / kRay) * (1.0f - along / kRay) * std::max(0.0f, 1.0f - off / 0.4f) : 0.0f;
+                if (near <= 0.0f && ray <= 0.0f) continue;
+                uint32_t& c = scene_[size_t(y) * size_t(ow_) + size_t(x)];
+                uint32_t made = 0xFF000000u;
+                for (size_t i = 0; i < 3; ++i) {
+                    const float was = part(c, i), v = was + (gain - 1.0f) * near * std::max(0.0f, was - sky[i]) + ray * own[i];
+                    made |= uint32_t(std::clamp(v, 0.0f, 255.0f)) << (8 * i);
+                }
+                c = made;
+            }
+    }
+}
+
 void DefenderScene::shadows(const std::vector<uint32_t>& out, int k) {
     constexpr int w = kWidth, h = kHeight;
     lit_.assign(size_t(w) * h, 0);
@@ -433,6 +513,7 @@ void DefenderScene::paint(double view, double t, int k, uint32_t sky, std::vecto
         else
             for (size_t i = a; i < a + n; ++i) scene_[i] = (dimmed(day.px[i], part) + dimmed(space.px[i], 256 - part)) | 0xFF000000u;
     });
+    twinkle(t);
     const auto edge = [&](size_t layer) { return (view + Defender::kLeft) * kSpeed[layer]; };
     // Coming back, it rises out of the night; blown up, the far ranges sink in the fire.
     const float sunk = planet_ ? 1.0f - there : ease(6.0f, 62.0f, float(age));

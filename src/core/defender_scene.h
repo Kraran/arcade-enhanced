@@ -7,7 +7,8 @@
 // When the last human is lost the program blows its planet up and the ground's
 // line goes: here the relief breaks into pieces in a blaze, and the battle
 // goes on in empty space among a few of them, until the program gives the
-// planet back.
+// planet back. The board's coloured stars are not drawn over it: some of the
+// sky's own twinkle.
 //
 // The pictures are files (artwork/defender_hd), four times the game's pixels.
 #pragma once
@@ -54,6 +55,7 @@ public:
     bool chosen() const { return chosen_; }
     // A replay's: this one rather than one at random. -1: at random again.
     void follow(int world);
+    size_t twinkling(World world) const { return glints_[size_t(world)].size(); } // stars
 
     bool shown() const { return shown_; }   // a battle; else a page of text
     bool planet() const { return planet_; } // still there
@@ -84,6 +86,12 @@ private:
         std::vector<uint16_t> owner;
         std::vector<Shard> shards;
     };
+    struct Glint { // a star of the sky which twinkles
+        float x, y;                 // its middle, game pixels
+        float slow, quick, at, as;  // its two rhythms (radians a frame), where they begin
+    };
+    void find_stars(World world);
+    void twinkle(double t);
     void shatter(int cell, uint32_t seed);
     const Plane& plane(Sheet s) const;
     void pick();
@@ -95,6 +103,7 @@ private:
     void in_bands(int lines, const std::function<void(int, int)>& fn);
 
     std::array<Set, size_t(kWorlds)> files_, fitted_;
+    std::array<std::vector<Glint>, size_t(kWorlds)> glints_;
     Broken broken_;
     int k_ = 0, ow_ = 0, oh_ = 0; // of the picture being made
     std::mt19937 random_;
