@@ -7,6 +7,7 @@
 
 #include "../core/attract_demo.h"
 #include "../core/machine.h"
+#include "../core/rain_sound.h"
 #include "../core/sound.h"
 #include "ui.h"
 
@@ -128,6 +129,8 @@ struct Perf {
 struct Audio {
     SDL_AudioStream* stream = nullptr;
     ae::SoundSynth synth{kAudioRate};
+    ae::RainSound rain;    // Frogger's, under the game's sounds
+    float raining = 0.0f;  // how strong, in this frame
     std::vector<float> buf;
     double acc = 0.0;
     bool paused = false;
@@ -151,6 +154,7 @@ struct Audio {
         }
         std::fill(buf.begin(), buf.end(), 0.0f);
         b.mix_sound(buf.data(), n, kAudioRate);
+        rain.mix(buf.data(), n, kAudioRate, raining, synth.stereo);
         const float g = synth.muted ? 0.0f : synth.volume;
         for (float& s : buf) s *= g;
     }

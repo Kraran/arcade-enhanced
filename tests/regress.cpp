@@ -87,6 +87,7 @@
 #include "core/machine.h"
 #include "core/motion.h"
 #include "core/rewind.h"
+#include "core/rain_sound.h"
 #include "core/rom.h"
 #include "core/persistence.h"
 #include "core/pokey.h"
@@ -10620,6 +10621,41 @@ void test_frogger_rain() {
     check(dries && rewound && same, "frogger: the road dries, a rewind and a replay have the same rain");
 }
 
+// Its sound: light, without a click, different on each side, and gone with it.
+void test_rain_sound() {
+    std::printf("rain (sound)\n");
+    constexpr int kRate = 48000, kFrame = 800;
+    const auto heard = [&](float stereo, float from, float to, int frames) {
+        ae::RainSound rain;
+        std::vector<float> out(size_t(2 * kFrame * frames), 0.0f);
+        for (int f = 0; f < frames; ++f) rain.mix(&out[size_t(2 * kFrame * f)], kFrame, kRate, from + (to - from) * float(f) / float(frames), stereo);
+        return out;
+    };
+    const auto wide = heard(1.0f, 1.0f, 1.0f, 300), mono = heard(0.0f, 1.0f, 1.0f, 120), none = heard(1.0f, 0.0f, 0.0f, 10);
+    double sum = 0.0, mean = 0.0, across = 0.0;
+    float peak = 0.0f, begins = 0.0f;
+    for (size_t i = 0; i < wide.size(); i += 2) {
+        if (i < 200) begins = std::max(begins, std::abs(wide[i]));
+        sum += double(wide[i]) * wide[i], mean += wide[i], across += double(wide[i]) * wide[i + 1];
+        peak = std::max({peak, std::abs(wide[i]), std::abs(wide[i + 1])});
+    }
+    const double n = double(wide.size() / 2), rms = std::sqrt(sum / n);
+    std::printf("  rms %.4f, peak %.3f\n", rms, double(peak));
+    check(rms > 0.007 && rms < 0.02 && peak < 0.1f && std::abs(mean / n) < 0.0005, "rain: light under the game's sounds");
+    check(begins < 0.002f && std::abs(across / sum) < 0.2, "rain: it fades in, each side its own");
+    bool same = true;
+    for (size_t i = 0; i < mono.size(); i += 2) same = same && mono[i] == mono[i + 1];
+    check(same && std::all_of(none.begin(), none.end(), [](float v) { return v == 0.0f; }), "rain: the same on both sides in mono, nothing when it does not rain");
+    ae::RainSound rain;
+    std::vector<float> out(size_t(2 * kFrame), 0.0f);
+    rain.mix(out.data(), kFrame, kRate, 1.0f, 1.0f);
+    for (int f = 0; f < 60; ++f) {
+        std::fill(out.begin(), out.end(), 0.0f);
+        rain.mix(out.data(), kFrame, kRate, 0.0f, 1.0f);
+    }
+    check(std::all_of(out.begin(), out.end(), [](float v) { return v == 0.0f; }), "rain: silence once it is over");
+}
+
 void test_frogger_home() {
     std::printf("frogger (frogs at home)\n");
     using F = ae::Frogger;
@@ -14392,6 +14428,7 @@ void test_without_rom(int argc, char** argv) {
     test_frogger_home();
     test_frogger_night();
     test_frogger_rain();
+    test_rain_sound();
     test_frogger_texts();
     test_frogger_splash();
     test_frogger_scene();
