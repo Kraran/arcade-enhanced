@@ -29,6 +29,7 @@ public:
     bool poses = true;        // the pictures between two of the game's, with the glide
     bool bare = false;        // over a scenery: nothing is left of the stars, nor of the ground's line between two ships
     bool calm = false;        // the board's flashes are left out (defender_warp.h has its own)
+    bool hide_top = false;    // the lines above the battle are left clear: drawn by defender_panel.h
     bool hide_blasts = false; // the explosions are drawn by the effects (defender_fx.h)
 
     void reset();
@@ -98,6 +99,23 @@ public:
     const std::vector<Beam>& beams() const { return beams_; }
     double tip(const Beam& b, double t) const; // in pixels of the picture shown
 
+    // What the scanner at the top tells, at time t; places in pixels of the picture shown.
+    struct Blip { // the middle of its dot, and the dot's four colours: each kind of enemy has its own
+        float x = 0.0f, y = 0.0f;
+        uint16_t colours = 0;
+    };
+    struct Scan {
+        bool framed = false; // its frame is there: a battle, not a page of text
+        bool there = false;  // what it shows too
+        bool ground = false;
+        std::vector<Blip> blips; // one at its edge comes twice, once on each side
+        Blip ship;
+        float left = 0.0f; // where the tops begin, one a pixel
+        std::array<float, 2 * size_t(Defender::kScannerColumns) + 2> tops{};
+    };
+    static constexpr int kTopLines = 35; // of the picture, above the battle
+    Scan scan(const Defender& d, double t) const;
+
     // The picture memory without all that, for the tests: kMemoryWidth x 256 colours.
     static constexpr int kMemoryWidth = 2 * 0x98, kMemoryHeight = 256;
     const std::vector<uint8_t>& under() const { return memory_; }
@@ -109,6 +127,7 @@ private:
     void read_sparks(const Defender& d);
     void read_sky_and_ground(const Defender& d);
     void read_scanner(const Defender& d);
+    Place scanner_ship(const Defender& d, double t) const;
     void draw_scanner(const Defender& d, double t, int f, std::vector<uint32_t>& out) const;
     bool draw_pose(const Defender& d, const Thing& th, double t, int f, std::vector<uint32_t>& out);
     // Draws a picture on the finer grid, its colour 0 left out.
@@ -134,6 +153,7 @@ private:
 
     DefenderPoses poses_;
     DefenderPoses::Cel cel_;
+    bool framed_ = false;
     int scanner_ = 0; // frames since it was last seen whole, 0: it is not there
 
     std::array<uint16_t, 3> views_{}; // of the last turn, of the one shown, of the one before
@@ -146,7 +166,7 @@ private:
     std::vector<uint32_t> small_, back_, patch_, big_;
     uint64_t back_frame_ = ~uint64_t(0);
     int back_level_ = -1;
-    bool back_clear_ = false, back_calm_ = false;
+    bool back_clear_ = false, back_calm_ = false, back_topless_ = false;
 };
 
 } // namespace ae

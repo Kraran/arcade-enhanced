@@ -165,6 +165,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    app.df_panel.set_writer([&app](ae::DefenderPanel::Face face, int pixels, const std::string& text) {
+        ae::Ui::Ink ink = app.ui.ink(face == ae::DefenderPanel::Face::Number ? ae::FontFile::Orbitron : ae::FontFile::Rajdhani, pixels, text);
+        return ae::DefenderPanel::Ink{ink.w, ink.h, std::move(ink.v)};
+    });
+
     app.vsync = app.cmd.vsync && SDL_SetRenderVSync(app.renderer, 1);
     if (!app.cmd.vsync) SDL_SetRenderVSync(app.renderer, 0);
     app.configure_pacing();

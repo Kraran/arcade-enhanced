@@ -415,13 +415,14 @@ void App::upload_colour_frame() {
     }
     // Defender's, the same way.
     if (defender()) defender_scene_poll();
-    if (defender() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || settings.df_alert || defender_scene()) && !(capture_pending || !test_shot.empty())) {
+    if (defender() && (settings.smooth_motion || settings.invader_explosions || settings.gal_fx || settings.df_alert || settings.df_panel || defender_scene()) && !(capture_pending || !test_shot.empty())) {
         ae::DefenderScene* scene = defender_scene() ? df_scene.get() : nullptr;
         const int kg = ae::DefenderMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1 || scene)) return; // a painting is filtered
         df_motion.glide = settings.smooth_motion;
         df_motion.poses = settings.invader_poses;
         df_motion.hide_blasts = settings.invader_explosions;
+        df_motion.hide_top = settings.df_panel;
         const double tg = display_time();
         df_warp.on = settings.gal_fx;
         df_warp.keep(frame_rgb);
@@ -431,6 +432,11 @@ void App::upload_colour_frame() {
         df_fx.lights = settings.gal_fx;
         df_fx.draw(df_motion, tg, kg, frame_rgb);
         df_warp.draw(df_motion, tg, kg, frame_rgb);
+        if (settings.df_panel) {
+            df_panel.set_language(board->text_language());
+            df_panel.draw(static_cast<const ae::Defender&>(*board), df_motion, tg, kg, scene, frame_rgb);
+        }
+        df_alarm.climb = settings.df_panel;
         if (settings.df_alert) df_alarm.draw(df_motion, tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();

@@ -412,6 +412,8 @@ void App::build_menus() {
          [this](int) { settings.sp_web_alert = !settings.sp_web_alert; profile_touched(); }, nullptr, nullptr}),
         defender_only({fixed(T("Alerte d'enlèvement", "Abduction alert")), [this] { return on_off(settings.df_alert); }, nullptr,
          [this](int) { settings.df_alert = !settings.df_alert; profile_touched(); }, nullptr, nullptr}),
+        defender_only({fixed(T("Haut de l'écran", "Top of the screen")), [this] { return std::string(settings.df_panel ? T("Verre", "Glass") : T("Original", "Original")); }, nullptr,
+         [this](int) { settings.df_panel = !settings.df_panel; profile_touched(); }, nullptr, nullptr}),
         // The supplied 21:9 bezel: its flames burn, its dashboard works or its characters play, the game lights its reliefs.
         living_only({fixed(T("Cadre vivant", "Living bezel")), [this] { return on_off(settings.sh_bezel); }, nullptr,
          [this](int) { settings.sh_bezel = !settings.sh_bezel; profile_touched(); }, nullptr, nullptr}),

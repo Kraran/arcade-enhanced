@@ -68,6 +68,7 @@ struct Settings {
     int dk_lives = 3;        // Donkey Kong: 3 to 6
     bool dk_time_alert = true; // Donkey Kong: the bonus blinks and the pad beats when time is nearly up
     bool sh_bezel = true;     // Satan's Hollow, Gorf, Donkey Kong, Berzerk, Lunar Lander, Phoenix, Galaga, Galaxian, Moon Cresta, Asteroids Deluxe, Pac-Man, Scramble: the supplied 21:9 bezel alive (each its own setting): flames or dashboard, the game lights its reliefs
+    bool df_panel = true;    // Defender: the top of the picture in blue glass (defender_panel.h)
     bool df_alert = true;    // Defender: an arrow and the scanner show where a human is being carried off
     bool sp_web_alert = true; // Spiders: the bezel's red panels beat when the web is nearly closed
     int sp_spider = 1;        // Spiders: the lifelike spider on the 21:9 bezel: 0 none, 1 one by chance at each game, 2 to 4 always that kind
@@ -166,7 +167,7 @@ struct Settings {
     // wait in `games`. In the file, Space Invaders' keep their names of
     // before the game choice and the other games' get their set name in
     // front ("pacman.artwork_view=...").
-    static const std::array<const char*, 55> kGameKeys;
+    static const std::array<const char*, 56> kGameKeys;
     // Leaves the current game's values in `games` and takes those of `id`
     // (defaults for a game never played).
     //

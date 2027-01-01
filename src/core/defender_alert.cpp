@@ -130,6 +130,10 @@ void DefenderAlert::draw(const DefenderMotion& motion, double t, int k, std::vec
                 const float cx = float(x / 512.0) + 1.0f + turn;
                 int x0 = int(std::floor((kSide + std::max(cx - r - wide, 0.0f)) * s)), x1 = int(std::ceil((kSide + std::min(cx + r + wide, kWide)) * s)) - 1;
                 int y0 = int(std::floor(std::max(cy - r - wide, kRoof) * s)), y1 = int(std::ceil(std::min(cy + r + wide, kFloor) * s)) - 1;
+                if (climb && cx > 1.0f && cx < kWide - 1.0f)
+                    for (int y = int((kRoof + 0.5f) * s); y < int((cy - 3.5f) * s); ++y)
+                        if (std::fmod(float(y) / s, 1.75f) < 0.8f)
+                            for (int i = 0; i < std::max(1, k / 2); ++i) cover(c, int((kSide + cx) * s) - k / 4 + i, y, own, 0.8f * ring);
                 if (!c.cut(x0, y0, x1, y1)) continue;
                 for (int y = y0; y <= y1; ++y)
                     for (int i = x0; i <= x1; ++i) {

@@ -39,6 +39,7 @@ void DefenderMotion::reset() {
     stars_last_.fill({});
     ground_ = ground_before_ = ground_last_ = {};
     scanner_ = 0;
+    framed_ = false;
     valid_ = false;
     back_frame_ = ~uint64_t(0);
 }
@@ -278,7 +279,8 @@ uint32_t DefenderMotion::spark_colour() const { return shades_[kSparkColour]; }
 void DefenderMotion::read_scanner(const Defender& d) {
     constexpr int kLeftDot = Defender::kScannerLeft, kRightDot = kLeftDot + 2 * Defender::kScannerColumns;
     const uint8_t* side = dot(kLeftDot - 1, Defender::kScannerTop + 10);
-    if (!side || !*side) { // no frame around it: another page
+    framed_ = side && *side;
+    if (!framed_) { // no frame around it: another page
         scanner_ = 0;
         return;
     }
@@ -311,6 +313,51 @@ void DefenderMotion::read_scanner(const Defender& d) {
         if (marks[k] == 9) *mark(k) = 9;
     if (own >= 3 || seen > 100) scanner_ = 1;
     else if (scanner_ && ++scanner_ > 4) scanner_ = 0; // blank for a moment while the program draws it again
+}
+
+DefenderMotion::Scan DefenderMotion::scan(const Defender& d, double t) const {
+    constexpr double kWide = 2.0 * Defender::kScannerColumns, kStep = 512.0; // of the world, in a pixel of it
+    constexpr double kEdge = Defender::kScannerLeft - kLeft;
+    Scan s;
+    s.framed = framed_;
+    s.there = framed_ && scanner_;
+    if (!s.there) return s;
+    const double edge = view(t) - Defender::kScannerView, whole = std::floor(edge / 1024.0);
+    std::array<std::array<uint8_t, 3>, size_t(Defender::kScannerColumns) + 1> ground;
+    s.ground = d.scanner_ground(uint16_t(int(whole) * 1024 + Defender::kScannerView), ground);
+    s.left = float(kEdge - 2.0 * (edge / 1024.0 - whole));
+    if (s.ground)
+        for (size_t c = 0; c < ground.size(); ++c)
+            for (size_t i = 0; i < 2; ++i) {
+                const int first = i ? ground[c][1] & 15 : ground[c][1] >> 4;
+                s.tops[2 * c + i] = float(ground[c][0] - kTop + !first);
+            }
+    for (const uint16_t list : {Defender::kObjects, Defender::kFarObjects}) {
+        uint16_t o = d.word(list);
+        for (int k = 0; o && k < 256; ++k, o = d.word(o)) {
+            double x = std::fmod(double(d.word(uint16_t(o + 10))) - edge, 65536.0);
+            if (x < 0.0) x += 65536.0;
+            const Blip b{float(x / kStep + kEdge + 1.0), float(d.word(uint16_t(o + 12)) / 2048.0 + Defender::kScannerTop - kTop + 1.0), d.word(uint16_t(o + 0x12))};
+            s.blips.push_back(b);
+            if (x / kStep > kWide - 8.0) s.blips.push_back({b.x - float(kWide), b.y, b.colours});
+            if (x / kStep < 8.0) s.blips.push_back({b.x + float(kWide), b.y, b.colours});
+        }
+    }
+    const Place p = scanner_ship(d, t);
+    s.ship = {float(p.x + kEdge + 0.5), float(p.y - kTop + 1.5), 0x9999};
+    return s;
+}
+
+// The ship on the scanner, a cross: where it is in the picture.
+DefenderMotion::Place DefenderMotion::scanner_ship(const Defender& d, double t) const {
+    double x = 2.0 * (d.peek(0xA0BF) / 16.0), y = d.peek(0xA0C0) / 8.0;
+    for (const Thing& th : things_)
+        if (th.now.kind == Mark::Ship && shown(th)) {
+            const Place p = place(th, t);
+            x = (p.x + kLeft) / 16.0;
+            y = (p.y + kTop) / 8.0;
+        }
+    return {x + 2.0 * 0x4B - Defender::kScannerLeft, y + Defender::kScannerTop};
 }
 
 void DefenderMotion::draw_scanner(const Defender& d, double t, int f, std::vector<uint32_t>& out) const {
@@ -347,16 +394,7 @@ void DefenderMotion::draw_scanner(const Defender& d, double t, int f, std::vecto
                 }
         }
     }
-    // The ship, a cross: where it is in the picture.
-    double x = 2.0 * (d.peek(0xA0BF) / 16.0), y = d.peek(0xA0C0) / 8.0;
-    for (const Thing& th : things_)
-        if (th.now.kind == Mark::Ship && shown(th)) {
-            const Place p = place(th, t);
-            x = (p.x + kLeft) / 16.0;
-            y = (p.y + kTop) / 8.0;
-        }
-    x += 2.0 * 0x4B - Defender::kScannerLeft;
-    y += Defender::kScannerTop;
+    const auto [x, y] = scanner_ship(d, t);
     block(x, y, 1, 3, 9);
     block(x - 1.0, y + 1.0, 3, 1, 9);
 }
@@ -480,12 +518,15 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
     const bool clear = scene && scene->shown();
     const uint32_t sky = calm ? 0u : d.shade(0);
     shades_[0] = clear ? kClear : sky;
-    if (back_frame_ != frame_ || back_level_ != level || back_clear_ != clear || back_calm_ != calm) {
+    const bool topless = hide_top && framed_;
+    if (back_frame_ != frame_ || back_level_ != level || back_clear_ != clear || back_calm_ != calm || back_topless_ != topless) {
+        back_topless_ = topless;
         back_clear_ = clear;
         back_calm_ = calm;
         small_.resize(size_t(kW) * kH);
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x) small_[size_t(y * kW + x)] = shades_[memory_[size_t((y + kTop) * kMemoryWidth + x + kLeft)]];
+        if (topless) std::fill_n(small_.begin(), kTopLines * kW, shades_[0]);
         if (level > 0) {
             smooth(small_.data(), kW, kH, level, back_);
         } else {
@@ -555,7 +596,7 @@ void DefenderMotion::compose(const Defender& d, double t, int level, std::vector
             const double back = 1.0 - share(t);
             block(s.x - (s.x - s.from_x) * back, s.y - (s.y - s.from_y) * back, 2.0, 2.0, shades_[kSparkColour]);
         }
-    draw_scanner(d, glide ? t : double(frame_), f, out);
+    if (!topless) draw_scanner(d, glide ? t : double(frame_), f, out);
     for (const Thing& th : things_) {
         if (!shown(th)) continue;
         if (level == 0 && draw_pose(d, th, t, f, out)) continue;

@@ -51,6 +51,7 @@
 #include "core/defender_alert.h"
 #include "core/defender_fx.h"
 #include "core/defender_motion.h"
+#include "core/defender_panel.h"
 #include "core/defender_scene.h"
 #include "core/defender_warp.h"
 #include "core/defender_poses.h"
@@ -10564,6 +10565,102 @@ void test_defender_alert() {
 
 // The smart bomb's wave and the hyperspace, without the ROM: a program that
 // goes through the places where the game's does, when told to.
+void test_defender_panel() {
+    std::printf("defender's glass panel\n");
+    using D = ae::Defender;
+    using P = ae::DefenderPanel;
+    std::vector<uint8_t> image(D::kImageSize, 0);
+    const std::array<uint8_t, 8> start = {0x86, 0x01, 0xB7, 0xD0, 0x00, 0x7E, 0xC8, 0x22}; // the first bank, and there
+    std::copy(start.begin(), start.end(), image.begin() + D::kProgram);
+    const std::array<uint8_t, 3> title = {0x7E, 0xE0, 0x7E}; // the view is read at E07E, over and over
+    std::copy(title.begin(), title.end(), image.begin() + D::kBanks + 0x822);
+    std::copy(title.begin(), title.end(), image.begin() + D::kProgram + 0x107E);
+    image[D::kProgram + 0x2FFE] = 0xD0;
+    D s;
+    s.load_image(image);
+    const auto put = [&](uint16_t at, int v) {
+        s.poke(at, uint8_t(v >> 8));
+        s.poke(uint16_t(at + 1), uint8_t(v));
+    };
+    // What is on the scanner: k-th of the list, x pixels from the picture memory's left, on line y.
+    const auto object = [&](int k, int x, int y, int colours) {
+        const uint16_t o = uint16_t(0xA200 + 0x20 * k);
+        put(o, 0);
+        put(k ? uint16_t(o - 0x20) : D::kFarObjects, o);
+        put(uint16_t(o + 10), x * 32);
+        put(uint16_t(o + 12), y * 256);
+        put(uint16_t(o + 0x12), colours);
+    };
+    ae::DefenderMotion m;
+    P panel;
+    int asked = 0;
+    panel.set_writer([&](P::Face, int pixels, const std::string& text) { // each letter a block
+        ++asked;
+        P::Ink ink{int(text.size()) * pixels / 2, pixels * 7 / 10, {}};
+        ink.v.assign(size_t(ink.w) * size_t(ink.h), 255);
+        return ink;
+    });
+    constexpr int k = ae::DefenderMotion::kFactor, w = D::kScreenWidth * k, h = D::kScreenHeight * k;
+    const auto run = [&](int frames) {
+        for (int f = 0; f < frames; ++f) {
+            s.run_frame();
+            m.update(s);
+        }
+    };
+    const auto picture = [&] {
+        std::vector<uint32_t> out(size_t(w) * size_t(h), 0x010203);
+        panel.draw(s, m, double(s.frame_count()) - 0.5, k, nullptr, out);
+        return out;
+    };
+    const auto differ = [&](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b, int x0, int x1, int y0, int y1) { // pixels
+        int n = 0;
+        for (int y = y0 * k; y < y1 * k; ++y)
+            for (int x = x0 * k; x < x1 * k; ++x) n += a[size_t(y) * size_t(w) + size_t(x)] != b[size_t(y) * size_t(w) + size_t(x)];
+        return n;
+    };
+    const std::vector<uint32_t> bare(size_t(w) * size_t(h), 0x010203);
+    run(3);
+    check(s.game_running() && picture() == bare, "defender: no panel over a page of text");
+    // The board's frame, and the ship's cross as it draws it.
+    s.poke(0x2F11, 0x55);
+    put(D::kScannerShip, D::kScannerDots);
+    put(D::kScannerDots, 0x4B0F);
+    s.poke(0x4B0F, 0x90);
+    s.poke(0x4B10, 0x99);
+    s.poke(0x4B11, 0x90);
+    s.poke(0x4A10, 0x09);
+    s.poke(D::kPlayer + D::kReserve, 2);
+    s.poke(D::kPlayer + D::kBombs, 3);
+    run(2);
+    const std::vector<uint32_t> empty = picture();
+    check(m.scan(s, double(s.frame_count())).there, "defender: the scanner read");
+    check(differ(empty, bare, 0, 292, 0, P::kLines) > 290 * P::kLines * k * k && differ(empty, bare, 0, 292, P::kLines, 240) == 0, "defender: the panel covers the top, never the battle");
+    const int before = asked;
+    check(picture() == empty && asked == before, "defender: the same panel for the same time, its texts kept");
+    object(0, 700, 120, 0x4433);
+    run(2);
+    const int dot = (700 * 32 + D::kScannerView) / 512 + D::kScannerLeft - D::kLeft + 1;
+    const std::vector<uint32_t> one = picture();
+    check(differ(one, empty, dot - 3, dot + 4, 10, 20) > 40 && differ(one, empty, 0, dot - 3, 0, 35) == 0 && differ(one, empty, dot + 4, 292, 0, 35) == 0, "defender: a lander where the board has its dot, nowhere else");
+    object(1, 900, 200, 0x6666);
+    object(2, 300, 200, 0x6666);
+    run(2);
+    const std::vector<uint32_t> two = picture();
+    check(P::humans(s) == 2 && differ(two, one, 220, 292, 13, 23) > 100 && differ(two, one, 0, 80, 0, 35) == 0, "defender: the humans alive are counted");
+    s.poke(D::kPlayer + D::kBombs, 2);
+    check(differ(picture(), two, 55, 84, 18, 32) > 100 && differ(picture(), two, 84, 292, 0, 35) == 0, "defender: a smart bomb less");
+    s.poke(D::kPlayer + 4, 0x01);
+    s.poke(D::kPlayer + 2, 0x75);
+    check(P::next_ship(s, 0) == 10000 && std::abs(P::to_next_ship(s, 0) - (s.booting() ? 0.0f : 0.75f)) < 0.001f, "defender: three quarters of the way to the next ship");
+    s.poke(D::kPlayers, 2);
+    check(differ(picture(), two, 220, 292, 0, 35) > 1000, "defender: the other side is the second player's");
+    check(P::kind(0xCC33) == P::Kind::Mutant && P::kind(0x3333) == P::Kind::Baiter && P::kind(0x8888) == P::Kind::Bomber && P::kind(0xCCCC) == P::Kind::Pod && P::kind(0x2424) == P::Kind::Swarmer && P::kind(0x1234) == P::Kind::Other,
+          "defender: each enemy told by its dot");
+    bool words = true;
+    for (int lang = 0; lang < ae::kGameLanguageCount; ++lang) words = words && *P::wave_word(lang) && *P::record_word(lang);
+    check(words, "defender: the panel's words in every language");
+}
+
 void test_defender_warp() {
     std::printf("defender bomb and hyperspace\n");
     using D = ae::Defender;
@@ -14586,6 +14683,8 @@ void test_defender_rom(const std::string& path) {
         l.request(1);
         std::map<uint16_t, int> carried; // for how many frames, by lander
         int taken = 0, lost = 0, freed = 0, longest = 0, sides = 0, wrong = 0, fewer = 0;
+        int alive = 0, counts = 0, miscounts = 0; // the panel's humans, against the program's own count as a ship is lost
+        uint8_t status = 0xFF;
         for (int f = 0; f < 60 * 240; ++f) {
             s.inputs = {};
             l.drive(s, s.inputs);
@@ -14593,6 +14692,14 @@ void test_defender_rom(const std::string& path) {
             s.run_frame();
             m.update(s);
             alert.update(s);
+            if (const uint8_t st = s.peek(D::kStatus); st != status) {
+                if (status == 0 && s.game_running()) {
+                    ++counts;
+                    miscounts += alive != s.peek(D::kPlayer + D::kHumans);
+                }
+                status = st;
+            }
+            if (status == 0) alive = ae::DefenderPanel::humans(s);
             const auto now = s.abductions();
             std::map<uint16_t, int> next;
             for (const D::Abduction& a : now) {
@@ -14612,6 +14719,8 @@ void test_defender_rom(const std::string& path) {
         }
         std::printf("  abductions: %d, %d humans lost at the top, %d freed or cut short, %d frames at most, %d away from their lander\n", taken, lost, freed, longest, wrong);
         check(taken > 3 && lost > 1 && longest > 120 && longest < 1200 && wrong == 0, "defender: every human carried off is told, until the top");
+        std::printf("  humans counted %d times, %d unlike the program\n", counts, miscounts);
+        check(counts > 3 && miscounts == 0, "defender: the humans alive as the program counts them");
         check(sides == 3 && fewer == 0, "defender: an arrow on either side");
     }
     // The smart bomb and the hyperspace, on the game itself.
@@ -15457,6 +15566,7 @@ void test_without_rom(int argc, char** argv) {
     test_defender_synthetic();
     test_defender_scene();
     test_defender_alert();
+    test_defender_panel();
     test_defender_warp();
     test_frogger_synthetic();
     test_frogger_home();

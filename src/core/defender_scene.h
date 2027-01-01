@@ -64,6 +64,8 @@ public:
     // larger, is kClear. View: the picture memory's left in the world
     // (pixels). Sky: the board's colour 0, black but for its flashes.
     void paint(double view, double t, int k, uint32_t sky, std::vector<uint32_t>& out);
+    // A line of the scenery alone, as last painted.
+    const uint32_t* line(int y) const { return &scene_[size_t(y) * size_t(ow_)]; }
 
 private:
     static constexpr double kBlaze = 190.0;  // frames, until only the rubble is left
