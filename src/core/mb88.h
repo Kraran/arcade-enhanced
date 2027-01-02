@@ -6,6 +6,8 @@
 // the player's ROM set.
 #pragma once
 
+#include "core/kept.h"
+
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -27,7 +29,7 @@ public:
     MB88(Ports ports, const uint8_t* program, size_t program_size, size_t data_size = 64);
 
     void set_program(const uint8_t* program, size_t size) {
-        program_ = program;
+        program_.set(program);
         program_size_ = size;
     }
     void reset();
@@ -63,8 +65,8 @@ private:
     int burn(int cycles);
     void serial_tick();
 
-    Ports ports_;
-    const uint8_t* program_;
+    Kept<Ports> ports_;
+    KeptPointer<const uint8_t> program_;
     size_t program_size_;
     std::vector<uint8_t> ram_;
 

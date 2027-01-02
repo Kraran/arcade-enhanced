@@ -1169,6 +1169,12 @@ std::vector<uint8_t> Berzerk::save_state() const {
 
 // Everything is read and checked before the board is touched: a truncated
 // or impossible state returns false and leaves the board as it was.
+bool Berzerk::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Berzerk*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Berzerk::load_state(const std::vector<uint8_t>& data) {
     Reader r(data.data(), data.data() + data.size());
     uint32_t magic = 0;

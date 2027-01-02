@@ -562,7 +562,7 @@ F1 au clavier, le bouton Guide (ou hotkey + bouton du bas ou de droite) à la ma
 | Options > Son | Volume (réglette), muet, largeur stéréo (réglette, 100 % par défaut, 0 = mono comme la borne ; Space Invaders, Pac-Man, Galaxian, Moon Cresta et Asteroids Deluxe), sons du menu |
 | Options > Commandes | Clavier : une touche par action. Manette : un bouton par action (gâchettes L2/R2, ZL/ZR, LT/RT comprises), « Valider (Nintendo) » : bouton A (à droite, comme sur la Switch) ou B (en bas), vibration (réglette, 0 = non, 70 % par défaut ; Space Invaders : légère au tir, très forte à la perte d'un canon, très forte et plus longue à la perte du dernier canon ; Pac-Man : légère quand un fantôme est mangé, très forte quand Pac-Man est attrapé, très forte et plus longue à la dernière vie ; aucune en mode démo), Essayer la vibration, barre lumineuse PlayStation (couleur du thème, clignote en rouge à la perte d'un canon ou d'une vie, ou normale). Le fond de l'écran s'illumine à la vie bonus, dans les deux jeux. Joystick (quand il est branché) : un bouton par rôle. Valeurs par défaut |
 | Options > Interface | Langue (13 langues avec leur drapeau, comme Swarm Attack : English, Français, Español, Português, Deutsch, Italiano, Dansk, Nederlands, Norsk, Polski, Русский, Svenska, Türkçe), thème (Orbital, Bunker, Canon, Nuit lunaire, Tube), menu à droite ou à gauche, menu masqué pendant la partie, par défaut (il revient en touchant le bord de l'écran avec la souris) ; avec ce réglage, le menu d'un jeu ouvert se replie aussi après 7 secondes sans action, et la première touche, ou un mouvement de la souris, le ramène sans rien valider |
-| Options > Avancé | Synchronisation (écran ou fréquence exacte de la borne), délai d'image (frame delay), moteur de rendu, infos à l'écran, ROM |
+| Options > Avancé | Synchronisation (écran ou fréquence exacte de la borne), réactivité (maximale ou normale), délai d'image (frame delay, automatique avec la réactivité maximale), moteur de rendu, infos à l'écran, ROM |
 | ROM | Ouvrir un fichier, ouvrir le dossier `roms`, rechercher à nouveau |
 
 Navigation, calée sur RetroBat : flèches, croix ou stick (maintenir répète), Entrée, X ou A pour valider, gauche / droite pour changer une valeur, Échap, Z (W en QWERTY) ou B pour revenir, Page préc. / Page suiv. ou L1 / R1 pour sauter de 5 lignes ; au joystick, le manche ou le chapeau, le bouton de tir pour valider et le bouton Retour pour revenir. À la souris : survol pour choisir, clic pour valider (clic sur la partie gauche de la valeur pour la diminuer), molette pour défiler, clic droit ou bouton « précédent » de la souris pour revenir. Recommencer, Quitter pendant une partie et Effacer les meilleurs scores demandent une confirmation. Les réglages sont enregistrés en quittant chaque page.
@@ -634,7 +634,7 @@ Raccourcis en jeu, calés sur les hotkeys de RetroBat. À la manette, la hotkey 
 | Couper le son, volume + / - | O, + / - | |
 | Infos à l'écran (Non / Simple / Détails) | F3 | |
 | Recommencer | H | |
-| Frame delay 0 à 8 ms | F5 | |
+| Frame delay 0 à 8 ms (réactivité normale seulement) | F5 | |
 | Plein écran | F, F11 ou Alt+Entrée | |
 
 Les raccourcis clavier ne s'appliquent pas à une touche assignée à une action de jeu dans Contrôles. La synchro écran / exacte n'a plus de raccourci (Options > Avancé).
@@ -647,7 +647,7 @@ Les options de ligne de commande remplacent les réglages enregistrés pour la s
 | --- | --- |
 | `--sync=auto` | Par défaut. Verrouille le jeu sur l'écran quand c'est possible |
 | `--sync=exact` | Minuterie à la fréquence exacte de la borne (59,54 Hz pour Space Invaders), idéal sur écran G-Sync / FreeSync |
-| `--frame-delay=MS` | Attend MS ms après le vsync avant d'émuler, pour réduire la latence (0 à 12) |
+| `--frame-delay=MS` | Attend MS ms après le vsync avant de lire les commandes, pour réduire la latence (0 à 12 ; avec la réactivité normale) |
 | `--volume=0..100` | Volume de départ (70 par défaut) |
 | `--mono` | Noir et blanc au lieu des bandes de couleur |
 | `--fullscreen` | Démarre en plein écran |
@@ -696,7 +696,11 @@ Une option inconnue (ou une deuxième ROM) est signalée dans le journal et sur 
 - **Écran 144 / 165 Hz ou 75 Hz** : pas de multiple propre, le jeu passe sur une minuterie à 59,54 Hz. Avec les mouvements fluides, chaque rafraîchissement est dessiné et placé entre deux images du jeu. Sans eux, la cadence est un peu irrégulière : règle l'écran sur 120 Hz ou active le VRR.
 - **Mode exact (`--sync=exact`)** : minuterie à 59,54 Hz et une présentation par image. Parfait avec G-Sync / FreeSync, une image doublée toutes les 2,2 s sur un écran fixe à 60 Hz.
 - **Effet CRT** (Maj+M pour l'activer, réglages dans Options > Image > Effet CRT) : lignes de balayage, masque de phosphore RVB, halo lumineux, écran bombé et vignettage, chacun réglable de 0 à 10. Tout est fait avec le rendu SDL, sans shader, et ne coûte presque rien.
-- Les entrées sont lues juste avant chaque image émulée. Le frame delay (F5) rapproche ce moment du vsync suivant ; s'il provoque des saccades, reviens à 0.
+- **Réactivité** (Options > Avancé, *Maximale* par défaut) : trois retards entre la main et l'écran sont repris, sans rien changer au jeu (son, scores, sauvegardes et replays sont ceux de la borne).
+  - L'image montrée a une image d'avance (deux pour Galaga). Le programme de presque tous ces jeux lit le manche pendant une image et ne dessine sa réponse qu'à la suivante : une copie de la borne joue cette image suivante, et c'est elle qu'on voit. Moon Cresta, Gorf, Satan's Hollow et Lunar Lander répondent déjà, toujours ou souvent, dans l'image même : ils n'en ont pas.
+  - Les commandes sont lues le plus tard possible avant le rafraîchissement : le temps d'attente se règle seul d'après le travail des deux dernières secondes, avec une marge qui s'élargit si une image est ratée.
+  - Le pilote graphique ne garde plus d'images finies en attente (OpenGL, le moteur par défaut sous Windows). Un PC trop lent pour cela retrouve sa file d'attente tout seul : la fluidité passe d'abord.
+- Avec la réactivité *Normale*, le délai d'image (F5) règle cette attente à la main ; s'il provoque des saccades, reviens à 0.
 - Le choix de la synchro est rappelé dans la console au lancement, et F3 l'affiche en jeu.
 - **Infos à l'écran** (F3, ou Options > Avancé) : affichées tout à gauche de la fenêtre, en trois réglages. *Non* les cache, *Simple* montre seulement les images par seconde (fps), *Détails* montre tout : en plus de la synchro, le temps moyen par image passé à émuler, à préparer l'image, à dessiner et à attendre le vsync, le nombre d'images affichées par seconde, celles qui ont raté un rafraîchissement et le plus grand écart entre deux images. Quand le jeu tourne à moins de 59 images/s, c'est là qu'on voit quelle étape coûte trop.
 

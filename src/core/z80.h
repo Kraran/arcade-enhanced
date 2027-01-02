@@ -4,6 +4,8 @@
 // Original implementation for Arcade Enhanced. No ROM data is embedded here.
 #pragma once
 
+#include "core/kept.h"
+
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -62,7 +64,7 @@ public:
     static constexpr uint8_t CF = 0x01, NF = 0x02, PF = 0x04, XF = 0x08, HF = 0x10, YF = 0x20, ZF = 0x40, SF = 0x80;
 
 private:
-    Bus bus_;
+    Kept<Bus> bus_;
     int t_ = 0; // T-states of the instruction under way
 
     uint8_t rb(uint16_t addr) { return bus_.read(addr); }

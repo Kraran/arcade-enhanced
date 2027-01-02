@@ -96,6 +96,7 @@ public:
     // Full machine state (RAM, CPU, video latch, I/O). ROM is not included.
     std::vector<uint8_t> save_state() const override;
     bool load_state(const std::vector<uint8_t>& data) override;
+    bool copy_from(const Board& other) override;
 
     // White on black: the application colours the picture itself (render_mono).
     void render_rgb(uint32_t* out) const override;

@@ -687,6 +687,12 @@ std::vector<uint8_t> PacMan::save_state() const {
     return out;
 }
 
+bool PacMan::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const PacMan*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool PacMan::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 4 + Z80::kStateSize + ram_.size() + sprite_xy_.size() + latch_.size() + sound_regs_.size() +
                         12 + 4 + 4 + 8 + 8;

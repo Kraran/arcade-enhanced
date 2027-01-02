@@ -137,7 +137,7 @@ void App::draw_gorf_bezel(const SDL_FRect& region) {
     const float kx = all.w / Panel::kWidth, ky = all.h / Panel::kHeight;
 
     // The game's lights on the reliefs.
-    const auto lamps = gorf_panel.lamps(static_cast<const ae::Gorf&>(*board), gorf_motion, gorf_fx, t);
+    const auto lamps = gorf_panel.lamps(static_cast<const ae::Gorf&>(*view), gorf_motion, gorf_fx, t);
     if (!lamps.empty()) {
         const float per_x = float(pic_w()) / glass.w, per_y = float(pic_h()) / glass.h;
         const BezelShine shine(Panel::kWidth, Panel::kHeight, {glass.x, glass.y, glass.w, glass.h},

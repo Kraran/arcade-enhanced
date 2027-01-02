@@ -7,6 +7,8 @@
 // Original implementation for Arcade Enhanced. No ROM data is embedded here.
 #pragma once
 
+#include "core/kept.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -48,7 +50,7 @@ public:
     bool load(const uint8_t* data, size_t size);
 
 private:
-    Bus bus_;
+    Kept<Bus> bus_;
     bool nmi_pending_ = false;
     bool irq_line_ = false;
     int extra_ = 0; // page-crossing and branch cycles of the instruction under way

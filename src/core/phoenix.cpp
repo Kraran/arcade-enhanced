@@ -819,6 +819,12 @@ std::vector<uint8_t> Phoenix::save_state() const {
     return out;
 }
 
+bool Phoenix::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Phoenix*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Phoenix::load_state(const std::vector<uint8_t>& data) {
     Reader r(data.data(), data.data() + data.size());
     uint32_t magic = 0;

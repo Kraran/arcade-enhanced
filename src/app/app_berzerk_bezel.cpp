@@ -75,7 +75,7 @@ void App::draw_berzerk_bezel(const SDL_FRect& region, const ae::Artwork::Options
     SDL_SetRenderClipRect(renderer, &clip);
 
     // The lights on the reliefs, then what glows in the drawing.
-    const auto lamps = bz_bezel.lamps(static_cast<const ae::Berzerk&>(*board), bz_fx, t);
+    const auto lamps = bz_bezel.lamps(static_cast<const ae::Berzerk&>(*view), bz_fx, t);
     const auto light = [&](float x, float y) {
         return ae::light_at(lamps, (x - Bezel::kGameX) * float(pic_w()) / Bezel::kGameWide, (y - Bezel::kGameY) * float(pic_h()) / Bezel::kGameHigh);
     };

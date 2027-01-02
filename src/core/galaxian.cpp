@@ -1418,6 +1418,12 @@ std::vector<uint8_t> Galaxian::save_state() const {
     return out;
 }
 
+bool Galaxian::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Galaxian*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Galaxian::load_state(const std::vector<uint8_t>& data) {
     constexpr size_t kMoonExtra = 1 + 1 + 8 * 2 + 8 + 8 + 4;
     const size_t base = 4 + Z80::kStateSize + ram_.size() + vram_.size() + obj_.size() + sound_.size() + 4 + 4 + 8 + 8;

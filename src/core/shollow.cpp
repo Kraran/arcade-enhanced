@@ -706,6 +706,12 @@ std::vector<uint8_t> SatansHollow::save_state() const {
     return out;
 }
 
+bool SatansHollow::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const SatansHollow*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool SatansHollow::load_state(const std::vector<uint8_t>& data) {
     // The board now is kept, and put back when the state given is damaged.
     const std::vector<uint8_t> before = save_state();

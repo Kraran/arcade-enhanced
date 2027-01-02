@@ -62,6 +62,8 @@
 #include "../core/path_utf8.h"
 #include "../core/rom.h"
 #include "../core/scale.h"
+#include "../core/look_ahead.h"
+#include "../core/late_start.h"
 #include "../core/sound.h"
 #include "../core/stereo.h"
 #include "settings.h"
@@ -161,6 +163,12 @@ struct App {
     ae::Machine machine;
     ae::Board* board = &machine;
     std::unique_ptr<ae::Board> other_board;
+    // The board whose picture is shown: the one that plays, or its copy a
+    // frame or two further (show_ahead()). Everything drawn reads this one;
+    // the sound, the scores, the saved states and the replays read `board`.
+    ae::Board* view = &machine;
+    std::unique_ptr<ae::Board> ahead_board; // none for a game that answers at once
+    const ae::Machine& seen_machine() const { return static_cast<const ae::Machine&>(*view); } // Space Invaders only
     const ae::GameEntry* game = ae::find_game("invaders");
     bool invaders() const { return board == &machine; }
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
@@ -188,6 +196,16 @@ struct App {
     ae::Ui ui;
     ae::Crt crt;
     Pacer pacer;
+    // Hands read late, no picture queued in the driver (core/late_start.h):
+    // OpenGL only, which alone lets us wait for the graphics card.
+    ae::LateStart late;
+    void(SDLCALL* gl_finish)() = nullptr;
+    bool late_on() const { return settings.low_lag && gl_finish && vsync && pacer.refresh > 0.0f; }
+    uint64_t hands_at = 0;      // when the hands of the picture being made were read; 0: no game is played
+    double late_ms = 0.0;       // the last wait, for the on-screen information
+    // Called at the start of each picture: waits, right after a refresh, for
+    // the time the picture can do without.
+    void wait_for_hands(bool playing);
     bool vsync = false;
     bool running = true;
 
@@ -720,6 +738,13 @@ struct App {
     bool play_frame(bool shown);
     // The board's part of it: the best scores the game is given, then its frame.
     void run_board(const ae::ReplayRules& rules);
+    void run_board(ae::Board& b, const ae::ReplayRules& rules);
+    void show_ahead(const ae::ReplayRules& rules);
+    // The playing board was given another language or other settings while
+    // the game stands still: its copy gets them too.
+    void refresh_view() {
+        if (view != board) show_ahead(current_rules());
+    }
 
     // Space Invaders' picture, without the credit counter and "INSERT COIN".
     void take_mono();
@@ -786,6 +811,8 @@ struct App {
     // their exact places (and between the last two frames when the display
     // is not locked to the game).
     const ae::VectorList* vector_lines();
+    void vector_looks(ae::Board& b);     // the settings its pictures follow
+    void picture_settings(ae::Board& b); // the same, for the games of tiles and sprites
     ae::VectorList halo_lines;
 
     // The key or button of an action, for the games that write it in their

@@ -6,6 +6,8 @@
 // embedded here.
 #pragma once
 
+#include "core/kept.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -44,7 +46,7 @@ public:
     bool load(const uint8_t* data, size_t size);
 
 private:
-    Bus bus_;
+    Kept<Bus> bus_;
     bool irq_ = false, nmi_ = false, waiting_ = false;
     bool hold_ = false; // CLI and TAP: no interrupt before the next instruction
 

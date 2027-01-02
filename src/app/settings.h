@@ -46,7 +46,8 @@ struct Settings {
     std::string display_name;    // ...and its name (empty: never chosen, the main screen)
     int palette = 0;             // 0 overlay bands, 1 white, 2 green, 3 amber, 4 rainbow, 5 neon
     bool exact_sync = false;     // false: lock to the display
-    int frame_delay_ms = 0;      // 0..12
+    bool low_lag = true;         // the controls answer as soon as the PC and the screen allow (core/look_ahead.h, core/late_start.h)
+    int frame_delay_ms = 0;      // 0..12, by hand, without low_lag
     int show_stats = 0;          // on-screen info: 0 off, 1 fps only, 2 full details
     std::string renderer = "auto"; // SDL render driver: auto, opengl, direct3d11, direct3d12, vulkan
     int volume = 70;             // 0..100

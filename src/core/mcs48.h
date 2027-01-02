@@ -7,6 +7,8 @@
 // No ROM data is embedded here.
 #pragma once
 
+#include "core/kept.h"
+
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -61,7 +63,7 @@ private:
     void pull(bool with_psw);
     void take_interrupts();
 
-    Bus bus_;
+    Kept<Bus> bus_;
     std::array<uint8_t, kRamSize> ram_{};
     uint16_t pc_ = 0;
     uint8_t a_ = 0, psw_ = 0, p1_ = 0xFF, p2_ = 0xFF;

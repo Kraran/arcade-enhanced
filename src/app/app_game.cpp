@@ -23,6 +23,7 @@ void App::start_game() {
     apply_settings_to_machine();
     apply_cabinet_rules(); // the game reads its DIP switches while it boots
     board->reset();
+    view = board;
     skip_boot();
     motion.reset();
     pac_motion.reset();
@@ -164,6 +165,7 @@ std::string App::rules_key() const {
 
 void App::apply_text_language() {
     board->set_text_language(settings.shown_game_language());
+    refresh_view();
     if (!rom_loaded || board->vectors()) return;
     if (invaders()) take_mono();
     upload_frame();
@@ -439,7 +441,9 @@ void App::follow_ranking() {
     const auto& s = static_cast<const ae::Frogger&>(*board);
     const int before = s.texts_version();
     board->set_score_list(current_rules().scores);
-    if (s.texts_version() != before) upload_frame();
+    if (s.texts_version() == before) return;
+    refresh_view();
+    upload_frame();
 }
 
 bool App::initials_ready() const { return SDL_GetTicksNS() - initials_opened_at > 400'000'000ull; }
@@ -691,6 +695,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     ae::SavedGame saved;
     if (!file || !ae::unwrap_saved_game(*file, saved)) return false;
     if (!board->load_state(saved.board)) return false;
+    view = board;
     // The recording goes on where the saved one stopped; else a new one begins here.
     std::optional<ae::Replay> recording = ae::load_replay(recording_path(p));
     if (!recording || !recorder.resume(std::move(*recording), *board)) recorder.clear();

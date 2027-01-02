@@ -45,6 +45,7 @@ public:
 
     std::vector<uint8_t> save_state() const override;
     bool load_state(const std::vector<uint8_t>& data) override;
+    bool copy_from(const Board& other) override;
 
     void render_rgb(uint32_t* out) const override;
     const VectorList* vectors() const override { return &shown_; }

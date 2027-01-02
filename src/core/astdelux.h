@@ -112,6 +112,7 @@ public:
 
     std::vector<uint8_t> save_state() const override;
     bool load_state(const std::vector<uint8_t>& data) override;
+    bool copy_from(const Board& other) override;
 
     // A plain picture of the vectors (one pixel lines), for screenshots
     // without the application's renderer and for the tests.

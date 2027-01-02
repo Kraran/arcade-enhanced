@@ -659,6 +659,10 @@ void App::game_key(const SDL_KeyboardEvent& k) {
         break;
     case SDLK_F: toggle_fullscreen(); break;
     case SDLK_F5:
+        if (settings.low_lag) { // set by itself
+            notify(T("Délai d'image ", "Frame delay ") + std::string(T("Auto", "Auto")));
+            break;
+        }
         settings.frame_delay_ms = (settings.frame_delay_ms + 2) % 10;
         notify(T("Délai d'image ", "Frame delay ") + std::to_string(settings.frame_delay_ms) + " ms");
         break;

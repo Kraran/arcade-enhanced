@@ -193,6 +193,8 @@ add_library(ae_core STATIC
     src/core/game_text_tables.cpp
     src/core/scoreboard.cpp
     src/core/achievements.cpp
+    src/core/look_ahead.cpp
+    src/core/late_start.cpp
     src/core/rewind.cpp
     src/core/replay.cpp
     src/core/state_file.cpp

@@ -100,6 +100,8 @@ struct Perf {
     uint64_t img_compose = 0, img_colour = 0, img_trail = 0, img_upload = 0;
     double compose_ms = 0, colour_ms = 0, trail_ms = 0, upload_ms = 0;
     uint64_t draws = 0, worst = 0, last_present = 0;
+    uint64_t hands = 0; // from the hands read to the picture handed to the screen
+    double hands_ms = 0;
     int missed = 0; // refreshes skipped: the display waited more than one refresh
     // Last second, per drawn frame, in milliseconds.
     double emulate_ms = 0, image_ms = 0, render_ms = 0, present_ms = 0, worst_ms = 0;
@@ -112,6 +114,8 @@ struct Perf {
         render_ms = double(render) / n / 1e6;
         present_ms = double(present) / n / 1e6;
         worst_ms = double(worst) / 1e6;
+        hands_ms = double(hands) / n / 1e6;
+        hands = 0;
         compose_ms = double(img_compose) / n / 1e6;
         colour_ms = double(img_colour) / n / 1e6;
         trail_ms = double(img_trail) / n / 1e6;
