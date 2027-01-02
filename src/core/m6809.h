@@ -7,6 +7,8 @@
 // here.
 #pragma once
 
+#include "core/kept.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -56,7 +58,7 @@ public:
 private:
     enum Wait : uint8_t { Running = 0, Cwai = 1, Sync = 2 };
 
-    Bus bus_;
+    Kept<Bus> bus_;
     bool irq_ = false, firq_ = false, nmi_ = false, nmi_armed_ = false;
     uint8_t wait_ = Running;
     int used_ = 0; // cycles of the instruction under way

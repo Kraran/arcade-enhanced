@@ -53,6 +53,8 @@ ROWS = [
 ["Synchronisation", "Sync", "Sincronización", "Sincronização", "Synchronisation", "Sincronizzazione", "Synkronisering", "Synchronisatie", "Synkronisering", "Synchronizacja", "Синхронизация", "Synkronisering", "Eşitleme"],
 ["%.2f Hz exacts", "Exact %.2f Hz", "%.2f Hz exactos", "%.2f Hz exatos", "Genau %.2f Hz", "%.2f Hz esatti", "Præcis %.2f Hz", "Precies %.2f Hz", "Nøyaktig %.2f Hz", "Dokładnie %.2f Hz", "Точно %.2f Гц", "Exakt %.2f Hz", "Tam %.2f Hz"],
 ["Écran", "Display", "Pantalla", "Ecrã", "Bildschirm", "Schermo", "Skærm", "Scherm", "Skjerm", "Ekran", "Экран", "Skärm", "Ekran"],
+["Réactivité", "Responsiveness", "Respuesta", "Resposta", "Reaktionszeit", "Reattività", "Reaktionsevne", "Reactiesnelheid", "Respons", "Szybkość reakcji", "Отзывчивость", "Respons", "Tepki hızı"],
+["Maximale", "Highest", "Máxima", "Máxima", "Maximal", "Massima", "Højeste", "Maximaal", "Høyest", "Najwyższa", "Максимальная", "Högsta", "En yüksek"],
 ["Délai d'image", "Frame delay", "Retardo de imagen", "Atraso de imagem", "Bildverzögerung", "Ritardo immagine", "Billedforsinkelse", "Beeldvertraging", "Bildeforsinkelse", "Opóźnienie klatki", "Задержка кадра", "Bildfördröjning", "Kare gecikmesi"],
 ["Moteur de rendu", "Renderer", "Motor de render", "Motor de renderização", "Renderer", "Motore di rendering", "Renderer", "Renderer", "Renderer", "Renderer", "Рендерер", "Renderare", "Görüntü motoru"],
 ["Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Авто", "Auto", "Otomatik"],

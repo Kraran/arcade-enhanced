@@ -45,7 +45,7 @@ bool load_plane(const fs::path& file, ae::PhoenixSky& plane, bool alpha) {
 
 bool App::phoenix_sky() const {
     return phoenix() && settings.gal_stars && game_started && ph_sky_state.load() == 3 &&
-           static_cast<const ae::Phoenix&>(*board).sky_wave();
+           static_cast<const ae::Phoenix&>(*seen_board).sky_wave();
 }
 
 void App::phoenix_sky_poll() {

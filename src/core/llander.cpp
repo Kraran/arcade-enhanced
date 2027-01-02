@@ -553,6 +553,12 @@ std::vector<uint8_t> LunarLander::save_state() const {
     return out;
 }
 
+bool LunarLander::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const LunarLander*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool LunarLander::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 8 + M6502::kStateSize + ram_.size() + vram_.size() + 3 + 5 * 8 + LanderSound::kStateSize;
     if (data.size() != size) return false;

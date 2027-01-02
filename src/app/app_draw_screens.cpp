@@ -1218,6 +1218,7 @@ void App::draw() {
     present_frame();
     uint64_t now = SDL_GetTicksNS();
     perf.present += now - t_present;
+    if (hands_at) perf.hands += now - hands_at;
     if (perf.last_present) {
         const uint64_t gap = now - perf.last_present;
         perf.worst = std::max(perf.worst, gap);
@@ -1252,6 +1253,10 @@ void App::draw() {
                     "render %.2f ms, present %.2f ms, worst gap %.1f ms",
                     measured_fps, perf.draws_per_s, perf.missed_per_s, perf.emulate_ms, perf.image_ms,
                     perf.render_ms, perf.present_ms, perf.worst_ms);
+        if (cmd.perf_log)
+            SDL_Log("perf: hands read %.1f ms after the refresh (margin %.1f ms, longest picture %.1f ms), on screen %.1f ms later, %s, picture %d frame(s) ahead", late_ms,
+                    double(late.margin()) / 1e6, double(late.worst()) / 1e6, perf.hands_ms, late_on() && late.sync() ? "no driver queue" : "driver queue",
+                    seen_board == board ? 0 : ae::frames_ahead(info().id));
         if (cmd.perf_log)
             SDL_Log("perf: picture = compose %.2f + colour and afterglow %.2f + upload %.2f ms",
                     perf.compose_ms, perf.colour_ms, perf.upload_ms);

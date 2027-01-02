@@ -109,6 +109,8 @@
 #include "core/path_utf8.h"
 #include "core/zip_reader.h"
 #include "core/sha1.h"
+#include "core/late_start.h"
+#include "core/look_ahead.h"
 #include "core/sound.h"
 #include "core/stereo.h"
 #include "app/lang.h"
@@ -15575,6 +15577,131 @@ void test_play_tracking(const char* id, const std::string& rom) {
           "a rewound game counts its time only");
 }
 
+// The picture shown ahead of the board (core/look_ahead.h): the copy is the
+// board itself, a frame further, and the game comes to what it showed.
+void test_look_ahead(const char* id, const std::string& rom) {
+    std::printf("picture ahead: %s\n", id);
+    const ae::GameEntry* g = ae::find_game(id);
+    auto b = g->make(), ahead = g->make();
+    if (!b->load_roms(rom).ok || !ahead->load_roms(rom).ok) {
+        check(false, "the ROM loads");
+        return;
+    }
+    const bool lines = b->vectors() != nullptr;
+    std::vector<uint32_t> shown(size_t(g->info->width) * size_t(g->info->height)), now(shown.size());
+    auto same_picture = [&](ae::Board& x, ae::Board& y) {
+        if (lines) {
+            const ae::VectorList u = *x.smooth_vectors(0.5f), v = *y.smooth_vectors(0.5f);
+            return std::equal(u.begin(), u.end(), v.begin(), v.end(), [](const ae::VectorLine& m, const ae::VectorLine& n) {
+                return m.x0 == n.x0 && m.y0 == n.y0 && m.x1 == n.x1 && m.y1 == n.y1;
+            });
+        }
+        x.render_rgb(shown.data());
+        y.render_rgb(now.data());
+        return shown == now;
+    };
+    auto sound = [](ae::Board& x) {
+        std::vector<float> s(1600);
+        x.mix_sound(s.data(), 800, 48000);
+        return s;
+    };
+    b->reset();
+    for (int f = 0; f < 4000 && b->booting(); ++f) b->run_frame();
+    for (int f = 0; f < 300; ++f) b->run_frame();
+    ae::Launcher l;
+    l.request(1, 0);
+    const int frames = std::max(1, ae::frames_ahead(id));
+    uint32_t seed = 11;
+    ae::Inputs in;
+    int copies = 0, differ = 0, shows = 0, wrong = 0;
+    for (int f = 0; f < 3000; ++f) {
+        if (!b->game_running() && !l.busy()) l.request(1, 0);
+        if (f % 11 == 0) {
+            seed = seed * 1103515245u + 12345u;
+            const uint32_t d = seed >> 16;
+            in = {};
+            in.p1_left = (d & 7) == 0;
+            in.p1_right = (d & 7) == 1;
+            in.p1_up = (d & 7) == 2;
+            in.p1_down = (d & 7) == 3;
+            in.p1_fire = (d >> 3 & 1) != 0;
+            in.p1_button2 = (d >> 4 & 3) == 0;
+        }
+        ae::Inputs given = in;
+        l.drive(*b, given);
+        if (l.busy()) {
+            given = {};
+            l.drive(*b, given);
+        }
+        b->inputs = given;
+        if (f % 10 == 5) {
+            const bool made = ae::look_ahead(*b, *ahead, frames, [](ae::Board& x) { x.run_frame(); });
+            bool ok = made;
+            for (int i = 0; i < frames; ++i) {
+                b->run_frame();
+                if (i > 0) sound(*b); // (drained at each frame by the application)
+            }
+            ok = ok && ahead->save_state() == b->save_state() && same_picture(*ahead, *b);
+            if (frames == 1) ok = ok && sound(*ahead) == sound(*b);
+            ++copies;
+            differ += !ok;
+            continue;
+        }
+        b->run_frame();
+        sound(*b);
+        // What is shown, and where the game comes with the hands changed meanwhile.
+        if (f % 11 == 10 && ae::frames_ahead(id) > 0) {
+            ae::look_ahead(*b, *ahead, frames, [](ae::Board& x) { x.run_frame(); });
+            auto hands = b->inputs;
+            hands.p1_left = !hands.p1_left;
+            hands.p1_right = !hands.p1_left;
+            hands.p1_fire = !hands.p1_fire;
+            b->inputs = hands;
+            for (int i = 0; i < frames; ++i) b->run_frame();
+            ++shows;
+            wrong += !same_picture(*ahead, *b);
+        }
+    }
+    std::printf("  %d frame(s) ahead, %d copies, %d of %d pictures off when the hands change\n", ae::frames_ahead(id), copies, differ ? -1 : wrong, shows);
+    check(copies > 250 && differ == 0, "the copy plays on as the board does: state, picture, sound");
+    check(wrong * 4 <= shows, "the game comes to the picture shown, even when the hands change meanwhile");
+}
+
+// When the hands are read (core/late_start.h).
+void test_late_start() {
+    std::printf("hands read late\n");
+    constexpr uint64_t kPeriod = 16'667'000, ms = 1'000'000;
+    ae::LateStart l;
+    check(l.sync() && l.delay(kPeriod) == 0, "no wait before the work is known");
+    bool late = false;
+    uint32_t seed = 3;
+    for (int i = 0; i < 2000; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        const uint64_t work = 6 * ms + (seed >> 16) % 1000 * 1000; // 6 to 7 ms
+        late = late || l.delay(kPeriod) + work > kPeriod - ae::LateStart::kMargin / 2;
+        l.shown(work, false, kPeriod);
+    }
+    check(!late && l.delay(kPeriod) > 6 * ms && l.delay(kPeriod) < 7 * ms, "the wait leaves the picture its time and the margin");
+    l.shown(12 * ms, false, kPeriod);
+    check(l.delay(kPeriod) < 2 * ms, "a longer picture shortens it at once");
+    for (size_t i = 0; i < ae::LateStart::kWindow; ++i) l.shown(6 * ms, false, kPeriod);
+    const uint64_t before = l.delay(kPeriod);
+    l.shown(6 * ms, true, kPeriod);
+    check(l.sync() && l.delay(kPeriod) == 0, "a missed refresh stops it for a while");
+    for (int i = 0; i < 60; ++i) l.shown(6 * ms, false, kPeriod);
+    check(l.delay(kPeriod) > 0 && l.delay(kPeriod) < before, "then a wider margin");
+    for (int i = 0; i < 20 * ae::LateStart::kBlock; ++i) l.shown(6 * ms, false, kPeriod);
+    check(l.delay(kPeriod) == before, "which narrows again");
+    for (int i = 0; i < 600 && l.sync(); ++i) l.shown(15 * ms, false, kPeriod);
+    check(!l.sync() && l.delay(kPeriod) == 0, "a PC too slow gets the driver's queue back");
+    for (int i = 0; i < ae::LateStart::kQueueBack; ++i) l.shown(6 * ms, false, kPeriod);
+    check(l.sync(), "until another try");
+    for (int i = 0; i < 200 && l.sync(); ++i) l.shown(6 * ms, i % 8 == 0, kPeriod);
+    check(!l.sync(), "and so does one that misses refreshes");
+    for (int i = 0; i < ae::LateStart::kQueueBack; ++i) l.shown(6 * ms, false, kPeriod);
+    check(!l.sync(), "for twice as long the second time");
+}
+
 // The tests that need no ROM: run without argument. With a ROM, only the tests
 // of its game, so that ctest does not repeat these once per game.
 void test_without_rom(int argc, char** argv) {
@@ -15659,6 +15786,7 @@ void test_without_rom(int argc, char** argv) {
     test_spiders_web();
     test_bezel_spider();
     test_bezel_frog();
+    test_late_start();
     test_attract_demo();
 }
 
@@ -15668,11 +15796,13 @@ int main(int argc, char** argv) {
     if (args.size() > 1 && args[1].rfind("--pacman=", 0) == 0) {
         test_attract_demo("pacman", args[1].substr(9));
         test_play_tracking("pacman", args[1].substr(9));
+        test_look_ahead("pacman", args[1].substr(9));
         test_pacman_rom(args[1].substr(9));
         test_tile_texts_rom("pacman", args[1].substr(9), 700);
     } else if (args.size() > 1 && args[1].rfind("--astdelux=", 0) == 0) {
         test_attract_demo("astdelux", args[1].substr(11));
         test_play_tracking("astdelux", args[1].substr(11));
+        test_look_ahead("astdelux", args[1].substr(11));
         test_astdelux_rom(args[1].substr(11));
         test_drawn_texts_rom("astdelux", args[1].substr(11), 1000, {ae::GlEn, ae::GlIt, ae::GlPl, ae::GlRu, ae::GlTr});
         test_spill_rom("astdelux", args[1].substr(11));
@@ -15683,57 +15813,68 @@ int main(int argc, char** argv) {
     } else if (args.size() > 1 && args[1].rfind("--llander=", 0) == 0) {
         test_attract_demo("llander", args[1].substr(10));
         test_play_tracking("llander", args[1].substr(10));
+        test_look_ahead("llander", args[1].substr(10));
         test_llander_rom(args[1].substr(10));
         test_drawn_texts_rom("llander", args[1].substr(10), 1000, {ae::GlEn, ae::GlPt, ae::GlIt, ae::GlNl, ae::GlRu});
         test_spill_rom("llander", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--galaga=", 0) == 0) {
         test_attract_demo("galaga", args[1].substr(9));
         test_play_tracking("galaga", args[1].substr(9));
+        test_look_ahead("galaga", args[1].substr(9));
         test_galaga_rom(args[1].substr(9));
         test_spill_rom("galaga", args[1].substr(9));
         test_tile_texts_rom("galaga", args[1].substr(9), 1000);
     } else if (args.size() > 1 && args[1].rfind("--berzerk=", 0) == 0) {
         test_attract_demo("berzerkf", args[1].substr(10));
         test_play_tracking("berzerkf", args[1].substr(10));
+        test_look_ahead("berzerkf", args[1].substr(10));
         test_berzerk_rom(args[1].substr(10));
         test_drawn_texts_rom("berzerkf", args[1].substr(10), 600, {ae::GlEn, ae::GlFr, ae::GlRu, ae::GlTr});
         test_spill_rom("berzerk", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--phoenix=", 0) == 0) {
         test_attract_demo("phoenix", args[1].substr(10));
         test_play_tracking("phoenix", args[1].substr(10));
+        test_look_ahead("phoenix", args[1].substr(10));
         test_phoenix_rom(args[1].substr(10));
         test_drawn_texts_rom("phoenix", args[1].substr(10), 200, {ae::GlEn, ae::GlFr, ae::GlDe, ae::GlRu});
         test_spill_rom("phoenix", args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--dkong=", 0) == 0) {
         test_attract_demo("dkong", args[1].substr(8));
         test_play_tracking("dkong", args[1].substr(8));
+        test_look_ahead("dkong", args[1].substr(8));
         test_dkong_rom(args[1].substr(8));
         test_spill_rom("dkong", args[1].substr(8));
         test_tile_texts_rom("dkong", args[1].substr(8), 150);
     } else if (args.size() > 1 && args[1].rfind("--gorf=", 0) == 0) {
         test_attract_demo("gorf", args[1].substr(7));
         test_play_tracking("gorf", args[1].substr(7));
+        test_look_ahead("gorf", args[1].substr(7));
         test_gorf_rom(args[1].substr(7));
     } else if (args.size() > 1 && args[1].rfind("--shollow=", 0) == 0) {
         test_attract_demo("shollow", args[1].substr(10));
         test_play_tracking("shollow", args[1].substr(10));
+        test_look_ahead("shollow", args[1].substr(10));
         test_shollow_rom(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--scramble=", 0) == 0) {
         test_attract_demo("scramble", args[1].substr(11));
         test_play_tracking("scramble", args[1].substr(11));
+        test_look_ahead("scramble", args[1].substr(11));
         test_scramble_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--defender=", 0) == 0) {
         test_attract_demo("defender", args[1].substr(11));
         test_play_tracking("defender", args[1].substr(11));
+        test_look_ahead("defender", args[1].substr(11));
         test_defender_rom(args[1].substr(11));
     } else if (args.size() > 1 && args[1].rfind("--frogger=", 0) == 0) {
         test_attract_demo("frogger", args[1].substr(10));
         test_play_tracking("frogger", args[1].substr(10));
+        test_look_ahead("frogger", args[1].substr(10));
         test_frogger_rom(args[1].substr(10));
         test_frogger_enhanced(args[1].substr(10));
     } else if (args.size() > 1 && args[1].rfind("--spiders=", 0) == 0) {
         test_attract_demo("spiders", args[1].substr(10));
         test_play_tracking("spiders", args[1].substr(10));
+        test_look_ahead("spiders", args[1].substr(10));
         test_spiders_rom(args[1].substr(10));
         test_spiders_texts_rom(args[1].substr(10));
     test_spiders_attract_rom(args[1].substr(10));
@@ -15743,11 +15884,13 @@ int main(int argc, char** argv) {
     } else if (args.size() > 1 && args[1].rfind("--mooncrst=", 0) == 0) {
         test_attract_demo("mouncrst", args[1].substr(11));
         test_play_tracking("mouncrst", args[1].substr(11));
+        test_look_ahead("mouncrst", args[1].substr(11));
         test_mooncrst_rom(args[1].substr(11));
         test_drawn_texts_rom("mouncrst", args[1].substr(11), 1000, {ae::GlEn, ae::GlFr, ae::GlDe, ae::GlRu});
     } else if (args.size() > 1 && args[1].rfind("--galaxian=", 0) == 0) {
         test_attract_demo("galaxian", args[1].substr(11));
         test_play_tracking("galaxian", args[1].substr(11));
+        test_look_ahead("galaxian", args[1].substr(11));
         test_galaxian_rom(args[1].substr(11));
         test_spill_rom("galaxian", args[1].substr(11));
         test_tile_texts_rom("galaxian", args[1].substr(11), 1400);
@@ -15755,6 +15898,7 @@ int main(int argc, char** argv) {
         test_rom(args[1]);
         test_attract_demo("invaders", args[1]);
         test_play_tracking("invaders", args[1]);
+        test_look_ahead("invaders", args[1]);
         test_launcher_rom(args[1]);
         test_motion_rom(args[1]);
         test_spill_rom("invaders", args[1]);

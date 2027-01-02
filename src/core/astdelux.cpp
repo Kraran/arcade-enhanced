@@ -1029,6 +1029,12 @@ std::vector<uint8_t> AsteroidsDeluxe::save_state() const {
     return out;
 }
 
+bool AsteroidsDeluxe::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const AsteroidsDeluxe*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool AsteroidsDeluxe::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 8 + M6502::kStateSize + ram_.size() + vram_.size() + earom_.size() + 5 + 4 * 8 +
                         Pokey::kStateSize + AsteroidsSound::kStateSize;

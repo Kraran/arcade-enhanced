@@ -1179,6 +1179,12 @@ std::vector<uint8_t> Galaga::save_state() const {
     return out;
 }
 
+bool Galaga::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Galaga*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Galaga::load_state(const std::vector<uint8_t>& data) {
     const size_t size = 8 + 3 * Z80::kStateSize + 2 * MB88::kStateSize + vram_.size() + 3 * 0x400 + 8 + 8 + 32 +
                         3 * 8 + 5 * 8 + 1 + 1 + 8 + 8 + 3 + 3 + 8 + 3 + 8 + 8 + 8 + 8 + 8 + 8 + 8 * Filters::kValues;

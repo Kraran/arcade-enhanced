@@ -79,6 +79,7 @@ void test_round_trip() {
     a.palette = 3;
     a.exact_sync = true;
     a.frame_delay_ms = 7;
+    a.low_lag = false;
     a.show_stats = 1;
     a.volume = 42;
     a.muted = true;
@@ -129,7 +130,7 @@ void test_round_trip() {
 
     ae::Settings b;
     check(b.load(p), "loaded");
-    check(b.profile == a.profile && b.fullscreen && b.palette == 3 && b.exact_sync && b.frame_delay_ms == 7 &&
+    check(b.profile == a.profile && b.fullscreen && b.palette == 3 && b.exact_sync && b.frame_delay_ms == 7 && !b.low_lag &&
               b.show_stats == 1,
           "picture and timing");
     check(b.volume == 42 && b.muted && b.stereo == 55 && b.rumble == 0 && !b.nintendo_confirm_a && !b.pad_light,

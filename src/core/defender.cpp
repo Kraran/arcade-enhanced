@@ -813,6 +813,12 @@ std::vector<uint8_t> Defender::save_state() const {
     return out;
 }
 
+bool Defender::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Defender*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Defender::load_state(const std::vector<uint8_t>& data) {
     // The board now is kept, and put back when the state given is damaged.
     const std::vector<uint8_t> before = save_state();

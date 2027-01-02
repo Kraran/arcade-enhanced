@@ -716,6 +716,12 @@ std::vector<uint8_t> Scramble::save_state() const {
     return out;
 }
 
+bool Scramble::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Scramble*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Scramble::load_state(const std::vector<uint8_t>& data) {
     // The board now is kept, and put back when the state given is damaged.
     const std::vector<uint8_t> before = save_state();

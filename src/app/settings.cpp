@@ -350,6 +350,7 @@ bool Settings::load(const std::filesystem::path& path) {
     if (auto v = get("mono")) palette = to_bool(*v) ? 1 : 0; // before 1.1
     if (auto v = get("palette")) palette = std::clamp(std::atoi(v->c_str()), 0, 5);
     if (auto v = get("exact_sync")) exact_sync = to_bool(*v);
+    if (auto v = get("low_lag")) low_lag = to_bool(*v);
     if (auto v = get("frame_delay_ms")) frame_delay_ms = std::clamp(std::atoi(v->c_str()), 0, 12);
     if (auto v = get("show_stats")) show_stats = to_bool(*v) ? 2 : 0; // before 1.2: on/off
     if (auto v = get("stats")) show_stats = std::clamp(std::atoi(v->c_str()), 0, 2);
@@ -446,6 +447,7 @@ bool Settings::save(const std::filesystem::path& path) const {
     f << "display_name=" << display_name << "\n";
     f << "palette=" << palette << "\n";
     f << "exact_sync=" << exact_sync << "\n";
+    f << "low_lag=" << low_lag << "\n";
     f << "frame_delay_ms=" << frame_delay_ms << "\n";
     f << "stats=" << show_stats << "\n";
     f << "volume=" << volume << "\n";

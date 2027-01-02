@@ -261,6 +261,7 @@ void App::set_profile(int p) {
 void App::profile_changed() {
     apply_settings_to_machine();
     if (!replaying()) board->set_text_language(settings.shown_game_language());
+    refresh_view();
     if (rom_loaded && invaders()) take_mono();
     if (rom_loaded) upload_frame();
 }
@@ -294,6 +295,7 @@ void App::abandon_game() {
     apply_settings_to_machine();
     apply_cabinet_rules(); // the game reads its DIP switches while it boots
     board->reset();
+    seen_board = board;
     skip_boot();
     motion.reset();
     pac_motion.reset();

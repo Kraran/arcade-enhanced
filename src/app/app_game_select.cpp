@@ -32,6 +32,8 @@ void App::select_board(const ae::GameEntry& g) {
         other_board = g.make();
         board = other_board.get();
     }
+    seen_board = board;
+    ahead_board.reset();
     rom_loaded = rom_verified = false;
     game_started = false;
     rewind_used = false; // another game: its saved states carry their own flag
@@ -91,6 +93,9 @@ bool App::load_rom(const std::string& path, bool start) {
         beep(UiSound::Error);
         return false;
     }
+    seen_board = board;
+    ahead_board = ae::frames_ahead(info().id) > 0 ? game->make() : nullptr;
+    if (ahead_board && !ahead_board->load_roms(path).ok) ahead_board.reset();
     motion.reset();
     pac_motion.reset();
     gal_motion.reset();

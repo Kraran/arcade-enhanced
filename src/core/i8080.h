@@ -3,6 +3,8 @@
 // Original implementation for Arcade Enhanced. No ROM data is embedded here.
 #pragma once
 
+#include "core/kept.h"
+
 #include <cstdint>
 #include <functional>
 
@@ -59,7 +61,7 @@ public:
     void set_flags(uint8_t f);
 
 private:
-    Bus bus_;
+    Kept<Bus> bus_;
     int extra_cycles_ = 0;
     int base_cycles(uint8_t op) const;
     bool ei_pending_ = false;

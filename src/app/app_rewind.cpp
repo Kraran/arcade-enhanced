@@ -109,6 +109,7 @@ void App::update_time_mode() {
 }
 
 void App::rewind_frame() {
+    seen_board = board;
     const std::vector<uint8_t>* st = rewind.step_back();
     if (!st) {
         rewind_at_start = true;
@@ -215,17 +216,29 @@ void App::emulate_frame() {
         if (!play_frame(i == n - 1)) break;
 }
 
-void App::run_board(const ae::ReplayRules& rules) {
+void App::run_board(const ae::ReplayRules& rules) { run_board(*board, rules); }
+
+void App::run_board(ae::Board& b, const ae::ReplayRules& rules) {
     // The game clears its high score while booting: restore ours just
     // after (Space Invaders: at its second frame; other games keep it
     // up to date at every frame, the game only ever raising it).
-    const bool restore_hs = invaders() ? board->frame_count() == 2 : !board->booting();
-    if (restore_hs && rules.best > board->high_score() && rules.scored) board->set_high_score(rules.best);
-    board->set_score_list(rules.scores); // games that show a whole table (Asteroids Deluxe)
+    const bool restore_hs = invaders() ? b.frame_count() == 2 : !b.booting();
+    if (restore_hs && rules.best > b.high_score() && rules.scored) b.set_high_score(rules.best);
+    b.set_score_list(rules.scores); // games that show a whole table (Asteroids Deluxe)
     const uint64_t t_emu = SDL_GetTicksNS();
-    board->run_frame();
+    b.run_frame();
     perf.emulate += SDL_GetTicksNS() - t_emu;
-    if (!rules.scored && board->high_score() > rules.best) board->set_high_score(rules.best);
+    if (!rules.scored && b.high_score() > rules.best) b.set_high_score(rules.best);
+}
+
+// The picture comes from a board run a little further than the one that plays
+// (core/look_ahead.h). Not in a replay or its video: nobody waits for them.
+void App::show_ahead(const ae::ReplayRules& rules) {
+    const bool wanted = settings.low_lag && ahead_board && !replaying() && !filming();
+    seen_board = wanted && ae::look_ahead(*board, *ahead_board, ae::frames_ahead(info().id),
+                                    [&](ae::Board& b) { run_board(b, rules); })
+               ? ahead_board.get()
+               : board;
 }
 
 bool App::play_frame(bool shown) {
@@ -251,79 +264,80 @@ bool App::play_frame(bool shown) {
     } else if (game_running()) {
         recorder.begin(*board, launcher.busy()); // not busy: taken up from a loaded state
     }
+    show_ahead(rules);
     const ae::Machine* inv = invaders() ? &machine : nullptr;
     if (inv) {
         take_mono();
-        motion.update(machine, mono.data());
+        motion.update(seen_machine(), mono.data());
     } else if (pacman()) {
-        pac_motion.update(static_cast<const ae::PacMan&>(*board));
-        pm_bezel.update(static_cast<const ae::PacMan&>(*board));
+        pac_motion.update(static_cast<const ae::PacMan&>(*seen_board));
+        pm_bezel.update(static_cast<const ae::PacMan&>(*seen_board));
     } else if (gal_board()) {
-        gal_motion.update(static_cast<const ae::Galaxian&>(*board));
+        gal_motion.update(static_cast<const ae::Galaxian&>(*seen_board));
         if (galaxian()) {
-            galaxian_fx.update(static_cast<const ae::Galaxian&>(*board));
-            gx_bezel.update(static_cast<const ae::Galaxian&>(*board));
+            galaxian_fx.update(static_cast<const ae::Galaxian&>(*seen_board));
+            gx_bezel.update(static_cast<const ae::Galaxian&>(*seen_board));
         }
         if (mooncrst()) {
-            mc_fx.update(static_cast<const ae::Galaxian&>(*board));
-            mc_bezel.update(static_cast<const ae::Galaxian&>(*board));
+            mc_fx.update(static_cast<const ae::Galaxian&>(*seen_board));
+            mc_bezel.update(static_cast<const ae::Galaxian&>(*seen_board));
         }
     } else if (astdelux()) {
-        ad_bezel.update(static_cast<const ae::AsteroidsDeluxe&>(*board));
+        ad_bezel.update(static_cast<const ae::AsteroidsDeluxe&>(*seen_board));
     } else if (galaga()) {
-        galaga_motion.update(static_cast<const ae::Galaga&>(*board));
-        ga_bezel.update(static_cast<const ae::Galaga&>(*board));
+        galaga_motion.update(static_cast<const ae::Galaga&>(*seen_board));
+        ga_bezel.update(static_cast<const ae::Galaga&>(*seen_board));
     } else if (berzerk()) {
         bz_fx.explosions = settings.invader_explosions;
         bz_fx.glow = settings.gal_fx;
         bz_fx.rooms = settings.bz_rooms;
         bz_fx.motion = settings.smooth_motion;
         bz_fx.poses = settings.invader_poses;
-        bz_fx.update(static_cast<const ae::Berzerk&>(*board));
-        bz_bezel.update(static_cast<const ae::Berzerk&>(*board), bz_fx);
+        bz_fx.update(static_cast<const ae::Berzerk&>(*seen_board));
+        bz_bezel.update(static_cast<const ae::Berzerk&>(*seen_board), bz_fx);
     } else if (phoenix()) {
         ph_fx.explosions = settings.invader_explosions;
         ph_fx.glow = settings.gal_fx;
         ph_fx.motion = settings.smooth_motion;
-        ph_fx.update(static_cast<const ae::Phoenix&>(*board));
-        ph_bezel.update(static_cast<const ae::Phoenix&>(*board));
+        ph_fx.update(static_cast<const ae::Phoenix&>(*seen_board));
+        ph_bezel.update(static_cast<const ae::Phoenix&>(*seen_board));
     } else if (dkong()) {
-        dk_motion.update(static_cast<const ae::DonkeyKong&>(*board));
-        dk_fx.update(static_cast<const ae::DonkeyKong&>(*board));
-        dk_bezel.update(static_cast<const ae::DonkeyKong&>(*board));
+        dk_motion.update(static_cast<const ae::DonkeyKong&>(*seen_board));
+        dk_fx.update(static_cast<const ae::DonkeyKong&>(*seen_board));
+        dk_bezel.update(static_cast<const ae::DonkeyKong&>(*seen_board));
     } else if (llander()) {
-        ll_panel.update(static_cast<const ae::LunarLander&>(*board));
+        ll_panel.update(static_cast<const ae::LunarLander&>(*seen_board));
     } else if (gorf()) {
-        const auto& g = static_cast<const ae::Gorf&>(*board);
+        const auto& g = static_cast<const ae::Gorf&>(*seen_board);
         gorf_motion.update(g);
         gorf_fx.explosions = settings.invader_explosions;
         gorf_fx.update(g, gorf_motion);
         gorf_panel.update(g, gorf_motion);
     } else if (spiders()) {
-        const auto& s = static_cast<const ae::Spiders&>(*board);
+        const auto& s = static_cast<const ae::Spiders&>(*seen_board);
         spiders_motion.update(s);
         spiders_fx.explosions = settings.invader_explosions;
         spiders_fx.update(s, spiders_motion);
         web_alarm.update(s);
     } else if (shollow()) {
-        const auto& s = static_cast<const ae::SatansHollow&>(*board);
+        const auto& s = static_cast<const ae::SatansHollow&>(*seen_board);
         sh_motion.update(s);
         sh_fx.explosions = settings.invader_explosions;
         sh_fx.update(s, sh_motion);
     } else if (scramble()) {
-        const auto& s = static_cast<const ae::Scramble&>(*board);
+        const auto& s = static_cast<const ae::Scramble&>(*seen_board);
         sc_motion.update(s);
         sc_fx.explosions = settings.invader_explosions;
         sc_fx.update(s, sc_motion);
         sc_sky.update(s);
         sc_bezel.update(s);
     } else if (frogger()) {
-        const auto& s = static_cast<const ae::Frogger&>(*board);
+        const auto& s = static_cast<const ae::Frogger&>(*seen_board);
         fg_motion.update(s);
         fg_fx.explosions = settings.invader_explosions;
         fg_fx.update(s, fg_motion);
     } else if (defender()) {
-        const auto& s = static_cast<const ae::Defender&>(*board);
+        const auto& s = static_cast<const ae::Defender&>(*seen_board);
         df_motion.bare = defender_scene();
         df_motion.update(s);
         df_fx.explosions = settings.invader_explosions;
@@ -378,10 +392,11 @@ bool App::play_frame(bool shown) {
 }
 
 void App::take_mono() {
-    machine.render_mono(mono);
+    const ae::Machine& seen = seen_machine();
+    seen.render_mono(mono);
     ae::Launcher::hide_credit_counter(mono.data());
-    ae::Launcher::hide_insert_coin(machine, mono.data());
-    ae::translate_invaders(machine, mono.data(), machine.text_language());
+    ae::Launcher::hide_insert_coin(seen, mono.data());
+    ae::translate_invaders(seen, mono.data(), seen.text_language());
 }
 
 void App::on_sound_events() {

@@ -1053,6 +1053,12 @@ std::vector<uint8_t> Gorf::save_state() const {
     return out;
 }
 
+bool Gorf::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Gorf*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Gorf::load_state(const std::vector<uint8_t>& data) {
     // A state holds every field: the board now is kept, and put back when the
     // one given turns out to be damaged.

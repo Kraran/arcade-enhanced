@@ -90,6 +90,13 @@ public:
     // Full machine state (RAM, CPU, video, sound). ROM is not included.
     virtual std::vector<uint8_t> save_state() const = 0;
     virtual bool load_state(const std::vector<uint8_t>& data) = 0;
+    // Becomes the same as `other`, a board of the same game with the same
+    // ROM: everything, what the pictures and the sounds remember included
+    // (save_state() leaves it out). Quick enough for every frame.
+    virtual bool copy_from(const Board& other) {
+        (void)other;
+        return false;
+    }
 
     // The last frame, upright, info().width x info().height XRGB8888 pixels.
     virtual void render_rgb(uint32_t* out) const = 0;

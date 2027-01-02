@@ -99,6 +99,7 @@ public:
 
     std::vector<uint8_t> save_state() const override;
     bool load_state(const std::vector<uint8_t>& data) override;
+    bool copy_from(const Board& other) override;
 
     void render_rgb(uint32_t* out) const override;
     void mix_sound(float* out, int frames, int rate) override;
@@ -269,8 +270,8 @@ private:
     void show_high_score();
     void advance_stars();
 
-    std::array<std::unique_ptr<Z80>, 3> cpu_;
-    std::unique_ptr<MB88> mcu51_, mcu54_;
+    std::array<OwnedPart<Z80>, 3> cpu_;
+    OwnedPart<MB88> mcu51_, mcu54_;
     std::vector<uint8_t> rom_;
     std::array<uint8_t, 0x800> vram_{};             // 0x8000-0x87FF: tiles, then colours
     std::array<std::array<uint8_t, 0x400>, 3> ram_{}; // 0x8800, 0x9000, 0x9800
@@ -319,7 +320,7 @@ private:
     std::array<uint32_t, 32> palette_{};
     std::array<uint32_t, 64> star_palette_{};
 
-    std::unique_ptr<Filters> filters_;
+    OwnedPart<Filters> filters_;
     float wsg_acc_ = 0.0f;
     int wsg_count_ = 0;
     std::vector<float> wsg_out_, noise_out_;

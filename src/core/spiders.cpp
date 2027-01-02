@@ -885,6 +885,12 @@ std::vector<uint8_t> Spiders::save_state() const {
     return out;
 }
 
+bool Spiders::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Spiders*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Spiders::load_state(const std::vector<uint8_t>& given) {
     std::vector<uint8_t> data = given;
     if (data.size() >= 4 && std::equal(kMagicStart.begin(), kMagicStart.end(), data.begin()) && data[3] >= '1' && data[3] <= '3') {

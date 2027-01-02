@@ -5,6 +5,8 @@
 // behaviour of the chip (s14001a.cpp, BSD-3-Clause, see THIRD-PARTY.txt).
 #pragma once
 
+#include "core/kept.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -14,7 +16,7 @@ class S14001A {
 public:
     // The speech ROM (up to 4 KiB, read through 12 address bits).
     void set_rom(const uint8_t* rom, size_t size) {
-        rom_ = rom;
+        rom_.set(rom);
         rom_size_ = size;
     }
     void reset() { s_ = State{}; }
@@ -62,7 +64,7 @@ private:
     }
     void step();
 
-    const uint8_t* rom_ = nullptr;
+    KeptPointer<const uint8_t> rom_;
     size_t rom_size_ = 0;
     State s_;
 };

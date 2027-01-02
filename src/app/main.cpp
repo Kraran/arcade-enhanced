@@ -172,6 +172,8 @@ int main(int argc, char** argv) {
 
     app.vsync = app.cmd.vsync && SDL_SetRenderVSync(app.renderer, 1);
     if (!app.cmd.vsync) SDL_SetRenderVSync(app.renderer, 0);
+    if (app.renderer_name == "opengl")
+        app.gl_finish = reinterpret_cast<void(SDLCALL*)()>(SDL_GL_GetProcAddress("glFinish"));
     app.configure_pacing();
     app.load_records();
     app.audio.open();
@@ -203,12 +205,17 @@ int main(int argc, char** argv) {
     uint64_t next_deadline = SDL_GetTicksNS();
     uint64_t refresh_index = 0, emulated = 0, last_draw = 0;
     double phoenix_tick = 0.0;
+    bool playing = false; // the last picture was the game's
 #ifdef _WIN32
     bool phoenix_priority = false;
 #endif
 
     while (app.running) {
         const bool was_selecting = app.selecting;
+        // The game's clock is read at the refresh, before the wait: the wait
+        // changes when the hands are read, not how evenly things move.
+        const uint64_t tick = SDL_GetTicksNS();
+        app.wait_for_hands(playing);
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) app.handle_event(ev);
         app.after_events();
@@ -232,6 +239,7 @@ int main(int argc, char** argv) {
             phoenix_tick = 0;
         }
         const bool active = app.game_started && !app.paused && (!app.in_menu || app.finishing_words()) && !app.selecting;
+        playing = active;
         if (app.in_menu && !active) app.follow_ranking();
 #ifdef _WIN32
         // Keep the presentation thread ahead of background work only while
@@ -251,8 +259,6 @@ int main(int argc, char** argv) {
             if (!active) {
                 emulated = due;
             } else if (emulated < due) {
-                if (app.settings.frame_delay_ms > 0)
-                    SDL_DelayPrecise(uint64_t(app.settings.frame_delay_ms) * 1'000'000ull);
                 for (int n = 0; emulated < due && n < 4; ++n, ++emulated) app.emulate_frame();
                 emulated = due;
             }
@@ -272,7 +278,7 @@ int main(int argc, char** argv) {
             // last two frames. The display's vsync paces the loop.
             const uint64_t frame_ns = app.pacer.frame_ns();
             const uint64_t draw_start = SDL_GetTicksNS();
-            uint64_t now = draw_start;
+            uint64_t now = tick;
             // Filter sub-refresh scheduling jitter, but keep the original
             // board clock and resynchronise immediately after a missed tick.
             if (active && app.phoenix() && app.settings.smooth_motion && app.pacer.refresh > 0) {

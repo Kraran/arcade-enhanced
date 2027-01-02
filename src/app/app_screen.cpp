@@ -149,7 +149,20 @@ void App::present_frame() {
         const SDL_FRect dst{(h - w) / 2, (w - h) / 2, w, h};
         SDL_RenderTextureRotated(renderer, tate_canvas, nullptr, &dst, double(shown_turn), nullptr, SDL_FLIP_NONE);
     }
+    const bool timed = hands_at && late_on();
+    const bool sync = timed && late.sync();
+    if (sync) {
+        SDL_FlushRenderer(renderer);
+        gl_finish(); // the picture is ready
+    }
+    const uint64_t ready = SDL_GetTicksNS();
     SDL_RenderPresent(renderer);
+    if (sync) gl_finish(); // and handed to the screen, not to the driver's queue
+    if (timed) {
+        const uint64_t period = uint64_t(1e9 / double(pacer.refresh));
+        const bool missed = perf.last_present && SDL_GetTicksNS() - perf.last_present > period * 3 / 2;
+        late.shown(ready - hands_at, missed, period);
+    }
 }
 
 SDL_FPoint App::to_canvas(float x, float y) const {

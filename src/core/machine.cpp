@@ -224,6 +224,12 @@ std::vector<uint8_t> Machine::save_state() const {
     return out;
 }
 
+bool Machine::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const Machine*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool Machine::load_state(const std::vector<uint8_t>& data) {
     Reader r{data};
     uint32_t magic = 0;

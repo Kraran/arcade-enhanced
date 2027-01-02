@@ -774,10 +774,18 @@ void App::build_menus() {
              configure_pacing();
          },
          nullptr, nullptr},
-        {fixed(T("Délai d'image", "Frame delay")), [this] { return std::to_string(settings.frame_delay_ms) + " ms"; },
+        {fixed(T("Réactivité", "Responsiveness")),
+         [this] { return std::string(settings.low_lag ? T("Maximale", "Highest") : T("Normale", "Standard")); }, nullptr,
+         [this](int) {
+             settings.low_lag = !settings.low_lag;
+             late.reset();
+         },
+         nullptr, nullptr},
+        {fixed(T("Délai d'image", "Frame delay")),
+         [this] { return settings.low_lag ? std::string(T("Auto", "Auto")) : std::to_string(settings.frame_delay_ms) + " ms"; },
          nullptr,
          [this](int dir) { settings.frame_delay_ms = std::clamp(settings.frame_delay_ms + 2 * dir, 0, 12); },
-         [this] { return pacer.locked; }, nullptr},
+         [this] { return !settings.low_lag && vsync; }, nullptr},
         {fixed(T("Moteur de rendu", "Renderer")),
          [this] {
              const std::string& r = settings.renderer;

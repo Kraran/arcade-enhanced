@@ -826,6 +826,12 @@ std::vector<uint8_t> DonkeyKong::save_state() const {
     return out;
 }
 
+bool DonkeyKong::copy_from(const Board& other) {
+    const auto* o = dynamic_cast<const DonkeyKong*>(&other);
+    if (o) *this = *o;
+    return o != nullptr;
+}
+
 bool DonkeyKong::load_state(const std::vector<uint8_t>& data) {
     const uint8_t* p = data.data();
     const uint8_t* const end = p + data.size();
