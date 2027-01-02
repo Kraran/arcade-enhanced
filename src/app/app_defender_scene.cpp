@@ -48,7 +48,7 @@ void App::defender_scene_poll() {
         df_scene = std::move(df_loaded);
         df_scene_state = 3;
         // A game has begun meanwhile, or is a paused one just opened.
-        if (defender()) df_scene->update(static_cast<const ae::Defender&>(*view), df_motion);
+        if (defender()) df_scene->update(static_cast<const ae::Defender&>(*seen_board), df_motion);
         SDL_Log("defender sceneries: ready");
     }
 }

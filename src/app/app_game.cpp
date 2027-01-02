@@ -23,7 +23,7 @@ void App::start_game() {
     apply_settings_to_machine();
     apply_cabinet_rules(); // the game reads its DIP switches while it boots
     board->reset();
-    view = board;
+    seen_board = board;
     skip_boot();
     motion.reset();
     pac_motion.reset();
@@ -695,7 +695,7 @@ bool App::load_state_from(const fs::path& p, bool in_play) {
     ae::SavedGame saved;
     if (!file || !ae::unwrap_saved_game(*file, saved)) return false;
     if (!board->load_state(saved.board)) return false;
-    view = board;
+    seen_board = board;
     // The recording goes on where the saved one stopped; else a new one begins here.
     std::optional<ae::Replay> recording = ae::load_replay(recording_path(p));
     if (!recording || !recorder.resume(std::move(*recording), *board)) recorder.clear();

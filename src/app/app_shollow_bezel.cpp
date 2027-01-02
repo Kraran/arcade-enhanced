@@ -122,7 +122,7 @@ bool App::step_shollow_bezel(ae::Artwork::Options& o) {
     if (!sh_bezel_show) sh_bezel_show = std::make_unique<ShollowBezelShow>(shollow_files());
     ShollowBezelShow& show = *sh_bezel_show;
     if (!show.ready(renderer)) return false;
-    show.glow.update(static_cast<const ae::SatansHollow&>(*view), sh_motion, sh_fx, shollow_scene() ? sh_scene.get() : nullptr, display_time());
+    show.glow.update(static_cast<const ae::SatansHollow&>(*seen_board), sh_motion, sh_fx, shollow_scene() ? sh_scene.get() : nullptr, display_time());
     o.dim = show.glow.dim();
     return true;
 }

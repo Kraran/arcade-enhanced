@@ -32,7 +32,7 @@ void App::select_board(const ae::GameEntry& g) {
         other_board = g.make();
         board = other_board.get();
     }
-    view = board;
+    seen_board = board;
     ahead_board.reset();
     rom_loaded = rom_verified = false;
     game_started = false;
@@ -93,7 +93,7 @@ bool App::load_rom(const std::string& path, bool start) {
         beep(UiSound::Error);
         return false;
     }
-    view = board;
+    seen_board = board;
     ahead_board = ae::frames_ahead(info().id) > 0 ? game->make() : nullptr;
     if (ahead_board && !ahead_board->load_roms(path).ok) ahead_board.reset();
     motion.reset();

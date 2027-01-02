@@ -16,7 +16,7 @@ bool App::interpolating() const {
 }
 
 double App::display_time() const {
-    const double f = double(view->frame_count());
+    const double f = double(seen_board->frame_count());
     // Phoenix glides forward from the latest step, not the previous one.
     if (phoenix()) return interpolating() && settings.smooth_motion ? f + frame_alpha : f;
     return interpolating() ? f - 1.0 + frame_alpha : f;
@@ -127,22 +127,22 @@ void App::vector_looks(ae::Board& b) {
 }
 
 const ae::VectorList* App::vector_lines() {
-    if (!view->vectors()) return nullptr;
-    vector_looks(*view);
-    if (view != board) vector_looks(*board); // the copy is made from it at each frame
-    const ae::VectorList* lines = view->vectors();
+    if (!seen_board->vectors()) return nullptr;
+    vector_looks(*seen_board);
+    if (seen_board != board) vector_looks(*board); // the copy is made from it at each frame
+    const ae::VectorList* lines = seen_board->vectors();
     if (settings.smooth_motion && game_started) {
-        lines = view->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
+        lines = seen_board->smooth_vectors(interpolating() ? float(frame_alpha) : 1.0f);
     }
     // Asteroids Deluxe: varied rocks, colours, a pulsing halo around the shield, a livelier thrust flame.
     if (astdelux() && game_started) {
-        auto& ast = static_cast<ae::AsteroidsDeluxe&>(*view);
+        auto& ast = static_cast<ae::AsteroidsDeluxe&>(*seen_board);
         std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
         if (artwork_active()) tint = artwork.screen_tint(artwork_options());
         ast.set_screen_tint(tint[0], tint[1], tint[2]);
     }
     if (astdelux() && game_started && (settings.ast_halo || settings.ast_flame || settings.ast_colors || settings.ast_rocks)) {
-        const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*view);
+        const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*seen_board);
         halo_lines = *lines;
         ast.colorize(halo_lines);
         ast.vary_rocks(halo_lines, interpolating() ? float(frame_alpha) : 1.0f, settings.smooth_motion);
@@ -154,7 +154,7 @@ const ae::VectorList* App::vector_lines() {
     }
     // Lunar Lander: colours, a livelier thrust flame, the crash.
     if (llander() && game_started) {
-        auto& ll = static_cast<ae::LunarLander&>(*view);
+        auto& ll = static_cast<ae::LunarLander&>(*seen_board);
         std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
         if (artwork_active()) tint = artwork.screen_tint(artwork_options());
         ll.set_screen_tint(tint[0], tint[1], tint[2]);
@@ -240,8 +240,8 @@ void App::upload_colour_frame() {
         return;
     }
     const uint64_t t_img = SDL_GetTicksNS();
-    picture_settings(*view);
-    if (view != board) picture_settings(*board); // the copy is made from it at each frame
+    picture_settings(*seen_board);
+    if (seen_board != board) picture_settings(*board); // the copy is made from it at each frame
     // Pac-Man's smooth motion: a finer picture, the sprites between their
     // last two places. A screenshot shows the true frame. The pixel
     // smoothing (Scale2x/3x/4x on the colours) is the last step: on the
@@ -257,13 +257,13 @@ void App::upload_colour_frame() {
     // The aliens turning smoothly, Galaxian's swarm and explosions too.
     gal_motion.turning = gal_board() && settings.smooth_motion && settings.invader_poses;
     if (mooncrst() && level == 0 && (settings.invader_explosions || settings.gal_fx || settings.mc_flame) && !mc_shot) {
-        const auto& gal = static_cast<const ae::Galaxian&>(*view);
+        const auto& gal = static_cast<const ae::Galaxian&>(*seen_board);
         const int kg = ae::GalaxianMotion::factor(0);
         if (!ensure_game_texture(kg, false)) return;
         // The motion also at 60 Hz (locked): the aliens moving every other
         // frame glide half a step a frame.
         const bool gl = interpolating() || settings.smooth_motion;
-        const double tg = interpolating() ? display_time() : double(view->frame_count());
+        const double tg = interpolating() ? display_time() : double(seen_board->frame_count());
         ae::Galaxian::Placement pl = gl ? gal_motion.placement(tg) : ae::Galaxian::placement_of(gal.object_ram());
         pl.hide_flame = settings.mc_flame;                    // drawn by the effects
         pl.hide_rocket_boom = settings.invader_explosions;    // the effects' whole explosions only
@@ -294,13 +294,13 @@ void App::upload_colour_frame() {
     const bool gal_true_shot = capture_pending || !test_shot.empty();
     if (gal_board() && (interpolating() || (settings.smooth_motion && !gal_true_shot))) {
         const bool true_shot = gal_true_shot;
-        const double tg = true_shot ? double(view->frame_count()) : display_time();
+        const double tg = true_shot ? double(seen_board->frame_count()) : display_time();
         const int kg = ae::GalaxianMotion::factor(level);
         if (!ensure_game_texture(kg, sf > 1)) return;
         // Galaxian's explosions replace the game's (Moon Cresta's: above); a
         // screenshot shows the true frame.
         const bool booms = galaxian_booms() && !true_shot;
-        gal_motion.compose(static_cast<const ae::Galaxian&>(*view), tg, level, frame_rgb, false, booms, booms);
+        gal_motion.compose(static_cast<const ae::Galaxian&>(*seen_board), tg, level, frame_rgb, false, booms, booms);
         if (booms) galaxian_fx.draw(tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
@@ -323,7 +323,7 @@ void App::upload_colour_frame() {
         dk_motion.hide_impact = settings.invader_explosions;
         dk_motion.hide_heart = settings.gal_fx;
         const double td = display_time();
-        dk_motion.compose(static_cast<ae::DonkeyKong&>(*view), td, level, frame_rgb);
+        dk_motion.compose(static_cast<ae::DonkeyKong&>(*seen_board), td, level, frame_rgb);
         dk_fx.explosions = settings.invader_explosions;
         dk_fx.lights = settings.gal_fx;
         if (dk_fx.explosions || dk_fx.lights) dk_fx.draw(dk_motion, td, kd, frame_rgb);
@@ -346,7 +346,7 @@ void App::upload_colour_frame() {
         gorf_motion.poses = settings.invader_poses;
         gorf_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        gorf_motion.compose(static_cast<const ae::Gorf&>(*view), tg, level, frame_rgb);
+        gorf_motion.compose(static_cast<const ae::Gorf&>(*seen_board), tg, level, frame_rgb);
         gorf_fx.explosions = settings.invader_explosions;
         gorf_fx.lights = settings.gal_fx;
         gorf_fx.draw(gorf_motion, tg, kg, frame_rgb);
@@ -368,7 +368,7 @@ void App::upload_colour_frame() {
         spiders_motion.poses = settings.invader_poses;
         spiders_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        spiders_motion.compose(static_cast<const ae::Spiders&>(*view), tg, level, frame_rgb);
+        spiders_motion.compose(static_cast<const ae::Spiders&>(*seen_board), tg, level, frame_rgb);
         spiders_fx.explosions = settings.invader_explosions;
         spiders_fx.lights = settings.gal_fx;
         spiders_fx.draw(spiders_motion, tg, kg, frame_rgb);
@@ -391,7 +391,7 @@ void App::upload_colour_frame() {
         sc_motion.lively_flame = settings.mc_flame;
         sc_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        sc_motion.compose(static_cast<const ae::Scramble&>(*view), tg, level, frame_rgb, settings.gal_stars ? &sc_sky : nullptr);
+        sc_motion.compose(static_cast<const ae::Scramble&>(*seen_board), tg, level, frame_rgb, settings.gal_stars ? &sc_sky : nullptr);
         sc_fx.explosions = settings.invader_explosions;
         sc_fx.lights = settings.gal_fx;
         sc_fx.draw(sc_motion, tg, kg, frame_rgb);
@@ -415,7 +415,7 @@ void App::upload_colour_frame() {
         fg_fx.textured = settings.gal_stars;
         fg_motion.marks = fg_fx.weather(); // the night and the clouds darken what it says
         const double tg = display_time();
-        fg_motion.compose(static_cast<const ae::Frogger&>(*view), tg, level, frame_rgb, settings.gal_stars ? &fg_scene : nullptr, &fg_home, frog_kind());
+        fg_motion.compose(static_cast<const ae::Frogger&>(*seen_board), tg, level, frame_rgb, settings.gal_stars ? &fg_scene : nullptr, &fg_home, frog_kind());
         fg_fx.explosions = settings.invader_explosions;
         fg_fx.lights = settings.gal_fx;
         fg_fx.draw(fg_motion, tg, kg, frame_rgb);
@@ -443,14 +443,14 @@ void App::upload_colour_frame() {
         df_warp.on = settings.gal_fx;
         df_warp.keep(frame_rgb);
         df_motion.calm = df_warp.calm(tg);
-        df_motion.compose(static_cast<const ae::Defender&>(*view), tg, level, frame_rgb, scene);
+        df_motion.compose(static_cast<const ae::Defender&>(*seen_board), tg, level, frame_rgb, scene);
         df_fx.explosions = settings.invader_explosions;
         df_fx.lights = settings.gal_fx;
         df_fx.draw(df_motion, tg, kg, frame_rgb);
         df_warp.draw(df_motion, tg, kg, frame_rgb);
         if (settings.df_panel) {
-            df_panel.set_language(view->text_language());
-            df_panel.draw(static_cast<const ae::Defender&>(*view), df_motion, tg, kg, scene, frame_rgb);
+            df_panel.set_language(seen_board->text_language());
+            df_panel.draw(static_cast<const ae::Defender&>(*seen_board), df_motion, tg, kg, scene, frame_rgb);
         }
         df_alarm.climb = settings.df_panel;
         if (settings.df_alert) df_alarm.draw(df_motion, tg, kg, frame_rgb);
@@ -475,10 +475,10 @@ void App::upload_colour_frame() {
         sh_motion.aura = settings.gal_fx;
         sh_motion.hide_blasts = settings.invader_explosions;
         const double tg = display_time();
-        sh_motion.compose(static_cast<const ae::SatansHollow&>(*view), tg, level, frame_rgb, scene);
+        sh_motion.compose(static_cast<const ae::SatansHollow&>(*seen_board), tg, level, frame_rgb, scene);
         sh_fx.explosions = settings.invader_explosions;
         sh_fx.lights = settings.gal_fx;
-        sh_fx.draw(static_cast<const ae::SatansHollow&>(*view), sh_motion, tg, kg, frame_rgb);
+        sh_fx.draw(static_cast<const ae::SatansHollow&>(*seen_board), sh_motion, tg, kg, frame_rgb);
         finish_colour_frame(tg, kg);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
@@ -506,7 +506,7 @@ void App::upload_colour_frame() {
         bz_fx.rooms = settings.bz_rooms;
         bz_fx.motion = settings.smooth_motion;
         bz_fx.poses = settings.invader_poses;
-        bz_fx.compose(static_cast<const ae::Berzerk&>(*view), bz_when, frame_rgb);
+        bz_fx.compose(static_cast<const ae::Berzerk&>(*seen_board), bz_when, frame_rgb);
         finish_colour_frame(bz_when, ae::BerzerkFx::kFactor);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
@@ -529,7 +529,7 @@ void App::upload_colour_frame() {
         ph_fx.glow = settings.gal_fx;
         ph_fx.motion = settings.smooth_motion;
         const double when = display_time();
-        ph_fx.compose(static_cast<const ae::Phoenix&>(*view), when, frame_rgb, ph_fx.sky ? &ph_sky_mask : nullptr);
+        ph_fx.compose(static_cast<const ae::Phoenix&>(*seen_board), when, frame_rgb, ph_fx.sky ? &ph_sky_mask : nullptr);
         const uint64_t composed = SDL_GetTicksNS();
         perf.img_compose += composed - t_img;
         const size_t nb = frame_rgb.size();
@@ -584,12 +584,12 @@ void App::upload_colour_frame() {
            (settings.smooth_motion && (settings.invader_poses || settings.invader_explosions))) &&
           !galaga_shot))) {
         const bool true_shot = galaga_shot;
-        const double tg = true_shot ? double(view->frame_count()) : display_time();
+        const double tg = true_shot ? double(seen_board->frame_count()) : display_time();
         if (!ensure_game_texture(ae::GalagaMotion::kFactor, false)) return;
         galaga_motion.turning = settings.smooth_motion && settings.invader_poses;
         galaga_motion.explosions = settings.smooth_motion && settings.invader_explosions;
         galaga_motion.effects = settings.gal_fx;
-        galaga_motion.compose(static_cast<const ae::Galaga&>(*view), tg, frame_rgb, true_shot);
+        galaga_motion.compose(static_cast<const ae::Galaga&>(*seen_board), tg, frame_rgb, true_shot);
         finish_colour_frame(tg, ae::GalagaMotion::kFactor);
         const uint64_t t_up = SDL_GetTicksNS();
         perf.img_colour += t_up - t_img;
@@ -605,19 +605,19 @@ void App::upload_colour_frame() {
     // smoothing, only those of its death. Not in a screenshot.
     const bool true_frame = capture_pending || !test_shot.empty();
     const bool poses = pacman() && settings.smooth_motion && settings.invader_poses && !true_frame;
-    const double t = true_frame ? double(view->frame_count()) : display_time();
+    const double t = true_frame ? double(seen_board->frame_count()) : display_time();
     const bool posing = poses && (sf == 1 || pac_motion.posing(t));
     const int k = sf > 1 ? sf : gliding || posing ? ae::PacManMotion::kFactor : 1;
     if (!ensure_game_texture(k, sf > 1)) return;
     const size_t n = size_t(pic_w()) * size_t(pic_h()) * size_t(k) * size_t(k);
     const size_t n1 = size_t(pic_w()) * size_t(pic_h());
     if (gliding || posing) {
-        const auto& pac = static_cast<const ae::PacMan&>(*view);
+        const auto& pac = static_cast<const ae::PacMan&>(*seen_board);
         if (sf > 1) pac_motion.compose_smooth(pac, t, level, frame_rgb, poses);
         else pac_motion.compose(pac, t, k, frame_rgb, poses);
     } else {
         frame_rgb.resize(n1);
-        view->render_rgb(frame_rgb.data());
+        seen_board->render_rgb(frame_rgb.data());
         if (sf > 1) {
             ae::smooth(frame_rgb.data(), pic_w(), pic_h(), level, smoothed_rgb);
             frame_rgb.swap(smoothed_rgb);
@@ -637,7 +637,7 @@ void App::upload_colour_frame() {
 // Galaxian's explosions drawn by galaxian_fx in place of the game's.
 bool App::galaxian_booms() const {
     return galaxian() && settings.smooth_motion && settings.invader_explosions &&
-           galaxian_fx.live(static_cast<const ae::Galaxian&>(*view));
+           galaxian_fx.live(static_cast<const ae::Galaxian&>(*seen_board));
 }
 
 // The colour picture just made, t its time, k its fine pixels per game pixel:
@@ -661,8 +661,8 @@ void App::upload_spill(double t, int k, float glow_dt) {
     }
     if (mooncrst()) mc_fx.spill(t, k, spill_pixels, box);
     else if (galaxian_booms()) galaxian_fx.spill(t, k, spill_pixels, box);
-    else if (gal_board()) gal_motion.spill(static_cast<const ae::Galaxian&>(*view), spill_pixels, box);
-    else if (galaga()) galaga_motion.spill(static_cast<const ae::Galaga&>(*view), t, spill_pixels, box);
+    else if (gal_board()) gal_motion.spill(static_cast<const ae::Galaxian&>(*seen_board), spill_pixels, box);
+    else if (galaga()) galaga_motion.spill(static_cast<const ae::Galaga&>(*seen_board), t, spill_pixels, box);
     else if (spiders()) spiders_fx.spill(t, k, spill_pixels, box);
     else if (shollow()) sh_fx.spill(t, k, spill_pixels, box);
     else if (scramble()) sc_fx.spill(sc_motion, t, k, spill_pixels, box);

@@ -295,7 +295,7 @@ void App::abandon_game() {
     apply_settings_to_machine();
     apply_cabinet_rules(); // the game reads its DIP switches while it boots
     board->reset();
-    view = board;
+    seen_board = board;
     skip_boot();
     motion.reset();
     pac_motion.reset();

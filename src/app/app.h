@@ -166,9 +166,9 @@ struct App {
     // The board whose picture is shown: the one that plays, or its copy a
     // frame or two further (show_ahead()). Everything drawn reads this one;
     // the sound, the scores, the saved states and the replays read `board`.
-    ae::Board* view = &machine;
+    ae::Board* seen_board = &machine;
     std::unique_ptr<ae::Board> ahead_board; // none for a game that answers at once
-    const ae::Machine& seen_machine() const { return static_cast<const ae::Machine&>(*view); } // Space Invaders only
+    const ae::Machine& seen_machine() const { return static_cast<const ae::Machine&>(*seen_board); } // Space Invaders only
     const ae::GameEntry* game = ae::find_game("invaders");
     bool invaders() const { return board == &machine; }
     bool pacman() const { return !invaders() && std::string_view(board->info().id) == "pacman"; }
@@ -743,7 +743,7 @@ struct App {
     // The playing board was given another language or other settings while
     // the game stands still: its copy gets them too.
     void refresh_view() {
-        if (view != board) show_ahead(current_rules());
+        if (seen_board != board) show_ahead(current_rules());
     }
 
     // Space Invaders' picture, without the credit counter and "INSERT COIN".

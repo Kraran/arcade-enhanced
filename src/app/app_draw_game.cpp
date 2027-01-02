@@ -179,8 +179,8 @@ App::GaugeSpot App::gauge_spot(const SDL_FRect& g, const SDL_FRect& bounds) cons
 }
 
 void App::draw_shield_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
-    if (!astdelux() || !settings.ast_gauge || !view->game_running()) return;
-    const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*view);
+    if (!astdelux() || !settings.ast_gauge || !seen_board->game_running()) return;
+    const auto& ast = static_cast<const ae::AsteroidsDeluxe&>(*seen_board);
     const float target = ast.shield_energy();
     gauge_shown += (target - gauge_shown) * 0.2f;
     if (std::fabs(target - gauge_shown) < 0.002f) gauge_shown = target;
@@ -240,13 +240,13 @@ void App::draw_shield_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
 
 void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     if (!berzerk() || !settings.bz_counter) return;
-    const bool on = view->game_running() && bz_fx.room_known();
+    const bool on = seen_board->game_running() && bz_fx.room_known();
     if (on) {
         if (bz_fx.robots_left() == 0 && counter_left > 0) bonus_since = seconds();
         counter_left = bz_fx.robots_left();
         counter_total = bz_fx.room_robots();
         counter_colour = bz_fx.robot_colour();
-    } else if (!view->game_running()) {
+    } else if (!seen_board->game_running()) {
         counter_total = 0;
     }
     counter_shown += ((on ? 1.0f : 0.0f) - counter_shown) * 0.15f;
@@ -255,7 +255,7 @@ void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     const GaugeSpot spot = gauge_spot(g, bounds);
     const float band = spot.band;
     if (band < ui.px(40)) return;
-    const auto& bz = static_cast<const ae::Berzerk&>(*view);
+    const auto& bz = static_cast<const ae::Berzerk&>(*seen_board);
     const std::vector<uint8_t> picture = ae::BerzerkFx::robot_picture(bz);
     const float k = counter_shown;
     const float cx = spot.cx;
@@ -312,15 +312,15 @@ void App::draw_robot_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
 }
 
 float App::step_stage_counter() {
-    const bool on = view->game_running();
-    if (on) stage_states = static_cast<const ae::Galaxian&>(*view).rocket_stage_states();
+    const bool on = seen_board->game_running();
+    if (on) stage_states = static_cast<const ae::Galaxian&>(*seen_board).rocket_stage_states();
     stages_shown += ((on ? 1.0f : 0.0f) - stages_shown) * 0.15f;
     if (std::fabs((on ? 1.0f : 0.0f) - stages_shown) < 0.01f) stages_shown = on ? 1.0f : 0.0f;
     return stages_shown;
 }
 
 std::array<ae::StagePlate::Dots, 3> App::stage_pictures() const {
-    const auto& mc = static_cast<const ae::Galaxian&>(*view);
+    const auto& mc = static_cast<const ae::Galaxian&>(*seen_board);
     // The stages' pictures (sprites, as when they fly in or dock): I alone,
     // II and III each two halves, left then right.
     struct Part {
@@ -439,7 +439,7 @@ bool App::draw_stage_plate(const SDL_FRect& region) {
         lay(2 + s * 3 + size_t(look), lit);
     }
     // The screen's edge is lit for two seconds after a docking.
-    const int since = static_cast<const ae::Galaxian&>(*view).frames_since_docking();
+    const int since = static_cast<const ae::Galaxian&>(*seen_board).frames_since_docking();
     if (since >= 0 && since < 120) lay(1, lit * (0.5f + 0.5f * float(std::cos(double(since) / 60.0 * 2.0 * 6.2831853))));
     SDL_SetRenderClipRect(renderer, nullptr);
     return true;
@@ -478,7 +478,7 @@ void App::draw_corridor_glow(const SDL_FRect& region, const ae::Artwork::Options
 
 void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
     if (!mooncrst() || !settings.mc_counter) return;
-    const auto& mc = static_cast<const ae::Galaxian&>(*view);
+    const auto& mc = static_cast<const ae::Galaxian&>(*seen_board);
     if (step_stage_counter() <= 0.0f) return;
     const GaugeSpot spot = gauge_spot(g, bounds);
     const float band = spot.band;
@@ -531,8 +531,8 @@ void App::draw_stage_counter(const SDL_FRect& g, const SDL_FRect& bounds) {
 
 void App::draw_hammer_gauge(const SDL_FRect& g, const SDL_FRect& bounds) {
     if (!dkong() || !settings.dk_gauge) return;
-    auto& dk = static_cast<ae::DonkeyKong&>(*view);
-    const float left = view->game_running() ? float(dk.hammer_left()) : 0.0f;
+    auto& dk = static_cast<ae::DonkeyKong&>(*seen_board);
+    const float left = seen_board->game_running() ? float(dk.hammer_left()) : 0.0f;
     if (left > 0.0f) hammer_level = left;
     const float seen = left > 0.0f ? 1.0f : 0.0f;
     hammer_shown += (seen - hammer_shown) * 0.18f;
@@ -598,7 +598,7 @@ void App::draw_sky(const SDL_FRect& g) {
     const double dt = sky_ticks && !paused && !in_menu ? double(now - sky_ticks) / 1e9 : 0.0;
     sky_ticks = now;
     if (galaga()) {
-        const auto& gg = static_cast<const ae::Galaga&>(*view);
+        const auto& gg = static_cast<const ae::Galaga&>(*seen_board);
         if (!gg.stars_on()) return;
         // The game's stars move a whole pixel per frame at most speeds:
         // glide between the last two frames like the sprites.
@@ -608,7 +608,7 @@ void App::draw_sky(const SDL_FRect& g) {
         if (const auto x = gg.fighter_place()) galaga_ship = *x;
         sky.steer(galaga_ship, std::min(dt, 0.1));
     } else {
-        const auto& gal = static_cast<const ae::Galaxian&>(*view);
+        const auto& gal = static_cast<const ae::Galaxian&>(*seen_board);
         if (!gal.stars_on()) return;
         sky.set_time(display_time() / ae::Galaxian::kRefreshHz);
         sky.steer(gal.sound_places().ship, std::min(dt, 0.1));

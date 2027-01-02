@@ -110,7 +110,7 @@ void App::keep_replay() {
 }
 
 void App::reset_effects() {
-    view = board;
+    seen_board = board;
     motion.reset();
     pac_motion.reset();
     gal_motion.reset();
